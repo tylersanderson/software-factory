@@ -1,10 +1,8 @@
 #!/usr/bin/env node
-import { realpathSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { evaluateExecCommand } from "../core/guard.js";
 import { loadConfig } from "../core/config.js";
 import { getCurrentBranch, getRepositoryRoot, isLinkedWorktree } from "../core/git.js";
+import { isDirectExecution } from "./entrypoint.js";
 
 interface HookPayload {
   tool_input?: {
@@ -62,17 +60,6 @@ export async function runGuardExecCli(): Promise<void> {
   process.exit(0);
 }
 
-function isDirectExecution(): boolean {
-  try {
-    return Boolean(
-      process.argv[1] &&
-      realpathSync(fileURLToPath(import.meta.url)) === realpathSync(path.resolve(process.argv[1])),
-    );
-  } catch {
-    return false;
-  }
-}
-
-if (isDirectExecution()) {
+if (isDirectExecution(import.meta.url)) {
   void runGuardExecCli();
 }

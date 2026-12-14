@@ -143,4 +143,52 @@ describe("evaluateExecCommand", () => {
       }).allowed,
     ).toBe(true);
   });
+
+  test("allows commit messages starting with a dash", () => {
+    expect(evaluateExecCommand('git commit -m "- normalize config"', feature).allowed).toBe(true);
+    expect(evaluateExecCommand('git commit -m "-nope not a flag"', feature).allowed).toBe(true);
+    expect(evaluateExecCommand('git commit --message "- no-verify text"', feature).allowed).toBe(
+      true,
+    );
+    expect(evaluateExecCommand('git commit -m "--no-verify"', feature).allowed).toBe(true);
+    expect(evaluateExecCommand('git commit --author="-n x" -m msg', feature).allowed).toBe(true);
+  });
+
+  test("still blocks real no-verify flag forms", () => {
+    expect(evaluateExecCommand("git commit --no-verify -m x", feature).allowed).toBe(false);
+    expect(evaluateExecCommand("git commit -nm x", feature).allowed).toBe(false);
+    expect(evaluateExecCommand("git commit -an", feature).allowed).toBe(false);
+    expect(evaluateExecCommand("git commit -n -m x", feature).allowed).toBe(false);
+  });
+
+  test("blocks gh pr merge behind global repo flags", () => {
+    expect(evaluateExecCommand("gh -R owner/repo pr merge 42", feature).allowed).toBe(false);
+    expect(evaluateExecCommand("gh --repo owner/repo pr merge 42", feature).allowed).toBe(false);
+    expect(evaluateExecCommand("gh --repo=owner/repo pr merge 42 --squash", feature).allowed).toBe(
+      false,
+    );
+    expect(evaluateExecCommand("gh -R owner/repo pr view 42", feature).allowed).toBe(true);
+  });
+
+  test("blocks gh pr checkout behind global repo flags in primary checkout", () => {
+    expect(
+      evaluateExecCommand("gh -R owner/repo pr checkout 44", {
+        currentBranch: "main",
+        isLinkedWorktree: false,
+      }).allowed,
+    ).toBe(false);
+  });
+
+  test("resolves repeated git -C flags cumulatively", () => {
+    const seen: (string | null | undefined)[] = [];
+    evaluateExecCommand("git -C sub -C repo commit -m x", {
+      workdir: "/base",
+      resolveBranch: (dir) => {
+        seen.push(dir);
+        return "feat/x";
+      },
+      resolveIsLinkedWorktree: () => true,
+    });
+    expect(seen[0]).toBe("/base/sub/repo");
+  });
 });

@@ -1,14 +1,9 @@
 import type { FactoryConfig } from "../core/config.js";
-import type { FactoryCliCommands } from "./cli-invocation.js";
+import { DIRECT_COMMANDS, type FactoryCliCommands } from "./cli-invocation.js";
 
 export function renderProjectContext(
   config: FactoryConfig,
-  commands: FactoryCliCommands = {
-    issueCreate: "software-factory worktree create",
-    issueClean: "software-factory worktree clean",
-    prCreate: "software-factory worktree create-pr",
-    prClean: "software-factory worktree clean-pr",
-  },
+  commands: FactoryCliCommands = DIRECT_COMMANDS,
 ): string {
   const lines = [
     "# Software Factory Project Context",

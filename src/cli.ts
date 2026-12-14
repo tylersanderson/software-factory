@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { initProject } from "./cli/init.js";
 import { runDoctor } from "./cli/doctor.js";
 import { createLabels } from "./cli/labels.js";
 import { printWorktreeResult } from "./cli/worktree.js";
+import { getRepositoryRoot } from "./core/git.js";
+import { packageVersion } from "./core/package-meta.js";
 import { resolveFactoryPort } from "./core/ports.js";
 import {
   cleanIssueWorktree,
@@ -16,18 +16,6 @@ import {
 import { runGuardExecCli } from "./hooks/guard-exec.js";
 import { runSessionStartCli } from "./hooks/session-start.js";
 import { syncProject } from "./sync/sync-project.js";
-
-function packageVersion(): string {
-  try {
-    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-    return (
-      (JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version?: string })
-        .version ?? "0.0.0"
-    );
-  } catch {
-    return "0.0.0";
-  }
-}
 
 function help(): string {
   return `software-factory ${packageVersion()}
@@ -60,17 +48,24 @@ interface ParsedArgs {
   positional: string[];
 }
 
+const VALUE_FLAGS = new Set(["--cwd", "--verify-command"]);
+
 function parseArgs(argv: string[]): ParsedArgs {
   const flags: Record<string, string | boolean> = {};
   const positional: string[] = [];
-  const valueFlags = new Set(["--cwd", "--verify-command"]);
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg.startsWith("--")) {
       const eq = arg.indexOf("=");
       const name = eq === -1 ? arg : arg.slice(0, eq);
-      if (valueFlags.has(name)) {
-        flags[name] = eq === -1 ? (argv[++i] ?? "") : arg.slice(eq + 1);
+      if (VALUE_FLAGS.has(name)) {
+        if (eq === -1) {
+          const value = argv[++i];
+          if (value === undefined) throw new Error(`missing value for ${name}`);
+          flags[name] = value;
+        } else {
+          flags[name] = arg.slice(eq + 1);
+        }
       } else {
         flags[name] = eq === -1 ? true : arg.slice(eq + 1);
       }
@@ -85,6 +80,38 @@ function bool(flags: Record<string, string | boolean>, name: string): boolean {
   return flags[name] === true || flags[name] === "true";
 }
 
+const GLOBAL_FLAGS = new Set(["--cwd", "--help", "--version"]);
+
+function assertAllowedFlags(
+  flags: Record<string, string | boolean>,
+  command: string,
+  allowed: string[],
+): void {
+  const permitted = new Set([...GLOBAL_FLAGS, ...allowed]);
+  for (const name of Object.keys(flags)) {
+    if (!permitted.has(name)) {
+      throw new Error(`unknown option for '${command}': ${name}`);
+    }
+  }
+}
+
+function assertNoConflictingFlags(
+  flags: Record<string, string | boolean>,
+  pairs: [string, string][],
+): void {
+  for (const [positive, negative] of pairs) {
+    if (bool(flags, positive) && bool(flags, negative)) {
+      throw new Error(`conflicting options: ${positive} and ${negative}`);
+    }
+  }
+}
+
+function assertNumericArgument(value: string, label: string): void {
+  if (!/^\d+$/.test(value) || Number(value) < 1) {
+    throw new Error(`${label} must be a positive integer (got '${value}')`);
+  }
+}
+
 async function main(): Promise<void> {
   const { flags, positional } = parseArgs(process.argv.slice(2));
   if (bool(flags, "--version")) {
@@ -97,11 +124,27 @@ async function main(): Promise<void> {
   }
 
   const cwd = path.resolve(typeof flags["--cwd"] === "string" ? flags["--cwd"] : process.cwd());
+  const projectCwd = getRepositoryRoot(cwd) ?? cwd;
   const [command, subcommand, ...rest] = positional;
 
   if (command === "init") {
+    assertAllowedFlags(flags, "init", [
+      "--yes",
+      "--dry-run",
+      "--force",
+      "--verify-command",
+      "--skip-package-scripts",
+      "--install-git-hooks",
+      "--no-install-git-hooks",
+      "--templates",
+      "--no-templates",
+    ]);
+    assertNoConflictingFlags(flags, [
+      ["--install-git-hooks", "--no-install-git-hooks"],
+      ["--templates", "--no-templates"],
+    ]);
     const result = await initProject({
-      cwd,
+      cwd: projectCwd,
       yes: bool(flags, "--yes"),
       dryRun: bool(flags, "--dry-run"),
       force: bool(flags, "--force"),
@@ -129,7 +172,8 @@ async function main(): Promise<void> {
   }
 
   if (command === "doctor") {
-    const result = runDoctor(cwd);
+    assertAllowedFlags(flags, "doctor", ["--json"]);
+    const result = runDoctor(projectCwd);
     if (bool(flags, "--json")) process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     else {
       for (const check of result.checks) {
@@ -143,7 +187,8 @@ async function main(): Promise<void> {
   }
 
   if (command === "sync") {
-    const result = syncProject(cwd, {
+    assertAllowedFlags(flags, "sync", ["--check", "--dry-run", "--force", "--package-scripts"]);
+    const result = syncProject(projectCwd, {
       check: bool(flags, "--check"),
       dryRun: bool(flags, "--dry-run"),
       force: bool(flags, "--force"),
@@ -162,6 +207,7 @@ async function main(): Promise<void> {
   }
 
   if (command === "worktree") {
+    assertAllowedFlags(flags, "worktree", ["--json"]);
     const json = bool(flags, "--json");
     if (subcommand === "create" && rest[0]) {
       printWorktreeResult(createIssueWorktree(cwd, rest[0], rest[1], rest[2]), json);
@@ -183,21 +229,26 @@ async function main(): Promise<void> {
   }
 
   if (command === "labels" && subcommand === "create") {
-    for (const action of createLabels(cwd, bool(flags, "--dry-run")))
+    assertAllowedFlags(flags, "labels", ["--dry-run"]);
+    for (const action of createLabels(projectCwd, bool(flags, "--dry-run")))
       process.stdout.write(`${action}\n`);
     return;
   }
 
   if (command === "port" && (subcommand === "issue" || subcommand === "pr") && rest[0]) {
+    assertAllowedFlags(flags, "port", []);
+    assertNumericArgument(rest[0], "port number argument");
     process.stdout.write(`${resolveFactoryPort(subcommand, Number(rest[0]))}\n`);
     return;
   }
 
   if (command === "guard-exec") {
+    assertAllowedFlags(flags, "guard-exec", []);
     await runGuardExecCli();
     return;
   }
   if (command === "session-start") {
+    assertAllowedFlags(flags, "session-start", []);
     runSessionStartCli();
     return;
   }

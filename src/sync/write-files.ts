@@ -1,20 +1,17 @@
 import { createHash } from "node:crypto";
 import {
-  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
+  rmdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-
-export function normalizeRelative(filePath: string): string {
-  return filePath.split(path.sep).join("/");
-}
+import { normalizeRelative } from "../core/fs-safety.js";
 
 export function hashContent(content: string | Buffer): string {
   return createHash("sha256").update(content).digest("hex");
@@ -27,25 +24,12 @@ export function hashFile(filePath: string): string {
 export function writeFileAtomic(filePath: string, content: string | Buffer, mode?: number): void {
   mkdirSync(path.dirname(filePath), { recursive: true });
   const temp = `${filePath}.tmp-${process.pid}-${Math.random().toString(16).slice(2)}`;
-  writeFileSync(temp, content, mode ? { mode } : undefined);
-  renameSync(temp, filePath);
-}
-
-export function ensureNoSymlinkPath(root: string, relativePath: string): void {
-  const parts = relativePath.split(/[\\/]+/).filter(Boolean);
-  let current = root;
-  for (const part of parts) {
-    current = path.join(current, part);
-    try {
-      if (lstatSync(current).isSymbolicLink()) {
-        throw new Error(
-          `refusing to write through symlink: ${normalizeRelative(path.relative(root, current))}`,
-        );
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
-      throw error;
-    }
+  try {
+    writeFileSync(temp, content, mode ? { mode } : undefined);
+    renameSync(temp, filePath);
+  } catch (error) {
+    rmSync(temp, { force: true });
+    throw error;
   }
 }
 
@@ -86,25 +70,15 @@ export function listFilesRecursive(root: string): FileEntry[] {
   return entries;
 }
 
-export function removeFileIfExists(filePath: string): void {
-  if (existsSync(filePath)) rmSync(filePath, { force: true });
-}
-
 export function removeEmptyParents(root: string, start: string): void {
   let current = start;
   const normalizedRoot = path.resolve(root);
   while (
-    path.resolve(current).startsWith(normalizedRoot) &&
-    path.resolve(current) !== normalizedRoot
+    path.resolve(current) !== normalizedRoot &&
+    path.resolve(current).startsWith(normalizedRoot + path.sep)
   ) {
     if (!existsSync(current) || readdirSync(current).length > 0) break;
-    rmSync(current, { recursive: false });
+    rmdirSync(current);
     current = path.dirname(current);
   }
-}
-
-export function copyFileInto(source: string, destination: string, mode?: number): void {
-  mkdirSync(path.dirname(destination), { recursive: true });
-  copyFileSync(source, destination);
-  if (mode) writeFileSync(destination, readFileSync(destination), { mode });
 }

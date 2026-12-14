@@ -55,23 +55,28 @@ export function factoryLabelsForProject(cwd: string): typeof FACTORY_LABELS {
   );
 }
 
-export function createLabels(cwd: string, dryRun = false): string[] {
-  const actions: string[] = [];
-  const existingResult = runCommand("gh", ["label", "list", "--json", "name"], cwd, {
+// `gh label list` defaults to --limit 30, which silently truncates repos with
+// more labels; 1000 is comfortably above realistic label counts.
+export function listLabelNames(cwd: string): { ok: boolean; names: Set<string> } {
+  const result = runCommand("gh", ["label", "list", "--json", "name", "--limit", "1000"], cwd, {
     allowFailure: true,
   });
-  let existing = new Set<string>();
-  if (existingResult.ok) {
-    try {
-      existing = new Set(
-        (JSON.parse(existingResult.stdout) as { name: string }[]).map((label) => label.name),
-      );
-    } catch {
-      existing = new Set();
-    }
+  if (!result.ok) return { ok: false, names: new Set() };
+  try {
+    const names = new Set(
+      (JSON.parse(result.stdout) as { name: string }[]).map((label) => label.name),
+    );
+    return { ok: true, names };
+  } catch {
+    return { ok: false, names: new Set() };
   }
+}
+
+export function createLabels(cwd: string, dryRun = false): string[] {
+  const actions: string[] = [];
+  const existing = listLabelNames(cwd);
   for (const label of factoryLabelsForProject(cwd)) {
-    if (existing.has(label.name)) {
+    if (existing.ok && existing.names.has(label.name)) {
       actions.push(`exists ${label.name}`);
       continue;
     }

@@ -1,16 +1,8 @@
-import {
-  copyFileSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  statSync,
-} from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { loadConfig, type FactoryConfig } from "./config.js";
+import { ensureNoSymlinkPath } from "./fs-safety.js";
 import {
   getCurrentBranch,
   getPrimaryCheckoutRoot,
@@ -103,22 +95,6 @@ function baseRef(primaryRoot: string, config: FactoryConfig): string {
   return config.baseBranch;
 }
 
-function assertNoSymlinkComponents(root: string, relativePath: string): void {
-  const parts = relativePath.split(/[\\/]+/).filter(Boolean);
-  let current = root;
-  for (const part of parts) {
-    current = path.join(current, part);
-    try {
-      if (lstatSync(current).isSymbolicLink()) {
-        throw new Error(`refusing to use symlinked path component: ${relativePath}`);
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
-      throw error;
-    }
-  }
-}
-
 function copyConfiguredFiles(
   primaryRoot: string,
   worktreeDir: string,
@@ -128,24 +104,11 @@ function copyConfiguredFiles(
   for (const entry of config.worktree.copyFiles) {
     const source = resolveInside(primaryRoot, entry.from);
     const destination = resolveInside(worktreeDir, entry.to);
-    assertNoSymlinkComponents(primaryRoot, entry.from);
-    assertNoSymlinkComponents(worktreeDir, entry.to);
+    ensureNoSymlinkPath(primaryRoot, entry.from);
+    ensureNoSymlinkPath(worktreeDir, entry.to);
     if (!existsSync(source)) continue;
     if (entry.ifMissing !== false && existsSync(destination)) continue;
-    if (lstatSync(source).isSymbolicLink())
-      throw new Error(`refusing to copy symlinked source ${entry.from}`);
-    try {
-      if (lstatSync(destination).isSymbolicLink()) {
-        throw new Error(`refusing to overwrite symlinked destination ${entry.to}`);
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-    const parent = path.dirname(destination);
-    mkdirSync(parent, { recursive: true });
-    if (existsSync(parent) && lstatSync(parent).isSymbolicLink()) {
-      throw new Error(`refusing to copy through symlinked directory ${path.dirname(entry.to)}`);
-    }
+    mkdirSync(path.dirname(destination), { recursive: true });
     copyFileSync(source, destination);
     copied.push(`${entry.from} -> ${entry.to}`);
   }
@@ -398,7 +361,15 @@ export function createPrWorktree(cwd: string, prInput: string): WorktreeResult {
   const prPrepareConfig = trusted
     ? config
     : { ...config, worktree: { ...config.worktree, copyFiles: [] } };
-  const setup = prepareWorktree(primaryRoot, worktreeDir, prPrepareConfig, trusted, reason);
+  let setup: SetupResult;
+  try {
+    setup = prepareWorktree(primaryRoot, worktreeDir, prPrepareConfig, trusted, reason);
+  } catch (error) {
+    // PR worktree reuse never re-runs setup, so a partially prepared worktree
+    // must not survive creation; remove it so a retry starts cleanly.
+    runGit(primaryRoot, ["worktree", "remove", "--force", worktreeDir], { allowFailure: true });
+    throw error;
+  }
 
   return {
     status: "created",
@@ -424,9 +395,4 @@ export function cleanPrWorktree(cwd: string, prInput: string): WorktreeResult {
     path: worktreeDir,
     port: resolveFactoryPort("pr", prNumber),
   };
-}
-
-export function removeDirectoryIfEmpty(dir: string): void {
-  if (!existsSync(dir) || !statSync(dir).isDirectory()) return;
-  if (readdirSync(dir).length === 0) rmSync(dir, { recursive: false });
 }

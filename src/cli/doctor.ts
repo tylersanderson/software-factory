@@ -3,7 +3,7 @@ import path from "node:path";
 import { configPathFor, loadConfig } from "../core/config.js";
 import { isGitRepository, runCommand } from "../core/git.js";
 import { syncProject } from "../sync/sync-project.js";
-import { factoryLabelsForProject } from "./labels.js";
+import { factoryLabelsForProject, listLabelNames } from "./labels.js";
 
 export interface DoctorCheck {
   name: string;
@@ -103,26 +103,17 @@ export function runDoctor(cwd: string): { ok: boolean; checks: DoctorCheck[] } {
       ".devin/hooks.v1.json",
     );
     add("context", existsSync(path.join(cwd, ".factory", "context.md")), ".factory/context.md");
-    const labels = runCommand("gh", ["label", "list", "--json", "name"], cwd, {
-      allowFailure: true,
-    });
+    const labels = listLabelNames(cwd);
     if (labels.ok) {
-      try {
-        const names = new Set(
-          (JSON.parse(labels.stdout) as { name: string }[]).map((label) => label.name),
-        );
-        const missing = factoryLabelsForProject(cwd)
-          .filter((label) => !names.has(label.name))
-          .map((label) => label.name);
-        add(
-          "labels",
-          missing.length === 0,
-          missing.length > 0 ? `missing: ${missing.join(", ")}` : "factory labels exist",
-          false,
-        );
-      } catch {
-        add("labels", false, "could not parse gh label list output", false);
-      }
+      const missing = factoryLabelsForProject(cwd)
+        .filter((label) => !labels.names.has(label.name))
+        .map((label) => label.name);
+      add(
+        "labels",
+        missing.length === 0,
+        missing.length > 0 ? `missing: ${missing.join(", ")}` : "factory labels exist",
+        false,
+      );
     } else {
       add("labels", false, "gh label list unavailable or unauthorized", false);
     }

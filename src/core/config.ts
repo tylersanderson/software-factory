@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { isRecord } from "./json-util.js";
 
 export interface CopyFileConfig {
   from: string;
@@ -63,10 +64,6 @@ export const DEFAULT_CONFIG: FactoryConfig = {
   maxRepairCycles: 3,
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function readStringArray(value: unknown, field: string): string[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
@@ -94,83 +91,58 @@ function validateRelativePath(value: string, field: string): void {
   }
 }
 
-export function validateConfig(input: unknown): FactoryConfig {
-  if (!isRecord(input)) throw new Error("factory config must be a JSON object");
-  if (input.schemaVersion !== 1) throw new Error("schemaVersion must be 1");
-  const allowedTopLevel = new Set([
-    "$schema",
-    "schemaVersion",
-    "baseBranch",
-    "verifyCommand",
-    "verificationGuidance",
-    "projectDocs",
-    "worktree",
-    "risk",
-    "maintenance",
-    "review",
-    "maxRepairCycles",
-  ]);
-  for (const key of Object.keys(input)) {
-    if (!allowedTopLevel.has(key)) throw new Error(`unknown config field: ${key}`);
+function validateFilePath(value: string, field: string): void {
+  validateRelativePath(value, field);
+  if (value === "." || value.endsWith("/") || value.endsWith("\\")) {
+    throw new Error(`${field} must be a file path inside the project`);
   }
+}
 
-  for (const field of ["worktree", "risk", "maintenance", "review"] as const) {
-    if (input[field] !== undefined && !isRecord(input[field])) {
-      throw new Error(`${field} must be an object`);
-    }
+function assertAllowedKeys(
+  objectValue: Record<string, unknown>,
+  allowed: readonly string[],
+  objectName: string,
+): void {
+  for (const key of Object.keys(objectValue)) {
+    if (!allowed.includes(key)) throw new Error(`unknown config field: ${objectName}.${key}`);
   }
-  const worktreeInput = isRecord(input.worktree) ? input.worktree : {};
-  const riskInput = isRecord(input.risk) ? input.risk : {};
-  const maintenanceInput = isRecord(input.maintenance) ? input.maintenance : {};
-  const reviewInput = isRecord(input.review) ? input.review : {};
-  for (const [objectName, objectValue, allowed] of [
-    [
-      "worktree",
-      worktreeInput,
-      new Set(["copyFiles", "setupCommands", "prSetup", "trustedPrAuthors"]),
-    ],
-    ["risk", riskInput, new Set(["label", "paths"])],
-    ["maintenance", maintenanceInput, new Set(["notesPath"])],
-    ["review", reviewInput, new Set(["required", "skill"])],
-  ] as const) {
-    for (const key of Object.keys(objectValue)) {
-      if (!allowed.has(key)) throw new Error(`unknown config field: ${objectName}.${key}`);
-    }
-  }
+}
 
+function validateCopyFiles(worktreeInput: Record<string, unknown>): CopyFileConfig[] {
   const copyFilesRaw = worktreeInput.copyFiles ?? [];
   if (!Array.isArray(copyFilesRaw)) throw new Error("worktree.copyFiles must be an array");
-  const copyFiles = copyFilesRaw.map((entry, index) => {
+  return copyFilesRaw.map((entry, index) => {
     if (!isRecord(entry) || typeof entry.from !== "string" || typeof entry.to !== "string") {
       throw new Error(`worktree.copyFiles[${index}] must contain string from and to fields`);
     }
-    for (const key of Object.keys(entry)) {
-      if (!["from", "to", "ifMissing"].includes(key)) {
-        throw new Error(`unknown config field: worktree.copyFiles[${index}].${key}`);
-      }
-    }
+    assertAllowedKeys(entry, ["from", "to", "ifMissing"], `worktree.copyFiles[${index}]`);
     if (entry.ifMissing !== undefined && typeof entry.ifMissing !== "boolean") {
       throw new Error(`worktree.copyFiles[${index}].ifMissing must be a boolean`);
     }
-    validateRelativePath(entry.from, `worktree.copyFiles[${index}].from`);
-    validateRelativePath(entry.to, `worktree.copyFiles[${index}].to`);
+    validateFilePath(entry.from, `worktree.copyFiles[${index}].from`);
+    validateFilePath(entry.to, `worktree.copyFiles[${index}].to`);
     return {
       from: entry.from,
       to: entry.to,
       ifMissing: entry.ifMissing === undefined ? true : entry.ifMissing,
     };
   });
+}
 
+function validateSetupCommands(worktreeInput: Record<string, unknown>): SetupCommandConfig[] {
   const setupRaw = worktreeInput.setupCommands ?? [];
   if (!Array.isArray(setupRaw)) throw new Error("worktree.setupCommands must be an array");
-  const setupCommands = setupRaw.map((entry, index) => {
+  return setupRaw.map((entry, index) => {
     if (!isRecord(entry) || typeof entry.command !== "string") {
       throw new Error(`worktree.setupCommands[${index}] must contain a string command`);
     }
-    for (const key of Object.keys(entry)) {
-      if (!["command", "ifFileExists", "ifMissing"].includes(key)) {
-        throw new Error(`unknown config field: worktree.setupCommands[${index}].${key}`);
-      }
+    assertAllowedKeys(
+      entry,
+      ["command", "ifFileExists", "ifMissing"],
+      `worktree.setupCommands[${index}]`,
+    );
+    if (!entry.command.trim()) {
+      throw new Error(`worktree.setupCommands[${index}].command must not be empty`);
     }
     const result: SetupCommandConfig = { command: entry.command };
     if (entry.ifFileExists !== undefined) {
@@ -189,38 +161,27 @@ export function validateConfig(input: unknown): FactoryConfig {
     }
     return result;
   });
+}
 
+function validatePrSetup(
+  worktreeInput: Record<string, unknown>,
+): FactoryConfig["worktree"]["prSetup"] {
   const prSetup = worktreeInput.prSetup ?? "never";
   if (typeof prSetup !== "string" || !["never", "trusted-authors", "always"].includes(prSetup)) {
     throw new Error('worktree.prSetup must be "never", "trusted-authors", or "always"');
   }
+  return prSetup as FactoryConfig["worktree"]["prSetup"];
+}
 
-  const maxRepairCycles = input.maxRepairCycles ?? DEFAULT_CONFIG.maxRepairCycles;
-  if (!Number.isInteger(maxRepairCycles) || Number(maxRepairCycles) < 1) {
-    throw new Error("maxRepairCycles must be a positive integer");
-  }
-
-  const notesPath = maintenanceInput.notesPath;
-  if (notesPath !== undefined && typeof notesPath !== "string") {
-    throw new Error("maintenance.notesPath must be a string");
-  }
-
-  if (reviewInput.required !== undefined && typeof reviewInput.required !== "boolean") {
-    throw new Error("review.required must be a boolean");
-  }
-
-  const validatedBaseBranch = optionalString(
-    input.baseBranch,
-    "baseBranch",
-    DEFAULT_CONFIG.baseBranch,
-  );
-  if (
-    !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(validatedBaseBranch) ||
-    validatedBaseBranch.includes("..")
-  ) {
+function validateBaseBranch(input: Record<string, unknown>): string {
+  const baseBranch = optionalString(input.baseBranch, "baseBranch", DEFAULT_CONFIG.baseBranch);
+  if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(baseBranch) || baseBranch.includes("..")) {
     throw new Error("baseBranch contains unsupported characters");
   }
+  return baseBranch;
+}
 
+function validateProjectDocs(input: Record<string, unknown>): string[] {
   const projectDocs =
     input.projectDocs === undefined
       ? DEFAULT_CONFIG.projectDocs
@@ -228,7 +189,67 @@ export function validateConfig(input: unknown): FactoryConfig {
   for (const [index, doc] of projectDocs.entries()) {
     validateRelativePath(doc, `projectDocs[${index}]`);
   }
+  return projectDocs;
+}
+
+function validateMaxRepairCycles(input: Record<string, unknown>): number {
+  const maxRepairCycles = input.maxRepairCycles ?? DEFAULT_CONFIG.maxRepairCycles;
+  if (!Number.isInteger(maxRepairCycles) || Number(maxRepairCycles) < 1) {
+    throw new Error("maxRepairCycles must be a positive integer");
+  }
+  return Number(maxRepairCycles);
+}
+
+const ALLOWED_TOP_LEVEL = new Set([
+  "$schema",
+  "schemaVersion",
+  "baseBranch",
+  "verifyCommand",
+  "verificationGuidance",
+  "projectDocs",
+  "worktree",
+  "risk",
+  "maintenance",
+  "review",
+  "maxRepairCycles",
+]);
+
+function sectionObject(input: Record<string, unknown>, field: string): Record<string, unknown> {
+  const value = input[field];
+  if (value !== undefined && !isRecord(value)) throw new Error(`${field} must be an object`);
+  return isRecord(value) ? value : {};
+}
+
+export function validateConfig(input: unknown): FactoryConfig {
+  if (!isRecord(input)) throw new Error("factory config must be a JSON object");
+  if (input.schemaVersion !== 1) throw new Error("schemaVersion must be 1");
+  for (const key of Object.keys(input)) {
+    if (!ALLOWED_TOP_LEVEL.has(key)) throw new Error(`unknown config field: ${key}`);
+  }
+
+  const worktreeInput = sectionObject(input, "worktree");
+  const riskInput = sectionObject(input, "risk");
+  const maintenanceInput = sectionObject(input, "maintenance");
+  const reviewInput = sectionObject(input, "review");
+  assertAllowedKeys(
+    worktreeInput,
+    ["copyFiles", "setupCommands", "prSetup", "trustedPrAuthors"],
+    "worktree",
+  );
+  assertAllowedKeys(riskInput, ["label", "paths"], "risk");
+  assertAllowedKeys(maintenanceInput, ["notesPath"], "maintenance");
+  assertAllowedKeys(reviewInput, ["required", "skill"], "review");
+
+  const notesPath = maintenanceInput.notesPath;
+  if (notesPath !== undefined && typeof notesPath !== "string") {
+    throw new Error("maintenance.notesPath must be a string");
+  }
   if (typeof notesPath === "string") validateRelativePath(notesPath, "maintenance.notesPath");
+
+  if (reviewInput.required !== undefined && typeof reviewInput.required !== "boolean") {
+    throw new Error("review.required must be a boolean");
+  }
+
   const riskLabel = optionalString(riskInput.label, "risk.label", DEFAULT_CONFIG.risk.label);
   if (!riskLabel.trim()) throw new Error("risk.label must not be empty");
   const reviewSkill = optionalString(
@@ -240,14 +261,14 @@ export function validateConfig(input: unknown): FactoryConfig {
 
   return {
     schemaVersion: 1,
-    baseBranch: validatedBaseBranch,
+    baseBranch: validateBaseBranch(input),
     verifyCommand: optionalString(input.verifyCommand, "verifyCommand", ""),
     verificationGuidance: readStringArray(input.verificationGuidance, "verificationGuidance"),
-    projectDocs,
+    projectDocs: validateProjectDocs(input),
     worktree: {
-      copyFiles,
-      setupCommands,
-      prSetup: prSetup as FactoryConfig["worktree"]["prSetup"],
+      copyFiles: validateCopyFiles(worktreeInput),
+      setupCommands: validateSetupCommands(worktreeInput),
+      prSetup: validatePrSetup(worktreeInput),
       trustedPrAuthors: readStringArray(
         worktreeInput.trustedPrAuthors,
         "worktree.trustedPrAuthors",
@@ -264,7 +285,7 @@ export function validateConfig(input: unknown): FactoryConfig {
       required: reviewInput.required === undefined ? true : reviewInput.required,
       skill: reviewSkill,
     },
-    maxRepairCycles: Number(maxRepairCycles),
+    maxRepairCycles: validateMaxRepairCycles(input),
   };
 }
 

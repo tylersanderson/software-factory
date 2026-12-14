@@ -1,7 +1,8 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { loadConfig, type FactoryConfig } from "../core/config.js";
+import { ensureNoSymlinkPath, normalizeRelative } from "../core/fs-safety.js";
+import { packageRoot, packageVersion } from "../core/package-meta.js";
 import { inferCliCommands } from "./cli-invocation.js";
 import { renderProjectContext } from "./context.js";
 import { renderHooksFile } from "./hooks.js";
@@ -9,10 +10,8 @@ import { loadManifest, writeManifest, type FactoryManifest } from "./manifest.js
 import { mergeAgentsBlock } from "./merge-agents.js";
 import { renderPackageJsonWithFactoryScripts } from "./package-scripts.js";
 import {
-  ensureNoSymlinkPath,
   hashContent,
   listFilesRecursive,
-  normalizeRelative,
   removeEmptyParents,
   writeFileAtomic,
 } from "./write-files.js";
@@ -31,21 +30,6 @@ export interface SyncResult {
   changed: string[];
   conflicts: string[];
   actions: string[];
-}
-
-function packageRoot(): string {
-  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-}
-
-function packageVersion(): string {
-  try {
-    const parsed = JSON.parse(readFileSync(path.join(packageRoot(), "package.json"), "utf8")) as {
-      version?: string;
-    };
-    return parsed.version ?? "0.0.0";
-  } catch {
-    return "0.0.0";
-  }
 }
 
 function readAsset(...parts: string[]): string {
@@ -120,6 +104,11 @@ function syncManagedGeneratedFile(
   }
 }
 
+interface ManagedDirectoryOptions {
+  includeFile?: (relativePath: string) => boolean;
+  extraUnmanagedFiles?: string[];
+}
+
 function syncManagedDirectory(
   projectRoot: string,
   sourceDir: string,
@@ -128,19 +117,17 @@ function syncManagedDirectory(
   newManifestFiles: Record<string, string>,
   result: SyncResult,
   options: SyncOptions,
+  managed: ManagedDirectoryOptions = {},
 ): void {
   if (!existsSync(sourceDir))
     throw new Error(`required package asset directory is missing: ${sourceDir}`);
   const destination = path.join(projectRoot, destinationRelative);
   ensureNoSymlinkPath(projectRoot, normalizeRelative(destinationRelative));
   const desired = listFilesRecursive(sourceDir).filter(
-    (entry) =>
-      !normalizeRelative(destinationRelative).startsWith(".factory/runtime") ||
-      (entry.relativePath.endsWith(".js") &&
-        (entry.relativePath.startsWith("core/") || entry.relativePath.startsWith("hooks/"))),
+    (entry) => !managed.includeFile || managed.includeFile(entry.relativePath),
   );
+  const extraUnmanaged = new Set(managed.extraUnmanagedFiles ?? []);
   const existing = listFilesRecursive(destination);
-  const prefix = `${normalizeRelative(destinationRelative)}/`;
 
   for (const desiredFile of desired) {
     const rel = normalizeRelative(path.join(destinationRelative, desiredFile.relativePath));
@@ -152,9 +139,9 @@ function syncManagedDirectory(
     const desiredFile = desired.find((entry) => entry.relativePath === existingFile.relativePath);
     const oldHash = manifestFiles[rel];
     if (!desiredFile) {
-      if (rel === ".factory/runtime/package.json") {
-        // This file is generated outside the copied dist tree and is checked by
-        // syncManagedGeneratedFile below.
+      if (extraUnmanaged.has(existingFile.relativePath)) {
+        // This file is generated outside the copied tree and is checked by
+        // syncManagedGeneratedFile.
         continue;
       }
       if (!options.force && (!oldHash || oldHash !== existingFile.hash)) {
@@ -208,22 +195,17 @@ function syncManagedDirectory(
       }
     }
   }
-
-  // Remove manifest entries for files no longer in this managed directory.
-  for (const key of Object.keys(newManifestFiles)) {
-    if (
-      key.startsWith(prefix) &&
-      !desired.some(
-        (file) => normalizeRelative(path.join(destinationRelative, file.relativePath)) === key,
-      )
-    ) {
-      delete newManifestFiles[key];
-    }
-  }
 }
 
 function renderPrePush(baseBranch: string): string {
   return readAsset("templates", "pre-push").replaceAll("{{baseBranch}}", baseBranch);
+}
+
+function runtimeIncludeFile(relativePath: string): boolean {
+  return (
+    relativePath.endsWith(".js") &&
+    (relativePath.startsWith("core/") || relativePath.startsWith("hooks/"))
+  );
 }
 
 function syncProjectInternal(projectRoot: string, options: SyncOptions = {}): SyncResult {
@@ -241,6 +223,7 @@ function syncProjectInternal(projectRoot: string, options: SyncOptions = {}): Sy
     newFiles,
     result,
     options,
+    { includeFile: runtimeIncludeFile, extraUnmanagedFiles: ["package.json"] },
   );
   for (const skill of ["factory-spec", "factory-run", "factory-triage", "factory-review"]) {
     syncManagedDirectory(
@@ -254,8 +237,9 @@ function syncProjectInternal(projectRoot: string, options: SyncOptions = {}): Sy
     );
   }
 
+  let renderedPackage: string | null = null;
   if (options.packageScripts) {
-    const renderedPackage = renderPackageJsonWithFactoryScripts(projectRoot);
+    renderedPackage = renderPackageJsonWithFactoryScripts(projectRoot);
     if (renderedPackage)
       writeGeneratedFile(projectRoot, "package.json", renderedPackage, result, options);
   }
@@ -263,7 +247,7 @@ function syncProjectInternal(projectRoot: string, options: SyncOptions = {}): Sy
   syncManagedGeneratedFile(
     projectRoot,
     ".factory/context.md",
-    renderProjectContext(config, inferCliCommands(projectRoot)),
+    renderProjectContext(config, inferCliCommands(projectRoot, renderedPackage ?? undefined)),
     oldFiles,
     newFiles,
     result,

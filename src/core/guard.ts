@@ -39,6 +39,25 @@ const PUSH_FLAGS_WITH_VALUE = new Set([
   "--push-option",
 ]);
 
+// git commit flags whose values are separate tokens or attached to the flag.
+// Scanning must skip those values so a message like "- normalize config" is
+// not mistaken for a cluster of short flags.
+const COMMIT_SHORT_VALUE_FLAGS = new Set(["m", "F", "C", "c", "t"]);
+const COMMIT_LONG_VALUE_FLAGS = new Set([
+  "--message",
+  "--file",
+  "--author",
+  "--date",
+  "--reuse-message",
+  "--reedit-message",
+  "--fixup",
+  "--squash",
+  "--cleanup",
+  "--template",
+  "--untracked-files",
+  "--trailer",
+]);
+
 export function tokenizeShellSegments(command: string): string[][] {
   const segments: string[][] = [];
   let tokens: string[] = [];
@@ -160,14 +179,14 @@ function targetsProtectedRef(refspec: string, baseBranch: string): boolean {
 function parseGitCommand(tokens: string[]): {
   subcommand: string | null;
   args: string[];
-  gitDir: string | null;
+  cdDirs: string[];
 } {
   let idx = 1;
-  let gitDir: string | null = null;
+  const cdDirs: string[] = [];
   while (idx < tokens.length) {
     const token = tokens[idx]!;
     if (token === "-C" && idx + 1 < tokens.length) {
-      gitDir = tokens[idx + 1]!;
+      cdDirs.push(tokens[idx + 1]!);
       idx += 2;
       continue;
     }
@@ -179,9 +198,56 @@ function parseGitCommand(tokens: string[]): {
       idx++;
       continue;
     }
-    return { subcommand: token, args: tokens.slice(idx + 1), gitDir };
+    return { subcommand: token, args: tokens.slice(idx + 1), cdDirs };
   }
-  return { subcommand: null, args: [], gitDir };
+  return { subcommand: null, args: [], cdDirs };
+}
+
+function parseGhCommand(tokens: string[]): { subcommand: string | null; action: string | null } {
+  let idx = 1;
+  const positional: string[] = [];
+  while (idx < tokens.length && positional.length < 2) {
+    const token = tokens[idx]!;
+    if (token === "-R" || token === "--repo") {
+      idx += 2;
+      continue;
+    }
+    if (token.startsWith("-")) {
+      idx++;
+      continue;
+    }
+    positional.push(token);
+    idx++;
+  }
+  return { subcommand: positional[0] ?? null, action: positional[1] ?? null };
+}
+
+function commitUsesNoVerify(args: string[]): boolean {
+  let expectValue = false;
+  for (const arg of args) {
+    if (expectValue) {
+      expectValue = false;
+      continue;
+    }
+    if (arg === "--") return false;
+    if (!arg.startsWith("-")) return false;
+    if (arg.startsWith("--")) {
+      if (arg === "--no-verify") return true;
+      const name = arg.includes("=") ? arg.slice(0, arg.indexOf("=")) : arg;
+      if (!arg.includes("=") && COMMIT_LONG_VALUE_FLAGS.has(name)) expectValue = true;
+      continue;
+    }
+    // Short-flag cluster: parse-options semantics — a value-taking flag
+    // consumes the rest of the token (or the next token when empty).
+    for (const ch of arg.slice(1)) {
+      if (ch === "n") return true;
+      if (COMMIT_SHORT_VALUE_FLAGS.has(ch)) {
+        if (arg.length === 2) expectValue = true;
+        break;
+      }
+    }
+  }
+  return false;
 }
 
 function escapeHatchEnabled(env: Record<string, string>, options: GuardOptions): boolean {
@@ -227,31 +293,40 @@ export function evaluateExecCommand(command: string, options: GuardOptions = {})
 
     const allowPrimaryCheckout = escapeHatchEnabled(env, options);
 
-    if (tokens[0] === "gh" && tokens[1] === "pr" && tokens[2] === "merge") {
-      return {
-        allowed: false,
-        reason: "Merging PRs is human-only. Open or update the PR and let the user merge it.",
-      };
-    }
-
-    if (tokens[0] === "gh" && tokens[1] === "pr" && tokens[2] === "checkout") {
-      if (!allowPrimaryCheckout && !resolveLinked(segmentCwd)) {
-        const prArg = tokens.slice(3).find((token) => /^\d+$/.test(token)) ?? "<pr>";
+    if (tokens[0] === "gh") {
+      const { subcommand, action } = parseGhCommand(tokens);
+      if (subcommand === "pr" && action === "merge") {
         return {
           allowed: false,
-          reason: `Running 'gh pr checkout' in the primary checkout is blocked so parallel sessions do not collide. Run \`software-factory worktree create-pr ${prArg}\` instead (override with FACTORY_ALLOW_PRIMARY_CHECKOUT=1).`,
+          reason: "Merging PRs is human-only. Open or update the PR and let the user merge it.",
         };
       }
+
+      if (subcommand === "pr" && action === "checkout") {
+        if (!allowPrimaryCheckout && !resolveLinked(segmentCwd)) {
+          const prArg = tokens.slice(3).find((token) => /^\d+$/.test(token)) ?? "<pr>";
+          return {
+            allowed: false,
+            reason: `Running 'gh pr checkout' in the primary checkout is blocked so parallel sessions do not collide. Run \`software-factory worktree create-pr ${prArg}\` instead (override with FACTORY_ALLOW_PRIMARY_CHECKOUT=1).`,
+          };
+        }
+      }
+      continue;
     }
 
     if (tokens[0] !== "git") continue;
-    const { subcommand, args, gitDir } = parseGitCommand(tokens);
+    const { subcommand, args, cdDirs } = parseGitCommand(tokens);
     if (!subcommand) continue;
-    const targetDir = gitDir
-      ? segmentCwd
-        ? path.resolve(segmentCwd, gitDir)
-        : gitDir
-      : segmentCwd;
+    let targetDir = segmentCwd;
+    if (cdDirs.length > 0) {
+      let resolved = segmentCwd ?? process.env.DEVIN_PROJECT_DIR ?? process.cwd();
+      for (const cdDir of cdDirs) {
+        // git treats `-C ""` as a no-op rather than an error.
+        if (cdDir === "") continue;
+        resolved = path.resolve(resolved, cdDir);
+      }
+      targetDir = resolved;
+    }
 
     if (subcommand === "checkout" || subcommand === "switch") {
       const targetBranch = extractTargetBranch(subcommand, args);
@@ -265,7 +340,7 @@ export function evaluateExecCommand(command: string, options: GuardOptions = {})
     }
 
     if (subcommand === "commit") {
-      if (args.some((arg) => arg === "--no-verify" || hasShortFlag(arg, "n"))) {
+      if (commitUsesNoVerify(args)) {
         return { allowed: false, reason: NO_VERIFY_REASON };
       }
       const branch = resolveBranch(targetDir);

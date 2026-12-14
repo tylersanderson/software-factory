@@ -113,6 +113,62 @@ describe("syncProject", () => {
     expect(hooks.PreToolUse.some((entry) => entry.matcher === "^exec$")).toBe(true);
   });
 
+  test("preserves user hooks co-located in the factory matcher entry", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    mkdirSync(path.join(repo, ".devin"), { recursive: true });
+    writeFileSync(
+      path.join(repo, ".devin", "hooks.v1.json"),
+      JSON.stringify({
+        PreToolUse: [
+          {
+            matcher: "^exec$",
+            hooks: [
+              {
+                type: "command",
+                command: 'node "$DEVIN_PROJECT_DIR/.factory/runtime/hooks/guard-exec.js"',
+              },
+              { type: "command", command: "echo custom-user-hook" },
+            ],
+          },
+        ],
+      }),
+    );
+    syncProject(repo);
+    const hooks = JSON.parse(readFileSync(path.join(repo, ".devin", "hooks.v1.json"), "utf8")) as {
+      PreToolUse: { matcher: string; hooks: { command: string }[] }[];
+    };
+    const allCommands = hooks.PreToolUse.flatMap((entry) =>
+      entry.hooks.map((hook) => hook.command),
+    );
+    expect(allCommands.some((command) => command.includes("echo custom-user-hook"))).toBe(true);
+    expect(allCommands.some((command) => command.includes(".factory/runtime/hooks/"))).toBe(true);
+  });
+
+  test("check with packageScripts does not report stale context after package.json revert", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const originalPackage = JSON.stringify({
+      name: "node-consumer",
+      devDependencies: { "@tylersanderson/software-factory": "0.1.0" },
+    });
+    writeFileSync(path.join(repo, "package.json"), originalPackage);
+    const first = syncProject(repo, { packageScripts: true });
+    expect(first.conflicts).toEqual([]);
+    expect(readFileSync(path.join(repo, ".factory/context.md"), "utf8")).toContain(
+      "`npm run factory:worktree -- <issue-number>`",
+    );
+
+    // The user edits package.json (which the factory does not own) back to
+    // the original scripts; the rendered context must still reflect the
+    // post-sync aliases rather than the on-disk pre-sync state.
+    writeFileSync(path.join(repo, "package.json"), originalPackage);
+    const check = syncProject(repo, { check: true, packageScripts: true });
+    expect(check.conflicts).toEqual([]);
+    expect(check.changed).toContain("package.json");
+    expect(check.changed).not.toContain(".factory/context.md");
+  });
+
   test("reports user modifications to managed files", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);

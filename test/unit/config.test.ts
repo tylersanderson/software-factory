@@ -73,6 +73,21 @@ describe("config validation", () => {
     );
   });
 
+  test("rejects empty setup commands and non-file copy paths", () => {
+    expect(() =>
+      validateConfig({ schemaVersion: 1, worktree: { setupCommands: [{ command: "  " }] } }),
+    ).toThrow(/must not be empty/);
+    expect(() =>
+      validateConfig({ schemaVersion: 1, worktree: { copyFiles: [{ from: ".", to: ".env" }] } }),
+    ).toThrow(/file path/);
+    expect(() =>
+      validateConfig({
+        schemaVersion: 1,
+        worktree: { copyFiles: [{ from: ".env.example", to: "dir/" }] },
+      }),
+    ).toThrow(/file path/);
+  });
+
   test("loads config from .factory/config.json and defaults when absent", () => {
     const dir = tempDir();
     expect(loadConfig(dir)).toEqual(DEFAULT_CONFIG);

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-import { fileURLToPath } from "node:url";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { loadConfig } from "../core/config.js";
 import { getCurrentBranch, getRepositoryRoot, isLinkedWorktree, runGit } from "../core/git.js";
 import { buildSessionContext, missingConfiguredFiles } from "../core/session-context.js";
+import { isDirectExecution } from "./entrypoint.js";
 
 export function runSessionStartCli(): void {
   const invocationDir = process.env.DEVIN_PROJECT_DIR ?? process.cwd();
@@ -41,17 +41,6 @@ export function runSessionStartCli(): void {
   }
 }
 
-function isDirectExecution(): boolean {
-  try {
-    return Boolean(
-      process.argv[1] &&
-      realpathSync(fileURLToPath(import.meta.url)) === realpathSync(path.resolve(process.argv[1])),
-    );
-  } catch {
-    return false;
-  }
-}
-
-if (isDirectExecution()) {
+if (isDirectExecution(import.meta.url)) {
   runSessionStartCli();
 }

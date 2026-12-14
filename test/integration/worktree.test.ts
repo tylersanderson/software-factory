@@ -85,9 +85,7 @@ describe("issue worktrees", () => {
       const destination = path.join(created.path, ".env.local");
       rmSync(destination, { force: true });
       symlinkSync(path.join(created.path, "missing-target"), destination);
-      expect(() => createIssueWorktree(repo, "13", "copy guard", "fix")).toThrow(
-        /symlinked destination|symlinked path component/,
-      );
+      expect(() => createIssueWorktree(repo, "13", "copy guard", "fix")).toThrow(/symlink/);
     },
   );
 
@@ -138,6 +136,35 @@ exit 1`,
         );
         expect(result.branch).toBe("dependabot/npm/x");
         expect(result.setup?.status).toBe("skipped");
+      } finally {
+        restore();
+      }
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "removes the worktree when trusted setup fails so a retry cannot reuse a partial state",
+    () => {
+      const repo = createGitRepo();
+      writeFactoryConfig(repo, {
+        worktree: {
+          copyFiles: [],
+          setupCommands: [{ command: 'node -e "process.exit(1)"' }],
+          prSetup: "trusted-authors",
+          trustedPrAuthors: ["app/dependabot"],
+        },
+      });
+      const restore = installFakeGh(
+        repo,
+        `if [[ "$1 $2" == "pr view" ]]; then echo '{"headRefName":"dependabot/npm/x","author":{"login":"app/dependabot"}}'; exit 0; fi
+if [[ "$1 $2" == "pr checkout" ]]; then git checkout -q -b dependabot/npm/x; exit 0; fi
+exit 1`,
+      );
+      try {
+        const worktreeDir = path.join(path.dirname(repo), "repo-wt-pr-56");
+        expect(() => createPrWorktree(repo, "56")).toThrow(/setup command failed/);
+        expect(existsSync(worktreeDir)).toBe(false);
+        expect(git(repo, ["worktree", "list", "--porcelain"])).not.toContain("repo-wt-pr-56");
       } finally {
         restore();
       }
