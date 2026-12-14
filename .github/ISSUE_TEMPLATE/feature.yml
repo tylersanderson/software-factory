@@ -1,0 +1,14 @@
+name: Feature request
+description: Propose a software-factory improvement
+title: "feat: "
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Constraints or alternatives considered

@@ -1,0 +1,30 @@
+# Software Factory repository — agent guidelines
+
+## Verification
+
+- Use npm, not another package manager.
+- Run `npm run verify` before considering changes complete.
+- The package intentionally has zero runtime dependencies.
+- Do not add install lifecycle scripts.
+
+## Architecture
+
+- `src/core/` contains deterministic, agent-agnostic behavior.
+- `src/cli/` contains command-specific orchestration and output.
+- `src/hooks/` contains thin Devin hook entrypoints.
+- `src/sync/` contains managed-file installation and ownership logic.
+- `assets/skills/` contains prompt workflow assets. Keep these generic; project-specific framework knowledge belongs in consuming projects.
+- `assets/templates/` and `assets/schema/` are packaged inputs to sync/init.
+
+## Safety invariants
+
+- Agents must never merge PRs.
+- Agents must never commit or push directly to the configured base branch.
+- The exec guard is accident prevention, not a sandbox; do not document it as a security boundary.
+- PR setup commands default to `never` because dependency installation can execute untrusted code.
+
+## Style
+
+- TypeScript strict mode, ESM, Node built-ins where practical.
+- Use argument arrays for git/gh invocation; do not interpolate untrusted values into shell commands.
+- Keep tests offline and deterministic. Use temp git repositories and fake `gh` executables.

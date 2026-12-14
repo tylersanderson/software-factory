@@ -1,0 +1,66 @@
+{
+  "name": "@tylersanderson/software-factory",
+  "version": "0.1.0",
+  "description": "A human-in-the-loop software factory harness for coding agents: specs, isolated git worktrees, verification, independent review, and PRs.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "bin": {
+    "software-factory": "dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "types": "dist/index.d.ts",
+  "files": [
+    "assets",
+    "dist",
+    "README.md",
+    "LICENSE",
+    "SECURITY.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "node scripts/clean.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest",
+    "test:ci": "vitest run",
+    "test:pack": "npm run build && node scripts/pack-smoke.mjs",
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run build && npm run test:ci && npm run test:pack",
+    "prepack": "npm run build"
+  },
+  "keywords": [
+    "ai",
+    "coding-agent",
+    "software-factory",
+    "git-worktree",
+    "github",
+    "human-in-the-loop"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tylersanderson/software-factory.git"
+  },
+  "homepage": "https://github.com/tylersanderson/software-factory#readme",
+  "bugs": "https://github.com/tylersanderson/software-factory/issues",
+  "publishConfig": {
+    "access": "public"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.7",
+    "eslint": "10.16.0",
+    "prettier": "3.10.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  }
+}

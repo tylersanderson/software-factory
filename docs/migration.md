@@ -1,0 +1,77 @@
+# Migration guide
+
+This guide migrates an existing repository to Software Factory or replaces a previously hand-copied factory implementation.
+
+## Fresh migration
+
+1. Install the package as an exact-version dev dependency in Node projects:
+
+   ```bash
+   npm install --save-dev --save-exact @tylersanderson/software-factory
+   ```
+
+   For non-Node projects, use a global installation or `npx --package`.
+
+2. Initialize:
+
+   ```bash
+   software-factory init
+   ```
+
+3. Review `.factory/config.json`. In particular configure:
+
+   - `verifyCommand`;
+   - project documents;
+   - high-risk paths;
+   - safe copy/setup behavior;
+   - PR setup trust policy.
+
+4. Run:
+
+   ```bash
+   software-factory sync
+   software-factory doctor
+   software-factory labels create
+   ```
+
+5. Review and commit all generated files.
+
+6. Add `software-factory sync --check` to CI if you want managed-drift detection.
+
+## Replacing a hand-copied implementation
+
+If a repository already has local scripts such as `scripts/factory/worktree.sh`, local guard/session hook files, or hand-copied factory skills:
+
+1. inventory project-specific behavior before deleting anything;
+2. move dependency/update gotchas into the configured maintenance notes file;
+3. move framework/test/architecture rules into project docs listed in `projectDocs`;
+4. configure equivalent copy/setup behavior in `.factory/config.json`;
+5. run `software-factory sync`;
+6. update hook references to `.factory/runtime/hooks/` through the generated `.devin/hooks.v1.json`;
+7. preserve existing npm script names as aliases if contributors know them;
+8. compare generated skills with local copies and move only project-specific additions into project-owned docs;
+9. remove legacy copies only after the package-backed worktree, hook, and verification flows pass;
+10. open the migration as a PR and let a human merge it.
+
+## npm script compatibility
+
+`init` can add these aliases to `package.json` when present:
+
+```json
+{
+  "factory:worktree": "software-factory worktree create",
+  "factory:worktree:clean": "software-factory worktree clean",
+  "factory:worktree:pr": "software-factory worktree create-pr",
+  "factory:worktree:pr:clean": "software-factory worktree clean-pr"
+}
+```
+
+This preserves familiar command shapes while centralizing implementation in the package.
+
+## Common migration pitfalls
+
+- **Hooks do not run**: check `.devin/hooks.v1.json` and `software-factory doctor`.
+- **Runtime behaves as CommonJS**: `.factory/runtime/package.json` should contain `{ "type": "module" }`; run sync.
+- **PR setup did not install dependencies**: this is the safe default. Configure `prSetup` only intentionally.
+- **A skill was locally customized**: move project-specific knowledge into `AGENTS.md` or configured project docs rather than editing managed skill files.
+- **sync reports user modification**: either keep the file as unmanaged custom content outside managed paths or intentionally run `sync --force` after review.

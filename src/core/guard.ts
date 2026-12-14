@@ -1,0 +1,341 @@
+import path from "node:path";
+import { getCurrentBranch, isLinkedWorktree } from "./git.js";
+import { DEFAULT_CONFIG, type FactoryConfig } from "./config.js";
+
+export interface GuardDecision {
+  allowed: boolean;
+  reason?: string;
+}
+
+export interface GuardOptions {
+  workdir?: string | null;
+  currentBranch?: string;
+  isLinkedWorktree?: boolean;
+  allowPrimaryCheckout?: boolean;
+  config?: FactoryConfig;
+  resolveBranch?: (dir?: string | null) => string;
+  resolveIsLinkedWorktree?: (dir?: string | null) => boolean;
+}
+
+const NO_VERIFY_REASON = "Bypassing git hooks with --no-verify is blocked by project policy.";
+const FACTORY_ISSUE_BRANCH_RE = /^[a-z0-9][a-z0-9-]*\/issue-(\d+)(?:[/-]|$)/i;
+const CHECKOUT_CREATE_FLAGS = new Set(["-b", "-B", "--orphan"]);
+const SWITCH_CREATE_FLAGS = new Set(["-c", "-C", "--create", "--force-create", "--orphan"]);
+const CHECKOUT_VALUE_FLAGS = new Set(["--conflict", "--pathspec-from-file"]);
+const SWITCH_VALUE_FLAGS = new Set(["--conflict"]);
+const GIT_FLAGS_WITH_VALUE = new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--config-env",
+]);
+const PUSH_FLAGS_WITH_VALUE = new Set([
+  "--repo",
+  "--receive-pack",
+  "--exec",
+  "-o",
+  "--push-option",
+]);
+
+export function tokenizeShellSegments(command: string): string[][] {
+  const segments: string[][] = [];
+  let tokens: string[] = [];
+  let current = "";
+  let inToken = false;
+  let quote: "'" | '"' | null = null;
+
+  const pushToken = (): void => {
+    if (inToken) {
+      tokens.push(current);
+      current = "";
+      inToken = false;
+    }
+  };
+  const pushSegment = (): void => {
+    pushToken();
+    if (tokens.length > 0) {
+      segments.push(tokens);
+      tokens = [];
+    }
+  };
+
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]!;
+    const next = command[i + 1];
+    if (quote) {
+      if (quote === "'" && ch === "'") quote = null;
+      else if (quote === '"' && ch === "\\" && next !== undefined) {
+        current += next;
+        i++;
+      } else if (quote === '"' && ch === '"') quote = null;
+      else current += ch;
+      continue;
+    }
+    if (ch === "\\" && next !== undefined) {
+      current += next;
+      inToken = true;
+      i++;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      inToken = true;
+      continue;
+    }
+    if (ch === "\n" || ch === ";") {
+      pushSegment();
+      continue;
+    }
+    if ((ch === "&" && next === "&") || (ch === "|" && next === "|")) {
+      pushSegment();
+      i++;
+      continue;
+    }
+    if (ch === "|") {
+      pushSegment();
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      pushToken();
+      continue;
+    }
+    current += ch;
+    inToken = true;
+  }
+  pushSegment();
+  return segments;
+}
+
+function splitEnvAssignments(tokens: string[]): { env: Record<string, string>; tokens: string[] } {
+  const env: Record<string, string> = {};
+  let idx = 0;
+  while (idx < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[idx]!)) {
+    const token = tokens[idx]!;
+    const eqIdx = token.indexOf("=");
+    env[token.slice(0, eqIdx)] = token.slice(eqIdx + 1);
+    idx++;
+  }
+  return { env, tokens: tokens.slice(idx) };
+}
+
+function extractTargetBranch(subcommand: string, args: string[]): string | null {
+  const createFlags = subcommand === "switch" ? SWITCH_CREATE_FLAGS : CHECKOUT_CREATE_FLAGS;
+  const valueFlags = subcommand === "switch" ? SWITCH_VALUE_FLAGS : CHECKOUT_VALUE_FLAGS;
+  let firstPositional: string | null = null;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === "--") break;
+    if (createFlags.has(arg) && i + 1 < args.length) return args[i + 1]!;
+    if (subcommand === "switch") {
+      if (arg.startsWith("--create=")) return arg.slice("--create=".length);
+      if (arg.startsWith("--force-create=")) return arg.slice("--force-create=".length);
+    }
+    if (valueFlags.has(arg) && i + 1 < args.length) {
+      i++;
+      continue;
+    }
+    if (arg.startsWith("-")) continue;
+    if (firstPositional === null) firstPositional = arg;
+  }
+  return firstPositional;
+}
+
+function hasShortFlag(token: string, letter: string): boolean {
+  return (
+    token.startsWith("-") &&
+    !token.startsWith("--") &&
+    token.length > 1 &&
+    token.slice(1).includes(letter)
+  );
+}
+
+function targetsProtectedRef(refspec: string, baseBranch: string): boolean {
+  const cleaned = refspec.replace(/^\+/, "");
+  const dest = cleaned.includes(":") ? cleaned.split(":").pop()! : cleaned;
+  return dest === baseBranch || dest === `refs/heads/${baseBranch}`;
+}
+
+function parseGitCommand(tokens: string[]): {
+  subcommand: string | null;
+  args: string[];
+  gitDir: string | null;
+} {
+  let idx = 1;
+  let gitDir: string | null = null;
+  while (idx < tokens.length) {
+    const token = tokens[idx]!;
+    if (token === "-C" && idx + 1 < tokens.length) {
+      gitDir = tokens[idx + 1]!;
+      idx += 2;
+      continue;
+    }
+    if (GIT_FLAGS_WITH_VALUE.has(token) && idx + 1 < tokens.length) {
+      idx += 2;
+      continue;
+    }
+    if (token.startsWith("-")) {
+      idx++;
+      continue;
+    }
+    return { subcommand: token, args: tokens.slice(idx + 1), gitDir };
+  }
+  return { subcommand: null, args: [], gitDir };
+}
+
+function escapeHatchEnabled(env: Record<string, string>, options: GuardOptions): boolean {
+  return (
+    options.allowPrimaryCheckout === true ||
+    process.env.FACTORY_ALLOW_PRIMARY_CHECKOUT === "1" ||
+    env.FACTORY_ALLOW_PRIMARY_CHECKOUT === "1"
+  );
+}
+
+export function evaluateExecCommand(command: string, options: GuardOptions = {}): GuardDecision {
+  if (!command || typeof command !== "string") return { allowed: true };
+  const config = options.config ?? DEFAULT_CONFIG;
+  const baseBranch = config.baseBranch;
+  const resolveBranch =
+    options.resolveBranch ??
+    ((dir?: string | null) =>
+      options.currentBranch !== undefined && !dir
+        ? options.currentBranch
+        : getCurrentBranch(dir ?? process.cwd()));
+  const resolveLinked =
+    options.resolveIsLinkedWorktree ??
+    ((dir?: string | null) =>
+      options.isLinkedWorktree !== undefined && !dir
+        ? options.isLinkedWorktree
+        : isLinkedWorktree(dir ?? process.cwd()));
+
+  let segmentCwd = options.workdir ?? null;
+  for (const rawTokens of tokenizeShellSegments(command)) {
+    const { env, tokens } = splitEnvAssignments(rawTokens);
+    if (tokens.length === 0) continue;
+
+    if (tokens[0] === "cd") {
+      const target = tokens.slice(1).find((token) => !token.startsWith("-"));
+      if (target) {
+        segmentCwd = path.resolve(
+          segmentCwd ?? process.env.DEVIN_PROJECT_DIR ?? process.cwd(),
+          target,
+        );
+      }
+      continue;
+    }
+
+    const allowPrimaryCheckout = escapeHatchEnabled(env, options);
+
+    if (tokens[0] === "gh" && tokens[1] === "pr" && tokens[2] === "merge") {
+      return {
+        allowed: false,
+        reason: "Merging PRs is human-only. Open or update the PR and let the user merge it.",
+      };
+    }
+
+    if (tokens[0] === "gh" && tokens[1] === "pr" && tokens[2] === "checkout") {
+      if (!allowPrimaryCheckout && !resolveLinked(segmentCwd)) {
+        const prArg = tokens.slice(3).find((token) => /^\d+$/.test(token)) ?? "<pr>";
+        return {
+          allowed: false,
+          reason: `Running 'gh pr checkout' in the primary checkout is blocked so parallel sessions do not collide. Run \`software-factory worktree create-pr ${prArg}\` instead (override with FACTORY_ALLOW_PRIMARY_CHECKOUT=1).`,
+        };
+      }
+    }
+
+    if (tokens[0] !== "git") continue;
+    const { subcommand, args, gitDir } = parseGitCommand(tokens);
+    if (!subcommand) continue;
+    const targetDir = gitDir
+      ? segmentCwd
+        ? path.resolve(segmentCwd, gitDir)
+        : gitDir
+      : segmentCwd;
+
+    if (subcommand === "checkout" || subcommand === "switch") {
+      const targetBranch = extractTargetBranch(subcommand, args);
+      const issueMatch = targetBranch?.match(FACTORY_ISSUE_BRANCH_RE);
+      if (issueMatch && !allowPrimaryCheckout && !resolveLinked(targetDir)) {
+        return {
+          allowed: false,
+          reason: `Creating or checking out issue branch '${targetBranch}' in the primary checkout is blocked so parallel sessions do not collide. Run \`software-factory worktree create ${issueMatch[1]}\` instead (override with FACTORY_ALLOW_PRIMARY_CHECKOUT=1).`,
+        };
+      }
+    }
+
+    if (subcommand === "commit") {
+      if (args.some((arg) => arg === "--no-verify" || hasShortFlag(arg, "n"))) {
+        return { allowed: false, reason: NO_VERIFY_REASON };
+      }
+      const branch = resolveBranch(targetDir);
+      if (branch === baseBranch) {
+        return {
+          allowed: false,
+          reason: `Direct commits to '${baseBranch}' are blocked. Create a feature branch first.`,
+        };
+      }
+      const issueMatch = branch.match(FACTORY_ISSUE_BRANCH_RE);
+      if (issueMatch && !allowPrimaryCheckout && !resolveLinked(targetDir)) {
+        return {
+          allowed: false,
+          reason: `Committing to issue branch '${branch}' in the primary checkout is blocked so parallel sessions do not collide. Work in a linked worktree via \`software-factory worktree create ${issueMatch[1]}\` instead (override with FACTORY_ALLOW_PRIMARY_CHECKOUT=1).`,
+        };
+      }
+    }
+
+    if (subcommand === "push") {
+      if (args.includes("--no-verify")) return { allowed: false, reason: NO_VERIFY_REASON };
+      const positionals: string[] = [];
+      let hasRepositoryFlag = false;
+      for (let i = 0; i < args.length; i++) {
+        const arg = args[i]!;
+        if (
+          arg === "--force" ||
+          arg === "--force-with-lease" ||
+          arg.startsWith("--force-with-lease=") ||
+          hasShortFlag(arg, "f")
+        ) {
+          return { allowed: false, reason: "Force-pushing is blocked by project policy." };
+        }
+        if (arg === "--repo" && i + 1 < args.length) {
+          hasRepositoryFlag = true;
+          i++;
+          continue;
+        }
+        if (arg.startsWith("--repo=")) {
+          hasRepositoryFlag = true;
+          continue;
+        }
+        if (PUSH_FLAGS_WITH_VALUE.has(arg) && i + 1 < args.length) {
+          i++;
+          continue;
+        }
+        if (arg.startsWith("-")) continue;
+        positionals.push(arg);
+      }
+      const refspecs = hasRepositoryFlag ? positionals : positionals.slice(1);
+      if (refspecs.some((ref) => ref.startsWith("+"))) {
+        return {
+          allowed: false,
+          reason: "Force-pushing via '+' refspec is blocked by project policy.",
+        };
+      }
+      if (refspecs.some((ref) => targetsProtectedRef(ref, baseBranch))) {
+        return {
+          allowed: false,
+          reason: `Direct pushes to '${baseBranch}' are blocked. Push a feature branch and open a PR instead.`,
+        };
+      }
+      const pushesImplicitCurrentBranch =
+        refspecs.length === 0 || refspecs.some((ref) => ref === "HEAD");
+      if (pushesImplicitCurrentBranch && resolveBranch(targetDir) === baseBranch) {
+        return {
+          allowed: false,
+          reason: `Direct pushes from '${baseBranch}' are blocked. Push a feature branch and open a PR instead.`,
+        };
+      }
+    }
+  }
+  return { allowed: true };
+}
