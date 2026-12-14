@@ -51,7 +51,7 @@ Merged files are different:
 
 - `.devin/hooks.v1.json` preserves unrelated hooks;
 - `AGENTS.md` updates only a marked factory block;
-- `package.json` scripts are optional aliases.
+- `package.json` scripts are optional aliases. Because the file is user-owned, conflicting custom or legacy alias values are reported rather than overwritten.
 
 ## Trust boundaries
 

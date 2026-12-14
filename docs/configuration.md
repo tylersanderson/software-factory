@@ -138,6 +138,15 @@ Default: `3`
 
 Maximum verification/repair cycles before factory work escalates to `factory:needs-human`.
 
+## Init-time detection
+
+Interactive `software-factory init` offers safe detected defaults instead of silently requiring them:
+
+- `.env.example` can be copied to `.env.local` in new issue worktrees;
+- `package-lock.json` can enable an `npm ci` setup command when `node_modules` is missing.
+
+`init --yes` accepts those detected defaults. Use `--no-copy-config` or `--no-setup-commands` for a noninteractive opt-out, or edit `.factory/config.json` afterward and run `software-factory sync`.
+
 ## Generated context
 
 `software-factory sync` renders `.factory/context.md`. Agents read this file first. Do not edit it manually; edit config and sync again.

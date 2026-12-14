@@ -57,7 +57,7 @@ software-factory doctor
 npx --package @tylersanderson/software-factory software-factory init
 ```
 
-`labels create` ensures the factory lifecycle labels plus the standard `bug`/`enhancement` type labels used for branch inference. `init` writes `.factory/config.json` and syncs managed files:
+`labels create` ensures the factory lifecycle labels plus the standard `bug`/`enhancement` type labels. The type labels are intentional: the packaged issue templates apply them and branch-type inference uses them when present. `init` writes `.factory/config.json` and syncs managed files:
 
 ```text
 .factory/config.json       project-owned adapter configuration
@@ -70,6 +70,8 @@ AGENTS.md                  managed factory instruction block
 ```
 
 Commit these files. They are part of the project's reviewable workflow contract.
+
+Interactive `init` asks before adding detected `.env.example` copy rules or `npm ci` setup commands. With `--yes`, detected safe defaults are accepted unless `--no-copy-config` or `--no-setup-commands` is passed. After installation, init prints remaining readiness gaps rather than requiring you to infer them from `doctor` separately.
 
 ## Typical workflow
 
@@ -104,7 +106,7 @@ software-factory worktree clean 123
 ```text
 software-factory init [options]
 software-factory doctor [--json]
-software-factory sync [--check|--dry-run] [--force]
+software-factory sync [--check] [--dry-run] [--force] [--package-scripts]
 software-factory worktree create <issue> [slug] [prefix] [--json]
 software-factory worktree clean <issue>
 software-factory worktree create-pr <pr> [--json]
@@ -116,7 +118,9 @@ software-factory port pr <number>
 
 ### CLI invocation in Node projects
 
-When `package.json` is present, `init` adds `factory:worktree*` npm script aliases unless `--skip-package-scripts` is used. Generated `.factory/context.md` then tells agents to use those aliases, for example `npm run factory:worktree -- 123`. If aliases are skipped, local-package consumers use `npx software-factory ...`; non-Node projects use the globally installed `software-factory` binary or an explicit `npx --package @tylersanderson/software-factory software-factory ...` invocation.
+When `package.json` is present, `init` adds `factory:worktree*` npm script aliases unless `--skip-package-scripts` is used. `sync --package-scripts` performs the same conservative merge later. Existing aliases with different values — including legacy project-specific factory scripts — are reported as conflicts rather than overwritten. If the aliases are already correct, `package.json` is left byte-for-byte unchanged; when missing aliases must be added, the file is serialized as JSON and the resulting diff should be reviewed.
+
+Generated `.factory/context.md` then tells agents to use those aliases, for example `npm run factory:worktree -- 123`. If aliases are skipped, local-package consumers use `npx software-factory ...`; non-Node projects use the globally installed `software-factory` binary or an explicit `npx --package @tylersanderson/software-factory software-factory ...` invocation.
 
 Worktrees are siblings of the primary checkout:
 

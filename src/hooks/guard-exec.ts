@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import path from "node:path";
 import { evaluateExecCommand } from "../core/guard.js";
 import { loadConfig } from "../core/config.js";
 import { getCurrentBranch, getRepositoryRoot, isLinkedWorktree } from "../core/git.js";
@@ -34,7 +35,7 @@ export async function runGuardExecCli(): Promise<void> {
   }
 
   const workdir = payload.tool_input?.workdir;
-  const invocationDir = workdir ?? process.env.DEVIN_PROJECT_DIR ?? process.cwd();
+  const invocationDir = path.resolve(workdir ?? process.env.DEVIN_PROJECT_DIR ?? process.cwd());
   const projectDir = getRepositoryRoot(invocationDir) ?? invocationDir;
   let config;
   try {
@@ -45,10 +46,10 @@ export async function runGuardExecCli(): Promise<void> {
 
   try {
     const result = evaluateExecCommand(payload.tool_input?.command ?? "", {
-      ...(workdir ? { workdir } : {}),
+      workdir: invocationDir,
       ...(config ? { config } : {}),
-      resolveBranch: (dir) => getCurrentBranch(dir ?? workdir ?? projectDir),
-      resolveIsLinkedWorktree: (dir) => isLinkedWorktree(dir ?? workdir ?? projectDir),
+      resolveBranch: (dir) => getCurrentBranch(dir),
+      resolveIsLinkedWorktree: (dir) => isLinkedWorktree(dir),
     });
     if (!result.allowed) {
       process.stdout.write(JSON.stringify({ decision: "block", reason: result.reason }) + "\n");

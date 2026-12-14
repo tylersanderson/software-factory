@@ -13,3 +13,10 @@ Initial public release preparation.
 - generalized `/factory-spec`, `/factory-run`, `/factory-triage`, and `/factory-review` skills;
 - versioned `.factory/config.json` project adapter and generated `.factory/context.md`;
 - security documentation and trusted-publishing release workflow.
+
+### Changed
+
+- init now offers detected copy/setup defaults interactively, supports explicit opt-outs, reports readiness gaps, and avoids treating dry runs as completed installs;
+- worktree JSON output includes next-skill and cleanup commands, while removal results omit inapplicable port/setup fields;
+- package.json factory aliases use conservative conflict-preserving merges rather than rewriting custom legacy scripts;
+- the exec guard keeps Devin-specific cwd resolution in the hook adapter and detects `--no-verify` after commit pathspecs.

@@ -68,6 +68,43 @@ describe("syncProject", () => {
     expect(context).toContain("`npm run factory:worktree:pr -- <pr-number>`");
   });
 
+  test("preserves package.json bytes when factory aliases are already correct", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const original = `{
+    "name": "node-consumer",
+    "scripts": {
+      "factory:worktree": "software-factory worktree create",
+      "factory:worktree:clean": "software-factory worktree clean",
+      "factory:worktree:pr": "software-factory worktree create-pr",
+      "factory:worktree:pr:clean": "software-factory worktree clean-pr"
+    },
+    "devDependencies": { "@tylersanderson/software-factory": "0.1.0" }
+  }`;
+    writeFileSync(path.join(repo, "package.json"), original);
+    const result = syncProject(repo, { packageScripts: true });
+    expect(result.conflicts).toEqual([]);
+    expect(result.changed).not.toContain("package.json");
+    expect(readFileSync(path.join(repo, "package.json"), "utf8")).toBe(original);
+  });
+
+  test("conflicts rather than overwriting custom or legacy factory package scripts", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const original = `${JSON.stringify(
+      {
+        name: "node-consumer",
+        scripts: { "factory:worktree": "bash scripts/factory/worktree.sh" },
+      },
+      null,
+      2,
+    )}\n`;
+    writeFileSync(path.join(repo, "package.json"), original);
+    const result = syncProject(repo, { packageScripts: true });
+    expect(result.conflicts.some((item) => item.includes("factory:worktree"))).toBe(true);
+    expect(readFileSync(path.join(repo, "package.json"), "utf8")).toBe(original);
+  });
+
   test("renders npx worktree commands for local package consumers without aliases", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);

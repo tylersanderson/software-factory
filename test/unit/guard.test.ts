@@ -2,8 +2,15 @@ import { describe, expect, test } from "vitest";
 import { evaluateExecCommand, tokenizeShellSegments } from "../../src/core/guard.js";
 import { validateConfig } from "../../src/core/config.js";
 
-const feature = { currentBranch: "feat/issue-42-example", isLinkedWorktree: true };
-const primaryFeature = { currentBranch: "feat/issue-42-example", isLinkedWorktree: false };
+function staticGuard(branch: string, linkedWorktree: boolean) {
+  return {
+    resolveBranch: () => branch,
+    resolveIsLinkedWorktree: () => linkedWorktree,
+  };
+}
+
+const feature = staticGuard("feat/issue-42-example", true);
+const primaryFeature = staticGuard("feat/issue-42-example", false);
 
 describe("shell tokenizer", () => {
   test("handles quotes, escapes, pipes, logical operators and semicolons", () => {
@@ -27,18 +34,24 @@ describe("evaluateExecCommand", () => {
 
   test("blocks direct commits on configured base branch", () => {
     const config = validateConfig({ schemaVersion: 1, baseBranch: "trunk" });
-    expect(evaluateExecCommand("git commit -m x", { currentBranch: "trunk", config }).allowed).toBe(
-      false,
-    );
-    expect(evaluateExecCommand("git commit -m x", { currentBranch: "main", config }).allowed).toBe(
-      true,
-    );
+    expect(
+      evaluateExecCommand("git commit -m x", { ...staticGuard("trunk", false), config }).allowed,
+    ).toBe(false);
+    expect(
+      evaluateExecCommand("git commit -m x", { ...staticGuard("main", false), config }).allowed,
+    ).toBe(true);
   });
 
   test("blocks no-verify commit and push forms", () => {
     expect(evaluateExecCommand("git commit --no-verify -m x", feature).allowed).toBe(false);
     expect(evaluateExecCommand("git commit -nm x", feature).allowed).toBe(false);
     expect(evaluateExecCommand("git push --no-verify origin feat/x", feature).allowed).toBe(false);
+  });
+
+  test("blocks no-verify commit flags after pathspecs", () => {
+    expect(evaluateExecCommand("git commit file.txt -n", feature).allowed).toBe(false);
+    expect(evaluateExecCommand("git commit file.txt --no-verify", feature).allowed).toBe(false);
+    expect(evaluateExecCommand("git commit -m message file.txt", feature).allowed).toBe(true);
   });
 
   test("blocks force pushes and direct pushes to main", () => {
@@ -53,12 +66,10 @@ describe("evaluateExecCommand", () => {
       "git push --force-with-lease=refs/heads/feat/x origin feat/x",
       "git push origin +feat/x",
     ]) {
-      expect(
-        evaluateExecCommand(command, { currentBranch: "feat/x", isLinkedWorktree: true }).allowed,
-      ).toBe(false);
+      expect(evaluateExecCommand(command, staticGuard("feat/x", true)).allowed).toBe(false);
     }
-    expect(evaluateExecCommand("git push", { currentBranch: "main" }).allowed).toBe(false);
-    expect(evaluateExecCommand("git push origin HEAD", { currentBranch: "main" }).allowed).toBe(
+    expect(evaluateExecCommand("git push", staticGuard("main", false)).allowed).toBe(false);
+    expect(evaluateExecCommand("git push origin HEAD", staticGuard("main", false)).allowed).toBe(
       false,
     );
   });
@@ -79,10 +90,7 @@ describe("evaluateExecCommand", () => {
       evaluateExecCommand("git checkout -b feat/issue-42-example", primaryFeature).allowed,
     ).toBe(false);
     expect(
-      evaluateExecCommand("git switch -c fix/issue-7-bug", {
-        currentBranch: "main",
-        isLinkedWorktree: false,
-      }).allowed,
+      evaluateExecCommand("git switch -c fix/issue-7-bug", staticGuard("main", false)).allowed,
     ).toBe(false);
     expect(evaluateExecCommand("git commit -m x", primaryFeature).allowed).toBe(false);
   });
@@ -103,20 +111,16 @@ describe("evaluateExecCommand", () => {
   });
 
   test("blocks gh pr checkout in primary but allows in linked worktree", () => {
+    expect(evaluateExecCommand("gh pr checkout 44", staticGuard("main", false)).allowed).toBe(
+      false,
+    );
     expect(
-      evaluateExecCommand("gh pr checkout 44", { currentBranch: "main", isLinkedWorktree: false })
-        .allowed,
-    ).toBe(false);
-    expect(
-      evaluateExecCommand("gh pr checkout 44", {
-        currentBranch: "dependabot/x",
-        isLinkedWorktree: true,
-      }).allowed,
+      evaluateExecCommand("gh pr checkout 44", staticGuard("dependabot/x", true)).allowed,
     ).toBe(true);
   });
 
   test("tracks cd segments and git -C directories through injected resolvers", () => {
-    const seen: (string | null | undefined)[] = [];
+    const seen: string[] = [];
     const result = evaluateExecCommand("cd sub && git -C repo commit -m x", {
       workdir: "/repo",
       resolveBranch: (dir) => {
@@ -131,16 +135,16 @@ describe("evaluateExecCommand", () => {
 
   test("handles push flags with values without treating them as refspecs", () => {
     expect(
-      evaluateExecCommand("git push --push-option ci.skip origin feat/x", {
-        currentBranch: "feat/x",
-        isLinkedWorktree: true,
-      }).allowed,
+      evaluateExecCommand(
+        "git push --push-option ci.skip origin feat/x",
+        staticGuard("feat/x", true),
+      ).allowed,
     ).toBe(true);
     expect(
-      evaluateExecCommand("git push --receive-pack=/tmp/git-receive-pack origin feat/x", {
-        currentBranch: "feat/x",
-        isLinkedWorktree: true,
-      }).allowed,
+      evaluateExecCommand(
+        "git push --receive-pack=/tmp/git-receive-pack origin feat/x",
+        staticGuard("feat/x", true),
+      ).allowed,
     ).toBe(true);
   });
 
@@ -172,15 +176,12 @@ describe("evaluateExecCommand", () => {
 
   test("blocks gh pr checkout behind global repo flags in primary checkout", () => {
     expect(
-      evaluateExecCommand("gh -R owner/repo pr checkout 44", {
-        currentBranch: "main",
-        isLinkedWorktree: false,
-      }).allowed,
+      evaluateExecCommand("gh -R owner/repo pr checkout 44", staticGuard("main", false)).allowed,
     ).toBe(false);
   });
 
   test("resolves repeated git -C flags cumulatively", () => {
-    const seen: (string | null | undefined)[] = [];
+    const seen: string[] = [];
     evaluateExecCommand("git -C sub -C repo commit -m x", {
       workdir: "/base",
       resolveBranch: (dir) => {

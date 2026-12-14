@@ -43,6 +43,8 @@ Type inference from issue labels:
 - `enhancement` → `feat`
 - otherwise → `chore`
 
+`software-factory labels create` intentionally bootstraps `bug` and `enhancement` in addition to the factory lifecycle labels because the optional issue templates apply those type labels and this branch inference depends on them.
+
 The slug is lowercase alphanumeric plus dashes, limited to 40 characters.
 
 ## Verification and repair budget

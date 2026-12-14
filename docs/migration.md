@@ -68,6 +68,13 @@ If a repository already has local scripts such as `scripts/factory/worktree.sh`,
 
 This preserves familiar command shapes while centralizing implementation in the package.
 
+The merge is conservative:
+
+- if the aliases are already correct, `package.json` is left byte-for-byte unchanged;
+- if one of these names already has a different value — including a legacy command such as `bash scripts/factory/worktree.sh` — sync reports a conflict and does not overwrite it, even with `--force`;
+- migrate legacy/custom scripts manually, then rerun sync;
+- when only missing aliases need to be added, `package.json` is serialized as JSON. Review that diff because unrelated formatting may be normalized in the file.
+
 ## Common migration pitfalls
 
 - **Hooks do not run**: check `.devin/hooks.v1.json` and `software-factory doctor`.

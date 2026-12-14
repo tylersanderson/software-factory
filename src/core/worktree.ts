@@ -19,8 +19,9 @@ import {
   prWorktreeName,
   slugify,
 } from "./slug.js";
+import { parsePositiveInteger } from "./number.js";
 import { resolveFactoryPort } from "./ports.js";
-import { shouldRunPrSetup } from "./trust.js";
+import { evaluatePrSetup, type PrSetupDecision } from "./trust.js";
 
 export interface SetupResult {
   status: "ran" | "skipped";
@@ -28,22 +29,36 @@ export interface SetupResult {
   commands: string[];
 }
 
-export interface WorktreeResult {
-  status: "created" | "reused" | "removed";
+export interface ActiveWorktreeResult {
+  status: "created" | "reused";
   kind: "issue" | "pr";
   number: number;
   path: string;
   branch?: string;
   port: number;
   setup?: SetupResult;
+  nextSkillCommand: string;
+  cleanupCommand: string;
 }
 
-function assertPositiveNumber(value: string, label: string): number {
-  if (!/^\d+$/.test(value)) throw new Error(`${label} must be numeric (got '${value}')`);
-  const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed) || parsed < 1)
-    throw new Error(`${label} must be a positive integer`);
-  return parsed;
+export interface RemovedWorktreeResult {
+  status: "removed";
+  kind: "issue" | "pr";
+  number: number;
+  path: string;
+}
+
+export type WorktreeResult = ActiveWorktreeResult | RemovedWorktreeResult;
+
+type WorktreeKind = WorktreeResult["kind"];
+
+interface WorktreeTarget {
+  kind: WorktreeKind;
+  number: number;
+  primaryRoot: string;
+  config: FactoryConfig;
+  worktreeDir: string;
+  port: number;
 }
 
 function repoContext(cwd: string): {
@@ -58,6 +73,21 @@ function repoContext(cwd: string): {
     parentDir: path.dirname(primaryRoot),
     repoName: path.basename(primaryRoot),
     config: loadConfig(primaryRoot),
+  };
+}
+
+function worktreeTarget(cwd: string, input: string, kind: WorktreeKind): WorktreeTarget {
+  const number = parsePositiveInteger(input, kind === "pr" ? "PR number" : "issue number");
+  const { primaryRoot, parentDir, repoName, config } = repoContext(cwd);
+  const name =
+    kind === "pr" ? prWorktreeName(repoName, number) : issueWorktreeName(repoName, number);
+  return {
+    kind,
+    number,
+    primaryRoot,
+    config,
+    worktreeDir: path.join(parentDir, name),
+    port: resolveFactoryPort(kind, number),
   };
 }
 
@@ -78,6 +108,14 @@ function isManagedLinkedWorktree(dir: string, primaryRoot: string): boolean {
     realPathSafe(top) === realPathSafe(dir) &&
     realPathSafe(getPrimaryCheckoutRoot(dir)) === realPathSafe(primaryRoot)
   );
+}
+
+function assertReusableWorktree(worktreeDir: string, primaryRoot: string): void {
+  if (!isManagedLinkedWorktree(worktreeDir, primaryRoot)) {
+    throw new Error(
+      `directory already exists and is not a linked worktree for this repo: ${worktreeDir}`,
+    );
+  }
 }
 
 function findWorktreeForBranch(primaryRoot: string, branch: string): string | undefined {
@@ -115,6 +153,13 @@ function copyConfiguredFiles(
   return copied;
 }
 
+function configWithoutCopyFiles(config: FactoryConfig): FactoryConfig {
+  return {
+    ...config,
+    worktree: { ...config.worktree, copyFiles: [] },
+  };
+}
+
 function shouldRunSetupCommand(
   worktreeDir: string,
   command: { command: string; ifFileExists?: string; ifMissing?: string },
@@ -128,10 +173,9 @@ function shouldRunSetupCommand(
 function runConfiguredSetup(
   worktreeDir: string,
   config: FactoryConfig,
-  enabled: boolean,
-  disabledReason: string,
+  policy: PrSetupDecision,
 ): SetupResult {
-  if (!enabled) return { status: "skipped", reason: disabledReason, commands: [] };
+  if (!policy.enabled) return { status: "skipped", reason: policy.reason, commands: [] };
   const commands: string[] = [];
   for (const setup of config.worktree.setupCommands) {
     if (!shouldRunSetupCommand(worktreeDir, setup)) continue;
@@ -159,11 +203,35 @@ function prepareWorktree(
   primaryRoot: string,
   worktreeDir: string,
   config: FactoryConfig,
-  setupEnabled = true,
-  setupDisabledReason = "setup disabled",
+  setupPolicy: PrSetupDecision = { enabled: true },
 ): SetupResult {
   copyConfiguredFiles(primaryRoot, worktreeDir, config);
-  return runConfiguredSetup(worktreeDir, config, setupEnabled, setupDisabledReason);
+  return runConfiguredSetup(worktreeDir, config, setupPolicy);
+}
+
+function activeWorktreeResult(
+  target: WorktreeTarget,
+  status: ActiveWorktreeResult["status"],
+  branch: string | undefined,
+  setup: SetupResult,
+): ActiveWorktreeResult {
+  const nextSkillCommand =
+    target.kind === "pr" ? `/factory-triage ${target.number}` : `/factory-run ${target.number}`;
+  const cleanupCommand =
+    target.kind === "pr"
+      ? `software-factory worktree clean-pr ${target.number}`
+      : `software-factory worktree clean ${target.number}`;
+  return {
+    status,
+    kind: target.kind,
+    number: target.number,
+    path: target.worktreeDir,
+    ...(branch ? { branch } : {}),
+    port: target.port,
+    setup,
+    nextSkillCommand,
+    cleanupCommand,
+  };
 }
 
 interface IssueMetadata {
@@ -195,35 +263,21 @@ export function createIssueWorktree(
   issueInput: string,
   slugInput?: string,
   prefixInput?: string,
-): WorktreeResult {
-  const issueNumber = assertPositiveNumber(issueInput, "issue number");
-  const { primaryRoot, parentDir, repoName, config } = repoContext(cwd);
-  const worktreeDir = path.join(parentDir, issueWorktreeName(repoName, issueNumber));
-  const port = resolveFactoryPort("issue", issueNumber);
+): ActiveWorktreeResult {
+  const target = worktreeTarget(cwd, issueInput, "issue");
+  const { primaryRoot, config, worktreeDir } = target;
 
   if (existsSync(worktreeDir)) {
-    if (!isManagedLinkedWorktree(worktreeDir, primaryRoot)) {
-      throw new Error(
-        `directory already exists and is not a linked worktree for this repo: ${worktreeDir}`,
-      );
-    }
+    assertReusableWorktree(worktreeDir, primaryRoot);
     const setup = prepareWorktree(primaryRoot, worktreeDir, config);
-    return {
-      status: "reused",
-      kind: "issue",
-      number: issueNumber,
-      path: worktreeDir,
-      branch: getCurrentBranch(worktreeDir),
-      port,
-      setup,
-    };
+    return activeWorktreeResult(target, "reused", getCurrentBranch(worktreeDir), setup);
   }
 
   const metadata =
-    slugInput && prefixInput ? { labels: [] } : getIssueMetadata(primaryRoot, issueNumber);
+    slugInput && prefixInput ? { labels: [] } : getIssueMetadata(primaryRoot, target.number);
   const slug = slugify(slugInput ?? metadata.title ?? "work") || "work";
   const prefix = prefixInput ?? branchTypeFromLabels(metadata.labels);
-  const branch = issueBranchName(issueNumber, slug, prefix);
+  const branch = issueBranchName(target.number, slug, prefix);
 
   const existingWorktree = findWorktreeForBranch(primaryRoot, branch);
   if (existingWorktree) {
@@ -240,30 +294,26 @@ export function createIssueWorktree(
   }
 
   const setup = prepareWorktree(primaryRoot, worktreeDir, config);
+  return activeWorktreeResult(target, "created", branch, setup);
+}
+
+function cleanWorktree(cwd: string, input: string, kind: WorktreeKind): RemovedWorktreeResult {
+  const target = worktreeTarget(cwd, input, kind);
+  if (!existsSync(target.worktreeDir)) {
+    const label = kind === "pr" ? "PR worktree" : "worktree";
+    throw new Error(`${label} directory not found: ${target.worktreeDir}`);
+  }
+  runGit(target.primaryRoot, ["worktree", "remove", target.worktreeDir]);
   return {
-    status: "created",
-    kind: "issue",
-    number: issueNumber,
-    path: worktreeDir,
-    branch,
-    port,
-    setup,
+    status: "removed",
+    kind,
+    number: target.number,
+    path: target.worktreeDir,
   };
 }
 
-export function cleanIssueWorktree(cwd: string, issueInput: string): WorktreeResult {
-  const issueNumber = assertPositiveNumber(issueInput, "issue number");
-  const { primaryRoot, parentDir, repoName } = repoContext(cwd);
-  const worktreeDir = path.join(parentDir, issueWorktreeName(repoName, issueNumber));
-  if (!existsSync(worktreeDir)) throw new Error(`worktree directory not found: ${worktreeDir}`);
-  runGit(primaryRoot, ["worktree", "remove", worktreeDir]);
-  return {
-    status: "removed",
-    kind: "issue",
-    number: issueNumber,
-    path: worktreeDir,
-    port: resolveFactoryPort("issue", issueNumber),
-  };
+export function cleanIssueWorktree(cwd: string, issueInput: string): RemovedWorktreeResult {
+  return cleanWorktree(cwd, issueInput, "issue");
 }
 
 interface PrMetadata {
@@ -293,77 +343,48 @@ function getPrMetadata(primaryRoot: string, prNumber: number): PrMetadata {
   }
 }
 
-export function createPrWorktree(cwd: string, prInput: string): WorktreeResult {
-  const prNumber = assertPositiveNumber(prInput, "PR number");
-  const { primaryRoot, parentDir, repoName, config } = repoContext(cwd);
-  const worktreeDir = path.join(parentDir, prWorktreeName(repoName, prNumber));
-  const port = resolveFactoryPort("pr", prNumber);
+export function createPrWorktree(cwd: string, prInput: string): ActiveWorktreeResult {
+  const target = worktreeTarget(cwd, prInput, "pr");
+  const { primaryRoot, config, worktreeDir } = target;
 
   if (existsSync(worktreeDir)) {
-    if (!isManagedLinkedWorktree(worktreeDir, primaryRoot)) {
-      throw new Error(
-        `directory already exists and is not a linked worktree for this repo: ${worktreeDir}`,
-      );
-    }
-    const noCopyConfig = {
-      ...config,
-      worktree: { ...config.worktree, copyFiles: [] },
-    };
-    const setup = prepareWorktree(
-      primaryRoot,
-      worktreeDir,
-      noCopyConfig,
-      false,
-      "PR worktree reuse does not rerun setup",
-    );
-    return {
-      status: "reused",
-      kind: "pr",
-      number: prNumber,
-      path: worktreeDir,
-      branch: getCurrentBranch(worktreeDir),
-      port,
-      setup,
-    };
+    assertReusableWorktree(worktreeDir, primaryRoot);
+    const setup = prepareWorktree(primaryRoot, worktreeDir, configWithoutCopyFiles(config), {
+      enabled: false,
+      reason: "PR worktree reuse does not rerun setup",
+    });
+    return activeWorktreeResult(target, "reused", getCurrentBranch(worktreeDir), setup);
   }
 
-  const metadata = getPrMetadata(primaryRoot, prNumber);
+  const metadata = getPrMetadata(primaryRoot, target.number);
   if (metadata.headRefName) {
     const existingWorktree = findWorktreeForBranch(primaryRoot, metadata.headRefName);
     if (existingWorktree) {
       throw new Error(
-        `PR #${prNumber} branch '${metadata.headRefName}' is already checked out in worktree: ${existingWorktree}`,
+        `PR #${target.number} branch '${metadata.headRefName}' is already checked out in worktree: ${existingWorktree}`,
       );
     }
   }
 
   const selectedBaseRef = baseRef(primaryRoot, config);
   runGit(primaryRoot, ["worktree", "add", "--detach", worktreeDir, selectedBaseRef]);
-  const checkout = runCommand("gh", ["pr", "checkout", String(prNumber)], worktreeDir, {
+  const checkout = runCommand("gh", ["pr", "checkout", String(target.number)], worktreeDir, {
     allowFailure: true,
   });
   if (!checkout.ok) {
     runGit(primaryRoot, ["worktree", "remove", "--force", worktreeDir], { allowFailure: true });
     throw new Error(
-      `gh pr checkout ${prNumber} failed: ${checkout.stderr.trim() || checkout.stdout.trim()}`,
+      `gh pr checkout ${target.number} failed: ${checkout.stderr.trim() || checkout.stdout.trim()}`,
     );
   }
 
-  const trusted = shouldRunPrSetup(config, {
+  const setupPolicy = evaluatePrSetup(config, {
     ...(metadata.authorLogin ? { authorLogin: metadata.authorLogin } : {}),
   });
-  const reason =
-    config.worktree.prSetup === "never"
-      ? "prSetup is never"
-      : config.worktree.prSetup === "trusted-authors"
-        ? `PR author is not in trustedPrAuthors${metadata.authorLogin ? `: ${metadata.authorLogin}` : ""}`
-        : "setup disabled";
-  const prPrepareConfig = trusted
-    ? config
-    : { ...config, worktree: { ...config.worktree, copyFiles: [] } };
+  const prPrepareConfig = setupPolicy.enabled ? config : configWithoutCopyFiles(config);
   let setup: SetupResult;
   try {
-    setup = prepareWorktree(primaryRoot, worktreeDir, prPrepareConfig, trusted, reason);
+    setup = prepareWorktree(primaryRoot, worktreeDir, prPrepareConfig, setupPolicy);
   } catch (error) {
     // PR worktree reuse never re-runs setup, so a partially prepared worktree
     // must not survive creation; remove it so a retry starts cleanly.
@@ -371,28 +392,9 @@ export function createPrWorktree(cwd: string, prInput: string): WorktreeResult {
     throw error;
   }
 
-  return {
-    status: "created",
-    kind: "pr",
-    number: prNumber,
-    path: worktreeDir,
-    branch: getCurrentBranch(worktreeDir),
-    port,
-    setup,
-  };
+  return activeWorktreeResult(target, "created", getCurrentBranch(worktreeDir), setup);
 }
 
-export function cleanPrWorktree(cwd: string, prInput: string): WorktreeResult {
-  const prNumber = assertPositiveNumber(prInput, "PR number");
-  const { primaryRoot, parentDir, repoName } = repoContext(cwd);
-  const worktreeDir = path.join(parentDir, prWorktreeName(repoName, prNumber));
-  if (!existsSync(worktreeDir)) throw new Error(`PR worktree directory not found: ${worktreeDir}`);
-  runGit(primaryRoot, ["worktree", "remove", worktreeDir]);
-  return {
-    status: "removed",
-    kind: "pr",
-    number: prNumber,
-    path: worktreeDir,
-    port: resolveFactoryPort("pr", prNumber),
-  };
+export function cleanPrWorktree(cwd: string, prInput: string): RemovedWorktreeResult {
+  return cleanWorktree(cwd, prInput, "pr");
 }

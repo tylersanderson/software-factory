@@ -8,13 +8,11 @@ export interface GuardDecision {
 }
 
 export interface GuardOptions {
-  workdir?: string | null;
-  currentBranch?: string;
-  isLinkedWorktree?: boolean;
+  workdir?: string;
   allowPrimaryCheckout?: boolean;
   config?: FactoryConfig;
-  resolveBranch?: (dir?: string | null) => string;
-  resolveIsLinkedWorktree?: (dir?: string | null) => boolean;
+  resolveBranch?: (dir: string) => string;
+  resolveIsLinkedWorktree?: (dir: string) => boolean;
 }
 
 const NO_VERIFY_REASON = "Bypassing git hooks with --no-verify is blocked by project policy.";
@@ -212,6 +210,10 @@ function parseGhCommand(tokens: string[]): { subcommand: string | null; action: 
       idx += 2;
       continue;
     }
+    if (token.startsWith("--repo=")) {
+      idx++;
+      continue;
+    }
     if (token.startsWith("-")) {
       idx++;
       continue;
@@ -223,26 +225,28 @@ function parseGhCommand(tokens: string[]): { subcommand: string | null; action: 
 }
 
 function commitUsesNoVerify(args: string[]): boolean {
-  let expectValue = false;
+  let skipNextValue = false;
   for (const arg of args) {
-    if (expectValue) {
-      expectValue = false;
+    if (skipNextValue) {
+      skipNextValue = false;
       continue;
     }
     if (arg === "--") return false;
-    if (!arg.startsWith("-")) return false;
+    if (!arg.startsWith("-")) continue;
     if (arg.startsWith("--")) {
       if (arg === "--no-verify") return true;
-      const name = arg.includes("=") ? arg.slice(0, arg.indexOf("=")) : arg;
-      if (!arg.includes("=") && COMMIT_LONG_VALUE_FLAGS.has(name)) expectValue = true;
+      const equalsIndex = arg.indexOf("=");
+      const name = equalsIndex === -1 ? arg : arg.slice(0, equalsIndex);
+      if (equalsIndex === -1 && COMMIT_LONG_VALUE_FLAGS.has(name)) skipNextValue = true;
       continue;
     }
     // Short-flag cluster: parse-options semantics — a value-taking flag
     // consumes the rest of the token (or the next token when empty).
-    for (const ch of arg.slice(1)) {
+    for (let charIndex = 1; charIndex < arg.length; charIndex++) {
+      const ch = arg[charIndex]!;
       if (ch === "n") return true;
       if (COMMIT_SHORT_VALUE_FLAGS.has(ch)) {
-        if (arg.length === 2) expectValue = true;
+        if (charIndex === arg.length - 1) skipNextValue = true;
         break;
       }
     }
@@ -262,20 +266,10 @@ export function evaluateExecCommand(command: string, options: GuardOptions = {})
   if (!command || typeof command !== "string") return { allowed: true };
   const config = options.config ?? DEFAULT_CONFIG;
   const baseBranch = config.baseBranch;
-  const resolveBranch =
-    options.resolveBranch ??
-    ((dir?: string | null) =>
-      options.currentBranch !== undefined && !dir
-        ? options.currentBranch
-        : getCurrentBranch(dir ?? process.cwd()));
-  const resolveLinked =
-    options.resolveIsLinkedWorktree ??
-    ((dir?: string | null) =>
-      options.isLinkedWorktree !== undefined && !dir
-        ? options.isLinkedWorktree
-        : isLinkedWorktree(dir ?? process.cwd()));
+  const resolveBranch = options.resolveBranch ?? getCurrentBranch;
+  const resolveLinked = options.resolveIsLinkedWorktree ?? isLinkedWorktree;
 
-  let segmentCwd = options.workdir ?? null;
+  let segmentCwd = path.resolve(options.workdir ?? process.cwd());
   for (const rawTokens of tokenizeShellSegments(command)) {
     const { env, tokens } = splitEnvAssignments(rawTokens);
     if (tokens.length === 0) continue;
@@ -283,10 +277,7 @@ export function evaluateExecCommand(command: string, options: GuardOptions = {})
     if (tokens[0] === "cd") {
       const target = tokens.slice(1).find((token) => !token.startsWith("-"));
       if (target) {
-        segmentCwd = path.resolve(
-          segmentCwd ?? process.env.DEVIN_PROJECT_DIR ?? process.cwd(),
-          target,
-        );
+        segmentCwd = path.resolve(segmentCwd, target);
       }
       continue;
     }
@@ -319,7 +310,7 @@ export function evaluateExecCommand(command: string, options: GuardOptions = {})
     if (!subcommand) continue;
     let targetDir = segmentCwd;
     if (cdDirs.length > 0) {
-      let resolved = segmentCwd ?? process.env.DEVIN_PROJECT_DIR ?? process.cwd();
+      let resolved = segmentCwd;
       for (const cdDir of cdDirs) {
         // git treats `-C ""` as a no-op rather than an error.
         if (cdDir === "") continue;

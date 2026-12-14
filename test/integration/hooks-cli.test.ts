@@ -57,6 +57,20 @@ describe("hook executables", () => {
     expect(result.stdout).toContain("Direct commits to 'trunk' are blocked");
   });
 
+  test("guard-exec uses DEVIN_PROJECT_DIR when the payload has no workdir", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const subdir = path.join(repo, "sub");
+    mkdirSync(subdir, { recursive: true });
+    const result = runHook(
+      "guard-exec.js",
+      { tool_input: { command: "cd sub && git -C .. commit -m x" } },
+      { DEVIN_PROJECT_DIR: repo },
+    );
+    expect(result.status).toBe(2);
+    expect(result.stdout).toContain("Direct commits to 'main' are blocked");
+  });
+
   test("session-start emits Devin additional context", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {

@@ -31,6 +31,8 @@ describe("issue worktrees", () => {
     const result = createIssueWorktree(repo, "42", "mobile drawer", "feat");
     expect(result.status).toBe("created");
     expect(result.branch).toBe("feat/issue-42-mobile-drawer");
+    expect(result.nextSkillCommand).toBe("/factory-run 42");
+    expect(result.cleanupCommand).toBe("software-factory worktree clean 42");
     expect(realpathSync(result.path)).toBe(
       realpathSync(path.join(path.dirname(repo), "repo-wt-42")),
     );
@@ -112,6 +114,9 @@ describe("issue worktrees", () => {
     const result = createIssueWorktree(repo, "12", "cleanup", "chore");
     const removed = cleanIssueWorktree(repo, "12");
     expect(removed.status).toBe("removed");
+    expect("port" in removed).toBe(false);
+    expect("nextSkillCommand" in removed).toBe(false);
+    expect("cleanupCommand" in removed).toBe(false);
     expect(existsSync(result.path)).toBe(false);
   });
 });
@@ -135,7 +140,40 @@ exit 1`,
           realpathSync(path.join(path.dirname(repo), "repo-wt-pr-55")),
         );
         expect(result.branch).toBe("dependabot/npm/x");
+        expect(result.nextSkillCommand).toBe("/factory-triage 55");
+        expect(result.cleanupCommand).toBe("software-factory worktree clean-pr 55");
         expect(result.setup?.status).toBe("skipped");
+      } finally {
+        restore();
+      }
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "does not execute setup commands or copy files for an untrusted PR",
+    () => {
+      const repo = createGitRepo();
+      writeFileSync(path.join(repo, ".env.example"), "EXAMPLE=1\n");
+      writeFactoryConfig(repo, {
+        worktree: {
+          copyFiles: [{ from: ".env.example", to: ".env.local", ifMissing: true }],
+          setupCommands: [{ command: "touch setup-ran" }],
+          prSetup: "never",
+          trustedPrAuthors: [],
+        },
+      });
+      const restore = installFakeGh(
+        repo,
+        `if [[ "$1 $2" == "pr view" ]]; then echo '{"headRefName":"outside/change","author":{"login":"external-user"}}'; exit 0; fi
+if [[ "$1 $2" == "pr checkout" ]]; then git checkout -q -b outside/change; exit 0; fi
+exit 1`,
+      );
+      try {
+        const result = createPrWorktree(repo, "57");
+        expect(result.setup?.status).toBe("skipped");
+        expect(result.setup?.reason).toBe("prSetup is never");
+        expect(existsSync(path.join(result.path, "setup-ran"))).toBe(false);
+        expect(existsSync(path.join(result.path, ".env.local"))).toBe(false);
       } finally {
         restore();
       }

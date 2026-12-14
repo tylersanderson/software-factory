@@ -8,7 +8,7 @@ import { renderProjectContext } from "./context.js";
 import { renderHooksFile } from "./hooks.js";
 import { loadManifest, writeManifest, type FactoryManifest } from "./manifest.js";
 import { mergeAgentsBlock } from "./merge-agents.js";
-import { renderPackageJsonWithFactoryScripts } from "./package-scripts.js";
+import { mergePackageJsonWithFactoryScripts } from "./package-scripts.js";
 import {
   hashContent,
   listFilesRecursive,
@@ -239,9 +239,14 @@ function syncProjectInternal(projectRoot: string, options: SyncOptions = {}): Sy
 
   let renderedPackage: string | null = null;
   if (options.packageScripts) {
-    renderedPackage = renderPackageJsonWithFactoryScripts(projectRoot);
-    if (renderedPackage)
-      writeGeneratedFile(projectRoot, "package.json", renderedPackage, result, options);
+    const packageMerge = mergePackageJsonWithFactoryScripts(projectRoot);
+    if (packageMerge) {
+      renderedPackage = packageMerge.content;
+      for (const conflict of packageMerge.conflicts) addConflict(result, conflict);
+      if (packageMerge.changed && packageMerge.conflicts.length === 0) {
+        writeGeneratedFile(projectRoot, "package.json", packageMerge.content, result, options);
+      }
+    }
   }
 
   syncManagedGeneratedFile(

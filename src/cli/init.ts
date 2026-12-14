@@ -22,6 +22,8 @@ export interface InitOptions {
   noInstallGitHooks?: boolean;
   templates?: boolean;
   noTemplates?: boolean;
+  noCopyConfig?: boolean;
+  noSetupCommands?: boolean;
 }
 
 function detectBaseBranch(cwd: string): string {
@@ -48,7 +50,6 @@ function detectVerifyCommand(cwd: string): string {
       scripts?: Record<string, string>;
     };
     if (parsed.scripts?.verify) return "npm run verify";
-    if (parsed.scripts?.test) return "npm test";
   } catch {
     return "";
   }
@@ -63,10 +64,23 @@ interface Prompter {
 
 function createPrompter(): Prompter {
   const rl = readline.createInterface({ input, output });
+  const bufferedLines: string[] = [];
+  const waiters: ((line: string) => void)[] = [];
+  rl.on("line", (line) => {
+    const waiter = waiters.shift();
+    if (waiter) waiter(line);
+    else bufferedLines.push(line);
+  });
+  const nextLine = (): Promise<string> => {
+    const buffered = bufferedLines.shift();
+    if (buffered !== undefined) return Promise.resolve(buffered);
+    return new Promise((resolve) => waiters.push(resolve));
+  };
   return {
     async ask(question, defaultValue) {
       const suffix = defaultValue ? ` (${defaultValue})` : "";
-      const answer = await rl.question(`${question}${suffix}: `);
+      output.write(`${question}${suffix}: `);
+      const answer = await nextLine();
       return answer.trim() || defaultValue;
     },
     async askYesNo(question, defaultValue) {
@@ -79,9 +93,15 @@ function createPrompter(): Prompter {
   };
 }
 
-export async function initProject(
-  options: InitOptions,
-): Promise<{ configPath: string; syncChanged: string[]; conflicts: string[] }> {
+export interface InitResult {
+  configPath: string;
+  syncChanged: string[];
+  conflicts: string[];
+  config: FactoryConfig;
+  dryRun: boolean;
+}
+
+export async function initProject(options: InitOptions): Promise<InitResult> {
   const cwd = path.resolve(options.cwd);
   if (!isGitRepository(cwd)) throw new Error(`not inside a git repository: ${cwd}`);
 
@@ -89,11 +109,17 @@ export async function initProject(
   let verifyCommand = options.verifyCommand ?? detectVerifyCommand(cwd);
   let installGitHooks = options.installGitHooks === true;
   let templates = options.templates === true;
+  const envTemplateDetected = existsSync(path.join(cwd, ".env.example"));
+  const npmLockDetected = existsSync(path.join(cwd, "package-lock.json"));
+  let includeCopyConfig = envTemplateDetected && options.noCopyConfig !== true;
+  let includeSetupCommands = npmLockDetected && options.noSetupCommands !== true;
 
   if (!options.yes) {
     const prompter = createPrompter();
     try {
-      verifyCommand = await prompter.ask("Verification command", verifyCommand || "npm run verify");
+      if (options.verifyCommand === undefined) {
+        verifyCommand = await prompter.ask("Verification command", verifyCommand);
+      }
       if (!options.installGitHooks && !options.noInstallGitHooks) {
         installGitHooks = await prompter.askYesNo(
           "Install optional .githooks/pre-push and set core.hooksPath?",
@@ -103,15 +129,27 @@ export async function initProject(
       if (!options.templates && !options.noTemplates) {
         templates = await prompter.askYesNo("Install generic GitHub issue/PR templates?", false);
       }
+      if (envTemplateDetected && options.noCopyConfig !== true) {
+        includeCopyConfig = await prompter.askYesNo(
+          "Copy .env.example to .env.local in new issue worktrees?",
+          true,
+        );
+      }
+      if (npmLockDetected && options.noSetupCommands !== true) {
+        includeSetupCommands = await prompter.askYesNo(
+          "Run npm ci in new issue worktrees when package-lock.json exists and node_modules is missing?",
+          true,
+        );
+      }
     } finally {
       prompter.close();
     }
   }
 
-  const copyFiles = existsSync(path.join(cwd, ".env.example"))
+  const copyFiles = includeCopyConfig
     ? [{ from: ".env.example", to: ".env.local", ifMissing: true }]
     : [];
-  const setupCommands = existsSync(path.join(cwd, "package-lock.json"))
+  const setupCommands = includeSetupCommands
     ? [{ command: "npm ci", ifFileExists: "package-lock.json", ifMissing: "node_modules" }]
     : [];
 
@@ -142,21 +180,34 @@ export async function initProject(
     installGitHook: installGitHooks,
     templates,
   };
+  const dryRun = options.dryRun === true;
   const preflight = syncProject(cwd, { ...sharedSyncOptions, dryRun: true });
   if (preflight.conflicts.length > 0) {
-    return { configPath, syncChanged: preflight.changed, conflicts: preflight.conflicts };
+    return {
+      configPath,
+      syncChanged: preflight.changed,
+      conflicts: preflight.conflicts,
+      config,
+      dryRun,
+    };
   }
 
-  if (!options.dryRun) {
+  if (!dryRun) {
     mkdirSync(path.dirname(configPath), { recursive: true });
     writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
   }
 
-  const syncResult = options.dryRun ? preflight : syncProject(cwd, sharedSyncOptions);
+  const syncResult = dryRun ? preflight : syncProject(cwd, sharedSyncOptions);
 
-  if (installGitHooks && !options.dryRun && syncResult.conflicts.length === 0) {
+  if (installGitHooks && !dryRun && syncResult.conflicts.length === 0) {
     runCommand("git", ["config", "core.hooksPath", ".githooks"], cwd);
   }
 
-  return { configPath, syncChanged: syncResult.changed, conflicts: syncResult.conflicts };
+  return {
+    configPath,
+    syncChanged: syncResult.changed,
+    conflicts: syncResult.conflicts,
+    config,
+    dryRun,
+  };
 }
