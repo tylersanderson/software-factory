@@ -25,12 +25,14 @@ function help(): string {
 Usage:
   software-factory init [--yes] [--dry-run] [--force] [--verify-command <command>]
                         [--skip-package-scripts] [--install-git-hooks|--no-install-git-hooks]
-                        [--templates|--no-templates] [--no-copy-config] [--no-setup-commands]
+                        [--templates|--no-templates] [--copy-config|--no-copy-config]
+                        [--setup-commands|--no-setup-commands]
   software-factory doctor [--json]
   software-factory sync [--check] [--dry-run] [--force] [--package-scripts]
   software-factory worktree create <issue-number> [slug] [prefix] [--json]
   software-factory worktree clean <issue-number>
-  software-factory worktree create-pr <pr-number> [--json]
+  software-factory worktree create-pr <pr-number> [--json] [--allow-untrusted]
+                                                  [--allow-control-plane-changes]
   software-factory worktree clean-pr <pr-number>
   software-factory labels create [--dry-run]
   software-factory port issue <number>
@@ -58,11 +60,15 @@ const cliOptions = {
   "no-install-git-hooks": { type: "boolean" },
   templates: { type: "boolean" },
   "no-templates": { type: "boolean" },
+  "copy-config": { type: "boolean" },
+  "setup-commands": { type: "boolean" },
   "no-copy-config": { type: "boolean" },
   "no-setup-commands": { type: "boolean" },
   check: { type: "boolean" },
   "package-scripts": { type: "boolean" },
   json: { type: "boolean" },
+  "allow-untrusted": { type: "boolean" },
+  "allow-control-plane-changes": { type: "boolean" },
 } as const;
 
 type CliValues = Record<string, string | boolean | undefined>;
@@ -187,12 +193,16 @@ async function main(): Promise<void> {
       "no-install-git-hooks",
       "templates",
       "no-templates",
+      "copy-config",
+      "setup-commands",
       "no-copy-config",
       "no-setup-commands",
     ]);
     assertNoConflictingFlags(values, [
       ["install-git-hooks", "no-install-git-hooks"],
       ["templates", "no-templates"],
+      ["copy-config", "no-copy-config"],
+      ["setup-commands", "no-setup-commands"],
     ]);
     const result = await initProject({
       cwd: projectCwd,
@@ -207,6 +217,8 @@ async function main(): Promise<void> {
       noInstallGitHooks: bool(values, "no-install-git-hooks"),
       templates: bool(values, "templates"),
       noTemplates: bool(values, "no-templates"),
+      copyConfig: bool(values, "copy-config"),
+      setupCommands: bool(values, "setup-commands"),
       noCopyConfig: bool(values, "no-copy-config"),
       noSetupCommands: bool(values, "no-setup-commands"),
     });
@@ -253,7 +265,19 @@ async function main(): Promise<void> {
   }
 
   if (command === "worktree") {
-    assertAllowedFlags(values, "worktree", ["json"]);
+    assertAllowedFlags(values, "worktree", [
+      "json",
+      "allow-untrusted",
+      "allow-control-plane-changes",
+    ]);
+    if (
+      subcommand !== "create-pr" &&
+      (bool(values, "allow-untrusted") || bool(values, "allow-control-plane-changes"))
+    ) {
+      throw new Error(
+        "--allow-untrusted and --allow-control-plane-changes apply only to create-pr",
+      );
+    }
     const json = bool(values, "json");
     if (subcommand === "create" && rest[0]) {
       printWorktreeResult(createIssueWorktree(cwd, rest[0], rest[1], rest[2]), json);
@@ -264,7 +288,13 @@ async function main(): Promise<void> {
       return;
     }
     if (subcommand === "create-pr" && rest[0]) {
-      printWorktreeResult(createPrWorktree(cwd, rest[0]), json);
+      printWorktreeResult(
+        createPrWorktree(cwd, rest[0], {
+          allowUntrusted: bool(values, "allow-untrusted"),
+          allowControlPlaneChanges: bool(values, "allow-control-plane-changes"),
+        }),
+        json,
+      );
       return;
     }
     if (subcommand === "clean-pr" && rest[0]) {

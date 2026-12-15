@@ -37,7 +37,7 @@ export function writeFactoryConfig(repo: string, extra: Record<string, unknown> 
   mkdirSync(path.join(repo, ".factory"), { recursive: true });
   writeFileSync(
     path.join(repo, ".factory", "config.json"),
-    `${JSON.stringify({ schemaVersion: 1, baseBranch: "main", verifyCommand: "npm run verify", ...extra }, null, 2)}\n`,
+    `${JSON.stringify({ schemaVersion: 2, baseBranch: "main", verifyCommand: "npm run verify", ...extra }, null, 2)}\n`,
   );
 }
 

@@ -10,7 +10,7 @@ This guide migrates an existing repository to Software Factory or replaces a pre
    npm install --save-dev --save-exact @tylersanderson/software-factory
    ```
 
-   For non-Node projects, use a global installation or `npx --package`.
+   For non-Node projects, use an exact-version global installation or `npx --package` invocation.
 
 2. Initialize:
 
@@ -52,6 +52,45 @@ If a repository already has local scripts such as `scripts/factory/worktree.sh`,
 8. compare generated skills with local copies and move only project-specific additions into project-owned docs;
 9. remove legacy copies only after the package-backed worktree, hook, and verification flows pass;
 10. open the migration as a PR and let a human merge it.
+
+## Migrating config schema v1 to v2
+
+Schema v2 is a breaking security-oriented format change. A v1 config is rejected with a migration error rather than being interpreted with unsafe legacy semantics.
+
+### Setup command strings
+
+Replace each v1 `command` entry with structured executable/argv form when possible:
+
+```json
+{
+  "executable": "npm",
+  "args": ["ci"],
+  "ifFileExists": "package-lock.json",
+  "ifMissing": "node_modules"
+}
+```
+
+If shell behavior is genuinely required, make that choice visible with `shellCommand`:
+
+```json
+{ "shellCommand": "npm ci --ignore-scripts" }
+```
+
+`args` is not valid with `shellCommand`. Consider adding `timeoutSeconds` and an explicit minimal `passEnv` list. Setup commands no longer receive the full ambient environment.
+
+### PR checkout and control-plane policy
+
+Schema v2 adds `worktree.prCheckout`, defaulting to `trusted-authors`. `trustedPrAuthors` now controls checkout eligibility as well as setup eligibility, while `prSetup` remains separately defaulted to `never`.
+
+PRs that modify agent/control-plane files require explicit human review and `--allow-control-plane-changes`. Unknown authors require `--allow-untrusted` unless the project intentionally uses `any-author`. Do not put these flags in generated automation as a blanket bypass.
+
+### Init copy/setup behavior
+
+`init --yes` no longer silently accepts detected `.env.example` copying or `npm ci` setup. Add positive `--copy-config` and/or `--setup-commands` flags only after deciding those behaviors are safe for the project.
+
+### Tracked hooks and PR checkout
+
+A relative or checkout-controlled `core.hooksPath` (including tracked `.githooks`) causes PR worktree creation to fail closed. Keep tracked hooks for trusted issue workflows if desired, but move hooks outside repository-controlled content or remove the setting before using PR worktrees.
 
 ## npm script compatibility
 

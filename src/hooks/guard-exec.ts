@@ -2,7 +2,7 @@
 import path from "node:path";
 import { evaluateExecCommand } from "../core/guard.js";
 import { loadConfig } from "../core/config.js";
-import { getCurrentBranch, getRepositoryRoot, isLinkedWorktree } from "../core/git.js";
+import { getCurrentBranch, getPrimaryCheckoutRoot, isLinkedWorktree } from "../core/git.js";
 import { isDirectExecution } from "./entrypoint.js";
 
 interface HookPayload {
@@ -36,10 +36,9 @@ export async function runGuardExecCli(): Promise<void> {
 
   const workdir = payload.tool_input?.workdir;
   const invocationDir = path.resolve(workdir ?? process.env.DEVIN_PROJECT_DIR ?? process.cwd());
-  const projectDir = getRepositoryRoot(invocationDir) ?? invocationDir;
   let config;
   try {
-    config = loadConfig(projectDir);
+    config = loadConfig(getPrimaryCheckoutRoot(invocationDir));
   } catch {
     config = undefined;
   }

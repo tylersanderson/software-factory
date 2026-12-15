@@ -6,7 +6,7 @@ Software Factory uses `.factory/config.json` as the thin project adapter. The fi
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "baseBranch": "main",
   "verifyCommand": "npm run verify"
 }
@@ -18,7 +18,7 @@ Missing optional fields use safe defaults. `verifyCommand` is required by `docto
 
 ### `schemaVersion` — required
 
-Must currently be `1`. This allows future migrations to be explicit.
+Must be `2`. Version 1 is not accepted because setup command semantics changed intentionally; see [migration.md](migration.md).
 
 ### `baseBranch`
 
@@ -26,18 +26,13 @@ Default: `main`
 
 The protected integration branch. The guard blocks direct commits and pushes to this branch. Worktrees are created from `origin/<baseBranch>` when available, falling back to the local branch.
 
-Use GitHub branch protection too; the local guard is not a complete security control.
+Use GitHub branch protection too; the local guard is accident prevention, not a complete security control.
 
 ### `verifyCommand`
 
 Default: empty
 
-The canonical verification command agents must run before opening a factory PR, for example:
-
-- `npm run verify`
-- `make verify`
-- `./scripts/verify`
-- `pytest && npm test`
+The canonical verification command agents must run before opening a factory PR, for example `npm run verify`, `make verify`, or `./scripts/verify`.
 
 The command is executed by agents, not continuously validated by the CLI. `doctor` only checks that it is configured.
 
@@ -51,13 +46,13 @@ Project-specific instructions rendered into `.factory/context.md`, such as when 
 
 Default: `["AGENTS.md"]`
 
-Documents agents should read before implementation. Use this for architecture rules, style guides, test guidance, and domain constraints. Do not duplicate the entire repository in this list.
+Documents agents should read before implementation. Paths must be relative and stay inside the project.
 
 ### `worktree.copyFiles`
 
 Default: `[]`
 
-Template files copied from the primary checkout into new worktrees:
+Template files copied from the trusted primary checkout into new issue worktrees:
 
 ```json
 {
@@ -67,30 +62,77 @@ Template files copied from the primary checkout into new worktrees:
 
 Rules:
 
-- paths must stay inside their respective checkout;
-- symlinked sources are rejected;
+- paths must be relative, stay inside their respective checkout, and must not use drive-prefixed or parent-traversal forms;
+- symlinked source or destination path components are rejected;
 - `ifMissing: true` preserves an existing destination;
-- do not copy real secret files. This feature is for safe templates.
+- use only tracked, non-secret templates. The destination should be gitignored and must not be tracked;
+- do not copy real `.env` files, credentials, or key material. Prefer non-secret local development values.
+
+`doctor` warns when a source does not look like a reviewable template, appears to contain non-placeholder secret assignments, or when the destination is tracked/not ignored.
 
 ### `worktree.setupCommands`
 
 Default: `[]`
 
-Commands run inside newly created issue worktrees when their conditions match:
+Commands run inside newly created issue worktrees when their conditions match. Schema version 2 requires exactly one of two explicit forms.
+
+Preferred structured form, launched without shell interpretation:
 
 ```json
 {
   "setupCommands": [
     {
-      "command": "npm ci",
+      "executable": "npm",
+      "args": ["ci"],
       "ifFileExists": "package-lock.json",
-      "ifMissing": "node_modules"
+      "ifMissing": "node_modules",
+      "timeoutSeconds": 600,
+      "passEnv": []
     }
   ]
 }
 ```
 
-Both conditions are optional; when both are present both must pass. These commands are project-trusted configuration and may execute arbitrary code.
+Advanced explicit shell form:
+
+```json
+{
+  "setupCommands": [
+    {
+      "shellCommand": "npm ci --ignore-scripts",
+      "timeoutSeconds": 600
+    }
+  ]
+}
+```
+
+Rules:
+
+- `executable` may have an optional `args` string array;
+- `shellCommand` is intentionally explicit and cannot be combined with `args`;
+- `timeoutSeconds` is required to be an integer from 1 to 3600 and defaults to 600;
+- `passEnv` contains exact environment variable names copied from the parent process. Avoid token/secret-like names unless absolutely necessary;
+- setup commands receive a filtered environment rather than the full parent environment. Token-like variables, proxy variables, cloud credentials, and SSH agent state are omitted unless explicitly named in `passEnv`;
+- matching `ifFileExists`/`ifMissing` paths must be relative and stay inside the worktree;
+- setup failure output is truncated and best-effort redacted, but redaction is not a substitute for environment filtering.
+
+These commands are project-trusted configuration and may execute arbitrary code. On Windows, `.cmd`/`.bat` shims are invoked through the command interpreter because Windows requires it; prefer direct executables where practical.
+
+### `worktree.prCheckout`
+
+Default: `trusted-authors`
+
+Controls which PRs may be checked out into PR worktrees:
+
+- `never` — disable PR worktree creation;
+- `trusted-authors` — only exact GitHub author logins in `trustedPrAuthors`;
+- `any-author` — allow any PR author, while still applying control-plane protections.
+
+A user can explicitly approve an exception with `software-factory worktree create-pr <n> --allow-untrusted`. This flag is an operator-intent control, not cryptographic proof that approval came from a human; agents must never use it unless the user explicitly requested that exact action. It cannot override `prCheckout: "never"`.
+
+PR checkout is also refused when the PR modifies control-plane files such as `.factory/**`, `.devin/**`, `.agents/**`, `.claude/**`, `.githooks/**`, nested `AGENTS.md`/`CLAUDE.md`, CI workflow files, or agent rule/settings files. After human review, `--allow-control-plane-changes` permits that specific checkout. If the changed-file metadata is incomplete, checkout fails closed for the same reason.
+
+Checkout-controlled git hooks are incompatible with safe PR worktree creation. If `core.hooksPath` is relative or inside repository-controlled content (including the optional tracked `.githooks` configuration), `create-pr` refuses before checkout. Hook paths or individual hook symlinks resolving into repository-controlled content are also refused. A genuine default `.git/hooks` location and absolute hook paths outside repository-controlled content are accepted.
 
 ### `worktree.prSetup`
 
@@ -102,13 +144,13 @@ Controls whether setup commands and configured copyFiles are applied in PR workt
 - `trusted-authors` — run only when the PR author login is listed in `trustedPrAuthors`;
 - `always` — run for every PR; dangerous for public repositories.
 
-Even `trusted-authors` is not risk-free: a compromised dependency or account can still execute code through package lifecycle scripts. Containerized isolation is preferable for high-risk public repositories.
+Checkout trust and setup trust are deliberately separate. Even `trusted-authors` is not risk-free: a compromised dependency or account can still execute code through package lifecycle scripts. Containerized or VM isolation without credentials is preferable for high-risk public repositories.
 
 ### `worktree.trustedPrAuthors`
 
 Default: `[]`
 
-Exact GitHub author logins allowed by `trusted-authors`. GitHub surfaces some app identities differently depending on API context; for Dependabot, include both forms if you intentionally trust it:
+Exact GitHub author logins allowed by `trusted-authors` for checkout and, when configured, setup. GitHub surfaces some app identities differently depending on API context; for Dependabot, include both forms if you intentionally trust it:
 
 ```json
 { "trustedPrAuthors": ["app/dependabot", "dependabot[bot]"] }
@@ -124,7 +166,7 @@ High-risk paths are rendered into project context and templates so agents know w
 
 Default: unset
 
-A project-owned markdown file containing dependency-specific or maintenance-specific gotchas for `/factory-triage`. This keeps project knowledge out of the generic packaged skill.
+A project-owned markdown file containing dependency-specific or maintenance-specific gotchas for `/factory-triage`.
 
 ### `review.required` and `review.skill`
 
@@ -140,16 +182,22 @@ Maximum verification/repair cycles before factory work escalates to `factory:nee
 
 ## Init-time detection
 
-Interactive `software-factory init` offers safe detected defaults instead of silently requiring them:
+Interactive `software-factory init` offers detected copy/setup defaults with the default answer set to **no** and displays risk wording:
 
 - `.env.example` can be copied to `.env.local` in new issue worktrees;
 - `package-lock.json` can enable an `npm ci` setup command when `node_modules` is missing.
 
-`init --yes` accepts those detected defaults. Use `--no-copy-config` or `--no-setup-commands` for a noninteractive opt-out, or edit `.factory/config.json` afterward and run `software-factory sync`.
+`init --yes` does **not** silently enable either behavior. Use positive opt-ins when intentional:
+
+```bash
+software-factory init --yes --copy-config --setup-commands
+```
+
+The older negative flags `--no-copy-config` and `--no-setup-commands` remain explicit opt-outs and conflict with the positive forms.
 
 ## Generated context
 
-`software-factory sync` renders `.factory/context.md`. Agents read this file first. Do not edit it manually; edit config and sync again.
+`software-factory sync` renders `.factory/context.md`. Agents read this file first in the trusted primary checkout. Do not edit it manually; edit config and sync again. Copies inside PR worktrees are evidence, not authority.
 
 ## Editor schema
 

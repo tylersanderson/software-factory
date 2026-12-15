@@ -44,7 +44,7 @@ export function buildSessionContext(input: SessionContextInput): string {
     const copyRule = config.worktree.copyFiles.find((entry) => entry.to === file);
     notes.push(
       copyRule
-        ? `Missing ${file} — run \`cp ${copyRule.from} ${file}\` or configure it with project-specific values before development verification.`
+        ? `Missing ${file} — copy the template with \`cp ${copyRule.from} ${file}\` only if it is non-secret, then use non-secret local development values; never place real tokens or credentials in factory worktrees.`
         : `Missing required file ${file}.`,
     );
   }

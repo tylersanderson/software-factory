@@ -34,7 +34,7 @@ describe("evaluateExecCommand", () => {
   });
 
   test("blocks direct commits on configured base branch", () => {
-    const config = validateConfig({ schemaVersion: 1, baseBranch: "trunk" });
+    const config = validateConfig({ schemaVersion: 2, baseBranch: "trunk" });
     expect(
       evaluateExecCommand("git commit -m x", { ...staticGuard("trunk", false), config }).allowed,
     ).toBe(false);
@@ -192,5 +192,55 @@ describe("evaluateExecCommand", () => {
       resolveIsLinkedWorktree: () => true,
     });
     expect(seen[0]).toBe(path.resolve("/base", "sub", "repo"));
+  });
+
+  test("recognizes simple env command wrappers", () => {
+    expect(
+      evaluateExecCommand(
+        "env FACTORY_ALLOW_PRIMARY_CHECKOUT=1 git checkout -b feat/issue-42-example",
+        primaryFeature,
+      ).allowed,
+    ).toBe(true);
+    expect(
+      evaluateExecCommand("env git checkout -b feat/issue-42-example", primaryFeature).allowed,
+    ).toBe(false);
+  });
+
+  test("blocks GitHub PR merge API endpoints", () => {
+    for (const command of [
+      "gh api repos/owner/repo/pulls/42/merge -X PUT",
+      "gh api /repos/owner/repo/pulls/42/merge --method PUT",
+      "gh api repos/owner/repo/pulls/42/merge/ -X PUT",
+      "gh api repos/owner/repo/pulls/42/merge?foo=bar -X PUT",
+      "gh api https://api.github.com/repos/owner/repo/pulls/42/merge -X PUT",
+    ]) {
+      expect(evaluateExecCommand(command, feature).allowed, command).toBe(false);
+    }
+    expect(evaluateExecCommand("gh api repos/owner/repo/pulls/42", feature).allowed).toBe(true);
+  });
+
+  test("blocks obvious direct base-ref rewrites", () => {
+    for (const command of [
+      "git update-ref refs/heads/main HEAD",
+      "git update-ref main HEAD",
+      "git branch -f main HEAD",
+      "git branch --force main HEAD",
+    ]) {
+      expect(evaluateExecCommand(command, feature).allowed, command).toBe(false);
+    }
+    expect(evaluateExecCommand("git update-ref refs/heads/feat/x HEAD", feature).allowed).toBe(
+      true,
+    );
+    expect(evaluateExecCommand("git branch -f feat/x HEAD", feature).allowed).toBe(true);
+  });
+
+  test("the primary-checkout escape hatch cannot be enabled through project config", () => {
+    const config = validateConfig({ schemaVersion: 2 });
+    expect(
+      evaluateExecCommand("git checkout -b feat/issue-42-example", {
+        ...primaryFeature,
+        config,
+      }).allowed,
+    ).toBe(false);
   });
 });

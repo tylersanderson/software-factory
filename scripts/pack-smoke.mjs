@@ -1,5 +1,13 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -74,17 +82,56 @@ try {
   if (installedPackage.dependencies && Object.keys(installedPackage.dependencies).length > 0) {
     throw new Error("installed package unexpectedly has runtime dependencies");
   }
+  const installedRoot = path.join(consumer, "node_modules", "@tylersanderson", "software-factory");
   for (const required of [
     "assets/skills/factory-run/SKILL.md",
     "assets/schema/factory-config.schema.json",
     "dist/hooks/guard-exec.js",
   ]) {
-    if (
-      !existsSync(
-        path.join(consumer, "node_modules", "@tylersanderson", "software-factory", required),
-      )
-    ) {
+    if (!existsSync(path.join(installedRoot, required))) {
       throw new Error(`packed artifact missing ${required}`);
+    }
+  }
+  const installedFiles = [];
+  const collectFiles = (dir, prefix = "") => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const absolute = path.join(dir, entry.name);
+      const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) collectFiles(absolute, relative);
+      else installedFiles.push({ absolute, relative });
+    }
+  };
+  collectFiles(installedRoot);
+  const forbiddenTopLevel = new Set(["test", "examples", ".github", "src", "docs"]);
+  const forbiddenCredentialNames = new Set([
+    ".npmrc",
+    ".netrc",
+    "id_rsa",
+    "id_ed25519",
+    "package-lock.json",
+  ]);
+  for (const file of installedFiles) {
+    const segments = file.relative.split("/");
+    const basename = segments.at(-1).toLowerCase();
+    if (forbiddenTopLevel.has(segments[0].toLowerCase())) {
+      throw new Error(`packed artifact unexpectedly contains development tree ${file.relative}`);
+    }
+    if (/^\.env(?:\.|$)/.test(basename)) {
+      throw new Error(`packed artifact unexpectedly contains env file ${file.relative}`);
+    }
+    if (forbiddenCredentialNames.has(basename) || /\.(?:pem|p12|pfx|key)$/i.test(basename)) {
+      throw new Error(
+        `packed artifact unexpectedly contains credential-like file ${file.relative}`,
+      );
+    }
+  }
+  const mapFiles = installedFiles
+    .filter((file) => file.relative.startsWith("dist/") && file.relative.endsWith(".map"))
+    .map((file) => file.absolute);
+  for (const mapFile of mapFiles) {
+    const map = JSON.parse(readFileSync(mapFile, "utf8"));
+    if ("sourcesContent" in map) {
+      throw new Error(`source map embeds source content: ${path.relative(installedRoot, mapFile)}`);
     }
   }
 
@@ -113,6 +160,18 @@ try {
   if (!JSON.parse(doctor).ok) throw new Error(`doctor failed in packed fixture: ${doctor}`);
   if (!existsSync(path.join(fixture, ".factory/runtime/hooks/guard-exec.js"))) {
     throw new Error("packed fixture did not receive hook runtime");
+  }
+  const hook = spawnSync(
+    process.execPath,
+    [path.join(fixture, ".factory/runtime/hooks/guard-exec.js")],
+    {
+      input: JSON.stringify({ tool_input: { command: "gh pr merge 1", workdir: fixture } }),
+      encoding: "utf8",
+      env: { ...process.env, DEVIN_PROJECT_DIR: fixture },
+    },
+  );
+  if (hook.status !== 2 || !hook.stdout.includes('"decision":"block"')) {
+    throw new Error(`packed guard hook failed: status=${hook.status} stdout=${hook.stdout}`);
   }
 
   console.log(`pack smoke passed: ${tarball}`);

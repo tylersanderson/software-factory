@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "baseBranch": "main",
   "verifyCommand": "npm run verify",
   "verificationGuidance": [
@@ -8,12 +8,24 @@
   ],
   "projectDocs": ["AGENTS.md"],
   "worktree": {
-    "copyFiles": [{ "from": ".env.example", "to": ".env.local", "ifMissing": true }],
+    "copyFiles": [
+      {
+        "from": ".env.example",
+        "to": ".env.local",
+        "ifMissing": true
+      }
+    ],
     "setupCommands": [
-      { "command": "npm ci", "ifFileExists": "package-lock.json", "ifMissing": "node_modules" }
+      {
+        "executable": "npm",
+        "args": ["ci"],
+        "ifFileExists": "package-lock.json",
+        "ifMissing": "node_modules"
+      }
     ],
     "prSetup": "never",
-    "trustedPrAuthors": []
+    "trustedPrAuthors": [],
+    "prCheckout": "trusted-authors"
   },
   "risk": {
     "label": "risk:high",

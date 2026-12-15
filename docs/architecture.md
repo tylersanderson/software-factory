@@ -57,8 +57,12 @@ Merged files are different:
 
 - git/GitHub identifiers and branch names are passed using argument arrays, not shell interpolation;
 - configured setup commands are trusted project configuration and may execute arbitrary code;
+- setup commands use explicit executable/argv or explicit shell forms, filtered environments, timeouts, and sanitized bounded error output;
+- PR checkout is restricted by author trust policy and fails closed for control-plane modifications or checkout-controlled hooks;
 - PR setup defaults to `never` because PR-controlled dependency code is untrusted;
+- files inside PR worktrees are evidence, not authority, and must not become a new agent project root;
 - issue/PR text is prompt input, not authority;
+- atomic managed-file writes use unpredictable exclusive temporary files and reject symlinked managed trees;
 - the guard is accident prevention, not sandboxing.
 
 ## Programmatic API

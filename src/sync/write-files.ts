@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
   lstatSync,
@@ -23,14 +23,21 @@ export function hashFile(filePath: string): string {
 
 export function writeFileAtomic(filePath: string, content: string | Buffer, mode?: number): void {
   mkdirSync(path.dirname(filePath), { recursive: true });
-  const temp = `${filePath}.tmp-${process.pid}-${Math.random().toString(16).slice(2)}`;
-  try {
-    writeFileSync(temp, content, mode ? { mode } : undefined);
-    renameSync(temp, filePath);
-  } catch (error) {
-    rmSync(temp, { force: true });
-    throw error;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const temp = `${filePath}.tmp-${process.pid}-${randomUUID()}`;
+    let created = false;
+    try {
+      writeFileSync(temp, content, { ...(mode ? { mode } : {}), flag: "wx" });
+      created = true;
+      renameSync(temp, filePath);
+      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST" && !created) continue;
+      rmSync(temp, { force: true });
+      throw error;
+    }
   }
+  throw new Error(`unable to create a unique temporary file for ${filePath}`);
 }
 
 export interface FileEntry {

@@ -17,7 +17,8 @@ export function printWorktreeResult(result: WorktreeResult, json: boolean): void
       `  Branch:   ${result.branch ?? "unknown"}\n` +
       `  Port:     ${result.port} (use E2E_PORT=${result.port} when applicable)\n` +
       `  Setup:    ${result.setup?.status ?? "skipped"}${result.setup?.reason ? ` (${result.setup.reason})` : ""}\n\n` +
-      `Open '${result.path}' in an agent session (or use it as workdir) and run: ${result.nextSkillCommand}\n` +
+      `Use '${result.path}' only as a workdir from your current trusted session; do not open it as a new agent project root without first reviewing agent hooks, rules, and instruction files.\n` +
+      `Run: ${result.nextSkillCommand}\n` +
       `Cleanup after merge/close: ${result.cleanupCommand}\n`,
   );
 }
