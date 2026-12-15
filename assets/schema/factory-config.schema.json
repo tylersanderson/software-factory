@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tylersanderson/software-factory/schema/factory-config.schema.json",
+  "title": "Software Factory project configuration",
+  "type": "object",
+  "required": ["schemaVersion"],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "baseBranch": {
+      "type": "string",
+      "default": "main"
+    },
+    "verifyCommand": {
+      "type": "string"
+    },
+    "verificationGuidance": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "projectDocs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "worktree": {
+      "type": "object",
+      "properties": {
+        "copyFiles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["from", "to"],
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "ifMissing": {
+                "type": "boolean",
+                "default": true
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "setupCommands": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["command"],
+            "properties": {
+              "command": {
+                "type": "string"
+              },
+              "ifFileExists": {
+                "type": "string"
+              },
+              "ifMissing": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "prSetup": {
+          "enum": ["never", "trusted-authors", "always"],
+          "default": "never"
+        },
+        "trustedPrAuthors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "risk": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "default": "risk:high"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "maintenance": {
+      "type": "object",
+      "properties": {
+        "notesPath": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "review": {
+      "type": "object",
+      "properties": {
+        "required": {
+          "type": "boolean",
+          "default": true
+        },
+        "skill": {
+          "type": "string",
+          "default": "factory-review"
+        }
+      },
+      "additionalProperties": false
+    },
+    "maxRepairCycles": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 3
+    }
+  },
+  "additionalProperties": false
+}

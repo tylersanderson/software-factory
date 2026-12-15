@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "baseBranch": "main",
+  "verifyCommand": "make verify",
+  "verificationGuidance": [
+    "Run targeted tests for changed modules before the full verification gate."
+  ],
+  "projectDocs": ["AGENTS.md"],
+  "worktree": {
+    "copyFiles": [],
+    "setupCommands": [],
+    "prSetup": "never",
+    "trustedPrAuthors": []
+  },
+  "risk": {
+    "label": "risk:high",
+    "paths": []
+  },
+  "maintenance": {},
+  "review": {
+    "required": true,
+    "skill": "factory-review"
+  },
+  "maxRepairCycles": 3
+}

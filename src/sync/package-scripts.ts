@@ -1,0 +1,88 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { isRecord } from "../core/json-util.js";
+
+export const FACTORY_PACKAGE_SCRIPTS: Record<string, string> = {
+  "factory:worktree": "software-factory worktree create",
+  "factory:worktree:clean": "software-factory worktree clean",
+  "factory:worktree:pr": "software-factory worktree create-pr",
+  "factory:worktree:pr:clean": "software-factory worktree clean-pr",
+};
+
+export interface PackageJsonScriptMerge {
+  content: string;
+  changed: boolean;
+  conflicts: string[];
+}
+
+export function mergePackageJsonWithFactoryScripts(
+  projectRoot: string,
+): PackageJsonScriptMerge | null {
+  const packagePath = path.join(projectRoot, "package.json");
+  if (!existsSync(packagePath)) return null;
+  const currentContent = readFileSync(packagePath, "utf8");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(currentContent);
+  } catch {
+    return {
+      content: currentContent,
+      changed: false,
+      conflicts: ["package.json could not be parsed; factory aliases were not added"],
+    };
+  }
+  if (!isRecord(parsed)) {
+    return {
+      content: currentContent,
+      changed: false,
+      conflicts: ["package.json is not a JSON object; factory aliases were not added"],
+    };
+  }
+
+  const rawScripts = parsed.scripts;
+  const scripts: Record<string, string> = {};
+  if (rawScripts !== undefined) {
+    if (
+      !isRecord(rawScripts) ||
+      Object.values(rawScripts).some((value) => typeof value !== "string")
+    ) {
+      return {
+        content: currentContent,
+        changed: false,
+        conflicts: [
+          "package.json scripts must be an object of strings; factory aliases were not added",
+        ],
+      };
+    }
+    Object.assign(scripts, rawScripts);
+  }
+
+  const missing: string[] = [];
+  const mismatched: string[] = [];
+  for (const [name, command] of Object.entries(FACTORY_PACKAGE_SCRIPTS)) {
+    if (!(name in scripts)) missing.push(name);
+    else if (scripts[name] !== command) mismatched.push(name);
+  }
+
+  if (mismatched.length > 0) {
+    return {
+      content: currentContent,
+      changed: false,
+      conflicts: [
+        `package.json script(s) already exist with different values and will not be overwritten: ${mismatched.join(", ")}`,
+      ],
+    };
+  }
+  if (missing.length === 0) {
+    return { content: currentContent, changed: false, conflicts: [] };
+  }
+
+  const mergedScripts = { ...scripts };
+  for (const name of missing) mergedScripts[name] = FACTORY_PACKAGE_SCRIPTS[name]!;
+  const merged = { ...parsed, scripts: mergedScripts };
+  return {
+    content: `${JSON.stringify(merged, null, 2)}\n`,
+    changed: true,
+    conflicts: [],
+  };
+}

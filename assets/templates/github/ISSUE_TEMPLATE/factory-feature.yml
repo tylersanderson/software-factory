@@ -1,0 +1,22 @@
+name: Factory feature request
+description: Propose a feature for specification refinement and factory implementation
+title: "feat: "
+labels: ["spec:draft", "enhancement"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What user or business outcome should this achieve?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context and constraints
+      description: Relevant current behavior, integrations, compatibility constraints, or links.
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Initial acceptance ideas
+      description: Rough ideas are fine; factory-spec will refine them into testable criteria.

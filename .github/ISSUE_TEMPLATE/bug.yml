@@ -1,0 +1,21 @@
+name: Bug report
+description: Report a software-factory defect
+title: "fix: "
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Current behavior
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Commands, fixture shape, OS, Node/git/gh versions, logs.

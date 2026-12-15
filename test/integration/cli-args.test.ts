@@ -1,0 +1,205 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, test } from "vitest";
+import { cleanupTempDirs, createGitRepo, writeFactoryConfig } from "../helpers/git-fixture.js";
+
+const cli = path.resolve(process.cwd(), "dist/cli.js");
+
+function runCli(args: string[], cwd: string, input?: string) {
+  return spawnSync(process.execPath, [cli, ...args], { cwd, encoding: "utf8", input });
+}
+
+afterEach(() => cleanupTempDirs());
+
+describe("CLI argument validation", () => {
+  test("rejects unknown options for a command", () => {
+    const repo = createGitRepo();
+    const result = runCli(["sync", "--chcek"], repo);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("unknown option");
+    expect(result.stderr).toContain("--chcek");
+  });
+
+  test("rejects a missing value for --verify-command", () => {
+    const repo = createGitRepo();
+    const result = runCli(["init", "--yes", "--verify-command"], repo);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("missing value for --verify-command");
+  });
+
+  test("rejects conflicting boolean flag pairs", () => {
+    const repo = createGitRepo();
+    const result = runCli(["init", "--yes", "--install-git-hooks", "--no-install-git-hooks"], repo);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("conflicting options");
+  });
+
+  test("rejects non-numeric port arguments", () => {
+    const repo = createGitRepo();
+    for (const bad of ["abc", " ", "1.5", "0"]) {
+      const result = runCli(["port", "issue", bad], repo);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("positive integer");
+    }
+    const good = runCli(["port", "issue", "42"], repo);
+    expect(good.status).toBe(0);
+  });
+});
+
+describe("CLI worktree output", () => {
+  test("includes next and cleanup commands in active worktree JSON", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const result = runCli(["worktree", "create", "42", "json output", "feat", "--json"], repo);
+    expect(result.status).toBe(0);
+    const payload = JSON.parse(result.stdout) as Record<string, unknown>;
+    expect(payload.nextSkillCommand).toBe("/factory-run 42");
+    expect(payload.cleanupCommand).toBe("software-factory worktree clean 42");
+    expect(payload.port).toBe(3101 + (42 % 90));
+  });
+});
+
+describe("init behavior", () => {
+  const noninteractiveFlags = [
+    "--yes",
+    "--no-install-git-hooks",
+    "--no-templates",
+    "--skip-package-scripts",
+  ];
+
+  function readConfig(repo: string): {
+    verifyCommand: string;
+    worktree: { copyFiles: unknown[]; setupCommands: unknown[] };
+  } {
+    return JSON.parse(readFileSync(path.join(repo, ".factory", "config.json"), "utf8")) as {
+      verifyCommand: string;
+      worktree: { copyFiles: unknown[]; setupCommands: unknown[] };
+    };
+  }
+
+  test("does not fall back to npm test when no verify script exists", { timeout: 15000 }, () => {
+    const repo = createGitRepo();
+    writeFileSync(
+      path.join(repo, "package.json"),
+      JSON.stringify({ name: "consumer", scripts: { test: "node --test" } }),
+    );
+    const result = runCli(["init", ...noninteractiveFlags], repo);
+    expect(result.status).toBe(0);
+    expect(readConfig(repo).verifyCommand).toBe("");
+    expect(result.stdout).toContain("Readiness gaps");
+    expect(result.stdout).toContain("verify command");
+    expect(result.stdout).toContain("no git remote configured; label state unknown");
+  });
+
+  test("--yes accepts detected copy and setup defaults unless opt-outs are provided", () => {
+    const repo = createGitRepo();
+    writeFileSync(path.join(repo, ".env.example"), "EXAMPLE=1\n");
+    writeFileSync(path.join(repo, "package-lock.json"), "{}\n");
+
+    const included = runCli(
+      ["init", ...noninteractiveFlags, "--verify-command", "npm run verify"],
+      repo,
+    );
+    expect(included.status).toBe(0);
+    expect(readConfig(repo).worktree.copyFiles).toHaveLength(1);
+    expect(readConfig(repo).worktree.setupCommands).toHaveLength(1);
+  });
+
+  test("copy and setup opt-out flags omit detected defaults", () => {
+    const repo = createGitRepo();
+    writeFileSync(path.join(repo, ".env.example"), "EXAMPLE=1\n");
+    writeFileSync(path.join(repo, "package-lock.json"), "{}\n");
+
+    const result = runCli(
+      [
+        "init",
+        ...noninteractiveFlags,
+        "--verify-command",
+        "npm run verify",
+        "--no-copy-config",
+        "--no-setup-commands",
+      ],
+      repo,
+    );
+    expect(result.status).toBe(0);
+    expect(readConfig(repo).worktree.copyFiles).toEqual([]);
+    expect(readConfig(repo).worktree.setupCommands).toEqual([]);
+  });
+
+  test("interactive init offers detected copy and setup config without reprompting explicit verify", () => {
+    const repo = createGitRepo();
+    writeFileSync(path.join(repo, ".env.example"), "EXAMPLE=1\n");
+    writeFileSync(path.join(repo, "package-lock.json"), "{}\n");
+
+    const result = runCli(
+      [
+        "init",
+        "--verify-command",
+        "npm run verify",
+        "--no-install-git-hooks",
+        "--no-templates",
+        "--skip-package-scripts",
+      ],
+      repo,
+      "n\nn\n",
+    );
+    expect(result.status).toBe(0);
+    expect(result.stdout).not.toContain("Verification command");
+    expect(result.stdout).toContain("Copy .env.example to .env.local");
+    expect(result.stdout).toContain("Run npm ci");
+    expect(readConfig(repo).worktree.copyFiles).toEqual([]);
+    expect(readConfig(repo).worktree.setupCommands).toEqual([]);
+  });
+
+  test("dry-run output says what would happen without claiming initialization", () => {
+    const repo = createGitRepo();
+    const result = runCli(
+      ["init", ...noninteractiveFlags, "--dry-run", "--verify-command", "npm run verify"],
+      repo,
+    );
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("Dry run");
+    expect(result.stdout).toContain("would initialize");
+    expect(result.stdout).toContain("No files or git configuration were changed");
+    expect(result.stdout).not.toContain("Initialized software-factory config");
+    expect(existsSync(path.join(repo, ".factory", "config.json"))).toBe(false);
+  });
+});
+
+describe("repo-root normalization", () => {
+  test("init and doctor operate on the repository root when run from a subdirectory", () => {
+    const repo = createGitRepo();
+    const nested = path.join(repo, "src", "deep");
+    mkdirSync(nested, { recursive: true });
+    const init = runCli(
+      [
+        "init",
+        "--yes",
+        "--verify-command",
+        "npm run verify",
+        "--no-install-git-hooks",
+        "--no-templates",
+        "--skip-package-scripts",
+      ],
+      nested,
+    );
+    expect(init.status).toBe(0);
+    expect(existsSync(path.join(repo, ".factory/config.json"))).toBe(true);
+    expect(existsSync(path.join(repo, ".factory/runtime/hooks/guard-exec.js"))).toBe(true);
+    expect(existsSync(path.join(nested, ".factory/config.json"))).toBe(false);
+
+    const doctor = runCli(["doctor", "--json"], nested);
+    expect(doctor.status).toBe(0);
+    expect((JSON.parse(doctor.stdout) as { ok: boolean }).ok).toBe(true);
+  });
+
+  test("init outside a git repository still fails", () => {
+    const dir = path.dirname(createGitRepo());
+    const outside = path.join(dir, "outside-repo");
+    mkdirSync(outside, { recursive: true });
+    const result = runCli(["init", "--yes"], outside);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("not inside a git repository");
+  });
+});

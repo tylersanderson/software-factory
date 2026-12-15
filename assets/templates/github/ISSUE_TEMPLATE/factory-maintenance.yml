@@ -1,0 +1,15 @@
+name: Factory maintenance task
+description: Propose bounded maintenance or dependency work
+title: "chore: "
+labels: ["spec:draft"]
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: Maintenance task
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence and verification expectations

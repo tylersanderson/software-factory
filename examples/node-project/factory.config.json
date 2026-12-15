@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "baseBranch": "main",
+  "verifyCommand": "npm run verify",
+  "verificationGuidance": [
+    "Run targeted unit or integration tests for changed behavior.",
+    "Run broader end-to-end verification when shared routing, layout, or data access changes."
+  ],
+  "projectDocs": ["AGENTS.md"],
+  "worktree": {
+    "copyFiles": [{ "from": ".env.example", "to": ".env.local", "ifMissing": true }],
+    "setupCommands": [
+      { "command": "npm ci", "ifFileExists": "package-lock.json", "ifMissing": "node_modules" }
+    ],
+    "prSetup": "never",
+    "trustedPrAuthors": []
+  },
+  "risk": {
+    "label": "risk:high",
+    "paths": ["next.config.js", "src/actions/", "src/lib/db/"]
+  },
+  "maintenance": {
+    "notesPath": "docs/factory-maintenance.md"
+  },
+  "review": {
+    "required": true,
+    "skill": "factory-review"
+  },
+  "maxRepairCycles": 3
+}

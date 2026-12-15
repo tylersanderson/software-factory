@@ -1,0 +1,166 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, test } from "vitest";
+import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
+
+const hookDir = path.resolve(process.cwd(), "dist/hooks");
+
+function runHook(name: string, input: unknown, env: NodeJS.ProcessEnv = {}) {
+  return spawnSync(process.execPath, [path.join(hookDir, name)], {
+    input: JSON.stringify(input),
+    encoding: "utf8",
+    env: { ...process.env, ...env },
+  });
+}
+
+afterEach(() => cleanupTempDirs());
+
+describe("hook executables", () => {
+  test("guard-exec blocks merge with Devin hook JSON and exit 2", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const result = runHook(
+      "guard-exec.js",
+      { tool_input: { command: "gh pr merge 1", workdir: repo } },
+      { DEVIN_PROJECT_DIR: repo },
+    );
+    expect(result.status).toBe(2);
+    const payload = JSON.parse(result.stdout) as { decision: string; reason: string };
+    expect(payload.decision).toBe("block");
+    expect(payload.reason).toContain("human-only");
+  });
+
+  test("guard-exec allows ordinary commands with exit 0", () => {
+    const repo = createGitRepo();
+    const result = runHook(
+      "guard-exec.js",
+      { tool_input: { command: "npm run verify", workdir: repo } },
+      { DEVIN_PROJECT_DIR: repo },
+    );
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("");
+  });
+
+  test("guard-exec loads config from the repository root for nested workdirs", () => {
+    const repo = createGitRepo();
+    git(repo, ["branch", "-m", "trunk"]);
+    writeFactoryConfig(repo, { baseBranch: "trunk" });
+    const nested = path.join(repo, "src", "deep");
+    mkdirSync(nested, { recursive: true });
+    const result = runHook(
+      "guard-exec.js",
+      { tool_input: { command: "git commit -m x", workdir: nested } },
+      { DEVIN_PROJECT_DIR: nested },
+    );
+    expect(result.status).toBe(2);
+    expect(result.stdout).toContain("Direct commits to 'trunk' are blocked");
+  });
+
+  test("guard-exec uses DEVIN_PROJECT_DIR when the payload has no workdir", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const subdir = path.join(repo, "sub");
+    mkdirSync(subdir, { recursive: true });
+    const result = runHook(
+      "guard-exec.js",
+      { tool_input: { command: "cd sub && git -C .. commit -m x" } },
+      { DEVIN_PROJECT_DIR: repo },
+    );
+    expect(result.status).toBe(2);
+    expect(result.stdout).toContain("Direct commits to 'main' are blocked");
+  });
+
+  test("session-start emits Devin additional context", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: { copyFiles: [{ from: ".env.example", to: ".env.local" }] },
+    });
+    const result = runHook("session-start.js", {}, { DEVIN_PROJECT_DIR: repo });
+    expect(result.status).toBe(0);
+    const payload = JSON.parse(result.stdout) as {
+      hookSpecificOutput: { hookEventName: string; additionalContext: string };
+    };
+    expect(payload.hookSpecificOutput.hookEventName).toBe("SessionStart");
+    expect(payload.hookSpecificOutput.additionalContext).toContain("primary worktree");
+    expect(payload.hookSpecificOutput.additionalContext).toContain("Missing .env.local");
+  });
+});
+
+describe("installed CLI fixture behavior", () => {
+  test("init writes config and doctor passes in a fixture repository", () => {
+    const repo = createGitRepo();
+    const cli = path.resolve(process.cwd(), "dist/cli.js");
+    const init = spawnSync(
+      process.execPath,
+      [
+        cli,
+        "init",
+        "--yes",
+        "--verify-command",
+        "npm run verify",
+        "--no-install-git-hooks",
+        "--no-templates",
+        "--skip-package-scripts",
+      ],
+      {
+        cwd: repo,
+        encoding: "utf8",
+      },
+    );
+    expect(init.status).toBe(0);
+    expect(existsSync(path.join(repo, ".factory/config.json"))).toBe(true);
+    const doctor = spawnSync(process.execPath, [cli, "doctor", "--json"], {
+      cwd: repo,
+      encoding: "utf8",
+    });
+    expect(doctor.status).toBe(0);
+    const report = JSON.parse(doctor.stdout) as { ok: boolean };
+    expect(report.ok).toBe(true);
+
+    const secondInit = spawnSync(
+      process.execPath,
+      [
+        cli,
+        "init",
+        "--yes",
+        "--verify-command",
+        "npm run verify",
+        "--no-install-git-hooks",
+        "--no-templates",
+      ],
+      { cwd: repo, encoding: "utf8" },
+    );
+    expect(secondInit.status).toBe(1);
+    expect(secondInit.stderr).toContain("already exists");
+  });
+
+  test("init does not write config or hooksPath when the pre-push hook conflicts", () => {
+    const repo = createGitRepo();
+    mkdirSync(path.join(repo, ".githooks"), { recursive: true });
+    writeFileSync(path.join(repo, ".githooks/pre-push"), "#!/usr/bin/env bash\necho custom\n");
+    const cli = path.resolve(process.cwd(), "dist/cli.js");
+    const init = spawnSync(
+      process.execPath,
+      [
+        cli,
+        "init",
+        "--yes",
+        "--verify-command",
+        "npm run verify",
+        "--install-git-hooks",
+        "--no-templates",
+        "--skip-package-scripts",
+      ],
+      { cwd: repo, encoding: "utf8" },
+    );
+    expect(init.status).toBe(1);
+    expect(init.stderr).toContain(".githooks/pre-push");
+    expect(existsSync(path.join(repo, ".factory/config.json"))).toBe(false);
+    const hooksPath = spawnSync("git", ["config", "--get", "core.hooksPath"], {
+      cwd: repo,
+      encoding: "utf8",
+    });
+    expect(hooksPath.status).not.toBe(0);
+  });
+});

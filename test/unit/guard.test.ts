@@ -1,0 +1,196 @@
+import path from "node:path";
+import { describe, expect, test } from "vitest";
+import { evaluateExecCommand, tokenizeShellSegments } from "../../src/core/guard.js";
+import { validateConfig } from "../../src/core/config.js";
+
+function staticGuard(branch: string, linkedWorktree: boolean) {
+  return {
+    resolveBranch: () => branch,
+    resolveIsLinkedWorktree: () => linkedWorktree,
+  };
+}
+
+const feature = staticGuard("feat/issue-42-example", true);
+const primaryFeature = staticGuard("feat/issue-42-example", false);
+
+describe("shell tokenizer", () => {
+  test("handles quotes, escapes, pipes, logical operators and semicolons", () => {
+    expect(
+      tokenizeShellSegments("echo 'hello world' && git commit -m \"a b\"; echo x\\ y | cat"),
+    ).toEqual([["echo", "hello world"], ["git", "commit", "-m", "a b"], ["echo", "x y"], ["cat"]]);
+  });
+});
+
+describe("evaluateExecCommand", () => {
+  test("blocks gh pr merge everywhere", () => {
+    const result = evaluateExecCommand("npm run verify && gh pr merge 42 --squash", feature);
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toContain("human-only");
+  });
+
+  test("allows read-only gh pr commands and pr create", () => {
+    expect(evaluateExecCommand("gh pr view 42 --json state", feature).allowed).toBe(true);
+    expect(evaluateExecCommand("gh pr create --title x --body y", feature).allowed).toBe(true);
+  });
+
+  test("blocks direct commits on configured base branch", () => {
+    const config = validateConfig({ schemaVersion: 1, baseBranch: "trunk" });
+    expect(
+      evaluateExecCommand("git commit -m x", { ...staticGuard("trunk", false), config }).allowed,
+    ).toBe(false);
+    expect(
+      evaluateExecCommand("git commit -m x", { ...staticGuard("main", false), config }).allowed,
+    ).toBe(true);
+  });
+
+  test("blocks no-verify commit and push forms", () => {
+    expect(evaluateExecCommand("git commit --no-verify -m x", feature).allowed).toBe(false);
+    expect(evaluateExecCommand("git commit -nm x", feature).allowed).toBe(false);
+    expect(evaluateExecCommand("git push --no-verify origin feat/x", feature).allowed).toBe(false);
+  });
+
+  test("blocks no-verify commit flags after pathspecs", () => {
+    expect(evaluateExecCommand("git commit file.txt -n", feature).allowed).toBe(false);
+    expect(evaluateExecCommand("git commit file.txt --no-verify", feature).allowed).toBe(false);
+    expect(evaluateExecCommand("git commit -m message file.txt", feature).allowed).toBe(true);
+  });
+
+  test("blocks force pushes and direct pushes to main", () => {
+    for (const command of [
+      "git push origin main",
+      "git push origin refs/heads/main",
+      "git push origin HEAD:main",
+      "git push origin feat/x:refs/heads/main",
+      "git push --force origin feat/x",
+      "git push -f origin feat/x",
+      "git push --force-with-lease origin feat/x",
+      "git push --force-with-lease=refs/heads/feat/x origin feat/x",
+      "git push origin +feat/x",
+    ]) {
+      expect(evaluateExecCommand(command, staticGuard("feat/x", true)).allowed).toBe(false);
+    }
+    expect(evaluateExecCommand("git push", staticGuard("main", false)).allowed).toBe(false);
+    expect(evaluateExecCommand("git push origin HEAD", staticGuard("main", false)).allowed).toBe(
+      false,
+    );
+  });
+
+  test("allows normal feature-branch pushes and checkouts in linked worktrees", () => {
+    for (const command of [
+      "git push -u origin feat/issue-42-example",
+      "git push origin HEAD",
+      "git diff main...HEAD",
+      "git checkout -b feat/issue-42-example main",
+    ]) {
+      expect(evaluateExecCommand(command, feature).allowed).toBe(true);
+    }
+  });
+
+  test("blocks factory branch checkout and commit in primary checkout", () => {
+    expect(
+      evaluateExecCommand("git checkout -b feat/issue-42-example", primaryFeature).allowed,
+    ).toBe(false);
+    expect(
+      evaluateExecCommand("git switch -c fix/issue-7-bug", staticGuard("main", false)).allowed,
+    ).toBe(false);
+    expect(evaluateExecCommand("git commit -m x", primaryFeature).allowed).toBe(false);
+  });
+
+  test("allows explicit escape hatch inline or in options", () => {
+    expect(
+      evaluateExecCommand(
+        "FACTORY_ALLOW_PRIMARY_CHECKOUT=1 git checkout -b feat/issue-42-example",
+        primaryFeature,
+      ).allowed,
+    ).toBe(true);
+    expect(
+      evaluateExecCommand("git checkout -b feat/issue-42-example", {
+        ...primaryFeature,
+        allowPrimaryCheckout: true,
+      }).allowed,
+    ).toBe(true);
+  });
+
+  test("blocks gh pr checkout in primary but allows in linked worktree", () => {
+    expect(evaluateExecCommand("gh pr checkout 44", staticGuard("main", false)).allowed).toBe(
+      false,
+    );
+    expect(
+      evaluateExecCommand("gh pr checkout 44", staticGuard("dependabot/x", true)).allowed,
+    ).toBe(true);
+  });
+
+  test("tracks cd segments and git -C directories through injected resolvers", () => {
+    const seen: string[] = [];
+    const result = evaluateExecCommand("cd sub && git -C repo commit -m x", {
+      workdir: "/repo",
+      resolveBranch: (dir) => {
+        seen.push(dir);
+        return "main";
+      },
+      resolveIsLinkedWorktree: () => false,
+    });
+    expect(result.allowed).toBe(false);
+    expect(seen[0]).toBe(path.resolve("/repo", "sub", "repo"));
+  });
+
+  test("handles push flags with values without treating them as refspecs", () => {
+    expect(
+      evaluateExecCommand(
+        "git push --push-option ci.skip origin feat/x",
+        staticGuard("feat/x", true),
+      ).allowed,
+    ).toBe(true);
+    expect(
+      evaluateExecCommand(
+        "git push --receive-pack=/tmp/git-receive-pack origin feat/x",
+        staticGuard("feat/x", true),
+      ).allowed,
+    ).toBe(true);
+  });
+
+  test("allows commit messages starting with a dash", () => {
+    expect(evaluateExecCommand('git commit -m "- normalize config"', feature).allowed).toBe(true);
+    expect(evaluateExecCommand('git commit -m "-nope not a flag"', feature).allowed).toBe(true);
+    expect(evaluateExecCommand('git commit --message "- no-verify text"', feature).allowed).toBe(
+      true,
+    );
+    expect(evaluateExecCommand('git commit -m "--no-verify"', feature).allowed).toBe(true);
+    expect(evaluateExecCommand('git commit --author="-n x" -m msg', feature).allowed).toBe(true);
+  });
+
+  test("still blocks real no-verify flag forms", () => {
+    expect(evaluateExecCommand("git commit --no-verify -m x", feature).allowed).toBe(false);
+    expect(evaluateExecCommand("git commit -nm x", feature).allowed).toBe(false);
+    expect(evaluateExecCommand("git commit -an", feature).allowed).toBe(false);
+    expect(evaluateExecCommand("git commit -n -m x", feature).allowed).toBe(false);
+  });
+
+  test("blocks gh pr merge behind global repo flags", () => {
+    expect(evaluateExecCommand("gh -R owner/repo pr merge 42", feature).allowed).toBe(false);
+    expect(evaluateExecCommand("gh --repo owner/repo pr merge 42", feature).allowed).toBe(false);
+    expect(evaluateExecCommand("gh --repo=owner/repo pr merge 42 --squash", feature).allowed).toBe(
+      false,
+    );
+    expect(evaluateExecCommand("gh -R owner/repo pr view 42", feature).allowed).toBe(true);
+  });
+
+  test("blocks gh pr checkout behind global repo flags in primary checkout", () => {
+    expect(
+      evaluateExecCommand("gh -R owner/repo pr checkout 44", staticGuard("main", false)).allowed,
+    ).toBe(false);
+  });
+
+  test("resolves repeated git -C flags cumulatively", () => {
+    const seen: string[] = [];
+    evaluateExecCommand("git -C sub -C repo commit -m x", {
+      workdir: "/base",
+      resolveBranch: (dir) => {
+        seen.push(dir);
+        return "feat/x";
+      },
+      resolveIsLinkedWorktree: () => true,
+    });
+    expect(seen[0]).toBe(path.resolve("/base", "sub", "repo"));
+  });
+});

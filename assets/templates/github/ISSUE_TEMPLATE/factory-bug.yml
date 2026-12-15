@@ -1,0 +1,22 @@
+name: Factory bug report
+description: Report a bug for specification refinement and factory implementation
+title: "fix: "
+labels: ["spec:draft", "bug"]
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Current behavior
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps
+      description: Include routes, inputs, commands, screenshots, or logs where useful.
