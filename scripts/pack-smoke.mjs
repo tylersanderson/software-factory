@@ -8,7 +8,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const tmp = mkdtempSync(path.join(tmpdir(), "software-factory-pack-smoke-"));
 
 function quoteShell(value) {
-  return `"${String(value).replaceAll('"', '""')}"`;
+  const text = String(value);
+  if (!/[\s"&|<>^()]/.test(text)) return text;
+  return `"${text.replaceAll('"', '""')}"`;
 }
 
 function run(command, args, cwd, options = {}) {
