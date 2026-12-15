@@ -16,6 +16,11 @@ function commandAvailable(command: string, args: string[], cwd: string): boolean
   return runCommand(command, args, cwd, { allowFailure: true }).ok;
 }
 
+function hasGitRemote(cwd: string): boolean {
+  const remotes = runCommand("git", ["remote"], cwd, { allowFailure: true });
+  return remotes.ok && remotes.stdout.trim().length > 0;
+}
+
 function looksLikeSecretFile(filePath: string): boolean {
   const base = filePath.replaceAll("\\", "/").split("/").pop()?.toLowerCase() ?? "";
   if (/example|sample|template/.test(base)) return false;
@@ -103,19 +108,23 @@ export function runDoctor(cwd: string): { ok: boolean; checks: DoctorCheck[] } {
       ".devin/hooks.v1.json",
     );
     add("context", existsSync(path.join(cwd, ".factory", "context.md")), ".factory/context.md");
-    const labels = listLabelNames(cwd);
-    if (labels.ok) {
-      const missing = factoryLabelsForProject(cwd)
-        .filter((label) => !labels.names.has(label.name))
-        .map((label) => label.name);
-      add(
-        "labels",
-        missing.length === 0,
-        missing.length > 0 ? `missing: ${missing.join(", ")}` : "factory labels exist",
-        false,
-      );
+    if (!hasGitRemote(cwd)) {
+      add("labels", false, "no git remote configured; label state unknown", false);
     } else {
-      add("labels", false, "gh label list unavailable or unauthorized", false);
+      const labels = listLabelNames(cwd);
+      if (labels.ok) {
+        const missing = factoryLabelsForProject(cwd)
+          .filter((label) => !labels.names.has(label.name))
+          .map((label) => label.name);
+        add(
+          "labels",
+          missing.length === 0,
+          missing.length > 0 ? `missing: ${missing.join(", ")}` : "factory labels exist",
+          false,
+        );
+      } else {
+        add("labels", false, "gh label list unavailable or unauthorized", false);
+      }
     }
   }
 

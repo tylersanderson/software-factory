@@ -78,7 +78,7 @@ describe("init behavior", () => {
     };
   }
 
-  test("does not fall back to npm test when no verify script exists", () => {
+  test("does not fall back to npm test when no verify script exists", { timeout: 15000 }, () => {
     const repo = createGitRepo();
     writeFileSync(
       path.join(repo, "package.json"),
@@ -89,6 +89,7 @@ describe("init behavior", () => {
     expect(readConfig(repo).verifyCommand).toBe("");
     expect(result.stdout).toContain("Readiness gaps");
     expect(result.stdout).toContain("verify command");
+    expect(result.stdout).toContain("no git remote configured; label state unknown");
   });
 
   test("--yes accepts detected copy and setup defaults unless opt-outs are provided", () => {

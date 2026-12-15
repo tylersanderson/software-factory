@@ -26,6 +26,7 @@ export function createGitRepo(name = "repo"): string {
   git(repo, ["init", "-q", "-b", "main"]);
   git(repo, ["config", "user.email", "factory@example.com"]);
   git(repo, ["config", "user.name", "Factory Test"]);
+  git(repo, ["config", "core.autocrlf", "false"]);
   writeFileSync(path.join(repo, "README.md"), "# fixture\n");
   git(repo, ["add", "README.md"]);
   git(repo, ["commit", "-qm", "initial"]);

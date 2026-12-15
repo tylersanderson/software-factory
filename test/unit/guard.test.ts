@@ -1,3 +1,4 @@
+import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { evaluateExecCommand, tokenizeShellSegments } from "../../src/core/guard.js";
 import { validateConfig } from "../../src/core/config.js";
@@ -130,7 +131,7 @@ describe("evaluateExecCommand", () => {
       resolveIsLinkedWorktree: () => false,
     });
     expect(result.allowed).toBe(false);
-    expect(seen[0]).toBe("/repo/sub/repo");
+    expect(seen[0]).toBe(path.resolve("/repo", "sub", "repo"));
   });
 
   test("handles push flags with values without treating them as refspecs", () => {
@@ -190,6 +191,6 @@ describe("evaluateExecCommand", () => {
       },
       resolveIsLinkedWorktree: () => true,
     });
-    expect(seen[0]).toBe("/base/sub/repo");
+    expect(seen[0]).toBe(path.resolve("/base", "sub", "repo"));
   });
 });

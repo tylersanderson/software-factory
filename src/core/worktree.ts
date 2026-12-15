@@ -93,7 +93,7 @@ function worktreeTarget(cwd: string, input: string, kind: WorktreeKind): Worktre
 
 function realPathSafe(target: string): string {
   try {
-    return path.normalize(realpathSync(target));
+    return path.normalize(realpathSync.native(target));
   } catch {
     return path.normalize(target);
   }

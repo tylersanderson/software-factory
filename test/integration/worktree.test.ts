@@ -33,8 +33,8 @@ describe("issue worktrees", () => {
     expect(result.branch).toBe("feat/issue-42-mobile-drawer");
     expect(result.nextSkillCommand).toBe("/factory-run 42");
     expect(result.cleanupCommand).toBe("software-factory worktree clean 42");
-    expect(realpathSync(result.path)).toBe(
-      realpathSync(path.join(path.dirname(repo), "repo-wt-42")),
+    expect(realpathSync.native(result.path)).toBe(
+      realpathSync.native(path.join(path.dirname(repo), "repo-wt-42")),
     );
     expect(existsSync(path.join(result.path, "README.md"))).toBe(true);
     expect(git(result.path, ["branch", "--show-current"]).trim()).toBe(result.branch);
@@ -136,8 +136,8 @@ exit 1`,
       try {
         const result = createPrWorktree(repo, "55");
         expect(result.status).toBe("created");
-        expect(realpathSync(result.path)).toBe(
-          realpathSync(path.join(path.dirname(repo), "repo-wt-pr-55")),
+        expect(realpathSync.native(result.path)).toBe(
+          realpathSync.native(path.join(path.dirname(repo), "repo-wt-pr-55")),
         );
         expect(result.branch).toBe("dependabot/npm/x");
         expect(result.nextSkillCommand).toBe("/factory-triage 55");

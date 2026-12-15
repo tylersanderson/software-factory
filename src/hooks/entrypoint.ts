@@ -6,7 +6,8 @@ export function isDirectExecution(moduleUrl: string): boolean {
   try {
     return Boolean(
       process.argv[1] &&
-      realpathSync(fileURLToPath(moduleUrl)) === realpathSync(path.resolve(process.argv[1])),
+      realpathSync.native(fileURLToPath(moduleUrl)) ===
+        realpathSync.native(path.resolve(process.argv[1])),
     );
   } catch {
     return false;
