@@ -1,42 +1,86 @@
 import { existsSync, readFileSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import path from "node:path";
-import { loadConfig } from "../core/config.js";
-import { hashContent, writeFileAtomic } from "./write-files.js";
-import { loadManifest } from "./manifest.js";
+import { configPathFor, loadConfig } from "../core/config.js";
+import { hashContent, removeEmptyParents, writeFileAtomic } from "./write-files.js";
+import { loadManifest, type FactoryManifest } from "./manifest.js";
 import { removeFactoryScriptsFromPackageJson } from "./package-scripts.js";
 import { syncProject, type SyncOptions, type SyncResult } from "./sync-project.js";
 import { runGit } from "../core/git.js";
+import { withFactoryLock } from "../core/lock.js";
+import {
+  assertNoInterruptedOperation,
+  clearOperationJournal,
+  writeOperationJournal,
+} from "./journal.js";
+import { backupProjectFile } from "./backup.js";
 
 export interface UninstallOptions extends SyncOptions {
   includeConfig?: boolean;
+}
+
+interface RemovalOptions extends UninstallOptions {
+  allowUntrackedStateFile?: boolean;
+}
+
+function removalConflict(result: SyncResult, message: string): void {
+  if (!result.conflicts.includes(message)) result.conflicts.push(message);
 }
 
 function removeTrackedFile(
   projectRoot: string,
   relativePath: string,
   result: SyncResult,
-  options: UninstallOptions,
+  options: RemovalOptions,
 ): void {
   const absolute = path.join(projectRoot, relativePath);
   if (!existsSync(absolute)) return;
   const manifest = loadManifest(projectRoot);
   const expectedHash = manifest?.files[relativePath];
   const actualHash = hashContent(readFileSync(absolute));
-  if (!options.force && expectedHash && expectedHash !== actualHash) {
-    if (
-      !result.conflicts.includes(
-        `${relativePath} was modified after installation; use --force to remove it`,
-      )
-    ) {
-      result.conflicts.push(
+  if (!options.force) {
+    if (!expectedHash && options.allowUntrackedStateFile !== true) {
+      removalConflict(
+        result,
+        `${relativePath} exists but is not recorded as factory-managed; remove it manually after review or rerun with --force`,
+      );
+      return;
+    }
+    if (expectedHash && expectedHash !== actualHash) {
+      removalConflict(
+        result,
         `${relativePath} was modified after installation; use --force to remove it`,
       );
+      return;
     }
-    return;
   }
   result.changed.push(relativePath);
   result.actions.push(`remove ${relativePath}`);
-  if (!options.check && !options.dryRun) rmSync(absolute, { force: true });
+  if (!options.check && !options.dryRun) {
+    const potentiallyUserData =
+      relativePath === ".factory/config.json" ||
+      (!expectedHash && options.allowUntrackedStateFile !== true) ||
+      (expectedHash !== undefined && expectedHash !== actualHash);
+    if (
+      potentiallyUserData &&
+      (options.force === true || relativePath === ".factory/config.json")
+    ) {
+      const backup = backupProjectFile(projectRoot, relativePath);
+      if (backup) result.actions.push(`backup ${relativePath} -> ${backup}`);
+    }
+    rmSync(absolute, { force: true });
+    removeEmptyParents(projectRoot, path.dirname(absolute));
+  }
+}
+
+function removeManifestOwnedFiles(
+  projectRoot: string,
+  manifest: FactoryManifest,
+  result: SyncResult,
+  options: UninstallOptions,
+): void {
+  for (const relativePath of Object.keys(manifest.files).sort()) {
+    removeTrackedFile(projectRoot, relativePath, result, options);
+  }
 }
 
 function removeEmptyFactoryDirectory(
@@ -51,18 +95,17 @@ function removeEmptyFactoryDirectory(
   if (!options.check && !options.dryRun) rmdirSync(factoryDir);
 }
 
-export function uninstallProject(projectRoot: string, options: UninstallOptions = {}): SyncResult {
+function uninstallProjectInternal(projectRoot: string, options: UninstallOptions): SyncResult {
   const result: SyncResult = { changed: [], conflicts: [], actions: [] };
-  let config;
-  try {
-    config = loadConfig(projectRoot);
-  } catch {
-    config = undefined;
-  }
+  const configPath = configPathFor(projectRoot);
+  const hasConfig = existsSync(configPath);
+  const config = hasConfig ? loadConfig(projectRoot) : undefined;
   if (config) {
     const disabled = syncProject(projectRoot, {
       ...options,
       packageScripts: false,
+      journalOperation: "uninstall",
+      journalOperationOptions: { includeConfig: options.includeConfig === true },
       config: {
         ...config,
         agents: { ...config.agents, targets: [] },
@@ -72,6 +115,9 @@ export function uninstallProject(projectRoot: string, options: UninstallOptions 
     result.actions.push(...disabled.actions);
     result.conflicts.push(...disabled.conflicts);
     if (result.conflicts.length > 0) return result;
+  } else {
+    const manifest = loadManifest(projectRoot);
+    if (manifest) removeManifestOwnedFiles(projectRoot, manifest, result, options);
   }
 
   const packageRemoval = removeFactoryScriptsFromPackageJson(projectRoot);
@@ -87,11 +133,21 @@ export function uninstallProject(projectRoot: string, options: UninstallOptions 
   }
 
   removeTrackedFile(projectRoot, ".factory/context.md", result, options);
+  removeTrackedFile(projectRoot, ".factory/.gitignore", result, options);
   removeTrackedFile(projectRoot, ".githooks/pre-push", result, options);
-  removeTrackedFile(projectRoot, ".factory/manifest.json", result, options);
-  if (options.includeConfig)
-    removeTrackedFile(projectRoot, ".factory/config.json", result, options);
+  if (options.includeConfig) {
+    removeTrackedFile(projectRoot, ".factory/config.json", result, {
+      ...options,
+      allowUntrackedStateFile: true,
+    });
+  }
 
+  if (result.conflicts.length > 0) return result;
+
+  removeTrackedFile(projectRoot, ".factory/manifest.json", result, {
+    ...options,
+    allowUntrackedStateFile: true,
+  });
   if (result.conflicts.length > 0) return result;
   removeEmptyFactoryDirectory(projectRoot, result, options);
 
@@ -107,4 +163,24 @@ export function uninstallProject(projectRoot: string, options: UninstallOptions 
     }
   }
   return result;
+}
+
+export function uninstallProject(projectRoot: string, options: UninstallOptions = {}): SyncResult {
+  return withFactoryLock(projectRoot, "mutation", () => {
+    const mutating = options.check !== true && options.dryRun !== true;
+    if (mutating && options.journalOperation === undefined) {
+      assertNoInterruptedOperation(projectRoot);
+    }
+    if (mutating) {
+      const preflight = uninstallProjectInternal(projectRoot, { ...options, dryRun: true });
+      if (preflight.conflicts.length > 0) return preflight;
+      writeOperationJournal(projectRoot, "uninstall", preflight.actions, {
+        force: options.force === true,
+        includeConfig: options.includeConfig === true,
+      });
+    }
+    const result = uninstallProjectInternal(projectRoot, options);
+    if (mutating && result.conflicts.length === 0) clearOperationJournal(projectRoot);
+    return result;
+  });
 }

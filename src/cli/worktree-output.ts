@@ -1,4 +1,9 @@
-import type { WorktreeResult } from "../core/worktree.js";
+import type {
+  PruneWorktreesResult,
+  RepairWorktreeResult,
+  WorktreeResult,
+  WorktreeStatusResult,
+} from "../core/worktree.js";
 
 export function printWorktreeResult(result: WorktreeResult, json: boolean): void {
   if (json) {
@@ -32,5 +37,65 @@ export function printWorktreeResult(result: WorktreeResult, json: boolean): void
       (result.warnings.length > 0
         ? `Warnings:\n${result.warnings.map((warning) => `- ${warning}`).join("\n")}\n`
         : ""),
+  );
+}
+
+export function printWorktreeStatus(result: WorktreeStatusResult, json: boolean): void {
+  if (json) {
+    process.stdout.write(
+      `${JSON.stringify({ schemaVersion: 1, type: "software-factory.worktree-status", ...result }, null, 2)}\n`,
+    );
+    return;
+  }
+  process.stdout.write(
+    `Worktree status: ${result.path}\n` +
+      `  Exists: ${result.exists ? "yes" : "no"}\n` +
+      `  Registered: ${result.registered ? "yes" : "no"}\n` +
+      `  Branch: ${result.branch ?? (result.kind === "pr" ? "detached HEAD" : "unknown")}\n` +
+      `  Dirty: ${result.dirty ? "yes" : "no"}\n` +
+      `  Locked: ${result.locked ? "yes" : "no"}\n` +
+      `  Preparation: ${result.copyComplete === undefined ? "unrecorded" : result.copyComplete && result.setupComplete ? "complete" : "incomplete"}\n` +
+      (result.ahead !== undefined && result.behind !== undefined
+        ? `  Branch drift: ${result.ahead} ahead, ${result.behind} behind base\n`
+        : "") +
+      (result.issues.length > 0
+        ? `Issues:\n${result.issues.map((issue) => `- ${issue}`).join("\n")}\n`
+        : "Issues: none\n") +
+      (result.warnings.length > 0
+        ? `Warnings:\n${result.warnings.map((warning) => `- ${warning}`).join("\n")}\n`
+        : ""),
+  );
+}
+
+export function printWorktreeRepair(result: RepairWorktreeResult, json: boolean): void {
+  if (json) {
+    process.stdout.write(
+      `${JSON.stringify({ schemaVersion: 1, type: "software-factory.worktree-repair", ...result }, null, 2)}\n`,
+    );
+    return;
+  }
+  process.stdout.write(
+    result.status === "unchanged"
+      ? `No repair was needed: ${result.path}\n`
+      : `Repaired worktree state: ${result.path}\n${result.actions.map((action) => `- ${action}\n`).join("")}`,
+  );
+  if (result.warnings.length > 0) {
+    process.stdout.write(
+      `Warnings:\n${result.warnings.map((warning) => `- ${warning}`).join("\n")}\n`,
+    );
+  }
+}
+
+export function printWorktreePrune(result: PruneWorktreesResult, json: boolean): void {
+  if (json) {
+    process.stdout.write(
+      `${JSON.stringify({ schemaVersion: 1, type: "software-factory.worktree-prune", ...result }, null, 2)}\n`,
+    );
+    return;
+  }
+  process.stdout.write(
+    result.status === "unchanged"
+      ? "No stale factory worktree metadata found.\n"
+      : `Pruned factory worktree metadata:\n${result.actions.map((action) => `- ${action}\n`).join("")}`,
   );
 }

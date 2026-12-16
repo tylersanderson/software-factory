@@ -147,31 +147,102 @@ function isFactoryHookCommand(value: unknown): boolean {
   );
 }
 
-function stripFactoryNestedGroups(entries: unknown): unknown[] {
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (isRecord(value)) {
+    return `{${Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "undefined";
+}
+
+function modifiedFactoryHookError(relativePath: string): Error {
+  return new Error(
+    `${relativePath} contains a modified factory hook entry; refusing to overwrite it silently. Review the customization, remove the factory-marked entry, or rerun sync/uninstall with --force to replace it.`,
+  );
+}
+
+function stripFactoryNestedGroups(
+  entries: unknown,
+  factoryGroups: unknown[] = [],
+  relativePath = "host hook file",
+  force = false,
+): unknown[] {
   if (!Array.isArray(entries)) return [];
+  const canonicalGroups = new Set(factoryGroups.map(stableJson));
+  const canonicalHooks = new Set(
+    factoryGroups.flatMap((group) =>
+      isRecord(group) && Array.isArray(group.hooks) ? group.hooks.map(stableJson) : [],
+    ),
+  );
   const result: unknown[] = [];
   for (const entry of entries) {
     if (!isRecord(entry) || !Array.isArray(entry.hooks)) {
       result.push(entry);
       continue;
     }
-    const hooks = entry.hooks.filter((hook) => !isFactoryHookCommand(hook));
-    if (hooks.length > 0) result.push({ ...entry, hooks });
+    const factoryHooks = entry.hooks.filter((hook) => isFactoryHookCommand(hook));
+    if (factoryHooks.length === 0) {
+      result.push(entry);
+      continue;
+    }
+    const nonFactoryHooks = entry.hooks.filter((hook) => !isFactoryHookCommand(hook));
+    const factoryHooksAreCanonical = factoryHooks.every((hook) =>
+      canonicalHooks.has(stableJson(hook)),
+    );
+    if (factoryHooksAreCanonical && nonFactoryHooks.length > 0) {
+      result.push({ ...entry, hooks: nonFactoryHooks });
+      continue;
+    }
+    if (factoryHooksAreCanonical && canonicalGroups.has(stableJson(entry))) continue;
+    if (!force) throw modifiedFactoryHookError(relativePath);
+    if (nonFactoryHooks.length > 0) result.push({ ...entry, hooks: nonFactoryHooks });
   }
   return result;
 }
 
-function stripFactoryDirectEntries(entries: unknown): unknown[] {
+function stripFactoryDirectEntries(
+  entries: unknown,
+  factoryEntries: unknown[] = [],
+  relativePath = "host hook file",
+  force = false,
+): unknown[] {
   if (!Array.isArray(entries)) return [];
-  return entries.filter((entry) => !isFactoryHookCommand(entry));
+  const canonicalEntries = new Set(factoryEntries.map(stableJson));
+  return entries.filter((entry) => {
+    if (!isFactoryHookCommand(entry)) return true;
+    if (canonicalEntries.has(stableJson(entry))) return false;
+    if (!force) throw modifiedFactoryHookError(relativePath);
+    return false;
+  });
 }
 
-function upsertNested(entries: unknown, factoryGroups: unknown[]): unknown[] {
-  return [...stripFactoryNestedGroups(entries), ...factoryGroups];
+function upsertNested(
+  entries: unknown,
+  factoryGroups: unknown[],
+  relativePath?: string,
+  force = false,
+  ownershipGroups: unknown[] = factoryGroups,
+): unknown[] {
+  return [
+    ...stripFactoryNestedGroups(entries, ownershipGroups, relativePath, force),
+    ...factoryGroups,
+  ];
 }
 
-function upsertDirect(entries: unknown, factoryEntries: unknown[]): unknown[] {
-  return [...stripFactoryDirectEntries(entries), ...factoryEntries];
+function upsertDirect(
+  entries: unknown,
+  factoryEntries: unknown[],
+  relativePath?: string,
+  force = false,
+  ownershipEntries: unknown[] = factoryEntries,
+): unknown[] {
+  return [
+    ...stripFactoryDirectEntries(entries, ownershipEntries, relativePath, force),
+    ...factoryEntries,
+  ];
 }
 
 function readExistingJson(projectRoot: string, relativePath: string): Record<string, unknown> {
@@ -201,6 +272,7 @@ function renderNestedHookFile(
   projectRoot: string,
   target: "devin" | "claude" | "codex" | "gemini",
   includeFactory: boolean,
+  force = false,
 ): string | null {
   const adapter = AGENT_ADAPTERS[target];
   if (!adapter.hookPath) return null;
@@ -265,16 +337,52 @@ function renderNestedHookFile(
               : {},
           );
 
+  const legacyDevinGuardGroups =
+    target === "devin"
+      ? [
+          {
+            matcher: "^exec$",
+            hooks: [
+              {
+                type: "command",
+                command: 'node "$DEVIN_PROJECT_DIR/.factory/runtime/hooks/guard-exec.js"',
+              },
+            ],
+          },
+        ]
+      : [];
+  const legacyDevinSessionGroups =
+    target === "devin"
+      ? [
+          {
+            hooks: [
+              {
+                type: "command",
+                command: 'node "$DEVIN_PROJECT_DIR/.factory/runtime/hooks/session-start.js"',
+              },
+            ],
+          },
+        ]
+      : [];
   const preToolEvent = target === "gemini" ? "BeforeTool" : "PreToolUse";
   container[preToolEvent] = upsertNested(
     container[preToolEvent],
     includeFactory ? [guardFactory] : [],
+    adapter.hookPath,
+    force,
+    [guardFactory, ...legacyDevinGuardGroups],
   );
   container.SessionStart = upsertNested(
     container.SessionStart,
     includeFactory && adapter.supportsSessionContext ? [sessionFactory] : [],
+    adapter.hookPath,
+    force,
+    [sessionFactory, ...legacyDevinSessionGroups],
   );
-  if (stripFactoryNestedGroups(container.SessionStart).length === 0 && !includeFactory) {
+  if (
+    stripFactoryNestedGroups(container.SessionStart, [], adapter.hookPath, true).length === 0 &&
+    !includeFactory
+  ) {
     if (Array.isArray(container.SessionStart) && container.SessionStart.length === 0) {
       delete container.SessionStart;
     }
@@ -286,7 +394,11 @@ function renderNestedHookFile(
   return `${JSON.stringify(root, null, 2)}\n`;
 }
 
-function renderCursorHookFile(projectRoot: string, includeFactory: boolean): string | null {
+function renderCursorHookFile(
+  projectRoot: string,
+  includeFactory: boolean,
+  force = false,
+): string | null {
   const relativePath = ".cursor/hooks.json";
   const hadExisting = existsSync(path.join(projectRoot, relativePath));
   if (!hadExisting && !includeFactory) return null;
@@ -301,6 +413,9 @@ function renderCursorHookFile(projectRoot: string, includeFactory: boolean): str
   hooks.beforeShellExecution = upsertDirect(
     hooks.beforeShellExecution,
     includeFactory ? [factoryEntry] : [],
+    relativePath,
+    force,
+    [factoryEntry],
   );
   if (
     !includeFactory &&
@@ -313,7 +428,11 @@ function renderCursorHookFile(projectRoot: string, includeFactory: boolean): str
   return `${JSON.stringify(root, null, 2)}\n`;
 }
 
-function renderWindsurfHookFile(projectRoot: string, includeFactory: boolean): string | null {
+function renderWindsurfHookFile(
+  projectRoot: string,
+  includeFactory: boolean,
+  force = false,
+): string | null {
   const relativePath = ".windsurf/hooks.json";
   const hadExisting = existsSync(path.join(projectRoot, relativePath));
   if (!hadExisting && !includeFactory) return null;
@@ -324,7 +443,13 @@ function renderWindsurfHookFile(projectRoot: string, includeFactory: boolean): s
     powershell: runtimeCommand("windsurf", "guard"),
     show_output: false,
   };
-  hooks.pre_run_command = upsertDirect(hooks.pre_run_command, includeFactory ? [factoryEntry] : []);
+  hooks.pre_run_command = upsertDirect(
+    hooks.pre_run_command,
+    includeFactory ? [factoryEntry] : [],
+    relativePath,
+    force,
+    [factoryEntry],
+  );
   if (
     !includeFactory &&
     Array.isArray(hooks.pre_run_command) &&
@@ -340,14 +465,17 @@ export function renderAgentHookFile(
   target: AgentTarget,
   projectRoot: string,
   includeFactory: boolean,
+  options: { force?: boolean } = {},
 ): { relativePath: string; content: string } | null {
   const adapter = AGENT_ADAPTERS[target];
   if (!adapter.hookPath || !adapter.supportsHooks) return null;
   let content: string | null;
-  if (target === "cursor") content = renderCursorHookFile(projectRoot, includeFactory);
-  else if (target === "windsurf") content = renderWindsurfHookFile(projectRoot, includeFactory);
+  if (target === "cursor")
+    content = renderCursorHookFile(projectRoot, includeFactory, options.force === true);
+  else if (target === "windsurf")
+    content = renderWindsurfHookFile(projectRoot, includeFactory, options.force === true);
   else if (target === "manual") return null;
-  else content = renderNestedHookFile(projectRoot, target, includeFactory);
+  else content = renderNestedHookFile(projectRoot, target, includeFactory, options.force === true);
   return content === null ? null : { relativePath: adapter.hookPath, content };
 }
 

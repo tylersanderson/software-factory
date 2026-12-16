@@ -243,4 +243,28 @@ describe("evaluateExecCommand", () => {
       }).allowed,
     ).toBe(false);
   });
+
+  test("blocks implicit push refspecs even on a feature branch", () => {
+    for (const command of ["git push", "git push origin", "git push -u origin"]) {
+      expect(evaluateExecCommand(command, staticGuard("feat/x", true)).allowed, command).toBe(
+        false,
+      );
+    }
+  });
+
+  test("blocks bulk and ambiguous push modes even when the base branch is not explicit", () => {
+    for (const command of [
+      "git push --all origin",
+      "git push --branches origin",
+      "git push --follow-tags origin feat/x",
+      "git push --mirror origin",
+      "git push origin 'refs/heads/*:refs/heads/*'",
+      "git push origin :",
+      "git push origin refs/heads/feat/x:",
+    ]) {
+      expect(evaluateExecCommand(command, staticGuard("feat/x", true)).allowed, command).toBe(
+        false,
+      );
+    }
+  });
 });

@@ -4,7 +4,7 @@
 
 The `PreToolUse` guard parses shell command text and blocks common mistakes. It is useful accident prevention, but it is not a security boundary:
 
-- shell indirection, aliases, command substitution, and non-shell tools can hide commands;
+- shell indirection, aliases, command substitution, non-shell tools, and lesser-used git plumbing forms such as `git symbolic-ref` can hide or reshape commands;
 - GitHub exposes operations outside the recognized CLI forms, including GraphQL mutations;
 - prompt-injected content can attempt social engineering rather than direct command execution;
 - a malicious or compromised agent can choose not to use the guarded shell at all.
@@ -78,11 +78,11 @@ is the default.
 
 `trusted-authors` is appropriate only when you understand residual account/dependency compromise risk. `always` is dangerous in public repositories. For high-risk use cases, run setup in a disposable container or VM without credentials.
 
-Schema v2 setup commands use explicit `executable`/`args` or an explicit `shellCommand`. They run with timeouts and a filtered environment. Use `passEnv` sparingly for required compatibility variables; `doctor` warns for secret-like entries.
+Schema v2 setup commands use explicit `executable`/`args` or an explicit `shellCommand`. They run with timeouts, best-effort process-tree termination, and a filtered environment. Use `passEnv` sparingly for required compatibility variables; `doctor` warns for secret-like entries.
 
 ## Secrets
 
-Do not configure copying of real secret files into worktrees. `copyFiles` is intended for templates such as `.env.example` → `.env.local` where the destination is non-secret local configuration, ignored by git, and not tracked.
+Do not configure copying of real secret files into worktrees. `copyFiles` is intended for templates such as `.env.example` → `.env.local` where the destination is non-secret local configuration, ignored by git, and not tracked. Copied bytes come only from committed `HEAD` content; dirty or untracked sources are skipped with warnings so uncommitted local secrets/edits are not propagated.
 
 Setup commands do not inherit the full parent environment. Token-like variables, proxy variables, cloud credentials, SSH agent state, and other ambient secrets are omitted unless exact names are explicitly listed in `passEnv`.
 

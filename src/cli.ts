@@ -4,8 +4,14 @@ import { parseArgs } from "node:util";
 import { initProject, type InitResult } from "./cli/init.js";
 import { runDoctor } from "./cli/doctor.js";
 import { createLabels } from "./cli/labels.js";
-import { printWorktreeResult } from "./cli/worktree-output.js";
+import {
+  printWorktreePrune,
+  printWorktreeRepair,
+  printWorktreeResult,
+  printWorktreeStatus,
+} from "./cli/worktree-output.js";
 import { loadConfig } from "./core/config.js";
+import { FactoryError, factoryErrorCode } from "./core/errors.js";
 import { getRepositoryRoot } from "./core/git.js";
 import { parsePositiveInteger } from "./core/number.js";
 import { packageVersion } from "./core/package-meta.js";
@@ -15,11 +21,16 @@ import {
   cleanPrWorktree,
   createIssueWorktree,
   createPrWorktree,
+  pruneFactoryWorktrees,
+  repairWorktree,
+  worktreeStatus,
 } from "./core/worktree.js";
 import { runGuardExecCli } from "./hooks/guard-exec.js";
 import { runSessionStartCli } from "./hooks/session-start.js";
 import { syncProject } from "./sync/sync-project.js";
 import { uninstallProject } from "./sync/uninstall.js";
+import { recoverProject } from "./sync/recover.js";
+import { readOperationJournal } from "./sync/journal.js";
 
 function help(): string {
   return `software-factory ${packageVersion()}
@@ -35,11 +46,17 @@ Usage:
   software-factory doctor [--json]
   software-factory sync [--check] [--dry-run] [--force] [--package-scripts]
   software-factory uninstall [--dry-run] [--force] [--include-config]
-  software-factory worktree create <issue-number> [slug] [prefix] [--json] [--no-fetch]
-  software-factory worktree clean <issue-number> [--force] [--if-exists]
-  software-factory worktree create-pr <pr-number> [--json] [--allow-untrusted]
+  software-factory recover [--force]
+  software-factory worktree create <issue-number> [slug] [prefix] [--json] [--no-fetch] [--reuse-branch]
+  software-factory worktree clean <issue-number> [--force] [--if-exists] [--delete-branch]
+  software-factory worktree create-pr <pr-number> [--json] [--no-fetch] [--allow-untrusted]
                                                   [--allow-control-plane-changes]
   software-factory worktree clean-pr <pr-number> [--force] [--if-exists]
+  software-factory worktree status <issue-number> [--json]
+  software-factory worktree status-pr <pr-number> [--json]
+  software-factory worktree repair <issue-number> [--json]
+  software-factory worktree repair-pr <pr-number> [--json]
+  software-factory worktree prune [--json]
   software-factory labels create [--dry-run]
   software-factory port issue <number>
   software-factory port pr <number>
@@ -86,6 +103,8 @@ const cliOptions = {
   "allow-untrusted": { type: "boolean" },
   "allow-control-plane-changes": { type: "boolean" },
   "if-exists": { type: "boolean" },
+  "reuse-branch": { type: "boolean" },
+  "delete-branch": { type: "boolean" },
 } as const;
 
 type CliValues = Record<string, string | boolean | undefined>;
@@ -161,6 +180,9 @@ function printInitResult(result: InitResult, projectCwd: string): void {
   }
 
   process.stdout.write(`Initialized software-factory config: ${result.configPath}\n`);
+  if (result.backupPath) {
+    process.stdout.write(`Backed up previous config: ${result.backupPath}\n`);
+  }
   if (result.syncChanged.length > 0) {
     process.stdout.write(
       `Changed files:\n${result.syncChanged.map((item) => `- ${item}`).join("\n")}\n`,
@@ -182,6 +204,14 @@ function printInitResult(result: InitResult, projectCwd: string): void {
   process.stdout.write(
     "Next steps: review and commit the generated files; run `software-factory labels create` if labels are missing.\n",
   );
+}
+
+function hasRecordedOperation(projectCwd: string): boolean {
+  try {
+    return readOperationJournal(projectCwd) !== null;
+  } catch {
+    return false;
+  }
 }
 
 async function main(): Promise<void> {
@@ -265,7 +295,10 @@ async function main(): Promise<void> {
       noFetch: bool(values, "no-fetch"),
     });
     if (result.conflicts.length > 0) {
-      throw new Error(`sync conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}`);
+      throw new FactoryError(
+        "SYNC_CONFLICT",
+        `sync conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}`,
+      );
     }
     printInitResult(result, projectCwd);
     return;
@@ -300,7 +333,7 @@ async function main(): Promise<void> {
     for (const action of result.actions) process.stdout.write(`${action}\n`);
     if (result.conflicts.length > 0) {
       process.stderr.write(
-        `conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}\n`,
+        `[SYNC_CONFLICT] conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}\n`,
       );
       process.exitCode = 1;
       return;
@@ -319,10 +352,33 @@ async function main(): Promise<void> {
     for (const action of result.actions) process.stdout.write(`${action}\n`);
     if (result.conflicts.length > 0) {
       process.stderr.write(
-        `conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}\n`,
+        `[SYNC_CONFLICT] conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}\n`,
       );
       process.exitCode = 1;
     }
+    return;
+  }
+
+  if (command === "recover") {
+    assertAllowedFlags(values, "recover", ["force"]);
+    const recovery = recoverProject(projectCwd, { force: bool(values, "force") });
+    process.stdout.write(`${recovery.message}\n`);
+    if (recovery.journal) {
+      process.stdout.write(
+        `Recorded operation: ${recovery.journal.operation} at ${recovery.journal.startedAt} (pid ${recovery.journal.pid})\n`,
+      );
+    }
+    if (recovery.result) {
+      for (const action of recovery.result.actions) process.stdout.write(`${action}\n`);
+      if (recovery.result.conflicts.length > 0) {
+        process.stderr.write(
+          `[SYNC_CONFLICT] conflicts:\n${recovery.result.conflicts.map((item) => `- ${item}`).join("\n")}\n`,
+        );
+        process.exitCode = 1;
+        return;
+      }
+    }
+    if (recovery.status === "requires-force") process.exitCode = 1;
     return;
   }
 
@@ -334,6 +390,8 @@ async function main(): Promise<void> {
       "force",
       "if-exists",
       "no-fetch",
+      "reuse-branch",
+      "delete-branch",
     ]);
     if (
       subcommand !== "create-pr" &&
@@ -343,10 +401,19 @@ async function main(): Promise<void> {
         "--allow-untrusted and --allow-control-plane-changes apply only to create-pr",
       );
     }
+    if (subcommand !== "create" && bool(values, "reuse-branch")) {
+      throw new Error("--reuse-branch applies only to worktree create");
+    }
+    if (subcommand !== "clean" && bool(values, "delete-branch")) {
+      throw new Error("--delete-branch applies only to worktree clean");
+    }
     const json = bool(values, "json");
     if (subcommand === "create" && rest[0]) {
       printWorktreeResult(
-        createIssueWorktree(cwd, rest[0], rest[1], rest[2], { noFetch: bool(values, "no-fetch") }),
+        createIssueWorktree(cwd, rest[0], rest[1], rest[2], {
+          noFetch: bool(values, "no-fetch"),
+          reuseBranch: bool(values, "reuse-branch"),
+        }),
         json,
       );
       return;
@@ -356,6 +423,7 @@ async function main(): Promise<void> {
         cleanIssueWorktree(cwd, rest[0], {
           force: bool(values, "force"),
           ifExists: bool(values, "if-exists"),
+          deleteBranch: bool(values, "delete-branch"),
         }),
         json,
       );
@@ -366,6 +434,7 @@ async function main(): Promise<void> {
         createPrWorktree(cwd, rest[0], {
           allowUntrusted: bool(values, "allow-untrusted"),
           allowControlPlaneChanges: bool(values, "allow-control-plane-changes"),
+          noFetch: bool(values, "no-fetch"),
         }),
         json,
       );
@@ -379,6 +448,26 @@ async function main(): Promise<void> {
         }),
         json,
       );
+      return;
+    }
+    if (subcommand === "status" && rest[0]) {
+      printWorktreeStatus(worktreeStatus(cwd, rest[0], "issue"), json);
+      return;
+    }
+    if (subcommand === "status-pr" && rest[0]) {
+      printWorktreeStatus(worktreeStatus(cwd, rest[0], "pr"), json);
+      return;
+    }
+    if (subcommand === "repair" && rest[0]) {
+      printWorktreeRepair(repairWorktree(cwd, rest[0], "issue"), json);
+      return;
+    }
+    if (subcommand === "repair-pr" && rest[0]) {
+      printWorktreeRepair(repairWorktree(cwd, rest[0], "pr"), json);
+      return;
+    }
+    if (subcommand === "prune") {
+      printWorktreePrune(pruneFactoryWorktrees(cwd), json);
       return;
     }
     throw new Error("invalid worktree command; run software-factory --help");
@@ -414,6 +503,20 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  process.stderr.write(`error: ${error instanceof Error ? error.message : String(error)}\n`);
+  const code = factoryErrorCode(error);
+  process.stderr.write(
+    `error: ${code ? `[${code}] ` : ""}${error instanceof Error ? error.message : String(error)}\n`,
+  );
+  const argv = process.argv.slice(2);
+  const cwdIndex = argv.indexOf("--cwd");
+  const cwd = path.resolve(
+    cwdIndex >= 0 && argv[cwdIndex + 1] ? argv[cwdIndex + 1]! : process.cwd(),
+  );
+  const projectCwd = getRepositoryRoot(cwd) ?? cwd;
+  if (hasRecordedOperation(projectCwd)) {
+    process.stderr.write(
+      "recovery: an interrupted factory operation is recorded; run `software-factory recover` for recovery instructions\n",
+    );
+  }
   process.exitCode = 1;
 });

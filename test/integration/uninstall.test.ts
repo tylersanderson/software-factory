@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { uninstallProject } from "../../src/sync/uninstall.js";
@@ -28,6 +28,8 @@ describe("uninstallProject", () => {
     expect(existsSync(path.join(repo, ".agents/skills/factory-run"))).toBe(false);
     expect(existsSync(path.join(repo, ".factory/context.md"))).toBe(false);
     expect(existsSync(path.join(repo, ".factory/manifest.json"))).toBe(false);
+    expect(existsSync(path.join(repo, ".factory/.gitignore"))).toBe(false);
+    expect(existsSync(path.join(repo, ".factory", "operation-journal.json"))).toBe(false);
     expect(existsSync(path.join(repo, ".factory/config.json"))).toBe(true);
     expect(existsSync(path.join(repo, ".githooks/pre-push"))).toBe(false);
     expect(readFileSync(path.join(repo, ".devin/hooks.v1.json"), "utf8")).not.toContain(
@@ -56,6 +58,51 @@ describe("uninstallProject", () => {
     };
     expect(finalPackage.scripts?.["factory:worktree"]).toBe("custom-factory-command");
     expect(finalPackage.scripts?.["factory:worktree:pr"]).toBeUndefined();
+  });
+
+  test("refuses to remove an unmanaged user pre-push hook", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expect(syncProject(repo, { installGitHook: false }).conflicts).toEqual([]);
+    mkdirSync(path.join(repo, ".githooks"), { recursive: true });
+    writeFileSync(path.join(repo, ".githooks/pre-push"), "#!/bin/sh\necho user-hook\n", {
+      mode: 0o755,
+    });
+
+    const result = uninstallProject(repo);
+    expect(result.conflicts.some((item) => item.includes("not recorded as factory-managed"))).toBe(
+      true,
+    );
+    expect(readFileSync(path.join(repo, ".githooks/pre-push"), "utf8")).toContain("user-hook");
+    expect(existsSync(path.join(repo, ".factory/manifest.json"))).toBe(true);
+  });
+
+  test("malformed config stops uninstall before ownership metadata is destroyed", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expect(syncProject(repo).conflicts).toEqual([]);
+    writeFileSync(path.join(repo, ".factory", "config.json"), "{corrupt\n");
+
+    expect(() => uninstallProject(repo)).toThrow(/CONFIG_INVALID|Failed to parse|Invalid/);
+    expect(existsSync(path.join(repo, ".factory/manifest.json"))).toBe(true);
+    expect(existsSync(path.join(repo, ".factory/runtime/hooks/host-hook.js"))).toBe(true);
+    expect(existsSync(path.join(repo, ".agents/skills/factory-run/SKILL.md"))).toBe(true);
+  });
+
+  test("force removal of a modified managed file leaves a backup", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expect(syncProject(repo).conflicts).toEqual([]);
+    const context = path.join(repo, ".factory", "context.md");
+    writeFileSync(context, "operator notes\n");
+
+    const result = uninstallProject(repo, { force: true });
+    expect(result.conflicts).toEqual([]);
+    expect(existsSync(context)).toBe(false);
+    expect(result.actions.some((action) => action.includes("backup .factory/context.md"))).toBe(
+      true,
+    );
+    expect(existsSync(path.join(repo, ".factory", "backups"))).toBe(true);
   });
 
   test("removes config only with explicit include-config", () => {

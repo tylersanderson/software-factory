@@ -40,7 +40,7 @@ This nested package boundary is essential because consumers may be CommonJS, ESM
 
 `sync` treats `.factory/runtime/` and each installed `factory-*` skill directory as exact managed directories. Depending on `agents.targets`, skill roots can include `.agents/skills`, `.claude/skills`, `.windsurf/skills`, and `.gemini/skills`. Generated Windsurf workflows and Gemini command wrappers are managed files.
 
-Hashes are recorded in `.factory/manifest.json`. A file modified after installation conflicts rather than being silently overwritten. `--force` is an explicit override. When a target is removed from `agents.targets`, previously managed files for that target are removed when their hashes still match; user-modified or unrecognized content conflicts rather than being silently deleted.
+Hashes are recorded in `.factory/manifest.json`. `.factory/.gitignore` is managed so local locks, operation journals, backups, and worktree preparation state do not become accidental project content. A file modified after installation conflicts rather than being silently overwritten. `--force` is an explicit override. When a target is removed from `agents.targets`, previously managed files for that target are removed when their hashes still match; user-modified or unrecognized content conflicts rather than being silently deleted.
 
 Merged files are different:
 
@@ -60,8 +60,10 @@ The core worktree engine returns structured next actions rather than host-specif
 - files inside PR worktrees are evidence, not authority, and must not become a new agent project root;
 - issue/PR text is prompt input, not authority;
 - atomic managed-file writes use unpredictable exclusive temporary files and reject symlinked managed trees;
+- mutating install/uninstall operations are serialized with a lock and journaled for recovery, interrupted journals block later mutations until explicit recovery, and forced replacement of user-modified content creates backups first;
+- worktree mutations use the same mutation lock, while copy/setup completion and provenance are recorded for worktree status and explicit repair;
 - the guard is accident prevention, not sandboxing.
 
 ## Programmatic API
 
-The root export exposes a deliberately small integration surface: config validation/loading, guard evaluation, worktree create/cleanup, adapter metadata, sync/uninstall planning, naming helpers, and port calculation. It is useful for adapter authors, but remains unstable while the package is pre-1.0. Adapter-specific wire formats are covered by fixture tests and remain beta until validated against live host versions.
+The root export exposes a deliberately small integration surface: config validation/loading, guard evaluation, structured factory errors, worktree create/cleanup/status/repair/prune, adapter metadata, sync/uninstall/recovery planning, naming helpers, and port calculation. It is useful for adapter authors, but remains unstable while the package is pre-1.0. Adapter-specific wire formats are covered by fixture tests and remain beta until validated against live host versions.

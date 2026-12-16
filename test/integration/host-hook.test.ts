@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
+import { writeFileSync } from "node:fs";
 import { cleanupTempDirs, createGitRepo, writeFactoryConfig } from "../helpers/git-fixture.js";
 
 afterEach(() => cleanupTempDirs());
@@ -59,6 +60,19 @@ describe("host hook adapters", () => {
     });
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("");
+  });
+
+  test("host guard fails closed when project config is malformed", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    writeFileSync(path.join(repo, ".factory", "config.json"), "{not json\n");
+    const result = runHostHook("claude", "guard", {
+      cwd: repo,
+      tool_input: { command: "npm run verify" },
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('"permissionDecision":"deny"');
+    expect(result.stdout).toContain("Repair .factory/config.json");
   });
 
   test("malformed guard input fails closed with host-specific deny output", () => {

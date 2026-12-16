@@ -1,11 +1,26 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { syncProject } from "../../src/sync/sync-project.js";
 import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
 
 afterEach(() => cleanupTempDirs());
+
+function listFilesRecursive(root: string): string[] {
+  if (!existsSync(root)) return [];
+  return readdirSync(root, { withFileTypes: true }).flatMap((entry) => {
+    const absolute = path.join(root, entry.name);
+    return entry.isDirectory() ? listFilesRecursive(absolute) : [absolute];
+  });
+}
 
 describe("syncProject", () => {
   test("installs managed runtime, skills, hooks, context, and AGENTS block idempotently", () => {
@@ -124,6 +139,12 @@ describe("syncProject", () => {
     const initial = syncProject(repo, { packageScripts: false });
     expect(initial.conflicts).toEqual([]);
     expect(existsSync(path.join(repo, ".factory/runtime/hooks/host-hook.js"))).toBe(true);
+    expect(readFileSync(path.join(repo, ".factory/.gitignore"), "utf8")).toContain(
+      "operation-journal.json",
+    );
+    expect(readFileSync(path.join(repo, ".factory/.gitignore"), "utf8")).toContain(
+      "worktree-state/",
+    );
     expect(existsSync(path.join(repo, ".agents/skills/factory-run/SKILL.md"))).toBe(true);
 
     writeFactoryConfig(repo, {
@@ -371,6 +392,55 @@ describe("syncProject", () => {
     const forced = syncProject(repo, { force: true });
     expect(forced.conflicts).toEqual([]);
     expect(readFileSync(managed, "utf8")).toContain("# factory-run");
+  });
+
+  test("force backup preserves user-modified managed content before replacement", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    syncProject(repo);
+    const managed = path.join(repo, ".agents/skills/factory-run/SKILL.md");
+    writeFileSync(managed, "user edit before force\n");
+
+    const forced = syncProject(repo, { force: true });
+    expect(forced.conflicts).toEqual([]);
+    const backups = listFilesRecursive(path.join(repo, ".factory", "backups"));
+    expect(backups.some((file) => file.includes("factory-run/SKILL.md"))).toBe(true);
+    const backup = backups.find((file) => file.includes("factory-run/SKILL.md"));
+    expect(backup && readFileSync(backup, "utf8")).toBe("user edit before force\n");
+    expect(readFileSync(managed, "utf8")).toContain("# factory-run");
+  });
+
+  test("refuses to overwrite a materially modified factory hook entry without force", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    syncProject(repo);
+    const hookPath = path.join(repo, ".devin", "hooks.v1.json");
+    const hooks = JSON.parse(readFileSync(hookPath, "utf8")) as {
+      PreToolUse: { matcher: string; hooks: Record<string, unknown>[] }[];
+    };
+    const factoryHook = hooks.PreToolUse.find((entry) => entry.matcher === "^exec$")?.hooks[0];
+    expect(factoryHook).toBeDefined();
+    factoryHook!.timeout = 99;
+    writeFileSync(hookPath, `${JSON.stringify(hooks, null, 2)}\n`);
+
+    expect(() => syncProject(repo)).toThrow(/modified factory hook entry/);
+    const forced = syncProject(repo, { force: true });
+    expect(forced.conflicts).toEqual([]);
+    expect(readFileSync(hookPath, "utf8")).not.toContain('"timeout": 99');
+  });
+
+  test("corrupt manifest fails closed with a structured error code", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    syncProject(repo);
+    writeFileSync(path.join(repo, ".factory", "manifest.json"), "{corrupt\n");
+    try {
+      syncProject(repo);
+      expect.unreachable("sync should reject a corrupt manifest");
+    } catch (error) {
+      expect((error as { code?: string }).code).toBe("MANIFEST_CORRUPT");
+      expect((error as Error).message).toContain("manifest is corrupt");
+    }
   });
 
   test("reports user modifications to generated context", () => {

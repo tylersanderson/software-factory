@@ -1,0 +1,136 @@
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  rmdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import path from "node:path";
+import { isRecord } from "./json-util.js";
+import { FactoryError } from "./errors.js";
+
+const activeLocks = new Set<string>();
+
+function sanitizeLockName(name: string): string {
+  const sanitized = name.replace(/[^A-Za-z0-9._-]/g, "-");
+  if (!sanitized || sanitized === "." || sanitized === "..") {
+    throw new Error(`invalid factory lock name: ${name}`);
+  }
+  return sanitized;
+}
+
+function processAppearsAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+function readLockMetadata(lockDir: string): { pid?: number; startedAt?: string } {
+  try {
+    const parsed = JSON.parse(readFileSync(path.join(lockDir, "lock.json"), "utf8")) as unknown;
+    if (!isRecord(parsed)) return {};
+    return {
+      ...(typeof parsed.pid === "number" ? { pid: parsed.pid } : {}),
+      ...(typeof parsed.startedAt === "string" ? { startedAt: parsed.startedAt } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+function clearIfStale(lockDir: string): boolean {
+  const metadata = readLockMetadata(lockDir);
+  if (metadata.pid !== undefined) {
+    if (processAppearsAlive(metadata.pid)) return false;
+    rmSync(lockDir, { recursive: true, force: true });
+    return true;
+  }
+  // A lock with no metadata may be a crash in the tiny mkdir/write window. Do
+  // not remove a young lock because another process may still be creating it.
+  try {
+    const ageMs = Date.now() - statSync(lockDir).mtimeMs;
+    if (ageMs < 60_000) return false;
+  } catch {
+    return false;
+  }
+  rmSync(lockDir, { recursive: true, force: true });
+  return true;
+}
+
+function removeEmptyDirectory(dir: string): boolean {
+  try {
+    rmdirSync(dir);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function canonicalProjectRoot(projectRoot: string): string {
+  const resolved = path.resolve(projectRoot);
+  try {
+    const real = path.normalize(realpathSync.native(resolved));
+    return process.platform === "win32" ? real.toLowerCase() : real;
+  } catch {
+    return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+  }
+}
+
+export function factoryLockPath(projectRoot: string, name: string): string {
+  return path.join(
+    canonicalProjectRoot(projectRoot),
+    ".factory",
+    "locks",
+    `${sanitizeLockName(name)}.lock`,
+  );
+}
+
+export function withFactoryLock<T>(projectRoot: string, name: string, fn: () => T): T {
+  const lockDir = factoryLockPath(projectRoot, name);
+  const activeKey = `${process.pid}:${lockDir}`;
+  if (activeLocks.has(activeKey)) return fn();
+
+  const locksRoot = path.dirname(lockDir);
+  mkdirSync(locksRoot, { recursive: true });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      mkdirSync(lockDir);
+      writeFileSync(
+        path.join(lockDir, "lock.json"),
+        `${JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }, null, 2)}\n`,
+      );
+      activeLocks.add(activeKey);
+      try {
+        return fn();
+      } finally {
+        activeLocks.delete(activeKey);
+        rmSync(lockDir, { recursive: true, force: true });
+        if (removeEmptyDirectory(locksRoot)) {
+          removeEmptyDirectory(path.dirname(locksRoot));
+        }
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (attempt === 0 && clearIfStale(lockDir)) continue;
+      const metadata = readLockMetadata(lockDir);
+      const owner = metadata.pid ? `pid ${metadata.pid}` : "an unknown process";
+      throw new FactoryError(
+        "OPERATION_IN_PROGRESS",
+        `another software-factory operation is already running for this checkout (${owner}); wait for it to finish. If it is not running, remove stale lock ${lockDir} or rerun after it is automatically detected as stale`,
+        { cause: error },
+      );
+    }
+  }
+  throw new Error(`unable to acquire factory lock: ${lockDir}`);
+}
+
+export function hasFactoryLock(projectRoot: string, name: string): boolean {
+  return existsSync(factoryLockPath(projectRoot, name));
+}

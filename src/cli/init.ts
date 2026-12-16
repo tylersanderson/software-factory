@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
@@ -10,7 +10,15 @@ import {
   type FactoryConfig,
 } from "../core/config.js";
 import { getCurrentBranch, isGitRepository, runCommand, runGit } from "../core/git.js";
+import { withFactoryLock } from "../core/lock.js";
 import { syncProject } from "../sync/sync-project.js";
+import {
+  assertNoInterruptedOperation,
+  clearOperationJournal,
+  writeOperationJournal,
+} from "../sync/journal.js";
+import { writeFileAtomic } from "../sync/write-files.js";
+import { backupProjectFile } from "../sync/backup.js";
 
 export interface InitOptions {
   cwd: string;
@@ -201,6 +209,7 @@ export interface InitResult {
   conflicts: string[];
   config: FactoryConfig;
   dryRun: boolean;
+  backupPath?: string;
 }
 
 function parseAgentTargets(
@@ -349,40 +358,67 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
     config,
     ...(options.force ? { force: true } : {}),
     packageScripts: !options.skipPackageScripts,
+    journalOperation: "init" as const,
+    journalOperationOptions: {
+      packageScripts: !options.skipPackageScripts,
+      installGitHook: installGitHooks,
+      templates,
+    },
     installGitHook: installGitHooks,
     templates,
   };
   const dryRun = options.dryRun === true;
-  const preflight = syncProject(cwd, { ...sharedSyncOptions, dryRun: true });
-  if (preflight.conflicts.length > 0) {
+  return withFactoryLock(cwd, "mutation", () => {
+    if (!dryRun) assertNoInterruptedOperation(cwd);
+    const preflight = syncProject(cwd, { ...sharedSyncOptions, dryRun: true });
+    if (preflight.conflicts.length > 0) {
+      return {
+        configPath,
+        syncChanged: preflight.changed,
+        conflicts: preflight.conflicts,
+        config,
+        dryRun,
+      };
+    }
+
+    let backupPath: string | undefined;
+    if (!dryRun) {
+      writeOperationJournal(
+        cwd,
+        "init",
+        [`write ${path.relative(cwd, configPath)}`, ...preflight.actions],
+        {
+          force: options.force === true,
+          packageScripts: !options.skipPackageScripts,
+          installGitHook: installGitHooks,
+          templates,
+        },
+      );
+      mkdirSync(path.dirname(configPath), { recursive: true });
+      backupPath =
+        options.force === true
+          ? (backupProjectFile(cwd, ".factory/config.json") ?? undefined)
+          : undefined;
+      writeFileAtomic(
+        configPath,
+        `${JSON.stringify({ $schema: FACTORY_CONFIG_SCHEMA_URL, ...config }, null, 2)}\n`,
+      );
+    }
+
+    const syncResult = dryRun ? preflight : syncProject(cwd, sharedSyncOptions);
+
+    if (installGitHooks && !dryRun && syncResult.conflicts.length === 0) {
+      runCommand("git", ["config", "core.hooksPath", ".githooks"], cwd);
+    }
+    if (!dryRun && syncResult.conflicts.length === 0) clearOperationJournal(cwd);
+
     return {
       configPath,
-      syncChanged: preflight.changed,
-      conflicts: preflight.conflicts,
+      syncChanged: syncResult.changed,
+      conflicts: syncResult.conflicts,
       config,
       dryRun,
+      ...(backupPath ? { backupPath } : {}),
     };
-  }
-
-  if (!dryRun) {
-    mkdirSync(path.dirname(configPath), { recursive: true });
-    writeFileSync(
-      configPath,
-      `${JSON.stringify({ $schema: FACTORY_CONFIG_SCHEMA_URL, ...config }, null, 2)}\n`,
-    );
-  }
-
-  const syncResult = dryRun ? preflight : syncProject(cwd, sharedSyncOptions);
-
-  if (installGitHooks && !dryRun && syncResult.conflicts.length === 0) {
-    runCommand("git", ["config", "core.hooksPath", ".githooks"], cwd);
-  }
-
-  return {
-    configPath,
-    syncChanged: syncResult.changed,
-    conflicts: syncResult.conflicts,
-    config,
-    dryRun,
-  };
+  });
 }
