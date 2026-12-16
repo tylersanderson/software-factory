@@ -3,7 +3,6 @@ name: Publish
 on:
   release:
     types: [published]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,13 +11,34 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    environment: npm-release
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # actions/checkout v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # actions/setup-node v5.0.0
         with:
           node-version: 24
           cache: npm
-      - run: npm install --global npm@11.15.0
+      - name: Validate release tag matches package version
+        shell: bash
+        env:
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: |
+          expected="$(node -p 'require("./package.json").version')"
+          tag="$TAG_NAME"
+          if [[ "$tag" != "$expected" && "$tag" != "v$expected" ]]; then
+            echo "release tag '$tag' does not match package version '$expected'" >&2
+            exit 1
+          fi
+      - name: Install integrity-pinned npm CLI
+        shell: bash
+        env:
+          NPM_SHA512: fa4d2d93b9519e93143e70bb913b94ff2ad5fe69c5a0f84943be557cbb59e9fc1bcce55768fb1313f225f4f9f50c78b8f366f2332aa41effd7b10efa98d8d72f
+        run: |
+          curl -fsSL https://registry.npmjs.org/npm/-/npm-11.15.0.tgz -o npm-11.15.0.tgz
+          echo "$NPM_SHA512  npm-11.15.0.tgz" | shasum -a 512 -c -
+          npm install --global ./npm-11.15.0.tgz
       - run: npm ci
       - run: npm run verify
       - run: npm publish --access public --provenance

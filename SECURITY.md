@@ -19,11 +19,13 @@ Include:
 
 Software Factory coordinates coding agents and git operations. The most important risks are:
 
-1. **Prompt injection** through issue, comment, PR, dependency, or web content;
-2. **malicious setup commands or dependency lifecycle scripts** in untrusted PR worktrees;
-3. **accidental destructive git operations** such as force-push or direct base-branch pushes;
-4. **secret leakage** through copied environment files or logged output;
-5. **supply-chain compromise** of this package or consumer project dependencies.
+1. **Prompt injection** through issue, comment, PR, dependency, log, or web content;
+2. **repository control-plane changes** that alter agent instructions, hooks, rules, settings, or CI automation;
+3. **malicious setup commands or dependency lifecycle scripts** in untrusted PR worktrees;
+4. **checkout-controlled git hooks** and unsafe reuse of stale or ambiguous worktrees;
+5. **accidental destructive git operations** such as force-push or direct base-branch pushes;
+6. **secret leakage** through copied environment files, inherited child-process environments, or logged output;
+7. **supply-chain compromise** of this package, consumer project dependencies, CI actions, or the npm publish pipeline.
 
 The exec guard is accident prevention only. It parses shell text and can be bypassed by a determined or compromised agent. Use GitHub branch protection, required reviews/checks, least-privilege tokens, and human review as actual security controls.
 

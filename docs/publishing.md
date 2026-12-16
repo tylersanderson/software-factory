@@ -25,19 +25,22 @@ This repository is prepared for npm trusted publishing with GitHub Actions OIDC.
    npm publish --access public
    ```
 
-5. Configure trusted publishing. npm `11.15.0` or newer is required for `npm trust` management commands:
+5. Configure the GitHub `npm-release` environment before enabling workflow publication. Require manual reviewer approval or another suitable deployment protection rule for that environment, and limit it to the release workflow/ref policy appropriate for the repository.
+
+6. Configure trusted publishing. npm `11.15.0` or newer is required for `npm trust` management commands. The workflow downloads the exact npm 11.15.0 distribution tarball and verifies a hardcoded SHA-512 digest before using it; do not replace that mechanism with floating `latest`, unauthenticated `npm install -g npm`, or unpinned `npx` invocations. For the manual bootstrap, using exact `npm@11.15.0` from an already authenticated npm client is acceptable:
 
    ```bash
    npm install -g npm@11.15.0
    npm trust github @tylersanderson/software-factory \
      --repo tylersanderson/software-factory \
      --file publish.yml \
+     --env npm-release \
      --allow-publish
    ```
 
-   If you use a GitHub Actions environment for release approval, add `--env <environment>` and configure the same environment in `publish.yml`.
+   The npm trusted-publishing environment name must match the GitHub Actions `environment: npm-release` setting exactly.
 
-6. Confirm the trust relationship:
+7. Confirm the trust relationship:
 
    ```bash
    npm trust list @tylersanderson/software-factory
@@ -48,13 +51,27 @@ This repository is prepared for npm trusted publishing with GitHub Actions OIDC.
 1. Update `CHANGELOG.md` and package version using semver.
 2. Open and merge a release preparation PR through the normal human review process.
 3. Create a GitHub release/tag.
-4. The publish workflow runs verification and publishes with provenance:
+4. The publish workflow runs in the protected `npm-release` environment, validates that the release tag matches `package.json` (with or without a leading `v`), runs verification, and publishes with provenance:
 
    ```bash
    npm publish --access public --provenance
    ```
 
 No long-lived npm token should be stored in GitHub secrets.
+
+## Workflow supply-chain controls
+
+The publish workflow intentionally:
+
+- runs only for published GitHub releases (there is no unrestricted manual publishing dispatch);
+- uses least-privilege `contents: read` plus OIDC `id-token: write` permissions;
+- pins GitHub Actions by commit SHA;
+- requires the protected `npm-release` environment;
+- validates the release tag against `package.json` before publishing;
+- downloads the exact npm CLI tarball with a hardcoded SHA-512 integrity check rather than installing a floating npm version;
+- uses OIDC provenance rather than a long-lived npm token.
+
+These repository settings cannot be proven by code alone. The owner must configure and periodically review the GitHub environment, branch/tag protection, npm trusted publishing entry, and account-level two-factor authentication.
 
 ## Versioning policy while pre-1.0
 

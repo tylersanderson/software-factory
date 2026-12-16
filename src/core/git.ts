@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { sanitizeProcessOutput } from "./output-safety.js";
 
 export interface CommandResult {
   ok: boolean;
@@ -8,11 +10,18 @@ export interface CommandResult {
   status: number | null;
 }
 
+export interface CommandOptions {
+  allowFailure?: boolean;
+  input?: string;
+  timeoutMs?: number;
+  env?: NodeJS.ProcessEnv;
+}
+
 export function runCommand(
   command: string,
   args: string[],
   cwd: string,
-  options: { allowFailure?: boolean; input?: string } = {},
+  options: CommandOptions = {},
 ): CommandResult {
   try {
     const stdout = execFileSync(command, args, {
@@ -20,6 +29,8 @@ export function runCommand(
       encoding: "utf8",
       input: options.input,
       stdio: ["pipe", "pipe", "pipe"],
+      timeout: options.timeoutMs ?? 120_000,
+      env: options.env,
     });
     return { ok: true, stdout, stderr: "", status: 0 };
   } catch (error) {
@@ -31,7 +42,16 @@ export function runCommand(
       status: typeof err.status === "number" ? err.status : null,
     };
     if (!options.allowFailure) {
-      const detail = result.stderr.trim() || result.stdout.trim() || `exit ${result.status}`;
+      const timedOut = (error as { code?: string }).code === "ETIMEDOUT";
+      const rawDetail =
+        result.stderr.trim() ||
+        result.stdout.trim() ||
+        (timedOut
+          ? `timed out after ${options.timeoutMs ?? 120_000}ms`
+          : error instanceof Error
+            ? error.message
+            : `exit ${result.status}`);
+      const detail = sanitizeProcessOutput(rawDetail);
       throw new Error(`${command} ${args.join(" ")} failed in ${cwd}: ${detail}`, { cause: error });
     }
     return result;
@@ -41,7 +61,7 @@ export function runCommand(
 export function runGit(
   cwd: string,
   args: string[],
-  options: { allowFailure?: boolean } = {},
+  options: Omit<CommandOptions, "input"> = {},
 ): CommandResult {
   return runCommand("git", args, cwd, options);
 }
@@ -70,8 +90,57 @@ export function getGitCommonDir(cwd: string): string {
   return path.isAbsolute(raw) ? path.normalize(raw) : path.resolve(cwd, raw);
 }
 
+function comparablePath(target: string): string {
+  let resolved = path.resolve(target);
+  try {
+    if (existsSync(resolved)) resolved = realpathSync.native(resolved);
+  } catch {
+    // Use the lexical path when it cannot be resolved.
+  }
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+function checkoutSharesCommonDir(checkoutRoot: string, commonDir: string): boolean {
+  const result = runGit(checkoutRoot, ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
+    allowFailure: true,
+  });
+  if (!result.ok) return false;
+  const raw = result.stdout.trim();
+  const resolved = path.isAbsolute(raw) ? path.normalize(raw) : path.resolve(checkoutRoot, raw);
+  return comparablePath(resolved) === comparablePath(commonDir);
+}
+
 export function getPrimaryCheckoutRoot(cwd: string): string {
-  return path.dirname(getGitCommonDir(cwd));
+  const currentRoot = getRepositoryRoot(cwd);
+  if (!currentRoot) {
+    throw new Error(`not inside a git repository: ${cwd}`);
+  }
+  if (!isLinkedWorktree(cwd)) return currentRoot;
+
+  const result = runGit(cwd, ["worktree", "list", "--porcelain", "-z"], { allowFailure: true });
+  const firstEntry = result.stdout.split("\0").find((line) => line.startsWith("worktree "));
+  const root = firstEntry?.slice("worktree ".length);
+  const commonDir = getGitCommonDir(cwd);
+  if (
+    root &&
+    comparablePath(root) !== comparablePath(commonDir) &&
+    checkoutSharesCommonDir(root, commonDir)
+  ) {
+    return path.normalize(root);
+  }
+
+  const coreWorktree = runGit(cwd, ["config", "--get", "core.worktree"], {
+    allowFailure: true,
+  }).stdout.trim();
+  if (coreWorktree) {
+    const candidate = path.normalize(
+      path.isAbsolute(coreWorktree) ? coreWorktree : path.resolve(commonDir, coreWorktree),
+    );
+    if (checkoutSharesCommonDir(candidate, commonDir)) return candidate;
+  }
+  throw new Error(
+    `unsupported git directory layout; unable to determine primary checkout root for linked worktree ${cwd}`,
+  );
 }
 
 export function isLinkedWorktree(cwd: string): boolean {
@@ -93,7 +162,7 @@ export interface WorktreeInfo {
 }
 
 export function listWorktrees(cwd: string): WorktreeInfo[] {
-  const result = runGit(cwd, ["worktree", "list", "--porcelain"]);
+  const result = runGit(cwd, ["worktree", "list", "--porcelain", "-z"]);
   const entries: WorktreeInfo[] = [];
   let current: Partial<WorktreeInfo> | null = null;
   const flush = (): void => {
@@ -107,7 +176,7 @@ export function listWorktrees(cwd: string): WorktreeInfo[] {
     }
     current = null;
   };
-  for (const line of result.stdout.split(/\r?\n/)) {
+  for (const line of result.stdout.split("\0")) {
     if (line.startsWith("worktree ")) {
       flush();
       current = { path: line.slice("worktree ".length), detached: false };

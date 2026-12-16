@@ -137,6 +137,44 @@ function splitEnvAssignments(tokens: string[]): { env: Record<string, string>; t
   return { env, tokens: tokens.slice(idx) };
 }
 
+function unwrapEnvCommand(tokens: string[]): { env: Record<string, string>; tokens: string[] } {
+  if (tokens[0] !== "env") return { env: {}, tokens };
+  const env: Record<string, string> = {};
+  let idx = 1;
+  while (idx < tokens.length) {
+    const token = tokens[idx]!;
+    if (token === "--") {
+      idx++;
+      break;
+    }
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
+      const eqIdx = token.indexOf("=");
+      env[token.slice(0, eqIdx)] = token.slice(eqIdx + 1);
+      idx++;
+      continue;
+    }
+    if (
+      token === "-i" ||
+      token === "--ignore-environment" ||
+      token === "-0" ||
+      token === "--null"
+    ) {
+      idx++;
+      continue;
+    }
+    if (token === "-u" || token === "--unset") {
+      idx += 2;
+      continue;
+    }
+    if (token.startsWith("--unset=") || (token.startsWith("-u") && token.length > 2)) {
+      idx++;
+      continue;
+    }
+    break;
+  }
+  return { env, tokens: tokens.slice(idx) };
+}
+
 function extractTargetBranch(subcommand: string, args: string[]): string | null {
   const createFlags = subcommand === "switch" ? SWITCH_CREATE_FLAGS : CHECKOUT_CREATE_FLAGS;
   const valueFlags = subcommand === "switch" ? SWITCH_VALUE_FLAGS : CHECKOUT_VALUE_FLAGS;
@@ -271,7 +309,10 @@ export function evaluateExecCommand(command: string, options: GuardOptions = {})
 
   let segmentCwd = path.resolve(options.workdir ?? process.cwd());
   for (const rawTokens of tokenizeShellSegments(command)) {
-    const { env, tokens } = splitEnvAssignments(rawTokens);
+    const { env: directEnv, tokens: initialTokens } = splitEnvAssignments(rawTokens);
+    const unwrapped = unwrapEnvCommand(initialTokens);
+    const env = { ...directEnv, ...unwrapped.env };
+    const tokens = unwrapped.tokens;
     if (tokens.length === 0) continue;
 
     if (tokens[0] === "cd") {
@@ -286,6 +327,19 @@ export function evaluateExecCommand(command: string, options: GuardOptions = {})
 
     if (tokens[0] === "gh") {
       const { subcommand, action } = parseGhCommand(tokens);
+      if (
+        subcommand === "api" &&
+        tokens.some((token) =>
+          /^(?:https?:\/\/[^/]+)?\/?repos\/[^/]+\/[^/]+\/pulls\/\d+\/merge(?:[/?#].*)?$/.test(
+            token,
+          ),
+        )
+      ) {
+        return {
+          allowed: false,
+          reason: "Merging PRs is human-only, including through the GitHub API.",
+        };
+      }
       if (subcommand === "pr" && action === "merge") {
         return {
           allowed: false,
@@ -317,6 +371,45 @@ export function evaluateExecCommand(command: string, options: GuardOptions = {})
         resolved = path.resolve(resolved, cdDir);
       }
       targetDir = resolved;
+    }
+
+    if (subcommand === "update-ref") {
+      if (args.includes("--stdin")) {
+        return {
+          allowed: false,
+          reason: "Bulk ref updates through stdin are blocked by project policy.",
+        };
+      }
+      let ref: string | undefined;
+      for (let i = 0; i < args.length; i++) {
+        const arg = args[i]!;
+        if (arg === "-m" && i + 1 < args.length) {
+          i++;
+          continue;
+        }
+        if (arg.startsWith("-")) continue;
+        ref = arg;
+        break;
+      }
+      if (ref === baseBranch || ref === `refs/heads/${baseBranch}`) {
+        return {
+          allowed: false,
+          reason: `Rewriting the base branch ref '${baseBranch}' is blocked by project policy.`,
+        };
+      }
+    }
+
+    if (
+      subcommand === "branch" &&
+      args.some((arg) => arg === "--force" || hasShortFlag(arg, "f"))
+    ) {
+      const branchTarget = args.find((arg) => !arg.startsWith("-"));
+      if (branchTarget === baseBranch || branchTarget === `refs/heads/${baseBranch}`) {
+        return {
+          allowed: false,
+          reason: `Force-updating the base branch '${baseBranch}' is blocked by project policy.`,
+        };
+      }
     }
 
     if (subcommand === "checkout" || subcommand === "switch") {

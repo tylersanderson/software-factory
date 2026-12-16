@@ -1,0 +1,76 @@
+import { writeFileSync } from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, test } from "vitest";
+import { runDoctor } from "../../src/cli/doctor.js";
+import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
+
+afterEach(() => cleanupTempDirs());
+
+function check(report: ReturnType<typeof runDoctor>, name: string) {
+  const found = report.checks.find((item) => item.name === name);
+  expect(found, name).toBeDefined();
+  return found!;
+}
+
+describe("doctor security checks", () => {
+  test("accepts a tracked non-secret template copied to an ignored destination", () => {
+    const repo = createGitRepo();
+    writeFileSync(path.join(repo, ".env.example"), "API_TOKEN=<your-token-here>\n");
+    writeFileSync(path.join(repo, ".gitignore"), ".env.local\n");
+    git(repo, ["add", ".env.example", ".gitignore"]);
+    git(repo, ["commit", "-qm", "add env template"]);
+    writeFactoryConfig(repo, {
+      worktree: { copyFiles: [{ from: ".env.example", to: ".env.local" }] },
+    });
+    const report = runDoctor(repo);
+    expect(check(report, "copy file safety").ok).toBe(true);
+  });
+
+  test("warns for unignored copy destinations and untracked sources", () => {
+    const repo = createGitRepo();
+    writeFileSync(path.join(repo, ".env.example"), "EXAMPLE=1\n");
+    writeFactoryConfig(repo, {
+      worktree: { copyFiles: [{ from: ".env.example", to: ".env.local" }] },
+    });
+    const report = runDoctor(repo);
+    const copySafety = check(report, "copy file safety");
+    expect(copySafety.ok).toBe(false);
+    expect(copySafety.detail).toContain("destination is not ignored");
+    expect(copySafety.detail).toContain("source is not tracked");
+  });
+
+  test("warns when a copy source appears to contain a real secret", () => {
+    const repo = createGitRepo();
+    writeFileSync(path.join(repo, ".env.example"), "API_TOKEN=actual-secret-value-123\n");
+    writeFileSync(path.join(repo, ".gitignore"), ".env.local\n");
+    git(repo, ["add", ".env.example", ".gitignore"]);
+    git(repo, ["commit", "-qm", "add env template"]);
+    writeFactoryConfig(repo, {
+      worktree: { copyFiles: [{ from: ".env.example", to: ".env.local" }] },
+    });
+    const report = runDoctor(repo);
+    expect(check(report, "copy file safety").detail).toContain("non-placeholder secret");
+  });
+
+  test("warns for sensitive passEnv and explicit shell setup", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        setupCommands: [{ shellCommand: "npm ci", passEnv: ["NPM_TOKEN"] }],
+      },
+    });
+    const report = runDoctor(repo);
+    expect(check(report, "setup environment").detail).toContain("NPM_TOKEN");
+    expect(check(report, "setup shell usage").ok).toBe(false);
+  });
+
+  test("warns when core.hooksPath is checkout-controlled", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    git(repo, ["config", "core.hooksPath", ".githooks"]);
+    const report = runDoctor(repo);
+    const hooks = check(report, "git hooks trust");
+    expect(hooks.ok).toBe(false);
+    expect(hooks.detail).toContain("checkout-controlled");
+  });
+});

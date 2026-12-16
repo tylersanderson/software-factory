@@ -22,6 +22,8 @@ export interface InitOptions {
   noInstallGitHooks?: boolean;
   templates?: boolean;
   noTemplates?: boolean;
+  copyConfig?: boolean;
+  setupCommands?: boolean;
   noCopyConfig?: boolean;
   noSetupCommands?: boolean;
 }
@@ -111,8 +113,14 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
   let templates = options.templates === true;
   const envTemplateDetected = existsSync(path.join(cwd, ".env.example"));
   const npmLockDetected = existsSync(path.join(cwd, "package-lock.json"));
-  let includeCopyConfig = envTemplateDetected && options.noCopyConfig !== true;
-  let includeSetupCommands = npmLockDetected && options.noSetupCommands !== true;
+  if (options.copyConfig && options.noCopyConfig) {
+    throw new Error("conflicting init options: copyConfig and noCopyConfig");
+  }
+  if (options.setupCommands && options.noSetupCommands) {
+    throw new Error("conflicting init options: setupCommands and noSetupCommands");
+  }
+  let includeCopyConfig = envTemplateDetected && options.copyConfig === true;
+  let includeSetupCommands = npmLockDetected && options.setupCommands === true;
 
   if (!options.yes) {
     const prompter = createPrompter();
@@ -129,16 +137,16 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
       if (!options.templates && !options.noTemplates) {
         templates = await prompter.askYesNo("Install generic GitHub issue/PR templates?", false);
       }
-      if (envTemplateDetected && options.noCopyConfig !== true) {
+      if (envTemplateDetected && options.copyConfig !== true && options.noCopyConfig !== true) {
         includeCopyConfig = await prompter.askYesNo(
-          "Copy .env.example to .env.local in new issue worktrees?",
-          true,
+          "Copy .env.example to .env.local in new issue worktrees? Only enable if it is a tracked non-secret template and .env.local is gitignored",
+          false,
         );
       }
-      if (npmLockDetected && options.noSetupCommands !== true) {
+      if (npmLockDetected && options.setupCommands !== true && options.noSetupCommands !== true) {
         includeSetupCommands = await prompter.askYesNo(
-          "Run npm ci in new issue worktrees when package-lock.json exists and node_modules is missing?",
-          true,
+          "Run npm ci in new issue worktrees when package-lock.json exists and node_modules is missing? Dependency lifecycle scripts can execute code",
+          false,
         );
       }
     } finally {
@@ -150,17 +158,25 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
     ? [{ from: ".env.example", to: ".env.local", ifMissing: true }]
     : [];
   const setupCommands = includeSetupCommands
-    ? [{ command: "npm ci", ifFileExists: "package-lock.json", ifMissing: "node_modules" }]
+    ? [
+        {
+          executable: "npm",
+          args: ["ci"],
+          ifFileExists: "package-lock.json",
+          ifMissing: "node_modules",
+        },
+      ]
     : [];
 
   const config: FactoryConfig = validateConfig({
-    schemaVersion: 1,
+    schemaVersion: 2,
     baseBranch,
     verifyCommand,
     projectDocs: ["AGENTS.md"],
     worktree: {
       copyFiles,
       setupCommands,
+      prCheckout: "trusted-authors",
       prSetup: "never",
       trustedPrAuthors: [],
     },

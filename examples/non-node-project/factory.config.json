@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "baseBranch": "main",
   "verifyCommand": "make verify",
   "verificationGuidance": [
@@ -10,7 +10,8 @@
     "copyFiles": [],
     "setupCommands": [],
     "prSetup": "never",
-    "trustedPrAuthors": []
+    "trustedPrAuthors": [],
+    "prCheckout": "trusted-authors"
   },
   "risk": {
     "label": "risk:high",

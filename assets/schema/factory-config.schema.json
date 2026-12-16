@@ -4,16 +4,60 @@
   "title": "Software Factory project configuration",
   "type": "object",
   "required": ["schemaVersion"],
+  "$defs": {
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Relative path inside the project; absolute paths, drive-prefixed paths, and traversal segments are rejected by runtime validation.",
+      "not": {
+        "anyOf": [
+          { "pattern": "^[\\/]" },
+          { "pattern": "^[A-Za-z]:" },
+          { "pattern": "(^|[\\/])\\.\\.(?:[\\/]|$)" }
+        ]
+      }
+    },
+    "envName": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "setupCommon": {
+      "ifFileExists": {
+        "$ref": "#/$defs/relativePath"
+      },
+      "ifMissing": {
+        "$ref": "#/$defs/relativePath"
+      },
+      "timeoutSeconds": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3600,
+        "default": 600
+      },
+      "passEnv": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/envName"
+        },
+        "default": [],
+        "description": "Exact parent environment variable names to pass to this setup command. Avoid secret-like names unless strictly necessary."
+      }
+    }
+  },
   "properties": {
     "$schema": {
       "type": "string"
     },
     "schemaVersion": {
-      "const": 1
+      "const": 2
     },
     "baseBranch": {
       "type": "string",
-      "default": "main"
+      "default": "main",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
+      "not": {
+        "pattern": "\\.\\."
+      }
     },
     "verifyCommand": {
       "type": "string"
@@ -27,7 +71,7 @@
     "projectDocs": {
       "type": "array",
       "items": {
-        "type": "string"
+        "$ref": "#/$defs/relativePath"
       }
     },
     "worktree": {
@@ -40,10 +84,12 @@
             "required": ["from", "to"],
             "properties": {
               "from": {
-                "type": "string"
+                "$ref": "#/$defs/relativePath",
+                "description": "Tracked non-secret template source. Do not use real credential files."
               },
               "to": {
-                "type": "string"
+                "$ref": "#/$defs/relativePath",
+                "description": "Destination inside the worktree; it should be ignored by git."
               },
               "ifMissing": {
                 "type": "boolean",
@@ -57,24 +103,91 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["command"],
-            "properties": {
-              "command": {
-                "type": "string"
+            "oneOf": [
+              {
+                "required": ["executable"],
+                "properties": {
+                  "executable": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Executable launched without shell interpretation."
+                  },
+                  "args": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "default": []
+                  },
+                  "ifFileExists": {
+                    "$ref": "#/$defs/relativePath"
+                  },
+                  "ifMissing": {
+                    "$ref": "#/$defs/relativePath"
+                  },
+                  "timeoutSeconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3600,
+                    "default": 600
+                  },
+                  "passEnv": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/envName"
+                    },
+                    "default": []
+                  }
+                },
+                "not": {
+                  "required": ["shellCommand"]
+                }
               },
-              "ifFileExists": {
-                "type": "string"
-              },
-              "ifMissing": {
-                "type": "string"
+              {
+                "required": ["shellCommand"],
+                "properties": {
+                  "shellCommand": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Explicit shell command. Prefer executable/args unless shell behavior is required."
+                  },
+                  "ifFileExists": {
+                    "$ref": "#/$defs/relativePath"
+                  },
+                  "ifMissing": {
+                    "$ref": "#/$defs/relativePath"
+                  },
+                  "timeoutSeconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3600,
+                    "default": 600
+                  },
+                  "passEnv": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/envName"
+                    },
+                    "default": []
+                  }
+                },
+                "not": {
+                  "anyOf": [{ "required": ["executable"] }, { "required": ["args"] }]
+                }
               }
-            },
-            "additionalProperties": false
+            ],
+            "unevaluatedProperties": false
           }
+        },
+        "prCheckout": {
+          "enum": ["never", "trusted-authors", "any-author"],
+          "default": "trusted-authors",
+          "description": "Controls which PRs may be checked out into worktrees. trusted-authors uses exact trustedPrAuthors logins."
         },
         "prSetup": {
           "enum": ["never", "trusted-authors", "always"],
-          "default": "never"
+          "default": "never",
+          "description": "Controls whether setup/copy behavior runs in PR worktrees. Keep this separate from checkout trust."
         },
         "trustedPrAuthors": {
           "type": "array",
@@ -105,7 +218,7 @@
       "type": "object",
       "properties": {
         "notesPath": {
-          "type": "string"
+          "$ref": "#/$defs/relativePath"
         }
       },
       "additionalProperties": false

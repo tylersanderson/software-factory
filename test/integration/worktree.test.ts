@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -19,6 +20,7 @@ import {
   createGitRepo,
   git,
   installFakeGh,
+  makeTempDir,
   writeFactoryConfig,
 } from "../helpers/git-fixture.js";
 
@@ -55,7 +57,8 @@ describe("issue worktrees", () => {
         copyFiles: [{ from: ".env.example", to: ".env.local", ifMissing: true }],
         setupCommands: [
           {
-            command: "node --version",
+            executable: "node",
+            args: ["--version"],
             ifFileExists: "package-lock.json",
             ifMissing: "node_modules",
           },
@@ -119,93 +122,556 @@ describe("issue worktrees", () => {
     expect("cleanupCommand" in removed).toBe(false);
     expect(existsSync(result.path)).toBe(false);
   });
-});
 
-describe("PR worktrees", () => {
-  test.skipIf(process.platform === "win32")(
-    "creates a PR worktree through gh and skips setup by default",
-    () => {
-      const repo = createGitRepo();
-      writeFactoryConfig(repo);
-      const restore = installFakeGh(
-        repo,
-        `if [[ "$1 $2" == "pr view" ]]; then echo '{"headRefName":"dependabot/npm/x","author":{"login":"app/dependabot"}}'; exit 0; fi
-if [[ "$1 $2" == "pr checkout" ]]; then git checkout -q -b dependabot/npm/x; exit 0; fi
-exit 1`,
+  test("refuses to reuse an issue worktree on the wrong branch", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const created = createIssueWorktree(repo, "14", "branch guard", "fix");
+    git(created.path, ["switch", "-q", "--detach"]);
+    expect(() => createIssueWorktree(repo, "14", "branch guard", "fix")).toThrow(
+      /existing worktree for issue #14/,
+    );
+  });
+
+  test("creates an issue worktree when tracked hooks are configured for issue workflows", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    mkdirSync(path.join(repo, ".githooks"), { recursive: true });
+    writeFileSync(path.join(repo, ".githooks/pre-push"), "#!/bin/sh\nexit 0\n");
+    git(repo, ["config", "core.hooksPath", ".githooks"]);
+    const result = createIssueWorktree(repo, "15", "issue hooks", "fix");
+    expect(result.status).toBe("created");
+  });
+
+  test("structured setup preserves argv spacing and filters ambient secrets", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [
+          {
+            executable: "node",
+            args: [
+              "-e",
+              "require('fs').writeFileSync('setup-observed.txt', process.argv[1] + '|' + String(Boolean(process.env.GITHUB_TOKEN)))",
+              "value with spaces",
+            ],
+          },
+        ],
+      },
+    });
+    const oldToken = process.env.GITHUB_TOKEN;
+    process.env.GITHUB_TOKEN = "secret";
+    try {
+      const result = createIssueWorktree(repo, "16", "argv setup", "fix");
+      expect(result.setup?.status).toBe("ran");
+      expect(readFileSync(path.join(result.path, "setup-observed.txt"), "utf8")).toBe(
+        "value with spaces|false",
       );
-      try {
-        const result = createPrWorktree(repo, "55");
-        expect(result.status).toBe("created");
-        expect(realpathSync.native(result.path)).toBe(
-          realpathSync.native(path.join(path.dirname(repo), "repo-wt-pr-55")),
-        );
-        expect(result.branch).toBe("dependabot/npm/x");
-        expect(result.nextSkillCommand).toBe("/factory-triage 55");
-        expect(result.cleanupCommand).toBe("software-factory worktree clean-pr 55");
-        expect(result.setup?.status).toBe("skipped");
-      } finally {
-        restore();
-      }
-    },
-  );
+    } finally {
+      if (oldToken === undefined) delete process.env.GITHUB_TOKEN;
+      else process.env.GITHUB_TOKEN = oldToken;
+    }
+  });
 
-  test.skipIf(process.platform === "win32")(
-    "does not execute setup commands or copy files for an untrusted PR",
+  test("passEnv explicitly passes required environment variables", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [
+          {
+            executable: "node",
+            args: [
+              "-e",
+              "require('fs').writeFileSync('setup-env.txt', process.env.FACTORY_TEST_VALUE ?? '')",
+            ],
+            passEnv: ["FACTORY_TEST_VALUE"],
+          },
+        ],
+      },
+    });
+    const oldValue = process.env.FACTORY_TEST_VALUE;
+    process.env.FACTORY_TEST_VALUE = "present";
+    try {
+      const result = createIssueWorktree(repo, "17", "pass env", "fix");
+      expect(readFileSync(path.join(result.path, "setup-env.txt"), "utf8")).toBe("present");
+    } finally {
+      if (oldValue === undefined) delete process.env.FACTORY_TEST_VALUE;
+      else process.env.FACTORY_TEST_VALUE = oldValue;
+    }
+  });
+
+  test("setup commands are bounded by timeoutSeconds", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [
+          {
+            executable: "node",
+            args: ["-e", "setTimeout(() => {}, 5000)"],
+            timeoutSeconds: 1,
+          },
+        ],
+      },
+    });
+    expect(() => createIssueWorktree(repo, "18", "timeout setup", "fix")).toThrow(/timed out/);
+  });
+
+  test.runIf(process.platform === "win32")(
+    "runs batch shims through cmd.exe without reinterpreting argument metacharacters",
     () => {
       const repo = createGitRepo();
-      writeFileSync(path.join(repo, ".env.example"), "EXAMPLE=1\n");
+      writeFileSync(
+        path.join(repo, "setup.cmd"),
+        '@echo off\r\n>setup-observed.txt echo "%~1"\r\n',
+      );
+      git(repo, ["add", "setup.cmd"]);
+      git(repo, ["commit", "-qm", "add setup shim"]);
       writeFactoryConfig(repo, {
         worktree: {
-          copyFiles: [{ from: ".env.example", to: ".env.local", ifMissing: true }],
-          setupCommands: [{ command: "touch setup-ran" }],
-          prSetup: "never",
-          trustedPrAuthors: [],
+          copyFiles: [],
+          setupCommands: [
+            {
+              executable: "setup",
+              args: ["value with spaces & percent%"],
+            },
+          ],
         },
       });
-      const restore = installFakeGh(
-        repo,
-        `if [[ "$1 $2" == "pr view" ]]; then echo '{"headRefName":"outside/change","author":{"login":"external-user"}}'; exit 0; fi
-if [[ "$1 $2" == "pr checkout" ]]; then git checkout -q -b outside/change; exit 0; fi
-exit 1`,
+      const result = createIssueWorktree(repo, "19", "windows batch setup", "fix");
+      expect(result.setup?.status).toBe("ran");
+      expect(readFileSync(path.join(result.path, "setup-observed.txt"), "utf8").trim()).toBe(
+        '"value with spaces & percent%"',
       );
-      try {
-        const result = createPrWorktree(repo, "57");
-        expect(result.setup?.status).toBe("skipped");
-        expect(result.setup?.reason).toBe("prSetup is never");
-        expect(existsSync(path.join(result.path, "setup-ran"))).toBe(false);
-        expect(existsSync(path.join(result.path, ".env.local"))).toBe(false);
-      } finally {
-        restore();
-      }
     },
   );
+});
+
+function fakeGhPrHandler(
+  branch: string,
+  author: string,
+  filesJson = "[]",
+  changedFiles = 0,
+): string {
+  return `const { execFileSync } = require("node:child_process");
+const args = process.argv.slice(2);
+if (args[0] === "view") {
+  const oid = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  console.log(JSON.stringify({
+    headRefName: ${JSON.stringify(branch)},
+    headRefOid: oid,
+    author: { login: ${JSON.stringify(author)} },
+    files: ${filesJson},
+    changedFiles: ${changedFiles},
+  }));
+  process.exit(0);
+}
+if (args[0] === "checkout") {
+  if (!args.includes("--detach")) {
+    console.error("gh pr checkout missing --detach");
+    process.exit(1);
+  }
+  execFileSync("git", ["checkout", "-q", "--detach", "HEAD"], { stdio: "inherit" });
+  process.exit(0);
+}
+process.exit(1);`;
+}
+
+describe("PR worktrees", () => {
+  test("creates a PR worktree through gh and skips setup by default", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [],
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+    });
+    try {
+      const result = createPrWorktree(repo, "55");
+      expect(result.status).toBe("created");
+      expect(realpathSync.native(result.path)).toBe(
+        realpathSync.native(path.join(path.dirname(repo), "repo-wt-pr-55")),
+      );
+      expect(result.branch).toBeUndefined();
+      expect(git(repo, ["branch", "--list", "dependabot/npm/x"]).trim()).toBe("");
+      expect(result.nextSkillCommand).toBe("/factory-triage 55");
+      expect(result.cleanupCommand).toBe("software-factory worktree clean-pr 55");
+      expect(result.setup?.status).toBe("skipped");
+    } finally {
+      restore();
+    }
+  });
+
+  test("does not reuse or fail on a pre-existing local branch with the PR head name", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [],
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    git(repo, ["branch", "dependabot/npm/x"]);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+    });
+    try {
+      const result = createPrWorktree(repo, "69");
+      expect(result.status).toBe("created");
+      expect(result.branch).toBeUndefined();
+    } finally {
+      restore();
+    }
+  });
+
+  test("does not execute setup commands or copy files for an untrusted PR", () => {
+    const repo = createGitRepo();
+    writeFileSync(path.join(repo, ".env.example"), "EXAMPLE=1\n");
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [{ from: ".env.example", to: ".env.local", ifMissing: true }],
+        setupCommands: [{ shellCommand: "touch setup-ran" }],
+        prSetup: "never",
+        trustedPrAuthors: [],
+      },
+    });
+    const restore = installFakeGh(repo, { pr: fakeGhPrHandler("outside/change", "external-user") });
+    try {
+      const result = createPrWorktree(repo, "57", { allowUntrusted: true });
+      expect(result.setup?.status).toBe("skipped");
+      expect(result.setup?.reason).toBe("prSetup is never");
+      expect(existsSync(path.join(result.path, "setup-ran"))).toBe(false);
+      expect(existsSync(path.join(result.path, ".env.local"))).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  test("removes the worktree when trusted setup fails so a retry cannot reuse a partial state", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [{ executable: "node", args: ["-e", "process.exit(1)"] }],
+        prSetup: "trusted-authors",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+    });
+    try {
+      const worktreeDir = path.join(path.dirname(repo), "repo-wt-pr-56");
+      expect(() => createPrWorktree(repo, "56")).toThrow(/setup command failed/);
+      expect(existsSync(worktreeDir)).toBe(false);
+      expect(git(repo, ["worktree", "list", "--porcelain"])).not.toContain("repo-wt-pr-56");
+      expect(git(repo, ["branch", "--list", "dependabot/npm/x"]).trim()).toBe("");
+    } finally {
+      restore();
+    }
+  });
+
+  test("refuses an untrusted PR author by default", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [],
+        prSetup: "never",
+        trustedPrAuthors: [],
+      },
+    });
+    const restore = installFakeGh(repo, { pr: fakeGhPrHandler("outside/change", "external-user") });
+    try {
+      expect(() => createPrWorktree(repo, "58")).toThrow(/checkout refused/);
+      expect(existsSync(path.join(path.dirname(repo), "repo-wt-pr-58"))).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  test("blocks control-plane PR changes unless explicitly approved", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [],
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    const filesJson = '[{"path":".devin/hooks.v1.json"}]';
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot", filesJson, 1),
+    });
+    try {
+      expect(() => createPrWorktree(repo, "59")).toThrow(/control-plane/);
+      const approved = createPrWorktree(repo, "59", { allowControlPlaneChanges: true });
+      expect(approved.status).toBe("created");
+    } finally {
+      restore();
+    }
+  });
+
+  test("refuses incomplete PR file metadata because control-plane changes cannot be ruled out", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [],
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot", "[]", 101),
+    });
+    try {
+      expect(() => createPrWorktree(repo, "60")).toThrow(/changed-file list is incomplete/);
+    } finally {
+      restore();
+    }
+  });
+
+  test("refuses checkout-controlled relative hooks before any hook can execute", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [],
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    mkdirSync(path.join(repo, ".githooks"), { recursive: true });
+    const hook = path.join(repo, ".githooks/post-checkout");
+    writeFileSync(hook, "#!/bin/sh\ntouch hook-ran\n");
+    chmodSync(hook, 0o755);
+    git(repo, ["config", "core.hooksPath", ".githooks"]);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+    });
+    try {
+      expect(() => createPrWorktree(repo, "61")).toThrow(/core\.hooksPath is relative/);
+      expect(existsSync(path.join(repo, "hook-ran"))).toBe(false);
+      expect(existsSync(path.join(path.dirname(repo), "repo-wt-pr-61"))).toBe(false);
+    } finally {
+      restore();
+    }
+  });
 
   test.skipIf(process.platform === "win32")(
-    "removes the worktree when trusted setup fails so a retry cannot reuse a partial state",
+    "refuses a default hook symlinked into checkout-controlled content",
     () => {
       const repo = createGitRepo();
       writeFactoryConfig(repo, {
         worktree: {
           copyFiles: [],
-          setupCommands: [{ command: 'node -e "process.exit(1)"' }],
-          prSetup: "trusted-authors",
+          setupCommands: [],
+          prSetup: "never",
           trustedPrAuthors: ["app/dependabot"],
         },
       });
-      const restore = installFakeGh(
-        repo,
-        `if [[ "$1 $2" == "pr view" ]]; then echo '{"headRefName":"dependabot/npm/x","author":{"login":"app/dependabot"}}'; exit 0; fi
-if [[ "$1 $2" == "pr checkout" ]]; then git checkout -q -b dependabot/npm/x; exit 0; fi
-exit 1`,
-      );
+      const futurePrHook = path.join(path.dirname(repo), "repo-wt-pr-65", "post-checkout");
+      symlinkSync(futurePrHook, path.join(repo, ".git", "hooks", "post-checkout"));
+      const restore = installFakeGh(repo, {
+        pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      });
       try {
-        const worktreeDir = path.join(path.dirname(repo), "repo-wt-pr-56");
-        expect(() => createPrWorktree(repo, "56")).toThrow(/setup command failed/);
-        expect(existsSync(worktreeDir)).toBe(false);
-        expect(git(repo, ["worktree", "list", "--porcelain"])).not.toContain("repo-wt-pr-56");
+        expect(() => createPrWorktree(repo, "65")).toThrow(/symlink into repository-controlled/);
+        expect(existsSync(path.join(repo, "hook-ran"))).toBe(false);
       } finally {
         restore();
       }
     },
   );
+
+  test("refuses stale PR worktree reuse when HEAD no longer matches PR metadata", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [],
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+    });
+    try {
+      const created = createPrWorktree(repo, "62");
+      writeFileSync(path.join(created.path, "local-change.txt"), "stale\n");
+      git(created.path, ["add", "local-change.txt"]);
+      git(created.path, ["commit", "-qm", "local change"]);
+      expect(() => createPrWorktree(repo, "62")).toThrow(/does not match PR #62 head/);
+      expect(existsSync(created.path)).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  test("permits an absolute hooks path outside repository-controlled content", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [],
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    const externalHooks = path.join(makeTempDir(), "hooks");
+    mkdirSync(externalHooks, { recursive: true });
+    git(repo, ["config", "core.hooksPath", externalHooks]);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+    });
+    try {
+      expect(createPrWorktree(repo, "63").status).toBe("created");
+    } finally {
+      restore();
+    }
+  });
+
+  test("refuses an absolute hooks path inside another linked worktree", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [],
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    git(repo, ["branch", "sibling"]);
+    const sibling = path.join(path.dirname(repo), "repo-sibling");
+    git(repo, ["worktree", "add", "-q", sibling, "sibling"]);
+    const hooks = path.join(sibling, "hooks");
+    mkdirSync(hooks, { recursive: true });
+    git(repo, ["config", "core.hooksPath", hooks]);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+    });
+    try {
+      expect(() => createPrWorktree(repo, "66")).toThrow(/inside repository-controlled content/);
+      expect(existsSync(path.join(path.dirname(repo), "repo-wt-pr-66"))).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  test("refuses checkout-controlled hooks enabled only in the linked-worktree gitdir context", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [],
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    const controlledHooks = path.join(repo, "conditional-hooks");
+    mkdirSync(controlledHooks, { recursive: true });
+    const hook = path.join(controlledHooks, "post-checkout");
+    writeFileSync(hook, '#!/bin/sh\necho ran > "$(dirname "$0")/hook-ran"\n');
+    chmodSync(hook, 0o755);
+    const includeFile = path.join(makeTempDir(), "conditional-gitconfig");
+    git(repo, ["config", "--file", includeFile, "core.hooksPath", controlledHooks]);
+    git(repo, ["config", "includeIf.gitdir:**/repo-wt-pr-67.path", includeFile]);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+    });
+    try {
+      expect(() => createPrWorktree(repo, "67")).toThrow(/inside repository-controlled content/);
+      expect(existsSync(path.join(controlledHooks, "hook-ran"))).toBe(false);
+      expect(existsSync(path.join(path.dirname(repo), "repo-wt-pr-67"))).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  test("disables even trusted external hooks while creating a PR worktree", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [],
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    const externalHooks = path.join(makeTempDir(), "hooks");
+    mkdirSync(externalHooks, { recursive: true });
+    const hook = path.join(externalHooks, "post-checkout");
+    writeFileSync(hook, '#!/bin/sh\necho ran > "$(dirname "$0")/hook-ran"\n');
+    chmodSync(hook, 0o755);
+    git(repo, ["config", "core.hooksPath", externalHooks]);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+    });
+    const previousGitConfigParameters = process.env.GIT_CONFIG_PARAMETERS;
+    process.env.GIT_CONFIG_PARAMETERS = `'core.hooksPath'='${externalHooks}'`;
+    try {
+      expect(createPrWorktree(repo, "68").status).toBe("created");
+      expect(existsSync(path.join(externalHooks, "hook-ran"))).toBe(false);
+    } finally {
+      if (previousGitConfigParameters === undefined) {
+        delete process.env.GIT_CONFIG_PARAMETERS;
+      } else {
+        process.env.GIT_CONFIG_PARAMETERS = previousGitConfigParameters;
+      }
+      restore();
+    }
+  });
+
+  test("removes a newly created PR worktree when checkout lands on the wrong head", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [],
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    const handler = `const fs = require("node:fs");
+const { execFileSync } = require("node:child_process");
+const args = process.argv.slice(2);
+if (args[0] === "view") {
+  const oid = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  console.log(JSON.stringify({
+    headRefName: "dependabot/npm/x",
+    headRefOid: oid,
+    author: { login: "app/dependabot" },
+    files: [],
+    changedFiles: 0,
+  }));
+  process.exit(0);
+}
+if (args[0] === "checkout") {
+  if (!args.includes("--detach")) process.exit(1);
+  fs.writeFileSync("wrong.txt", "wrong\\n");
+  execFileSync("git", ["add", "wrong.txt"], { stdio: "inherit" });
+  execFileSync("git", ["commit", "-qm", "wrong"], { stdio: "inherit" });
+  process.exit(0);
+}
+process.exit(1);`;
+    const restore = installFakeGh(repo, { pr: handler });
+    try {
+      const worktreeDir = path.join(path.dirname(repo), "repo-wt-pr-64");
+      expect(() => createPrWorktree(repo, "64")).toThrow(/does not match PR #64 head/);
+      expect(existsSync(worktreeDir)).toBe(false);
+    } finally {
+      restore();
+    }
+  });
 });

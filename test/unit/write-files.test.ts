@@ -1,9 +1,27 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { mkdtempSync } from "node:fs";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { removeEmptyParents, writeFileAtomic } from "../../src/sync/write-files.js";
+
+vi.mock("node:crypto", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:crypto")>();
+  return { ...actual, randomUUID: vi.fn(actual.randomUUID) };
+});
+
+const randomUUIDMock = vi.mocked(randomUUID);
+const COLLISION_UUID = "00000000-0000-0000-0000-000000000001";
+const UNIQUE_UUID = "00000000-0000-0000-0000-000000000002";
 
 const dirs: string[] = [];
 function tempDir(): string {
@@ -20,8 +38,34 @@ describe("writeFileAtomic", () => {
     const dir = tempDir();
     const target = path.join(dir, "out.txt");
     writeFileAtomic(target, "hello\n");
-    expect(existsSync(target)).toBe(true);
+    expect(readFileSync(target, "utf8")).toBe("hello\n");
   });
+
+  test("retries with a new temp name after an existing-file collision", () => {
+    const dir = tempDir();
+    const target = path.join(dir, "out.txt");
+    randomUUIDMock.mockReturnValueOnce(COLLISION_UUID).mockReturnValueOnce(UNIQUE_UUID);
+    const collision = `${target}.tmp-${process.pid}-${COLLISION_UUID}`;
+    writeFileSync(collision, "preexisting\n");
+    writeFileAtomic(target, "hello\n");
+    expect(readFileSync(target, "utf8")).toBe("hello\n");
+    expect(readFileSync(collision, "utf8")).toBe("preexisting\n");
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "does not follow a preexisting temp symlink collision",
+    () => {
+      const dir = tempDir();
+      const target = path.join(dir, "out.txt");
+      const secret = path.join(dir, "secret.txt");
+      writeFileSync(secret, "secret\n");
+      randomUUIDMock.mockReturnValueOnce(COLLISION_UUID).mockReturnValueOnce(UNIQUE_UUID);
+      symlinkSync(secret, `${target}.tmp-${process.pid}-${COLLISION_UUID}`);
+      writeFileAtomic(target, "hello\n");
+      expect(readFileSync(target, "utf8")).toBe("hello\n");
+      expect(readFileSync(secret, "utf8")).toBe("secret\n");
+    },
+  );
 
   test("cleans up the temp file when the rename fails", () => {
     const dir = tempDir();

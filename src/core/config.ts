@@ -8,14 +8,27 @@ export interface CopyFileConfig {
   ifMissing?: boolean;
 }
 
-export interface SetupCommandConfig {
-  command: string;
+interface SetupCommandCommon {
   ifFileExists?: string;
   ifMissing?: string;
+  timeoutSeconds: number;
+  passEnv: string[];
 }
 
+export type SetupCommandConfig =
+  | (SetupCommandCommon & {
+      executable: string;
+      args: string[];
+      shellCommand?: undefined;
+    })
+  | (SetupCommandCommon & {
+      shellCommand: string;
+      executable?: undefined;
+      args?: undefined;
+    });
+
 export interface FactoryConfig {
-  schemaVersion: 1;
+  schemaVersion: 2;
   baseBranch: string;
   verifyCommand: string;
   verificationGuidance: string[];
@@ -23,6 +36,7 @@ export interface FactoryConfig {
   worktree: {
     copyFiles: CopyFileConfig[];
     setupCommands: SetupCommandConfig[];
+    prCheckout: "never" | "trusted-authors" | "any-author";
     prSetup: "never" | "trusted-authors" | "always";
     trustedPrAuthors: string[];
   };
@@ -41,7 +55,7 @@ export interface FactoryConfig {
 }
 
 export const DEFAULT_CONFIG: FactoryConfig = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   baseBranch: "main",
   verifyCommand: "",
   verificationGuidance: [],
@@ -49,6 +63,7 @@ export const DEFAULT_CONFIG: FactoryConfig = {
   worktree: {
     copyFiles: [],
     setupCommands: [],
+    prCheckout: "trusted-authors",
     prSetup: "never",
     trustedPrAuthors: [],
   },
@@ -84,7 +99,7 @@ function validateRelativePath(value: string, field: string): void {
     value.length === 0 ||
     value.includes("\0") ||
     normalized.startsWith("/") ||
-    /^[A-Za-z]:\//.test(normalized) ||
+    /^[A-Za-z]:/.test(normalized) ||
     normalized.split("/").includes("..")
   ) {
     throw new Error(`${field} must be a relative path inside the project`);
@@ -133,34 +148,114 @@ function validateSetupCommands(worktreeInput: Record<string, unknown>): SetupCom
   const setupRaw = worktreeInput.setupCommands ?? [];
   if (!Array.isArray(setupRaw)) throw new Error("worktree.setupCommands must be an array");
   return setupRaw.map((entry, index) => {
-    if (!isRecord(entry) || typeof entry.command !== "string") {
-      throw new Error(`worktree.setupCommands[${index}] must contain a string command`);
+    const field = `worktree.setupCommands[${index}]`;
+    if (!isRecord(entry)) throw new Error(`${field} must be an object`);
+    if (entry.command !== undefined) {
+      throw new Error(
+        `${field}.command was removed in schemaVersion 2; use executable plus args, or shellCommand when shell interpretation is intentional`,
+      );
     }
     assertAllowedKeys(
       entry,
-      ["command", "ifFileExists", "ifMissing"],
-      `worktree.setupCommands[${index}]`,
+      [
+        "executable",
+        "args",
+        "shellCommand",
+        "ifFileExists",
+        "ifMissing",
+        "timeoutSeconds",
+        "passEnv",
+      ],
+      field,
     );
-    if (!entry.command.trim()) {
-      throw new Error(`worktree.setupCommands[${index}].command must not be empty`);
+
+    const executableValue = entry.executable;
+    const shellCommandValue = entry.shellCommand;
+    const hasExecutable = typeof executableValue === "string";
+    const hasShellCommand = typeof shellCommandValue === "string";
+    if (hasExecutable === hasShellCommand) {
+      throw new Error(`${field} must contain exactly one of executable or shellCommand`);
     }
-    const result: SetupCommandConfig = { command: entry.command };
+    if (hasExecutable && !executableValue.trim()) {
+      throw new Error(`${field}.executable must not be empty`);
+    }
+    if (hasShellCommand && !shellCommandValue.trim()) {
+      throw new Error(`${field}.shellCommand must not be empty`);
+    }
+
+    const args = entry.args === undefined ? [] : readStringArray(entry.args, `${field}.args`);
+    if (hasShellCommand && entry.args !== undefined) {
+      throw new Error(`${field}.args is not allowed with shellCommand`);
+    }
+
+    const timeoutSeconds = entry.timeoutSeconds ?? 600;
+    if (
+      !Number.isInteger(timeoutSeconds) ||
+      Number(timeoutSeconds) < 1 ||
+      Number(timeoutSeconds) > 3600
+    ) {
+      throw new Error(`${field}.timeoutSeconds must be an integer between 1 and 3600`);
+    }
+
+    const passEnv = readStringArray(entry.passEnv, `${field}.passEnv`);
+    for (const name of passEnv) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+        throw new Error(`${field}.passEnv contains invalid environment variable name: ${name}`);
+      }
+    }
+
+    const common: {
+      ifFileExists?: string;
+      ifMissing?: string;
+      timeoutSeconds: number;
+      passEnv: string[];
+    } = {
+      timeoutSeconds: Number(timeoutSeconds),
+      passEnv,
+    };
     if (entry.ifFileExists !== undefined) {
       if (typeof entry.ifFileExists !== "string") {
-        throw new Error(`worktree.setupCommands[${index}].ifFileExists must be a string`);
+        throw new Error(`${field}.ifFileExists must be a string`);
       }
-      validateRelativePath(entry.ifFileExists, `worktree.setupCommands[${index}].ifFileExists`);
-      result.ifFileExists = entry.ifFileExists;
+      validateRelativePath(entry.ifFileExists, `${field}.ifFileExists`);
+      common.ifFileExists = entry.ifFileExists;
     }
     if (entry.ifMissing !== undefined) {
       if (typeof entry.ifMissing !== "string") {
-        throw new Error(`worktree.setupCommands[${index}].ifMissing must be a string`);
+        throw new Error(`${field}.ifMissing must be a string`);
       }
-      validateRelativePath(entry.ifMissing, `worktree.setupCommands[${index}].ifMissing`);
-      result.ifMissing = entry.ifMissing;
+      validateRelativePath(entry.ifMissing, `${field}.ifMissing`);
+      common.ifMissing = entry.ifMissing;
     }
-    return result;
+
+    if (typeof executableValue === "string") {
+      return {
+        ...common,
+        executable: executableValue,
+        args,
+      };
+    }
+    if (typeof shellCommandValue === "string") {
+      return {
+        ...common,
+        shellCommand: shellCommandValue,
+      };
+    }
+    throw new Error(`${field} must contain exactly one of executable or shellCommand`);
   });
+}
+
+function validatePrCheckout(
+  worktreeInput: Record<string, unknown>,
+): FactoryConfig["worktree"]["prCheckout"] {
+  const prCheckout = worktreeInput.prCheckout ?? "trusted-authors";
+  if (
+    typeof prCheckout !== "string" ||
+    !["never", "trusted-authors", "any-author"].includes(prCheckout)
+  ) {
+    throw new Error('worktree.prCheckout must be "never", "trusted-authors", or "any-author"');
+  }
+  return prCheckout as FactoryConfig["worktree"]["prCheckout"];
 }
 
 function validatePrSetup(
@@ -222,7 +317,12 @@ function sectionObject(input: Record<string, unknown>, field: string): Record<st
 
 export function validateConfig(input: unknown): FactoryConfig {
   if (!isRecord(input)) throw new Error("factory config must be a JSON object");
-  if (input.schemaVersion !== 1) throw new Error("schemaVersion must be 1");
+  if (input.schemaVersion === 1) {
+    throw new Error(
+      "schemaVersion 1 is unsupported; migrate worktree.setupCommands entries from command strings to schemaVersion 2 executable/args or explicit shellCommand objects",
+    );
+  }
+  if (input.schemaVersion !== 2) throw new Error("schemaVersion must be 2");
   for (const key of Object.keys(input)) {
     if (!ALLOWED_TOP_LEVEL.has(key)) throw new Error(`unknown config field: ${key}`);
   }
@@ -233,7 +333,7 @@ export function validateConfig(input: unknown): FactoryConfig {
   const reviewInput = sectionObject(input, "review");
   assertAllowedKeys(
     worktreeInput,
-    ["copyFiles", "setupCommands", "prSetup", "trustedPrAuthors"],
+    ["copyFiles", "setupCommands", "prCheckout", "prSetup", "trustedPrAuthors"],
     "worktree",
   );
   assertAllowedKeys(riskInput, ["label", "paths"], "risk");
@@ -260,7 +360,7 @@ export function validateConfig(input: unknown): FactoryConfig {
   if (!reviewSkill.trim()) throw new Error("review.skill must not be empty");
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     baseBranch: validateBaseBranch(input),
     verifyCommand: optionalString(input.verifyCommand, "verifyCommand", ""),
     verificationGuidance: readStringArray(input.verificationGuidance, "verificationGuidance"),
@@ -268,6 +368,7 @@ export function validateConfig(input: unknown): FactoryConfig {
     worktree: {
       copyFiles: validateCopyFiles(worktreeInput),
       setupCommands: validateSetupCommands(worktreeInput),
+      prCheckout: validatePrCheckout(worktreeInput),
       prSetup: validatePrSetup(worktreeInput),
       trustedPrAuthors: readStringArray(
         worktreeInput.trustedPrAuthors,

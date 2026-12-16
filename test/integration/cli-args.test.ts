@@ -92,18 +92,39 @@ describe("init behavior", () => {
     expect(result.stdout).toContain("no git remote configured; label state unknown");
   });
 
-  test("--yes accepts detected copy and setup defaults unless opt-outs are provided", () => {
+  test("--yes includes detected copy and setup defaults only with explicit opt-in flags", () => {
     const repo = createGitRepo();
     writeFileSync(path.join(repo, ".env.example"), "EXAMPLE=1\n");
     writeFileSync(path.join(repo, "package-lock.json"), "{}\n");
 
     const included = runCli(
-      ["init", ...noninteractiveFlags, "--verify-command", "npm run verify"],
+      [
+        "init",
+        ...noninteractiveFlags,
+        "--verify-command",
+        "npm run verify",
+        "--copy-config",
+        "--setup-commands",
+      ],
       repo,
     );
     expect(included.status).toBe(0);
     expect(readConfig(repo).worktree.copyFiles).toHaveLength(1);
     expect(readConfig(repo).worktree.setupCommands).toHaveLength(1);
+  });
+
+  test("--yes alone does not silently enable detected copy or setup behavior", () => {
+    const repo = createGitRepo();
+    writeFileSync(path.join(repo, ".env.example"), "EXAMPLE=1\n");
+    writeFileSync(path.join(repo, "package-lock.json"), "{}\n");
+
+    const result = runCli(
+      ["init", ...noninteractiveFlags, "--verify-command", "npm run verify"],
+      repo,
+    );
+    expect(result.status).toBe(0);
+    expect(readConfig(repo).worktree.copyFiles).toEqual([]);
+    expect(readConfig(repo).worktree.setupCommands).toEqual([]);
   });
 
   test("copy and setup opt-out flags omit detected defaults", () => {

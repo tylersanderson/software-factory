@@ -2,7 +2,13 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { loadConfig } from "../core/config.js";
-import { getCurrentBranch, getRepositoryRoot, isLinkedWorktree, runGit } from "../core/git.js";
+import {
+  getCurrentBranch,
+  getPrimaryCheckoutRoot,
+  getRepositoryRoot,
+  isLinkedWorktree,
+  runGit,
+} from "../core/git.js";
 import { buildSessionContext, missingConfiguredFiles } from "../core/session-context.js";
 import { isDirectExecution } from "./entrypoint.js";
 
@@ -11,15 +17,16 @@ export function runSessionStartCli(): void {
   const projectDir = getRepositoryRoot(invocationDir) ?? invocationDir;
   let additionalContext: string;
   try {
-    const config = loadConfig(projectDir);
-    const hooksPath = runGit(projectDir, ["config", "--get", "core.hooksPath"], {
+    const configDir = getPrimaryCheckoutRoot(invocationDir);
+    const config = loadConfig(configDir);
+    const hooksPath = runGit(configDir, ["config", "--get", "core.hooksPath"], {
       allowFailure: true,
     }).stdout.trim();
     additionalContext = buildSessionContext({
       branch: getCurrentBranch(projectDir),
       isLinkedWorktree: isLinkedWorktree(projectDir),
       projectDir,
-      hooksPath: existsSync(path.join(projectDir, ".githooks", "pre-push"))
+      hooksPath: existsSync(path.join(configDir, ".githooks", "pre-push"))
         ? hooksPath
         : ".githooks",
       missingFiles: missingConfiguredFiles(projectDir, config),

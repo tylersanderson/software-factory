@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -37,18 +45,33 @@ export function writeFactoryConfig(repo: string, extra: Record<string, unknown> 
   mkdirSync(path.join(repo, ".factory"), { recursive: true });
   writeFileSync(
     path.join(repo, ".factory", "config.json"),
-    `${JSON.stringify({ schemaVersion: 1, baseBranch: "main", verifyCommand: "npm run verify", ...extra }, null, 2)}\n`,
+    `${JSON.stringify({ schemaVersion: 2, baseBranch: "main", verifyCommand: "npm run verify", ...extra }, null, 2)}\n`,
   );
 }
 
-export function installFakeGh(repo: string, handler: string): () => void {
+export function installFakeGh(repo: string, handlers: Record<string, string>): () => void {
   const bin = makeTempDir("software-factory-fake-bin-");
-  const script = path.join(bin, "gh");
-  writeFileSync(script, `#!/usr/bin/env bash\n${handler}\n`);
-  chmodSync(script, 0o755);
+  const executable = path.join(bin, process.platform === "win32" ? "gh.exe" : "gh");
   if (process.platform === "win32") {
-    writeFileSync(path.join(bin, "gh.cmd"), `@echo off\nbash "%~dp0gh" %*\n`);
+    try {
+      linkSync(process.execPath, executable);
+    } catch {
+      copyFileSync(process.execPath, executable);
+    }
+  } else {
+    symlinkSync(process.execPath, executable);
   }
+
+  const endpoints = Object.keys(handlers);
+  for (const endpoint of endpoints) {
+    if (!/^[a-z][a-z0-9-]*$/i.test(endpoint)) {
+      throw new Error(`invalid fake gh endpoint: ${endpoint}`);
+    }
+    writeFileSync(path.join(repo, endpoint), `${handlers[endpoint]!.trim()}\n`);
+  }
+  git(repo, ["add", "--", ...endpoints]);
+  git(repo, ["commit", "-qm", "install fake gh endpoint"]);
+
   const oldPath = process.env.PATH;
   process.env.PATH = `${bin}${path.delimiter}${oldPath ?? ""}`;
   return () => {

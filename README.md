@@ -29,7 +29,7 @@ The workflow combines structured specifications, isolated git worktrees, determi
 ## Requirements
 
 - Node.js 22.14 or newer for the CLI and hook runtime;
-- git;
+- git 2.36 or newer;
 - GitHub CLI (`gh`) for issue/PR metadata, labels, and PR worktree checkout;
 - a GitHub-hosted git repository for the full workflow.
 
@@ -49,12 +49,12 @@ npx software-factory doctor
 For a non-Node project, install globally or run through `npx --package`:
 
 ```bash
-npm install --global @tylersanderson/software-factory
+npm install --global @tylersanderson/software-factory@0.1.0
 software-factory init
 software-factory doctor
 
 # or without a global install:
-npx --package @tylersanderson/software-factory software-factory init
+npx --package @tylersanderson/software-factory@0.1.0 software-factory init
 ```
 
 `labels create` ensures the factory lifecycle labels plus the standard `bug`/`enhancement` type labels. The type labels are intentional: the packaged issue templates apply them and branch-type inference uses them when present. `init` writes `.factory/config.json` and syncs managed files:
@@ -71,7 +71,7 @@ AGENTS.md                  managed factory instruction block
 
 Commit these files. They are part of the project's reviewable workflow contract.
 
-Interactive `init` asks before adding detected `.env.example` copy rules or `npm ci` setup commands. With `--yes`, detected safe defaults are accepted unless `--no-copy-config` or `--no-setup-commands` is passed. After installation, init prints remaining readiness gaps rather than requiring you to infer them from `doctor` separately.
+Interactive `init` asks before adding detected `.env.example` copy rules or `npm ci` setup commands, defaulting to no. With `--yes`, those behaviors are not silently enabled; pass explicit `--copy-config` and/or `--setup-commands` only when you have decided they are safe. After installation, init prints remaining readiness gaps rather than requiring you to infer them from `doctor` separately.
 
 ## Typical workflow
 
@@ -109,7 +109,7 @@ software-factory doctor [--json]
 software-factory sync [--check] [--dry-run] [--force] [--package-scripts]
 software-factory worktree create <issue> [slug] [prefix] [--json]
 software-factory worktree clean <issue>
-software-factory worktree create-pr <pr> [--json]
+software-factory worktree create-pr <pr> [--json] [--allow-untrusted] [--allow-control-plane-changes]
 software-factory worktree clean-pr <pr>
 software-factory labels create [--dry-run]
 software-factory port issue <number>
@@ -120,7 +120,7 @@ software-factory port pr <number>
 
 When `package.json` is present, `init` adds `factory:worktree*` npm script aliases unless `--skip-package-scripts` is used. `sync --package-scripts` performs the same conservative merge later. Existing aliases with different values — including legacy project-specific factory scripts — are reported as conflicts rather than overwritten. If the aliases are already correct, `package.json` is left byte-for-byte unchanged; when missing aliases must be added, the file is serialized as JSON and the resulting diff should be reviewed.
 
-Generated `.factory/context.md` then tells agents to use those aliases, for example `npm run factory:worktree -- 123`. If aliases are skipped, local-package consumers use `npx software-factory ...`; non-Node projects use the globally installed `software-factory` binary or an explicit `npx --package @tylersanderson/software-factory software-factory ...` invocation.
+Generated `.factory/context.md` then tells agents to use those aliases, for example `npm run factory:worktree -- 123`. If aliases are skipped, local-package consumers use `npx software-factory ...`; non-Node projects use the globally installed `software-factory` binary or an explicit `npx --package @tylersanderson/software-factory@<exact-version> software-factory ...` invocation.
 
 Worktrees are siblings of the primary checkout:
 
@@ -142,7 +142,7 @@ The project adapter lives in `.factory/config.json`. A typical Node project:
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "baseBranch": "main",
   "verifyCommand": "npm run verify",
   "verificationGuidance": ["Run targeted tests for changed behavior."],
@@ -150,8 +150,14 @@ The project adapter lives in `.factory/config.json`. A typical Node project:
   "worktree": {
     "copyFiles": [{ "from": ".env.example", "to": ".env.local", "ifMissing": true }],
     "setupCommands": [
-      { "command": "npm ci", "ifFileExists": "package-lock.json", "ifMissing": "node_modules" }
+      {
+        "executable": "npm",
+        "args": ["ci"],
+        "ifFileExists": "package-lock.json",
+        "ifMissing": "node_modules"
+      }
     ],
+    "prCheckout": "trusted-authors",
     "prSetup": "never",
     "trustedPrAuthors": []
   },
@@ -182,6 +188,9 @@ The syncer preserves unrelated Devin hooks and uses a marked block in `AGENTS.md
 ## Security notes
 
 - Keep `worktree.prSetup` at `never` unless you understand that dependency installation in a PR checkout can execute PR-controlled code.
+- PR checkout is limited to trusted authors by default. `--allow-untrusted` and `--allow-control-plane-changes` are explicit per-command operator exceptions, not sandboxing.
+- PRs that modify agent instructions, hooks, rules, `.factory`/`.devin`/`.agents` files, or CI control files are refused unless explicitly approved after human review.
+- Tracked/relative `core.hooksPath` configurations are incompatible with PR worktree creation and fail closed. Factory-controlled PR checkout also forces a temporary empty hooks path and uses a detached HEAD, avoiding checkout-time hook execution and local PR branch leaks.
 - Use GitHub branch protection and required checks in addition to the local guard.
 - Treat public issue and PR text as prompt-injection input. Maintainers should review content before applying `factory:ready`.
 - Do not configure copying of real `.env` files, credentials, or key material into worktrees.

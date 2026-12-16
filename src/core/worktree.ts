@@ -1,7 +1,10 @@
-import { copyFileSync, existsSync, mkdirSync, realpathSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
-import { loadConfig, type FactoryConfig } from "./config.js";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { loadConfig, type FactoryConfig, type SetupCommandConfig } from "./config.js";
+import { sanitizeProcessOutput } from "./output-safety.js";
+import { buildSetupEnvironment } from "./process-env.js";
 import { ensureNoSymlinkPath } from "./fs-safety.js";
 import {
   getCurrentBranch,
@@ -21,7 +24,9 @@ import {
 } from "./slug.js";
 import { parsePositiveInteger } from "./number.js";
 import { resolveFactoryPort } from "./ports.js";
-import { evaluatePrSetup, type PrSetupDecision } from "./trust.js";
+import { findControlPlanePaths } from "./control-plane.js";
+import { assertSafeHooksPathForPr } from "./git-hooks.js";
+import { evaluatePrCheckout, evaluatePrSetup, type PrSetupDecision } from "./trust.js";
 
 export interface SetupResult {
   status: "ran" | "skipped";
@@ -160,14 +165,125 @@ function configWithoutCopyFiles(config: FactoryConfig): FactoryConfig {
   };
 }
 
-function shouldRunSetupCommand(
-  worktreeDir: string,
-  command: { command: string; ifFileExists?: string; ifMissing?: string },
-): boolean {
+function shouldRunSetupCommand(worktreeDir: string, command: SetupCommandConfig): boolean {
   if (command.ifFileExists && !existsSync(resolveInside(worktreeDir, command.ifFileExists)))
     return false;
   if (command.ifMissing && existsSync(resolveInside(worktreeDir, command.ifMissing))) return false;
   return true;
+}
+
+function displaySetupCommand(setup: SetupCommandConfig): string {
+  if (setup.shellCommand !== undefined) return setup.shellCommand;
+  return [setup.executable, ...setup.args].join(" ");
+}
+
+function assertNoWindowsLineBreaks(value: string, field: string): void {
+  if (/[\r\n]/.test(value)) {
+    throw new Error(`${field} cannot contain line breaks when invoked through cmd.exe`);
+  }
+}
+
+function escapeWindowsPercent(value: string): string {
+  return value.replace(/%/g, "%%cd:~,%");
+}
+
+function quoteWindowsBatchCommand(value: string): string {
+  assertNoWindowsLineBreaks(value, "setup executable");
+  if (value.includes('"') || /[.\s]+$/.test(value)) {
+    throw new Error(`setup executable is unsafe to invoke through cmd.exe: ${value}`);
+  }
+  return `"${escapeWindowsPercent(value)}"`;
+}
+
+function quoteWindowsBatchArgument(value: string): string {
+  assertNoWindowsLineBreaks(value, "setup argument");
+  let quoted = '"';
+  let backslashes = 0;
+  for (const char of value) {
+    if (char === "\\") {
+      backslashes++;
+      continue;
+    }
+    if (char === '"') {
+      quoted += "\\".repeat(backslashes * 2) + '""';
+    } else {
+      quoted += "\\".repeat(backslashes) + char;
+    }
+    backslashes = 0;
+  }
+  return escapeWindowsPercent(`${quoted}${"\\".repeat(backslashes * 2)}"`);
+}
+
+function spawnWindowsBatchCommand(
+  setup: Extract<SetupCommandConfig, { executable: string }>,
+  worktreeDir: string,
+  env: NodeJS.ProcessEnv,
+) {
+  const executable = path.normalize(
+    /\.(?:cmd|bat)$/i.test(setup.executable) ? setup.executable : `${setup.executable}.cmd`,
+  );
+  const commandLine = [
+    quoteWindowsBatchCommand(executable),
+    ...setup.args.map(quoteWindowsBatchArgument),
+  ].join(" ");
+  const comspec =
+    Object.entries(env).find(([key]) => key.toLowerCase() === "comspec")?.[1] ?? "cmd.exe";
+  return spawnSync(comspec, ["/d", "/e:on", "/v:off", "/s", "/c", `"${commandLine}"`], {
+    cwd: worktreeDir,
+    env,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: setup.timeoutSeconds * 1000,
+    windowsVerbatimArguments: true,
+  });
+}
+
+function runOneSetupCommand(setup: SetupCommandConfig, worktreeDir: string): void {
+  const env = buildSetupEnvironment(setup.passEnv);
+  const timeout = setup.timeoutSeconds * 1000;
+  let result: SpawnSyncReturns<string>;
+  if (setup.shellCommand !== undefined) {
+    result = spawnSync(setup.shellCommand, {
+      cwd: worktreeDir,
+      env,
+      shell: true,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout,
+    });
+  } else {
+    result = spawnSync(setup.executable, setup.args, {
+      cwd: worktreeDir,
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout,
+    });
+    const errorCode =
+      result.error instanceof Error ? (result.error as NodeJS.ErrnoException).code : undefined;
+    if (process.platform === "win32" && (errorCode === "ENOENT" || errorCode === "EINVAL")) {
+      result = spawnWindowsBatchCommand(setup, worktreeDir, env);
+    }
+  }
+
+  const display = sanitizeProcessOutput(displaySetupCommand(setup));
+  if (result.error) {
+    const errorCode = (result.error as NodeJS.ErrnoException).code;
+    if (errorCode === "ETIMEDOUT") {
+      throw new Error(
+        `setup command timed out after ${setup.timeoutSeconds}s in ${worktreeDir}: ${display}`,
+      );
+    }
+    throw new Error(
+      `setup command could not start in ${worktreeDir}: ${display}\n${sanitizeProcessOutput(result.error.message)}`,
+    );
+  }
+  if (result.status !== 0) {
+    const output = sanitizeProcessOutput(result.stderr || result.stdout || "");
+    const exit =
+      result.status === null ? `signal ${result.signal ?? "unknown"}` : `exit ${result.status}`;
+    throw new Error(`setup command failed in ${worktreeDir} (${exit}): ${display}\n${output}`);
+  }
 }
 
 function runConfiguredSetup(
@@ -179,18 +295,8 @@ function runConfiguredSetup(
   const commands: string[] = [];
   for (const setup of config.worktree.setupCommands) {
     if (!shouldRunSetupCommand(worktreeDir, setup)) continue;
-    const result = spawnSync(setup.command, {
-      cwd: worktreeDir,
-      shell: true,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    if (result.status !== 0) {
-      throw new Error(
-        `setup command failed in ${worktreeDir}: ${setup.command}\n${result.stderr || result.stdout || ""}`,
-      );
-    }
-    commands.push(setup.command);
+    runOneSetupCommand(setup, worktreeDir);
+    commands.push(displaySetupCommand(setup));
   }
   return {
     status: commands.length > 0 ? "ran" : "skipped",
@@ -267,17 +373,23 @@ export function createIssueWorktree(
   const target = worktreeTarget(cwd, issueInput, "issue");
   const { primaryRoot, config, worktreeDir } = target;
 
-  if (existsSync(worktreeDir)) {
-    assertReusableWorktree(worktreeDir, primaryRoot);
-    const setup = prepareWorktree(primaryRoot, worktreeDir, config);
-    return activeWorktreeResult(target, "reused", getCurrentBranch(worktreeDir), setup);
-  }
-
   const metadata =
     slugInput && prefixInput ? { labels: [] } : getIssueMetadata(primaryRoot, target.number);
   const slug = slugify(slugInput ?? metadata.title ?? "work") || "work";
   const prefix = prefixInput ?? branchTypeFromLabels(metadata.labels);
   const branch = issueBranchName(target.number, slug, prefix);
+
+  if (existsSync(worktreeDir)) {
+    assertReusableWorktree(worktreeDir, primaryRoot);
+    const currentBranch = getCurrentBranch(worktreeDir);
+    if (currentBranch !== branch) {
+      throw new Error(
+        `existing worktree for issue #${target.number} is on branch '${currentBranch || "unknown"}', expected '${branch}'. Clean it and recreate the worktree instead of reusing ambiguous state.`,
+      );
+    }
+    const setup = prepareWorktree(primaryRoot, worktreeDir, config);
+    return activeWorktreeResult(target, "reused", currentBranch, setup);
+  }
 
   const existingWorktree = findWorktreeForBranch(primaryRoot, branch);
   if (existingWorktree) {
@@ -317,38 +429,167 @@ export function cleanIssueWorktree(cwd: string, issueInput: string): RemovedWork
 }
 
 interface PrMetadata {
-  headRefName?: string;
+  headRefName: string;
+  headRefOid: string;
   authorLogin?: string;
+  files: string[];
+  filesIncomplete: boolean;
+}
+
+export interface CreatePrWorktreeOptions {
+  allowUntrusted?: boolean;
+  allowControlPlaneChanges?: boolean;
 }
 
 function getPrMetadata(primaryRoot: string, prNumber: number): PrMetadata {
   const result = runCommand(
     "gh",
-    ["pr", "view", String(prNumber), "--json", "headRefName,author"],
+    ["pr", "view", String(prNumber), "--json", "headRefName,headRefOid,author,files,changedFiles"],
     primaryRoot,
     { allowFailure: true },
   );
-  if (!result.ok || !result.stdout.trim()) return {};
+  if (!result.ok || !result.stdout.trim()) {
+    throw new Error(
+      `unable to load required PR #${prNumber} metadata; refusing to create a PR worktree without trust information`,
+    );
+  }
   try {
     const parsed = JSON.parse(result.stdout) as {
-      headRefName?: string;
-      author?: { login?: string };
+      headRefName?: unknown;
+      headRefOid?: unknown;
+      author?: { login?: unknown };
+      files?: unknown;
+      changedFiles?: unknown;
     };
+    if (typeof parsed.headRefName !== "string" || typeof parsed.headRefOid !== "string") {
+      throw new Error("missing head branch or head commit");
+    }
+    if (!Array.isArray(parsed.files) || parsed.files.some((file) => typeof file !== "object")) {
+      throw new Error("missing or invalid changed-file list");
+    }
+    const files = parsed.files.map((file) => {
+      if (!file || typeof (file as { path?: unknown }).path !== "string") {
+        throw new Error("invalid changed-file path");
+      }
+      return (file as { path: string }).path;
+    });
+    if (typeof parsed.changedFiles !== "number" || !Number.isInteger(parsed.changedFiles)) {
+      throw new Error("missing changed-file count");
+    }
     return {
-      ...(parsed.headRefName ? { headRefName: parsed.headRefName } : {}),
-      ...(parsed.author?.login ? { authorLogin: parsed.author.login } : {}),
+      headRefName: parsed.headRefName,
+      headRefOid: parsed.headRefOid,
+      ...(typeof parsed.author?.login === "string" ? { authorLogin: parsed.author.login } : {}),
+      files,
+      filesIncomplete: parsed.changedFiles !== files.length,
     };
-  } catch {
-    return {};
+  } catch (error) {
+    throw new Error(
+      `unable to parse required PR #${prNumber} metadata; refusing to create a PR worktree without trust information`,
+      { cause: error },
+    );
   }
 }
 
-export function createPrWorktree(cwd: string, prInput: string): ActiveWorktreeResult {
+function assertPrCheckoutAllowed(
+  config: FactoryConfig,
+  metadata: PrMetadata,
+  prNumber: number,
+  options: CreatePrWorktreeOptions,
+): void {
+  const decision = evaluatePrCheckout(
+    config,
+    {
+      ...(metadata.authorLogin ? { authorLogin: metadata.authorLogin } : {}),
+    },
+    { allowUntrusted: options.allowUntrusted === true },
+  );
+  if (!decision.enabled) {
+    const remediation =
+      decision.reason === "prCheckout is never"
+        ? "Enable PR checkout intentionally in trusted project configuration if this repository supports PR worktrees."
+        : "Add the exact author login to worktree.trustedPrAuthors, or after explicit human review rerun with --allow-untrusted.";
+    throw new Error(`PR #${prNumber} checkout refused: ${decision.reason}. ${remediation}`);
+  }
+
+  if (metadata.filesIncomplete && options.allowControlPlaneChanges !== true) {
+    throw new Error(
+      `PR #${prNumber} checkout refused because the changed-file list is incomplete; control-plane changes cannot be ruled out. After explicit human review, rerun with --allow-control-plane-changes.`,
+    );
+  }
+
+  const controlPlanePaths = findControlPlanePaths(metadata.files);
+  if (controlPlanePaths.length > 0 && options.allowControlPlaneChanges !== true) {
+    throw new Error(
+      `PR #${prNumber} checkout refused because it modifies agent/control-plane files:\n${controlPlanePaths
+        .map((file) => `- ${sanitizeProcessOutput(file, 500)}`)
+        .join("\n")}\nAfter explicit human review, rerun with --allow-control-plane-changes.`,
+    );
+  }
+}
+
+function quoteGitConfigParameter(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+function gitConfigOverrideEnv(entries: Record<string, string>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  const parsedCount = Number.parseInt(env.GIT_CONFIG_COUNT ?? "0", 10);
+  const offset = Number.isInteger(parsedCount) && parsedCount >= 0 ? parsedCount : 0;
+  const keys = Object.keys(entries);
+  env.GIT_CONFIG_COUNT = String(offset + keys.length);
+  keys.forEach((key, index) => {
+    env[`GIT_CONFIG_KEY_${offset + index}`] = key;
+    env[`GIT_CONFIG_VALUE_${offset + index}`] = entries[key];
+  });
+  const parameters = keys
+    .map((key) => `${quoteGitConfigParameter(key)}=${quoteGitConfigParameter(entries[key]!)}`)
+    .join(" ");
+  env.GIT_CONFIG_PARAMETERS = env.GIT_CONFIG_PARAMETERS
+    ? `${env.GIT_CONFIG_PARAMETERS} ${parameters}`
+    : parameters;
+  return env;
+}
+
+function createEmptyHooksIsolation(): { env: NodeJS.ProcessEnv; cleanup: () => void } {
+  const hooksDir = mkdtempSync(path.join(tmpdir(), "software-factory-empty-hooks-"));
+  return {
+    env: gitConfigOverrideEnv({ "core.hooksPath": hooksDir }),
+    cleanup: () => {
+      rmSync(hooksDir, { recursive: true, force: true });
+    },
+  };
+}
+
+function assertPrHeadMatches(
+  worktreeDir: string,
+  expectedOid: string,
+  prNumber: number,
+  env?: NodeJS.ProcessEnv,
+): void {
+  const actualOid = runGit(worktreeDir, ["rev-parse", "HEAD"], { env }).stdout.trim();
+  if (actualOid.toLowerCase() !== expectedOid.toLowerCase()) {
+    throw new Error(
+      `worktree HEAD ${actualOid} does not match PR #${prNumber} head ${expectedOid}; the worktree is stale or ambiguous. Clean and recreate it rather than reusing it.`,
+    );
+  }
+}
+
+export function createPrWorktree(
+  cwd: string,
+  prInput: string,
+  options: CreatePrWorktreeOptions = {},
+): ActiveWorktreeResult {
   const target = worktreeTarget(cwd, prInput, "pr");
   const { primaryRoot, config, worktreeDir } = target;
+  const metadata = getPrMetadata(primaryRoot, target.number);
+  assertPrCheckoutAllowed(config, metadata, target.number, options);
+  assertSafeHooksPathForPr(primaryRoot, worktreeDir);
 
   if (existsSync(worktreeDir)) {
     assertReusableWorktree(worktreeDir, primaryRoot);
+    assertSafeHooksPathForPr(primaryRoot, worktreeDir, worktreeDir);
+    assertPrHeadMatches(worktreeDir, metadata.headRefOid, target.number);
     const setup = prepareWorktree(primaryRoot, worktreeDir, configWithoutCopyFiles(config), {
       enabled: false,
       reason: "PR worktree reuse does not rerun setup",
@@ -356,26 +597,43 @@ export function createPrWorktree(cwd: string, prInput: string): ActiveWorktreeRe
     return activeWorktreeResult(target, "reused", getCurrentBranch(worktreeDir), setup);
   }
 
-  const metadata = getPrMetadata(primaryRoot, target.number);
-  if (metadata.headRefName) {
-    const existingWorktree = findWorktreeForBranch(primaryRoot, metadata.headRefName);
-    if (existingWorktree) {
-      throw new Error(
-        `PR #${target.number} branch '${metadata.headRefName}' is already checked out in worktree: ${existingWorktree}`,
-      );
-    }
-  }
-
   const selectedBaseRef = baseRef(primaryRoot, config);
-  runGit(primaryRoot, ["worktree", "add", "--detach", worktreeDir, selectedBaseRef]);
-  const checkout = runCommand("gh", ["pr", "checkout", String(target.number)], worktreeDir, {
-    allowFailure: true,
-  });
-  if (!checkout.ok) {
-    runGit(primaryRoot, ["worktree", "remove", "--force", worktreeDir], { allowFailure: true });
-    throw new Error(
-      `gh pr checkout ${target.number} failed: ${checkout.stderr.trim() || checkout.stdout.trim()}`,
-    );
+  const hooksIsolation = createEmptyHooksIsolation();
+  try {
+    let added = false;
+    try {
+      runGit(primaryRoot, ["worktree", "add", "--detach", worktreeDir, selectedBaseRef], {
+        env: hooksIsolation.env,
+      });
+      added = true;
+      assertSafeHooksPathForPr(primaryRoot, worktreeDir, worktreeDir);
+      const checkout = runCommand(
+        "gh",
+        ["pr", "checkout", String(target.number), "--detach"],
+        worktreeDir,
+        {
+          allowFailure: true,
+          env: hooksIsolation.env,
+        },
+      );
+      if (!checkout.ok) {
+        throw new Error(
+          `gh pr checkout ${target.number} failed: ${sanitizeProcessOutput(checkout.stderr.trim() || checkout.stdout.trim())}`,
+        );
+      }
+      assertSafeHooksPathForPr(primaryRoot, worktreeDir, worktreeDir);
+      assertPrHeadMatches(worktreeDir, metadata.headRefOid, target.number, hooksIsolation.env);
+    } catch (error) {
+      if (added) {
+        runGit(primaryRoot, ["worktree", "remove", "--force", worktreeDir], {
+          allowFailure: true,
+          env: hooksIsolation.env,
+        });
+      }
+      throw error;
+    }
+  } finally {
+    hooksIsolation.cleanup();
   }
 
   const setupPolicy = evaluatePrSetup(config, {

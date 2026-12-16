@@ -24,7 +24,7 @@ describe("buildSessionContext", () => {
 
   test("includes copy remediation for configured missing files", () => {
     const config = validateConfig({
-      schemaVersion: 1,
+      schemaVersion: 2,
       worktree: { copyFiles: [{ from: ".env.example", to: ".env.local" }] },
     });
     const output = buildSessionContext({

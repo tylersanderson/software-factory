@@ -57,6 +57,24 @@ describe("hook executables", () => {
     expect(result.stdout).toContain("Direct commits to 'trunk' are blocked");
   });
 
+  test("guard-exec loads config from the trusted primary checkout for linked worktrees", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    git(repo, ["add", ".factory/config.json"]);
+    git(repo, ["commit", "-qm", "add factory config"]);
+    git(repo, ["branch", "feature"]);
+    const linked = path.join(path.dirname(repo), "linked-config-worktree");
+    git(repo, ["worktree", "add", "-q", linked, "feature"]);
+    writeFactoryConfig(linked, { baseBranch: "not-main" });
+    const result = runHook(
+      "guard-exec.js",
+      { tool_input: { command: "git push origin main", workdir: linked } },
+      { DEVIN_PROJECT_DIR: linked },
+    );
+    expect(result.status).toBe(2);
+    expect(result.stdout).toContain("Direct pushes to 'main' are blocked");
+  });
+
   test("guard-exec uses DEVIN_PROJECT_DIR when the payload has no workdir", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
