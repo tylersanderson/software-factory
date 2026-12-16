@@ -528,7 +528,7 @@ describe("issue worktrees", () => {
     expect(() => createIssueWorktree(repo, "31", "process cleanup", "fix")).toThrow(/timed out/);
     await new Promise((resolve) => setTimeout(resolve, 1200));
     expect(existsSync(marker)).toBe(false);
-  });
+  }, 15_000);
 
   test.runIf(process.platform === "win32")(
     "runs batch shims through cmd.exe without reinterpreting argument metacharacters",

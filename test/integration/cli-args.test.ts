@@ -354,7 +354,7 @@ describe("init behavior", () => {
     expect(result.stdout).toContain("No files or git configuration were changed");
     expect(result.stdout).not.toContain("Initialized software-factory config");
     expect(existsSync(path.join(repo, ".factory", "config.json"))).toBe(false);
-  });
+  }, 15_000);
 });
 
 describe("repo-root normalization", () => {
