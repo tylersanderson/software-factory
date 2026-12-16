@@ -6,8 +6,9 @@ The package separates deterministic machinery from prompt workflow:
 
 - **core** — git/worktree/config/guard behavior that can be tested;
 - **CLI** — command orchestration and output;
-- **hook entrypoints** — thin adapters to Devin's hook protocol;
-- **sync** — installation, ownership, drift detection, and upgrades;
+- **agent adapters** — host-specific generated files, workflow invocation rendering, and hook payload normalization;
+- **hook entrypoints** — thin host hook runtimes over deterministic core guard/session logic;
+- **sync** — installation, ownership, drift detection, upgrades, disabling, and uninstall support;
 - **assets** — skills, templates, and schema distributed with the package.
 
 This separation prevents prompt files from being the only enforcement mechanism.
@@ -37,21 +38,17 @@ This nested package boundary is essential because consumers may be CommonJS, ESM
 
 ## Managed-file ownership
 
-`sync` treats these as exact managed directories:
+`sync` treats `.factory/runtime/` and each installed `factory-*` skill directory as exact managed directories. Depending on `agents.targets`, skill roots can include `.agents/skills`, `.claude/skills`, `.windsurf/skills`, and `.gemini/skills`. Generated Windsurf workflows and Gemini command wrappers are managed files.
 
-- `.factory/runtime/`
-- `.agents/skills/factory-spec/`
-- `.agents/skills/factory-run/`
-- `.agents/skills/factory-triage/`
-- `.agents/skills/factory-review/`
-
-Hashes are recorded in `.factory/manifest.json`. A file modified after installation conflicts rather than being silently overwritten. `--force` is an explicit override.
+Hashes are recorded in `.factory/manifest.json`. A file modified after installation conflicts rather than being silently overwritten. `--force` is an explicit override. When a target is removed from `agents.targets`, previously managed files for that target are removed when their hashes still match; user-modified or unrecognized content conflicts rather than being silently deleted.
 
 Merged files are different:
 
-- `.devin/hooks.v1.json` preserves unrelated hooks;
+- host hook files preserve unrelated settings/hooks where the host format permits it: `.devin/hooks.v1.json`, `.claude/settings.json`, `.codex/hooks.json`, `.cursor/hooks.json`, `.windsurf/hooks.json`, and `.gemini/settings.json`;
 - `AGENTS.md` updates only a marked factory block;
 - `package.json` scripts are optional aliases. Because the file is user-owned, conflicting custom or legacy alias values are reported rather than overwritten.
+
+The core worktree engine returns structured next actions rather than host-specific slash commands. `src/agents/` decides how a selected host invokes the corresponding skill.
 
 ## Trust boundaries
 
@@ -67,4 +64,4 @@ Merged files are different:
 
 ## Programmatic API
 
-The root export intentionally exposes a small surface: config validation/loading, naming helpers, and port calculation. The CLI is the primary interface while the package is pre-1.0.
+The root export exposes a deliberately small integration surface: config validation/loading, guard evaluation, worktree create/cleanup, adapter metadata, sync/uninstall planning, naming helpers, and port calculation. It is useful for adapter authors, but remains unstable while the package is pre-1.0. Adapter-specific wire formats are covered by fixture tests and remain beta until validated against live host versions.

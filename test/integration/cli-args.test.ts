@@ -54,7 +54,9 @@ describe("CLI worktree output", () => {
     const result = runCli(["worktree", "create", "42", "json output", "feat", "--json"], repo);
     expect(result.status).toBe(0);
     const payload = JSON.parse(result.stdout) as Record<string, unknown>;
-    expect(payload.nextSkillCommand).toBe("/factory-run 42");
+    expect(payload.schemaVersion).toBe(1);
+    expect(payload.type).toBe("software-factory.worktree-result");
+    expect(payload.nextAction).toMatchObject({ skill: "factory-run", arguments: ["42"] });
     expect(payload.cleanupCommand).toBe("software-factory worktree clean 42");
     expect(payload.port).toBe(3101 + (42 % 90));
   });
@@ -70,10 +72,12 @@ describe("init behavior", () => {
 
   function readConfig(repo: string): {
     verifyCommand: string;
+    provider?: { remote: string; fetch: boolean };
     worktree: { copyFiles: unknown[]; setupCommands: unknown[] };
   } {
     return JSON.parse(readFileSync(path.join(repo, ".factory", "config.json"), "utf8")) as {
       verifyCommand: string;
+      provider?: { remote: string; fetch: boolean };
       worktree: { copyFiles: unknown[]; setupCommands: unknown[] };
     };
   }
@@ -89,7 +93,7 @@ describe("init behavior", () => {
     expect(readConfig(repo).verifyCommand).toBe("");
     expect(result.stdout).toContain("Readiness gaps");
     expect(result.stdout).toContain("verify command");
-    expect(result.stdout).toContain("no git remote configured; label state unknown");
+    expect(result.stdout).toContain("remote origin is not configured; label state unknown");
   });
 
   test("--yes includes detected copy and setup defaults only with explicit opt-in flags", () => {
@@ -148,6 +152,81 @@ describe("init behavior", () => {
     expect(readConfig(repo).worktree.setupCommands).toEqual([]);
   });
 
+  test("rejects an ambiguous none-plus-host agents selection", () => {
+    const repo = createGitRepo();
+    const result = runCli(
+      [
+        "init",
+        ...noninteractiveFlags,
+        "--verify-command",
+        "npm run verify",
+        "--agents",
+        "none,claude",
+      ],
+      repo,
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("'none' cannot be combined");
+  });
+
+  test("supports core-only noninteractive init", () => {
+    const repo = createGitRepo();
+    const result = runCli(
+      ["init", ...noninteractiveFlags, "--verify-command", "npm run verify", "--agents", "none"],
+      repo,
+    );
+    expect(result.status).toBe(0);
+    expect(existsSync(path.join(repo, ".factory/context.md"))).toBe(true);
+    expect(existsSync(path.join(repo, ".agents"))).toBe(false);
+    expect(existsSync(path.join(repo, ".devin"))).toBe(false);
+  });
+
+  test("init accepts a custom provider remote and disables fetching explicitly", () => {
+    const repo = createGitRepo();
+    const result = runCli(
+      [
+        "init",
+        ...noninteractiveFlags,
+        "--verify-command",
+        "npm run verify",
+        "--remote",
+        "upstream",
+        "--no-fetch",
+      ],
+      repo,
+    );
+    expect(result.status).toBe(0);
+    const config = readConfig(repo);
+    expect(config.provider).toEqual({ type: "github", remote: "upstream", fetch: false });
+  });
+
+  test("detects pnpm setup commands instead of assuming npm", () => {
+    const repo = createGitRepo();
+    writeFileSync(
+      path.join(repo, "package.json"),
+      JSON.stringify({
+        name: "consumer",
+        packageManager: "pnpm@9.15.0",
+        scripts: { verify: "node test.js" },
+      }),
+    );
+    writeFileSync(path.join(repo, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    const result = runCli(["init", ...noninteractiveFlags, "--setup-commands"], repo);
+    expect(result.status).toBe(0);
+    const config = readConfig(repo) as {
+      verifyCommand: string;
+      worktree: {
+        setupCommands: { executable?: string; args?: string[]; ifFileExists?: string }[];
+      };
+    };
+    expect(config.verifyCommand).toBe("pnpm run verify");
+    expect(config.worktree.setupCommands[0]).toMatchObject({
+      executable: "pnpm",
+      args: ["install", "--frozen-lockfile"],
+      ifFileExists: "pnpm-lock.yaml",
+    });
+  });
+
   test("interactive init offers detected copy and setup config without reprompting explicit verify", () => {
     const repo = createGitRepo();
     writeFileSync(path.join(repo, ".env.example"), "EXAMPLE=1\n");
@@ -163,7 +242,7 @@ describe("init behavior", () => {
         "--skip-package-scripts",
       ],
       repo,
-      "n\nn\n",
+      "devin\nn\nn\n",
     );
     expect(result.status).toBe(0);
     expect(result.stdout).not.toContain("Verification command");
@@ -171,6 +250,30 @@ describe("init behavior", () => {
     expect(result.stdout).toContain("Run npm ci");
     expect(readConfig(repo).worktree.copyFiles).toEqual([]);
     expect(readConfig(repo).worktree.setupCommands).toEqual([]);
+  });
+
+  test("interactive init fails clearly when input ends before answers are complete", () => {
+    const repo = createGitRepo();
+    const result = runCli(
+      ["init", "--no-install-git-hooks", "--no-templates", "--skip-package-scripts"],
+      repo,
+      "",
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("interactive input ended before init completed");
+    expect(existsSync(path.join(repo, ".factory/config.json"))).toBe(false);
+  });
+
+  test("init writes the editor schema URL to generated config", () => {
+    const repo = createGitRepo();
+    const result = runCli(["init", ...noninteractiveFlags], repo);
+    expect(result.status).toBe(0);
+    const config = JSON.parse(readFileSync(path.join(repo, ".factory/config.json"), "utf8")) as {
+      $schema?: string;
+    };
+    expect(config.$schema).toBe(
+      "https://raw.githubusercontent.com/tylersanderson/software-factory/main/assets/schema/factory-config.schema.json",
+    );
   });
 
   test("dry-run output says what would happen without claiming initialization", () => {

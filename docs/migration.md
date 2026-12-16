@@ -20,6 +20,7 @@ This guide migrates an existing repository to Software Factory or replaces a pre
 
 3. Review `.factory/config.json`. In particular configure:
 
+   - `agents.targets` (`devin`, beta host adapters, `manual`, or none/core-only);
    - `verifyCommand`;
    - project documents;
    - high-risk paths;
@@ -47,7 +48,7 @@ If a repository already has local scripts such as `scripts/factory/worktree.sh`,
 3. move framework/test/architecture rules into project docs listed in `projectDocs`;
 4. configure equivalent copy/setup behavior in `.factory/config.json`;
 5. run `software-factory sync`;
-6. update hook references to `.factory/runtime/hooks/` through the generated `.devin/hooks.v1.json`;
+6. update hook references to `.factory/runtime/hooks/` through the generated host hook configuration (`.devin/hooks.v1.json`, `.claude/settings.json`, `.codex/hooks.json`, `.cursor/hooks.json`, `.windsurf/hooks.json`, or `.gemini/settings.json`);
 7. preserve existing npm script names as aliases if contributors know them;
 8. compare generated skills with local copies and move only project-specific additions into project-owned docs;
 9. remove legacy copies only after the package-backed worktree, hook, and verification flows pass;
@@ -92,6 +93,38 @@ PRs that modify agent/control-plane files require explicit human review and `--a
 
 A relative or checkout-controlled `core.hooksPath` (including tracked `.githooks`) causes PR worktree creation to fail closed. Keep tracked hooks for trusted issue workflows if desired, but move hooks outside repository-controlled content or remove the setting before using PR worktrees.
 
+## Migrating config schema v2 to v3
+
+Schema v2 is still accepted as legacy input. Loading it produces a normalized schema v3 config with these defaults:
+
+```json
+{
+  "agents": {
+    "targets": ["devin"],
+    "hooks": true,
+    "skills": true,
+    "instructions": true
+  },
+  "provider": { "type": "github", "remote": "origin", "fetch": true },
+  "layout": {
+    "worktreeParent": "..",
+    "issueName": "{repo}-wt-{number}",
+    "prName": "{repo}-wt-pr-{number}"
+  },
+  "ports": { "primary": 3100, "issueBase": 3101, "prBase": 3201, "modulo": 90 }
+}
+```
+
+Those defaults preserve the v2 Devin-first behavior. To migrate explicitly, edit `.factory/config.json`, set `schemaVersion` to `3`, review/write the sections above, and run `software-factory sync`.
+
+Breaking generated-output changes in v3 include:
+
+- host integrations are selected instead of Devin files being unconditional;
+- non-Devin beta adapters may install host-specific hook and skill files;
+- core-only installations use an empty `agents.targets` array;
+- worktree JSON output exposes structured `nextAction` rather than a host-specific slash-command string;
+- `.factory/context.md` renders host-specific skill invocation instead of assuming `/factory-run` everywhere.
+
 ## npm script compatibility
 
 `init` can add these aliases to `package.json` when present:
@@ -116,7 +149,7 @@ The merge is conservative:
 
 ## Common migration pitfalls
 
-- **Hooks do not run**: check `.devin/hooks.v1.json` and `software-factory doctor`.
+- **Hooks do not run**: check the selected host hook file and `software-factory doctor`; beta hosts may also require workspace trust or host-specific enablement.
 - **Runtime behaves as CommonJS**: `.factory/runtime/package.json` should contain `{ "type": "module" }`; run sync.
 - **PR setup did not install dependencies**: this is the safe default. Configure `prSetup` only intentionally.
 - **A skill was locally customized**: move project-specific knowledge into `AGENTS.md` or configured project docs rather than editing managed skill files.

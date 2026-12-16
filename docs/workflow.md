@@ -12,13 +12,15 @@ Lifecycle labels are deliberately fixed in the initial release. Consistency acro
 
 ## Worktree topology
 
-The CLI creates sibling worktrees:
+By default the CLI creates sibling worktrees:
 
 ```text
 repo/
 repo-wt-123/       # issue 123
 repo-wt-pr-456/    # PR 456
 ```
+
+Schema v3 can customize the parent directory and single-directory name templates through `layout.worktreeParent`, `layout.issueName`, and `layout.prName`.
 
 Benefits:
 
@@ -55,13 +57,13 @@ The slug is lowercase alphanumeric plus dashes, limited to 40 characters.
 
 ## Verification and repair budget
 
-`/factory-run` must run the configured verification gate plus targeted project checks. It gets a bounded number of repair cycles (default 3). This prevents endless agent loops and creates a clean escalation point.
+The `factory-run` workflow must run the configured verification gate plus targeted project checks. It gets a bounded number of repair cycles (default 3). This prevents endless agent loops and creates a clean escalation point.
 
 Verification should fail closed: do not weaken tests, disable lint rules, remove type errors, or bypass hooks merely to make a gate pass.
 
 ## Independent review
 
-Before opening a factory PR, implementation work runs `/factory-review`. The review is split into two independent axes:
+Before opening a factory PR, implementation work runs the `factory-review` workflow. The review is split into two independent axes:
 
 1. **Standards** — does the diff follow repository rules and conventions?
 2. **Spec** — does it satisfy the originating issue and avoid scope creep?
@@ -74,7 +76,7 @@ Agents may open and update pull requests, but merging is human-only.
 
 Mechanical protections include:
 
-- blocking `gh pr merge` in Devin exec hook commands;
+- blocking `gh pr merge` in configured host exec hook commands;
 - blocking direct commits/pushes to the configured base branch;
 - blocking force pushes and `--no-verify` bypasses;
 - optional `.githooks/pre-push` protection.

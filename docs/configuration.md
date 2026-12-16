@@ -6,7 +6,7 @@ Software Factory uses `.factory/config.json` as the thin project adapter. The fi
 
 ```json
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "baseBranch": "main",
   "verifyCommand": "npm run verify"
 }
@@ -18,13 +18,69 @@ Missing optional fields use safe defaults. `verifyCommand` is required by `docto
 
 ### `schemaVersion` — required
 
-Must be `2`. Version 1 is not accepted because setup command semantics changed intentionally; see [migration.md](migration.md).
+Use `3` for new configurations. Version `2` is accepted as legacy input and normalized in memory; version 1 is rejected because setup command semantics changed intentionally. See [migration.md](migration.md).
+
+### `agents.targets`, `agents.hooks`, `agents.skills`, and `agents.instructions`
+
+Defaults: `targets: ["devin"]`, all integration booleans `true`
+
+Selects which host integrations `sync` installs:
+
+```json
+{
+  "agents": {
+    "targets": ["devin", "claude", "manual"],
+    "hooks": true,
+    "skills": true,
+    "instructions": true
+  }
+}
+```
+
+Supported targets are `devin`, `claude`, `codex`, `cursor`, `windsurf`, `gemini`, and `manual`. Non-Devin host adapters are beta. Use an empty target array for a core-CLI-only installation:
+
+```json
+{ "agents": { "targets": [] } }
+```
+
+- `hooks` controls host-specific mechanical shell guard hooks;
+- `skills` controls factory skill and host command/workflow installation;
+- `instructions` controls the managed factory block in `AGENTS.md`;
+- `.factory/context.md` remains generated because it is the project operating contract.
+
+### `provider.type`, `provider.remote`, and `provider.fetch`
+
+Defaults: `type: "github"`, `remote: "origin"`, `fetch: true`
+
+GitHub is the only implemented issue/PR provider in this release. `remote` selects the git remote used when refreshing the base branch; when that remote URL is a parseable GitHub URL, issue/label/PR `gh` calls also use it as an explicit `--repo` selector instead of relying on GitHub CLI remote-resolution heuristics. `fetch: false` disables that network operation; the CLI also supports per-command `--no-fetch` for issue worktree creation.
+
+### `layout.worktreeParent`, `layout.issueName`, and `layout.prName`
+
+Defaults:
+
+```json
+{
+  "layout": {
+    "worktreeParent": "..",
+    "issueName": "{repo}-wt-{number}",
+    "prName": "{repo}-wt-pr-{number}"
+  }
+}
+```
+
+`worktreeParent` is a relative POSIX-style path resolved from the primary checkout and must point outside that checkout (normally `..` or a child of `..`). Name templates must contain `{number}`, may contain `{repo}`, and must render one safe directory name rather than a nested path.
+
+### `ports.primary`, `ports.issueBase`, `ports.prBase`, and `ports.modulo`
+
+Defaults: `3100`, `3101`, `3201`, and `90`
+
+Controls deterministic local port suggestions. Issue and PR ranges are `base + (number % modulo)` and must not overlap or exceed the TCP port range.
 
 ### `baseBranch`
 
 Default: `main`
 
-The protected integration branch. The guard blocks direct commits and pushes to this branch. Worktrees are created from `origin/<baseBranch>` when available, falling back to the local branch.
+The protected integration branch. The guard blocks direct commits and pushes to this branch. Worktrees are created from `<provider.remote>/<baseBranch>` when available, falling back to the local branch with a visible warning when refresh or metadata lookup is unavailable.
 
 Use GitHub branch protection too; the local guard is accident prevention, not a complete security control.
 
@@ -166,7 +222,7 @@ High-risk paths are rendered into project context and templates so agents know w
 
 Default: unset
 
-A project-owned markdown file containing dependency-specific or maintenance-specific gotchas for `/factory-triage`.
+A project-owned markdown file containing dependency-specific or maintenance-specific gotchas for the factory-triage workflow.
 
 ### `review.required` and `review.skill`
 
@@ -180,12 +236,18 @@ Default: `3`
 
 Maximum verification/repair cycles before factory work escalates to `factory:needs-human`.
 
+## Monorepos and nonstandard project layouts
+
+The factory operates at the git repository root; there is not yet a first-class package/workspace scope. Monorepos can still use it by making root-level commands explicit, for example `npm --prefix packages/app run verify` or `npm --prefix packages/app ci` in setup commands. Arrange commands so they do not assume every workspace uses the same package manager or verification gate.
+
+`layout` and `ports` can reduce path/port collisions between multiple factory-enabled repositories, but issue and PR numbers are still repository-global and `.factory/config.json` is still singular. Treat deeper monorepo package scoping as pre-1.0 residual scope rather than claiming full support.
+
 ## Init-time detection
 
 Interactive `software-factory init` offers detected copy/setup defaults with the default answer set to **no** and displays risk wording:
 
 - `.env.example` can be copied to `.env.local` in new issue worktrees;
-- `package-lock.json` can enable an `npm ci` setup command when `node_modules` is missing.
+- npm, pnpm, yarn, or bun lockfiles can enable the matching dependency install setup command when `node_modules` is missing.
 
 `init --yes` does **not** silently enable either behavior. Use positive opt-ins when intentional:
 
@@ -201,4 +263,4 @@ The older negative flags `--no-copy-config` and `--no-setup-commands` remain exp
 
 ## Editor schema
 
-The package ships `assets/schema/factory-config.schema.json`. You can reference it from compatible editors or copy the schema URL once the repository is public.
+The package ships `assets/schema/factory-config.schema.json`. Init writes the raw GitHub schema URL into `$schema` so compatible editors can validate and complete the file once the repository is public.

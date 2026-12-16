@@ -33,7 +33,7 @@ describe("issue worktrees", () => {
     const result = createIssueWorktree(repo, "42", "mobile drawer", "feat");
     expect(result.status).toBe("created");
     expect(result.branch).toBe("feat/issue-42-mobile-drawer");
-    expect(result.nextSkillCommand).toBe("/factory-run 42");
+    expect(result.nextAction).toMatchObject({ skill: "factory-run", arguments: ["42"] });
     expect(result.cleanupCommand).toBe("software-factory worktree clean 42");
     expect(realpathSync.native(result.path)).toBe(
       realpathSync.native(path.join(path.dirname(repo), "repo-wt-42")),
@@ -118,7 +118,7 @@ describe("issue worktrees", () => {
     const removed = cleanIssueWorktree(repo, "12");
     expect(removed.status).toBe("removed");
     expect("port" in removed).toBe(false);
-    expect("nextSkillCommand" in removed).toBe(false);
+    expect("nextAction" in removed).toBe(false);
     expect("cleanupCommand" in removed).toBe(false);
     expect(existsSync(result.path)).toBe(false);
   });
@@ -216,7 +216,64 @@ describe("issue worktrees", () => {
         ],
       },
     });
+    const worktreeDir = path.join(path.dirname(repo), "repo-wt-18");
     expect(() => createIssueWorktree(repo, "18", "timeout setup", "fix")).toThrow(/timed out/);
+    expect(existsSync(worktreeDir)).toBe(false);
+    expect(git(repo, ["worktree", "list", "--porcelain"])).not.toContain("repo-wt-18");
+  });
+
+  test("surfaces fetch and issue metadata degradation as warnings", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const restore = installFakeGh(repo, { issue: "process.exit(1);" });
+    try {
+      const result = createIssueWorktree(repo, "20");
+      expect(
+        result.warnings.some((warning) => warning.includes("unable to fetch origin/main")),
+      ).toBe(true);
+      expect(
+        result.warnings.some((warning) => warning.includes("unable to load issue #20 metadata")),
+      ).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  test("honors configured worktree layout, port ranges, remote, and fetch disablement", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      schemaVersion: 3,
+      provider: { type: "github", remote: "upstream", fetch: false },
+      layout: {
+        worktreeParent: "../factory-worktrees",
+        issueName: "issue-{number}-{repo}",
+        prName: "pr-{number}-{repo}",
+      },
+      ports: { primary: 4100, issueBase: 4101, prBase: 4301, modulo: 80 },
+    });
+    const result = createIssueWorktree(repo, "23", "custom layout", "feat", { noFetch: true });
+    expect(realpathSync.native(result.path)).toBe(
+      realpathSync.native(path.join(path.dirname(repo), "factory-worktrees", "issue-23-repo")),
+    );
+    expect(result.port).toBe(4101 + (23 % 80));
+    expect(result.warnings).toEqual([]);
+  });
+
+  test("requires deliberate force for dirty cleanup and supports if-exists", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const result = createIssueWorktree(repo, "21", "dirty cleanup", "fix");
+    writeFileSync(path.join(result.path, "untracked.txt"), "dirty\n");
+    expect(() => cleanIssueWorktree(repo, "21")).toThrow(/force/i);
+    expect(existsSync(result.path)).toBe(true);
+
+    const removed = cleanIssueWorktree(repo, "21", { force: true });
+    expect(removed.status).toBe("removed");
+    expect(existsSync(result.path)).toBe(false);
+
+    expect(() => cleanIssueWorktree(repo, "21")).toThrow(/not found/);
+    const missing = cleanIssueWorktree(repo, "21", { ifExists: true });
+    expect(missing.status).toBe("missing");
   });
 
   test.runIf(process.platform === "win32")(
@@ -301,7 +358,7 @@ describe("PR worktrees", () => {
       );
       expect(result.branch).toBeUndefined();
       expect(git(repo, ["branch", "--list", "dependabot/npm/x"]).trim()).toBe("");
-      expect(result.nextSkillCommand).toBe("/factory-triage 55");
+      expect(result.nextAction).toMatchObject({ skill: "factory-triage", arguments: ["55"] });
       expect(result.cleanupCommand).toBe("software-factory worktree clean-pr 55");
       expect(result.setup?.status).toBe("skipped");
     } finally {
@@ -628,6 +685,48 @@ describe("PR worktrees", () => {
         delete process.env.GIT_CONFIG_PARAMETERS;
       } else {
         process.env.GIT_CONFIG_PARAMETERS = previousGitConfigParameters;
+      }
+      restore();
+    }
+  });
+
+  test("disables hooks when inherited count-based git config overrides exist", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [],
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    const externalHooks = path.join(makeTempDir(), "hooks");
+    mkdirSync(externalHooks, { recursive: true });
+    const hook = path.join(externalHooks, "post-checkout");
+    writeFileSync(hook, '#!/bin/sh\necho ran > "$(dirname "$0")/hook-ran"\n');
+    chmodSync(hook, 0o755);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+    });
+    const previous = {
+      count: process.env.GIT_CONFIG_COUNT,
+      key: process.env.GIT_CONFIG_KEY_0,
+      value: process.env.GIT_CONFIG_VALUE_0,
+    };
+    process.env.GIT_CONFIG_COUNT = "1";
+    process.env.GIT_CONFIG_KEY_0 = "core.hooksPath";
+    process.env.GIT_CONFIG_VALUE_0 = externalHooks;
+    try {
+      expect(createPrWorktree(repo, "70").status).toBe("created");
+      expect(existsSync(path.join(externalHooks, "hook-ran"))).toBe(false);
+    } finally {
+      for (const [name, value] of [
+        ["GIT_CONFIG_COUNT", previous.count],
+        ["GIT_CONFIG_KEY_0", previous.key],
+        ["GIT_CONFIG_VALUE_0", previous.value],
+      ] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
       }
       restore();
     }

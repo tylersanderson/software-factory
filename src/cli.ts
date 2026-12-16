@@ -5,6 +5,7 @@ import { initProject, type InitResult } from "./cli/init.js";
 import { runDoctor } from "./cli/doctor.js";
 import { createLabels } from "./cli/labels.js";
 import { printWorktreeResult } from "./cli/worktree-output.js";
+import { loadConfig } from "./core/config.js";
 import { getRepositoryRoot } from "./core/git.js";
 import { parsePositiveInteger } from "./core/number.js";
 import { packageVersion } from "./core/package-meta.js";
@@ -18,6 +19,7 @@ import {
 import { runGuardExecCli } from "./hooks/guard-exec.js";
 import { runSessionStartCli } from "./hooks/session-start.js";
 import { syncProject } from "./sync/sync-project.js";
+import { uninstallProject } from "./sync/uninstall.js";
 
 function help(): string {
   return `software-factory ${packageVersion()}
@@ -26,14 +28,18 @@ Usage:
   software-factory init [--yes] [--dry-run] [--force] [--verify-command <command>]
                         [--skip-package-scripts] [--install-git-hooks|--no-install-git-hooks]
                         [--templates|--no-templates] [--copy-config|--no-copy-config]
-                        [--setup-commands|--no-setup-commands]
+                        [--setup-commands|--no-setup-commands] [--agents <targets>]
+                        [--agent-hooks|--no-agent-hooks] [--agent-skills|--no-agent-skills]
+                        [--agent-instructions|--no-agent-instructions]
+                        [--remote <name>] [--no-fetch]
   software-factory doctor [--json]
   software-factory sync [--check] [--dry-run] [--force] [--package-scripts]
-  software-factory worktree create <issue-number> [slug] [prefix] [--json]
-  software-factory worktree clean <issue-number>
+  software-factory uninstall [--dry-run] [--force] [--include-config]
+  software-factory worktree create <issue-number> [slug] [prefix] [--json] [--no-fetch]
+  software-factory worktree clean <issue-number> [--force] [--if-exists]
   software-factory worktree create-pr <pr-number> [--json] [--allow-untrusted]
                                                   [--allow-control-plane-changes]
-  software-factory worktree clean-pr <pr-number>
+  software-factory worktree clean-pr <pr-number> [--force] [--if-exists]
   software-factory labels create [--dry-run]
   software-factory port issue <number>
   software-factory port pr <number>
@@ -64,11 +70,22 @@ const cliOptions = {
   "setup-commands": { type: "boolean" },
   "no-copy-config": { type: "boolean" },
   "no-setup-commands": { type: "boolean" },
+  agents: { type: "string" },
+  "agent-hooks": { type: "boolean" },
+  "no-agent-hooks": { type: "boolean" },
+  "agent-skills": { type: "boolean" },
+  "no-agent-skills": { type: "boolean" },
+  "agent-instructions": { type: "boolean" },
+  "no-agent-instructions": { type: "boolean" },
+  "no-fetch": { type: "boolean" },
+  remote: { type: "string" },
+  "include-config": { type: "boolean" },
   check: { type: "boolean" },
   "package-scripts": { type: "boolean" },
   json: { type: "boolean" },
   "allow-untrusted": { type: "boolean" },
   "allow-control-plane-changes": { type: "boolean" },
+  "if-exists": { type: "boolean" },
 } as const;
 
 type CliValues = Record<string, string | boolean | undefined>;
@@ -197,12 +214,24 @@ async function main(): Promise<void> {
       "setup-commands",
       "no-copy-config",
       "no-setup-commands",
+      "agents",
+      "agent-hooks",
+      "no-agent-hooks",
+      "agent-skills",
+      "no-agent-skills",
+      "agent-instructions",
+      "no-agent-instructions",
+      "remote",
+      "no-fetch",
     ]);
     assertNoConflictingFlags(values, [
       ["install-git-hooks", "no-install-git-hooks"],
       ["templates", "no-templates"],
       ["copy-config", "no-copy-config"],
       ["setup-commands", "no-setup-commands"],
+      ["agent-hooks", "no-agent-hooks"],
+      ["agent-skills", "no-agent-skills"],
+      ["agent-instructions", "no-agent-instructions"],
     ]);
     const result = await initProject({
       cwd: projectCwd,
@@ -221,6 +250,19 @@ async function main(): Promise<void> {
       setupCommands: bool(values, "setup-commands"),
       noCopyConfig: bool(values, "no-copy-config"),
       noSetupCommands: bool(values, "no-setup-commands"),
+      ...(stringFlag(values, "agents") !== undefined
+        ? { agents: stringFlag(values, "agents") }
+        : {}),
+      agentHooks: bool(values, "agent-hooks"),
+      noAgentHooks: bool(values, "no-agent-hooks"),
+      agentSkills: bool(values, "agent-skills"),
+      noAgentSkills: bool(values, "no-agent-skills"),
+      agentInstructions: bool(values, "agent-instructions"),
+      noAgentInstructions: bool(values, "no-agent-instructions"),
+      ...(stringFlag(values, "remote") !== undefined
+        ? { remote: stringFlag(values, "remote") }
+        : {}),
+      noFetch: bool(values, "no-fetch"),
     });
     if (result.conflicts.length > 0) {
       throw new Error(`sync conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}`);
@@ -232,8 +274,11 @@ async function main(): Promise<void> {
   if (command === "doctor") {
     assertAllowedFlags(values, "doctor", ["json"]);
     const result = runDoctor(projectCwd);
-    if (bool(values, "json")) process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-    else {
+    if (bool(values, "json")) {
+      process.stdout.write(
+        `${JSON.stringify({ schemaVersion: 1, type: "software-factory.doctor-report", ...result }, null, 2)}\n`,
+      );
+    } else {
       for (const check of result.checks) {
         process.stdout.write(
           `${check.ok ? "ok" : check.required ? "fail" : "warn"} ${check.name}: ${check.detail}\n`,
@@ -264,11 +309,31 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (command === "uninstall") {
+    assertAllowedFlags(values, "uninstall", ["dry-run", "force", "include-config"]);
+    const result = uninstallProject(projectCwd, {
+      dryRun: bool(values, "dry-run"),
+      force: bool(values, "force"),
+      includeConfig: bool(values, "include-config"),
+    });
+    for (const action of result.actions) process.stdout.write(`${action}\n`);
+    if (result.conflicts.length > 0) {
+      process.stderr.write(
+        `conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}\n`,
+      );
+      process.exitCode = 1;
+    }
+    return;
+  }
+
   if (command === "worktree") {
     assertAllowedFlags(values, "worktree", [
       "json",
       "allow-untrusted",
       "allow-control-plane-changes",
+      "force",
+      "if-exists",
+      "no-fetch",
     ]);
     if (
       subcommand !== "create-pr" &&
@@ -280,11 +345,20 @@ async function main(): Promise<void> {
     }
     const json = bool(values, "json");
     if (subcommand === "create" && rest[0]) {
-      printWorktreeResult(createIssueWorktree(cwd, rest[0], rest[1], rest[2]), json);
+      printWorktreeResult(
+        createIssueWorktree(cwd, rest[0], rest[1], rest[2], { noFetch: bool(values, "no-fetch") }),
+        json,
+      );
       return;
     }
     if (subcommand === "clean" && rest[0]) {
-      printWorktreeResult(cleanIssueWorktree(cwd, rest[0]), json);
+      printWorktreeResult(
+        cleanIssueWorktree(cwd, rest[0], {
+          force: bool(values, "force"),
+          ifExists: bool(values, "if-exists"),
+        }),
+        json,
+      );
       return;
     }
     if (subcommand === "create-pr" && rest[0]) {
@@ -298,7 +372,13 @@ async function main(): Promise<void> {
       return;
     }
     if (subcommand === "clean-pr" && rest[0]) {
-      printWorktreeResult(cleanPrWorktree(cwd, rest[0]), json);
+      printWorktreeResult(
+        cleanPrWorktree(cwd, rest[0], {
+          force: bool(values, "force"),
+          ifExists: bool(values, "if-exists"),
+        }),
+        json,
+      );
       return;
     }
     throw new Error("invalid worktree command; run software-factory --help");
@@ -314,7 +394,8 @@ async function main(): Promise<void> {
   if (command === "port" && (subcommand === "issue" || subcommand === "pr") && rest[0]) {
     assertAllowedFlags(values, "port", []);
     const number = parsePositiveInteger(rest[0], "port number argument");
-    process.stdout.write(`${resolveFactoryPort(subcommand, number)}\n`);
+    const config = loadConfig(projectCwd);
+    process.stdout.write(`${resolveFactoryPort(subcommand, number, config.ports)}\n`);
     return;
   }
 

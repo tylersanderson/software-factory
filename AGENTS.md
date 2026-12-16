@@ -11,8 +11,9 @@
 
 - `src/core/` contains deterministic, agent-agnostic behavior.
 - `src/cli/` contains command-specific orchestration and output.
-- `src/hooks/` contains thin Devin hook entrypoints.
-- `src/sync/` contains managed-file installation and ownership logic.
+- `src/agents/` contains host adapter metadata, workflow invocation rendering, and generated hook configuration.
+- `src/hooks/` contains thin host hook entrypoints over deterministic core guard/session behavior.
+- `src/sync/` contains managed-file installation, ownership, disable, and uninstall logic.
 - `assets/skills/` contains prompt workflow assets. Keep these generic; project-specific framework knowledge belongs in consuming projects.
 - `assets/templates/` and `assets/schema/` are packaged inputs to sync/init.
 

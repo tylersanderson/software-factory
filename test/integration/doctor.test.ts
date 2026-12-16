@@ -1,4 +1,5 @@
 import { writeFileSync } from "node:fs";
+import { syncProject } from "../../src/sync/sync-project.js";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { runDoctor } from "../../src/cli/doctor.js";
@@ -62,6 +63,18 @@ describe("doctor security checks", () => {
     const report = runDoctor(repo);
     expect(check(report, "setup environment").detail).toContain("NPM_TOKEN");
     expect(check(report, "setup shell usage").ok).toBe(false);
+  });
+
+  test("probes generated host guard execution for configured targets", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      schemaVersion: 3,
+      agents: { targets: ["claude"], hooks: true, skills: true, instructions: true },
+    });
+    const synced = syncProject(repo, { packageScripts: false });
+    expect(synced.conflicts).toEqual([]);
+    const report = runDoctor(repo);
+    expect(check(report, "agent hook probe: claude").ok).toBe(true);
   });
 
   test("warns when core.hooksPath is checkout-controlled", () => {

@@ -12,17 +12,15 @@ import {
 import { buildSessionContext, missingConfiguredFiles } from "../core/session-context.js";
 import { isDirectExecution } from "./entrypoint.js";
 
-export function runSessionStartCli(): void {
-  const invocationDir = process.env.DEVIN_PROJECT_DIR ?? process.cwd();
+export function buildSessionStartContext(invocationDir: string): string {
   const projectDir = getRepositoryRoot(invocationDir) ?? invocationDir;
-  let additionalContext: string;
   try {
     const configDir = getPrimaryCheckoutRoot(invocationDir);
     const config = loadConfig(configDir);
     const hooksPath = runGit(configDir, ["config", "--get", "core.hooksPath"], {
       allowFailure: true,
     }).stdout.trim();
-    additionalContext = buildSessionContext({
+    return buildSessionContext({
       branch: getCurrentBranch(projectDir),
       isLinkedWorktree: isLinkedWorktree(projectDir),
       projectDir,
@@ -33,8 +31,13 @@ export function runSessionStartCli(): void {
       config,
     });
   } catch {
-    additionalContext = "";
+    return "";
   }
+}
+
+export function runSessionStartCli(): void {
+  const invocationDir = process.env.DEVIN_PROJECT_DIR ?? process.cwd();
+  const additionalContext = buildSessionStartContext(invocationDir);
 
   if (additionalContext) {
     process.stdout.write(

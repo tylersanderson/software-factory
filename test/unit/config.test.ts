@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -25,7 +25,95 @@ describe("config validation", () => {
 
   test("rejects unsupported schema versions", () => {
     expect(() => validateConfig({ schemaVersion: 1 })).toThrow(/schemaVersion/);
-    expect(() => validateConfig({ schemaVersion: 3 })).toThrow(/schemaVersion/);
+    expect(() => validateConfig({ schemaVersion: 4 })).toThrow(/schemaVersion/);
+  });
+
+  test("accepts schema v3 agent, provider, layout, and port configuration", () => {
+    const config = validateConfig({
+      schemaVersion: 3,
+      agents: { targets: ["claude", "manual"], hooks: true, skills: true, instructions: false },
+      provider: { type: "github", remote: "upstream", fetch: false },
+      layout: {
+        worktreeParent: "../factory-worktrees",
+        issueName: "issue-{number}-{repo}",
+        prName: "pr-{number}-{repo}",
+      },
+      ports: { primary: 4100, issueBase: 4101, prBase: 4301, modulo: 80 },
+    });
+    expect(config.schemaVersion).toBe(3);
+    expect(config.agents.targets).toEqual(["claude", "manual"]);
+    expect(config.provider.remote).toBe("upstream");
+    expect(config.provider.fetch).toBe(false);
+    expect(config.layout.issueName).toBe("issue-{number}-{repo}");
+    expect(config.ports.modulo).toBe(80);
+  });
+
+  test("normalizes schema v2 as legacy input with schema v3 defaults", () => {
+    const config = validateConfig({ schemaVersion: 2 });
+    expect(config.schemaVersion).toBe(3);
+    expect(config.agents.targets).toEqual(["devin"]);
+    expect(config.provider).toEqual({ type: "github", remote: "origin", fetch: true });
+    expect(config.layout.worktreeParent).toBe("..");
+    expect(config.ports.issueBase).toBe(3101);
+  });
+
+  test("rejects invalid schema v3 topology and agent values", () => {
+    expect(() => validateConfig({ schemaVersion: 3, agents: { targets: ["unknown"] } })).toThrow(
+      /agents\.targets/,
+    );
+    expect(() =>
+      validateConfig({ schemaVersion: 3, agents: { targets: ["claude", "claude"] } }),
+    ).toThrow(/duplicate/);
+    expect(() => validateConfig({ schemaVersion: 3, provider: { type: "gitlab" } })).toThrow(
+      /provider\.type/,
+    );
+    expect(() =>
+      validateConfig({ schemaVersion: 3, layout: { issueName: "missing-number" } }),
+    ).toThrow(/\{number\}/);
+    expect(() => validateConfig({ schemaVersion: 3, layout: { worktreeParent: "." } })).toThrow(
+      /outside the primary checkout/,
+    );
+    expect(() =>
+      validateConfig({
+        schemaVersion: 3,
+        layout: { issueName: "wt-{number}", prName: "wt-{number}" },
+      }),
+    ).toThrow(/must not render the same directory/);
+    expect(() =>
+      validateConfig({
+        schemaVersion: 3,
+        ports: { issueBase: 3101, prBase: 3150, modulo: 90 },
+      }),
+    ).toThrow(/must not overlap/);
+    expect(() => validateConfig({ schemaVersion: 3, ports: { primary: 3110 } })).toThrow(
+      /ports\.primary/,
+    );
+  });
+
+  test("packaged JSON schema documents the schema v3 runtime contract", () => {
+    interface SchemaNode {
+      enum?: unknown;
+      const?: unknown;
+      items?: SchemaNode;
+      properties?: Record<string, SchemaNode>;
+    }
+    const schema = JSON.parse(
+      readFileSync(path.resolve("assets/schema/factory-config.schema.json"), "utf8"),
+    ) as { properties?: Record<string, SchemaNode> };
+    expect(schema.properties?.schemaVersion?.enum).toEqual([2, 3]);
+    expect(schema.properties?.agents?.properties?.targets?.items?.enum).toEqual([
+      "devin",
+      "claude",
+      "codex",
+      "cursor",
+      "windsurf",
+      "gemini",
+      "manual",
+    ]);
+    expect(schema.properties?.provider?.properties?.type?.const).toBe("github");
+    for (const key of ["agents", "provider", "layout", "ports"]) {
+      expect(schema.properties?.[key], key).toBeDefined();
+    }
   });
 
   test("validates nested arrays and setup commands", () => {

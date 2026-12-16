@@ -11,3 +11,15 @@ export function mergeAgentsBlock(existing: string | null, blockBody: string): st
   }
   return `${existing.trimEnd()}\n\n${block}\n`;
 }
+
+export function removeAgentsBlock(existing: string | null): string | null {
+  if (!existing) return null;
+  const beginIndex = existing.indexOf(BEGIN);
+  const endIndex = existing.indexOf(END);
+  if (beginIndex === -1 || endIndex === -1 || endIndex <= beginIndex) return existing;
+  const removed = `${existing.slice(0, beginIndex)}${existing.slice(endIndex + END.length)}`
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  if (!removed || removed === "# Agent Guidelines") return null;
+  return `${removed}\n`;
+}

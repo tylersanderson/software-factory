@@ -1,5 +1,6 @@
 import { loadConfig } from "../core/config.js";
 import { runCommand } from "../core/git.js";
+import { githubRepoArgs } from "../core/github.js";
 
 export const FACTORY_LABELS = [
   {
@@ -57,10 +58,22 @@ export function factoryLabelsForProject(cwd: string): typeof FACTORY_LABELS {
 
 // `gh label list` defaults to --limit 30, which silently truncates repos with
 // more labels; 1000 is comfortably above realistic label counts.
+function configuredRemote(cwd: string): string {
+  try {
+    return loadConfig(cwd).provider.remote;
+  } catch {
+    return "origin";
+  }
+}
+
 export function listLabelNames(cwd: string): { ok: boolean; names: Set<string> } {
-  const result = runCommand("gh", ["label", "list", "--json", "name", "--limit", "1000"], cwd, {
-    allowFailure: true,
-  });
+  const repoArgs = githubRepoArgs(cwd, configuredRemote(cwd));
+  const result = runCommand(
+    "gh",
+    ["label", "list", "--json", "name", "--limit", "1000", ...repoArgs],
+    cwd,
+    { allowFailure: true },
+  );
   if (!result.ok) return { ok: false, names: new Set() };
   try {
     const names = new Set(
@@ -75,16 +88,35 @@ export function listLabelNames(cwd: string): { ok: boolean; names: Set<string> }
 export function createLabels(cwd: string, dryRun = false): string[] {
   const actions: string[] = [];
   const existing = listLabelNames(cwd);
+  if (!existing.ok) {
+    const detail =
+      "remote label state unknown; check the git remote and `gh auth status`/`gh auth login` before creating labels";
+    if (!dryRun) throw new Error(`unable to list existing labels: ${detail}`);
+    actions.push(detail);
+  }
   for (const label of factoryLabelsForProject(cwd)) {
     if (existing.ok && existing.names.has(label.name)) {
       actions.push(`exists ${label.name}`);
       continue;
     }
-    actions.push(`${dryRun ? "would create" : "create"} ${label.name}`);
-    if (!dryRun) {
+    actions.push(
+      existing.ok
+        ? `${dryRun ? "would create" : "create"} ${label.name}`
+        : `would create if missing ${label.name}`,
+    );
+    if (!dryRun && existing.ok) {
       runCommand(
         "gh",
-        ["label", "create", label.name, "--color", label.color, "--description", label.description],
+        [
+          "label",
+          "create",
+          label.name,
+          "--color",
+          label.color,
+          "--description",
+          label.description,
+          ...githubRepoArgs(cwd, configuredRemote(cwd)),
+        ],
         cwd,
       );
     }

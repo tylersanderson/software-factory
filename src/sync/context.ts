@@ -1,3 +1,4 @@
+import { AGENT_ADAPTERS } from "../agents/adapters.js";
 import type { FactoryConfig } from "../core/config.js";
 import { packageVersion } from "../core/package-meta.js";
 import { DIRECT_COMMANDS, type FactoryCliCommands } from "./cli-invocation.js";
@@ -5,6 +6,7 @@ import { DIRECT_COMMANDS, type FactoryCliCommands } from "./cli-invocation.js";
 export function renderProjectContext(
   config: FactoryConfig,
   commands: FactoryCliCommands = DIRECT_COMMANDS,
+  githubRepo?: string,
 ): string {
   const lines = [
     "# Software Factory Project Context",
@@ -29,12 +31,32 @@ export function renderProjectContext(
     `- Clean issue worktree: \`${commands.issueClean} <issue-number>\``,
     `- PR worktree: \`${commands.prCreate} <pr-number>\``,
     `- Clean PR worktree: \`${commands.prClean} <pr-number>\``,
-    `- If \`software-factory\` is not on PATH and no npm aliases exist, use \`npx --package @tylersanderson/software-factory@${packageVersion()} software-factory ...\` in place of the direct CLI invocation.`,
+    `- If \`software-factory\` is not on PATH and no package-manager aliases exist, use \`npx --package @tylersanderson/software-factory@${packageVersion()} software-factory ...\` in place of the direct CLI invocation.`,
     `- Verification gate: ${config.verifyCommand ? `\`${config.verifyCommand}\`` : "not configured"}`,
+    githubRepo
+      ? `- GitHub issue/PR/label operations target \`${githubRepo}\`; pass \`--repo ${githubRepo}\` to \`gh\` commands that support it rather than relying on remote-resolution heuristics.`
+      : `- GitHub operations use provider remote \`${config.provider.remote}\`; no parseable GitHub repository selector is currently available, so resolve remote ambiguity explicitly before running \`gh\`.`,
     "",
-    "## Verification guidance",
+    "## Agent targets and workflow invocation",
     "",
   ];
+  if (config.agents.targets.length === 0) {
+    lines.push("- Core CLI installation only; no agent host integration is configured.");
+  }
+  for (const target of config.agents.targets) {
+    const adapter = AGENT_ADAPTERS[target];
+    lines.push(
+      `- ${adapter.label}${adapter.beta ? " (beta)" : ""}: run implementation as \`${adapter.invocation("factory-run", "<issue-number>")}\`; triage as \`${adapter.invocation("factory-triage", "<pr-number>")}\`; review as \`${adapter.invocation(config.review.skill, "<issue-number>")}\`.`,
+    );
+    for (const note of adapter.notes) lines.push(`  - ${note}`);
+  }
+  if (!config.agents.hooks)
+    lines.push("- Agent hooks are disabled; no mechanical exec guard is installed.");
+  if (!config.agents.skills)
+    lines.push(
+      "- Agent skills are disabled; invoke the CLI manually or install skills intentionally.",
+    );
+  lines.push("", "## Verification guidance", "");
   if (config.verificationGuidance.length === 0)
     lines.push("- No project-specific guidance configured.");
   else lines.push(...config.verificationGuidance.map((item) => `- ${item}`));
@@ -56,7 +78,7 @@ export function renderProjectContext(
   lines.push("", "## Review", "");
   lines.push(
     config.review.required
-      ? `- Independent review is required. Use \`/${config.review.skill}\` before opening a PR.`
+      ? `- Independent review is required. Invoke the configured \`${config.review.skill}\` skill for your agent host before opening a PR.`
       : "- Independent review is optional by project configuration.",
   );
   lines.push("");

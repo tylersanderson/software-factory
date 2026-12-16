@@ -46,6 +46,28 @@ This repository is prepared for npm trusted publishing with GitHub Actions OIDC.
    npm trust list @tylersanderson/software-factory
    ```
 
+## Distribution and package identity exploration
+
+The pre-1.0 distribution decision is to remain a zero-runtime-dependency npm package named `@tylersanderson/software-factory` with a Node.js 22.14+ floor.
+
+Options considered:
+
+- **Keep the scoped npm package** — lowest-friction and supply-chain-compatible with exact pinning, package-lock review, npm provenance, and trusted publishing. This is the selected option for 0.x.
+- **Use the unscoped `software-factory` npm name** — attractive for usability, but the name is already occupied on npm and a transfer/namespace decision cannot be assumed. A future organization scope can be considered before 1.0 without changing the CLI contract.
+- **Lower the runtime floor below Node 22.14** — the compiled code uses no hard Node-22-only library dependency, but the generated hook runtime and doctor checks currently share one clearly tested runtime floor. Node 22 is also the practical maintained LTS baseline for this pre-1.0 release. Lowering the floor should be a deliberate compatibility project with a multi-version runtime CI matrix, not a cosmetic `engines` edit.
+- **Distribute a standalone binary** — would help non-Node adopters, but multi-platform binary packaging substantially expands release artifacts, signing/provenance requirements, support matrix, and audit surface. The package already supports non-Node projects through a small Node runtime requirement, so this is deferred rather than implemented hastily.
+- **Bundle a runtime into consumer repositories** — already happens for hook execution through `.factory/runtime/`; that is not a substitute for a standalone installer because the top-level CLI still runs under Node.
+
+Repository-side consequences already implemented:
+
+- exact-version install and fallback `npx --package` guidance;
+- npm trusted publishing with OIDC/provenance rather than long-lived tokens;
+- zero runtime dependencies and no consumer install lifecycle scripts;
+- generated hook runtime committed into consumers so hooks do not depend on consumer `npm install` timing;
+- doctor checks the `node` executable visible on PATH separately from the CLI process.
+
+Revisit organization-scoped naming, a lower Node floor, and signed standalone binaries before a stable 1.0 only if adoption evidence justifies the additional release complexity.
+
 ## Subsequent releases
 
 1. Update `CHANGELOG.md` and package version using semver.

@@ -31,7 +31,10 @@ export async function runGuardExecCli(): Promise<void> {
   try {
     payload = raw.trim() ? (JSON.parse(raw) as HookPayload) : {};
   } catch {
-    process.exit(0);
+    process.stdout.write(
+      `${JSON.stringify({ decision: "block", reason: "software-factory guard unavailable: malformed hook JSON input" })}\n`,
+    );
+    process.exit(2);
   }
 
   const workdir = payload.tool_input?.workdir;
@@ -43,8 +46,15 @@ export async function runGuardExecCli(): Promise<void> {
     config = undefined;
   }
 
+  if (typeof payload.tool_input?.command !== "string" || !payload.tool_input.command) {
+    process.stdout.write(
+      `${JSON.stringify({ decision: "block", reason: "software-factory guard unavailable: hook payload did not contain a shell command" })}\n`,
+    );
+    process.exit(2);
+  }
+
   try {
-    const result = evaluateExecCommand(payload.tool_input?.command ?? "", {
+    const result = evaluateExecCommand(payload.tool_input.command, {
       workdir: invocationDir,
       ...(config ? { config } : {}),
       resolveBranch: (dir) => getCurrentBranch(dir),
@@ -54,8 +64,14 @@ export async function runGuardExecCli(): Promise<void> {
       process.stdout.write(JSON.stringify({ decision: "block", reason: result.reason }) + "\n");
       process.exit(2);
     }
-  } catch {
-    // Hooks are guardrails, not a reason to break unrelated shell usage in malformed directories.
+  } catch (error) {
+    process.stdout.write(
+      `${JSON.stringify({
+        decision: "block",
+        reason: `software-factory guard unavailable: ${error instanceof Error ? error.message : String(error)}`,
+      })}\n`,
+    );
+    process.exit(2);
   }
   process.exit(0);
 }

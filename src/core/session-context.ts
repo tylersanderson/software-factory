@@ -23,7 +23,7 @@ export function buildSessionContext(input: SessionContextInput): string {
       );
     } else if (input.isLinkedWorktree === false) {
       notes.push(
-        `Checkout: primary worktree (keep on '${config.baseBranch}'; use \`software-factory worktree create <issue>\` for factory-run or \`software-factory worktree create-pr <pr>\` for factory-triage).`,
+        `Checkout: primary worktree (keep on '${config.baseBranch}'; use the issue/PR worktree commands shown in .factory/context.md for factory-run or factory-triage).`,
       );
     }
 
