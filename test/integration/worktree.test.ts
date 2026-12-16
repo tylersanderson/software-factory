@@ -223,7 +223,10 @@ describe("issue worktrees", () => {
     "runs batch shims through cmd.exe without reinterpreting argument metacharacters",
     () => {
       const repo = createGitRepo();
-      writeFileSync(path.join(repo, "setup.cmd"), "@echo off\r\n>setup-observed.txt echo %~1\r\n");
+      writeFileSync(
+        path.join(repo, "setup.cmd"),
+        '@echo off\r\n>setup-observed.txt echo "%~1"\r\n',
+      );
       git(repo, ["add", "setup.cmd"]);
       git(repo, ["commit", "-qm", "add setup shim"]);
       writeFactoryConfig(repo, {
@@ -240,7 +243,7 @@ describe("issue worktrees", () => {
       const result = createIssueWorktree(repo, "19", "windows batch setup", "fix");
       expect(result.setup?.status).toBe("ran");
       expect(readFileSync(path.join(result.path, "setup-observed.txt"), "utf8").trim()).toBe(
-        "value with spaces & percent%",
+        '"value with spaces & percent%"',
       );
     },
   );
