@@ -404,8 +404,9 @@ describe("syncProject", () => {
     const forced = syncProject(repo, { force: true });
     expect(forced.conflicts).toEqual([]);
     const backups = listFilesRecursive(path.join(repo, ".factory", "backups"));
-    expect(backups.some((file) => file.includes("factory-run/SKILL.md"))).toBe(true);
-    const backup = backups.find((file) => file.includes("factory-run/SKILL.md"));
+    const backupName = path.join("factory-run", "SKILL.md");
+    expect(backups.some((file) => file.includes(backupName))).toBe(true);
+    const backup = backups.find((file) => file.includes(backupName));
     expect(backup && readFileSync(backup, "utf8")).toBe("user edit before force\n");
     expect(readFileSync(managed, "utf8")).toContain("# factory-run");
   });

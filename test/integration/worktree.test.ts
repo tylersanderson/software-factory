@@ -495,7 +495,7 @@ describe("issue worktrees", () => {
       },
     });
     expect(() => createIssueWorktree(repo, "32", "missing setup", "fix")).toThrow(
-      /could not start/,
+      /could not start|not recognized/,
     );
     expect(git(repo, ["branch", "--list", "fix/issue-32-missing-setup"]).trim()).toBe("");
   });
