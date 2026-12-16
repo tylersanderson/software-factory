@@ -92,6 +92,7 @@ Use `--remote <name>` when the GitHub remote is not `origin`, and `--no-fetch` w
 .factory/config.json       project-owned adapter configuration
 .factory/context.md        generated operating contract for agents
 .factory/manifest.json     managed-file ownership/hashes
+.factory/.gitignore        ignores local locks/journals/backups/worktree state
 .factory/runtime/          generated hook runtime; do not edit
 .agents/skills/            vendor-neutral skills for Devin/Codex/Cursor/manual use
 .claude/skills/            Claude Code skills
@@ -160,7 +161,10 @@ Useful scripting options:
 ```bash
 software-factory worktree clean 123 --if-exists
 software-factory worktree clean 123 --force   # deliberate dirty-worktree removal
+software-factory worktree clean 123 --delete-branch   # also delete the merged issue branch
 ```
+
+Branches are not deleted implicitly. If a branch already exists when recreating a worktree, creation fails closed; inspect and delete it intentionally, or pass `--reuse-branch` when continuing it is deliberate.
 
 ## PR triage onboarding
 
@@ -195,10 +199,16 @@ software-factory init [options]
 software-factory doctor [--json]
 software-factory sync [--check] [--dry-run] [--force] [--package-scripts]
 software-factory uninstall [--dry-run] [--force] [--include-config]
-software-factory worktree create <issue> [slug] [prefix] [--json] [--no-fetch]
-software-factory worktree clean <issue> [--force] [--if-exists]
-software-factory worktree create-pr <pr> [--json] [--allow-untrusted] [--allow-control-plane-changes]
+software-factory recover [--force]
+software-factory worktree create <issue> [slug] [prefix] [--json] [--no-fetch] [--reuse-branch]
+software-factory worktree clean <issue> [--force] [--if-exists] [--delete-branch]
+software-factory worktree create-pr <pr> [--json] [--no-fetch] [--allow-untrusted] [--allow-control-plane-changes]
 software-factory worktree clean-pr <pr> [--force] [--if-exists]
+software-factory worktree status <issue> [--json]
+software-factory worktree status-pr <pr> [--json]
+software-factory worktree repair <issue> [--json]
+software-factory worktree repair-pr <pr> [--json]
+software-factory worktree prune [--json]
 software-factory labels create [--dry-run]
 software-factory port issue <number>
 software-factory port pr <number>
@@ -206,7 +216,7 @@ software-factory port pr <number>
 
 ### Machine-readable output
 
-`worktree --json` and `doctor --json` include `schemaVersion: 1` and a stable `type` discriminator (`software-factory.worktree-result` or `software-factory.doctor-report`) alongside their payload fields. Worktree results expose structured `nextAction` data rather than host-specific slash-command text. Error-code and differentiated exit-code contracts are still pre-1.0 residual work; automation should treat nonzero exit as failure and use JSON only for successful results.
+`worktree --json` and `doctor --json` include `schemaVersion: 1` and a stable `type` discriminator alongside their payload fields (`software-factory.worktree-result`, `software-factory.worktree-status`, `software-factory.worktree-repair`, `software-factory.worktree-prune`, or `software-factory.doctor-report`). Worktree results expose structured `nextAction` data rather than host-specific slash-command text. Fatal CLI errors include structured bracketed codes for the primary failure classes (`CONFIG_INVALID`, `MANIFEST_CORRUPT`, `JOURNAL_CORRUPT`, `SYNC_CONFLICT`, `OPERATION_IN_PROGRESS`, `RECOVERY_REQUIRED`, `EXTERNAL_TOOL_MISSING`, `WORKTREE_STALE_METADATA`, `WORKTREE_BRANCH_EXISTS`, `PR_TRUST_REFUSED`, and `CONTROL_PLANE_REFUSED`); automation should still treat any nonzero exit as failure.
 
 ### CLI invocation in Node projects
 
@@ -295,7 +305,11 @@ software-factory uninstall --dry-run
 software-factory uninstall
 ```
 
-Uninstall removes generated runtime/skills/context/hook entries/factory package aliases and the managed factory instruction block. It preserves `.factory/config.json` unless `--include-config` is explicitly passed. Customized hook entries, customized package script aliases, and unrelated files are preserved where possible; modified managed files require `--force`.
+Uninstall removes generated runtime/skills/context/hook entries/factory package aliases and the managed factory instruction block. It preserves `.factory/config.json` unless `--include-config` is explicitly passed. Files not recorded in the manifest are not deleted implicitly. Customized hook entries, customized package script aliases, and unrelated files are preserved where possible; modified managed files require `--force`. Before a forced overwrite/removal of user-modified content, the original bytes are copied below `.factory/backups/`, so the factory directory may intentionally remain after uninstall to retain those backups.
+
+Mutating sync/init/uninstall operations are serialized with a lock and write `.factory/operation-journal.json` before changing managed state. A later mutation refuses to overwrite an interrupted journal until recovery is explicit. `doctor` reports an interrupted journal. Run `software-factory recover` for instructions, inspect the checkout, then run `software-factory recover --force` to repair using conservative forced synchronization or uninstall recovery. Forced recovery preserves modified user content in backups before replacing it.
+
+Issue and PR worktrees also record preparation provenance in `.factory/worktree-state/`: branch/base commit, copied template list, setup command list, and copy/setup completion. Use `worktree status`, `repair`, and `prune` to inspect incomplete preparation, repair stale factory-owned git metadata, or remove orphaned registrations.
 
 ## Security notes
 

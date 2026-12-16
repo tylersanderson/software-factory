@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -10,10 +11,14 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
+import { validateConfig } from "../../src/core/config.js";
 import {
   cleanIssueWorktree,
   createIssueWorktree,
   createPrWorktree,
+  pruneFactoryWorktrees,
+  repairWorktree,
+  worktreeStatus,
 } from "../../src/core/worktree.js";
 import {
   cleanupTempDirs,
@@ -50,8 +55,8 @@ describe("issue worktrees", () => {
     const repo = createGitRepo();
     writeFileSync(path.join(repo, ".env.example"), "EXAMPLE=1\n");
     writeFileSync(path.join(repo, "package-lock.json"), "{}\n");
-    git(repo, ["add", "package-lock.json"]);
-    git(repo, ["commit", "-qm", "add lockfile"]);
+    git(repo, ["add", ".env.example", "package-lock.json"]);
+    git(repo, ["commit", "-qm", "add copy template and lockfile"]);
     writeFactoryConfig(repo, {
       worktree: {
         copyFiles: [{ from: ".env.example", to: ".env.local", ifMissing: true }],
@@ -78,6 +83,8 @@ describe("issue worktrees", () => {
     () => {
       const repo = createGitRepo();
       writeFileSync(path.join(repo, ".env.example"), "EXAMPLE=1\n");
+      git(repo, ["add", ".env.example"]);
+      git(repo, ["commit", "-qm", "add env template"]);
       writeFactoryConfig(repo, {
         worktree: {
           copyFiles: [{ from: ".env.example", to: ".env.local", ifMissing: false }],
@@ -239,6 +246,19 @@ describe("issue worktrees", () => {
     }
   });
 
+  test("warns when a reused issue branch is not a fast-forward of preparation provenance", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const created = createIssueWorktree(repo, "34", "reset reuse", "fix");
+    writeFileSync(path.join(created.path, "work.txt"), "work\n");
+    git(created.path, ["add", "work.txt"]);
+    git(created.path, ["commit", "--amend", "-qm", "amended base"]);
+
+    const reused = createIssueWorktree(repo, "34", "reset reuse", "fix");
+    expect(reused.status).toBe("reused");
+    expect(reused.warnings.some((warning) => warning.includes("not a fast-forward"))).toBe(true);
+  });
+
   test("honors configured worktree layout, port ranges, remote, and fetch disablement", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
@@ -275,6 +295,240 @@ describe("issue worktrees", () => {
     const missing = cleanIssueWorktree(repo, "21", { ifExists: true });
     expect(missing.status).toBe("missing");
   });
+
+  test("refuses implicit stale branch reuse and supports explicit branch deletion", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const branch = "feat/issue-27-stale-branch";
+    git(repo, ["branch", branch]);
+    expect(() => createIssueWorktree(repo, "27", "stale branch", "feat")).toThrow(/--reuse-branch/);
+
+    const created = createIssueWorktree(repo, "27", "stale branch", "feat", {
+      reuseBranch: true,
+    });
+    expect(created.branch).toBe(branch);
+    const removed = cleanIssueWorktree(repo, "27", { deleteBranch: true });
+    expect(removed.deletedBranch).toBe(branch);
+    expect(git(repo, ["branch", "--list", branch]).trim()).toBe("");
+  });
+
+  test("reports and refuses branch deletion when the worktree was switched to a user branch", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const created = createIssueWorktree(repo, "35", "branch ownership", "fix");
+    git(created.path, ["switch", "-q", "-c", "important-user-branch"]);
+
+    const status = worktreeStatus(repo, "35", "issue");
+    expect(status.issues.some((issue) => issue.includes("factory preparation recorded"))).toBe(
+      true,
+    );
+    expect(() => repairWorktree(repo, "35", "issue")).toThrow(/unrelated user branch/);
+    expect(() => cleanIssueWorktree(repo, "35", { force: true, deleteBranch: true })).toThrow(
+      /unrelated user branch/,
+    );
+    expect(git(repo, ["branch", "--list", "important-user-branch"]).trim()).toBe(
+      "+ important-user-branch",
+    );
+    expect(existsSync(created.path)).toBe(true);
+  });
+
+  test("preserves copy and setup provenance when reuse skips idempotent preparation actions", () => {
+    const repo = createGitRepo();
+    writeFileSync(path.join(repo, ".env.example"), "EXAMPLE=1\n");
+    git(repo, ["add", ".env.example"]);
+    git(repo, ["commit", "-qm", "add env template"]);
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [{ from: ".env.example", to: ".env.local", ifMissing: true }],
+        setupCommands: [
+          {
+            executable: "node",
+            args: ["-e", "require('fs').writeFileSync('setup-done', 'done')"],
+            ifMissing: "setup-done",
+          },
+        ],
+      },
+    });
+
+    const created = createIssueWorktree(repo, "36", "preserve provenance", "fix");
+    expect(created.setup?.status).toBe("ran");
+    const reused = createIssueWorktree(repo, "36", "preserve provenance", "fix");
+    expect(reused.status).toBe("reused");
+    expect(reused.setup?.status).toBe("skipped");
+    const status = worktreeStatus(repo, "36", "issue");
+    expect(status.copiedFiles).toEqual([".env.example -> .env.local"]);
+    expect(status.setupCommands).toEqual([
+      "node -e require('fs').writeFileSync('setup-done', 'done')",
+    ]);
+  });
+
+  test("repair reruns the interrupted setup command even when its ifMissing artifact exists", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const created = createIssueWorktree(repo, "37", "resume setup", "fix");
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [
+          {
+            executable: "node",
+            args: ["-e", "require('fs').writeFileSync('setup-done', 'done')"],
+            ifMissing: "partial-artifact",
+          },
+        ],
+      },
+    });
+    const normalized = validateConfig(
+      JSON.parse(readFileSync(path.join(repo, ".factory", "config.json"), "utf8")),
+    );
+    const key = `0:${JSON.stringify(normalized.worktree.setupCommands[0])}`;
+    const stateDir = path.join(repo, ".factory", "worktree-state");
+    const stateFile = path.join(stateDir, readdirSync(stateDir)[0]!);
+    const state = JSON.parse(readFileSync(stateFile, "utf8")) as Record<string, unknown>;
+    state.setupComplete = false;
+    state.setupCommandKeys = [];
+    state.activeSetupCommandKey = key;
+    writeFileSync(stateFile, `${JSON.stringify(state, null, 2)}\n`);
+    writeFileSync(path.join(created.path, "partial-artifact"), "partial\n");
+
+    const repair = repairWorktree(repo, "37", "issue");
+    expect(repair.setup?.status).toBe("ran");
+    expect(readFileSync(path.join(created.path, "setup-done"), "utf8")).toBe("done");
+    expect(worktreeStatus(repo, "37", "issue").setupComplete).toBe(true);
+  });
+
+  test("does not copy dirty or uncommitted copyFiles sources", () => {
+    const repo = createGitRepo();
+    writeFileSync(path.join(repo, ".env.example"), "EXAMPLE=committed\n");
+    git(repo, ["add", ".env.example"]);
+    git(repo, ["commit", "-qm", "add env template"]);
+    writeFileSync(path.join(repo, ".env.example"), "EXAMPLE=dirty-secret\n");
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [{ from: ".env.example", to: ".env.local", ifMissing: true }],
+        setupCommands: [],
+      },
+    });
+    const result = createIssueWorktree(repo, "28", "dirty copy", "fix");
+    expect(existsSync(path.join(result.path, ".env.local"))).toBe(false);
+    expect(result.warnings.some((warning) => warning.includes("uncommitted changes"))).toBe(true);
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "does not copy committed symlink copyFiles sources",
+    () => {
+      const repo = createGitRepo();
+      writeFileSync(path.join(repo, "env-target"), "EXAMPLE=committed\n");
+      symlinkSync("env-target", path.join(repo, ".env.example"));
+      git(repo, ["add", "env-target", ".env.example"]);
+      git(repo, ["commit", "-qm", "add symlink env template"]);
+      writeFactoryConfig(repo, {
+        worktree: {
+          copyFiles: [{ from: ".env.example", to: ".env.local", ifMissing: true }],
+          setupCommands: [],
+        },
+      });
+      const result = createIssueWorktree(repo, "33", "symlink copy", "fix");
+      expect(result.warnings.some((warning) => warning.includes("not a regular file"))).toBe(true);
+      expect(existsSync(path.join(result.path, ".env.local"))).toBe(false);
+    },
+  );
+
+  test("reports and repairs incomplete worktree preparation state", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const created = createIssueWorktree(repo, "29", "repair state", "fix");
+    const stateDir = path.join(repo, ".factory", "worktree-state");
+    const stateFile = path.join(stateDir, readdirSync(stateDir)[0]!);
+    const state = JSON.parse(readFileSync(stateFile, "utf8")) as Record<string, unknown>;
+    state.setupComplete = false;
+    writeFileSync(stateFile, `${JSON.stringify(state, null, 2)}\n`);
+
+    const before = worktreeStatus(repo, "29", "issue");
+    expect(before.issues.some((issue) => issue.includes("did not complete"))).toBe(true);
+    const repair = repairWorktree(repo, "29", "issue");
+    expect(repair.status).toBe("repaired");
+    expect(repair.actions).toContain("completed interrupted copy/setup preparation");
+    const after = worktreeStatus(repo, "29", "issue");
+    expect(after.issues).toEqual([]);
+    expect(after.path).toBe(created.path);
+  });
+
+  test("prunes stale factory worktree registrations and orphaned state", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const created = createIssueWorktree(repo, "30", "stale registration", "fix");
+    rmSync(created.path, { recursive: true, force: true });
+
+    const before = worktreeStatus(repo, "30", "issue");
+    expect(before.exists).toBe(false);
+    expect(before.registered).toBe(true);
+    expect(before.issues.length).toBeGreaterThan(0);
+
+    const pruned = pruneFactoryWorktrees(repo);
+    expect(pruned.status).toBe("pruned");
+    expect(pruned.paths).toContain(created.path);
+    const after = worktreeStatus(repo, "30", "issue");
+    expect(after.registered).toBe(false);
+  });
+
+  test("repair and prune preserve an existing worktree directory with invalid git metadata", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const created = createIssueWorktree(repo, "34", "invalid metadata", "fix");
+    writeFileSync(path.join(created.path, "user-work.txt"), "keep me\n");
+    rmSync(path.join(created.path, ".git"), { force: true });
+
+    const repaired = repairWorktree(repo, "34", "issue");
+    expect(repaired.status).toBe("repaired");
+    expect(readFileSync(path.join(created.path, "user-work.txt"), "utf8")).toBe("keep me\n");
+    pruneFactoryWorktrees(repo);
+    expect(readFileSync(path.join(created.path, "user-work.txt"), "utf8")).toBe("keep me\n");
+  });
+
+  test("missing setup executables fail promptly instead of hanging", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [{ executable: "software-factory-definitely-missing-executable" }],
+      },
+    });
+    expect(() => createIssueWorktree(repo, "32", "missing setup", "fix")).toThrow(
+      /could not start|not recognized/,
+    );
+    expect(git(repo, ["branch", "--list", "fix/issue-32-missing-setup"]).trim()).toBe("");
+  });
+
+  test("setup timeout terminates descendant processes", async () => {
+    const repo = createGitRepo();
+    const marker = path.join(repo, "descendant-survived");
+    const script = [
+      'const { spawn } = require("node:child_process");',
+      `const child = spawn(process.execPath, ["-e", "setTimeout(() => require('node:fs').writeFileSync(process.argv[1], 'x'), 1700)", ${JSON.stringify(marker)}], { stdio: "ignore" });`,
+      "child.unref();",
+      "setTimeout(() => {}, 5000);",
+    ].join("\n");
+    writeFileSync(path.join(repo, "spawn-descendant.cjs"), `${script}\n`);
+    git(repo, ["add", "spawn-descendant.cjs"]);
+    git(repo, ["commit", "-qm", "add setup descendant fixture"]);
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [
+          {
+            executable: "node",
+            args: ["spawn-descendant.cjs"],
+            timeoutSeconds: 1,
+          },
+        ],
+      },
+    });
+
+    expect(() => createIssueWorktree(repo, "31", "process cleanup", "fix")).toThrow(/timed out/);
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(existsSync(marker)).toBe(false);
+  }, 15_000);
 
   test.runIf(process.platform === "win32")(
     "runs batch shims through cmd.exe without reinterpreting argument metacharacters",
@@ -361,6 +615,28 @@ describe("PR worktrees", () => {
       expect(result.nextAction).toMatchObject({ skill: "factory-triage", arguments: ["55"] });
       expect(result.cleanupCommand).toBe("software-factory worktree clean-pr 55");
       expect(result.setup?.status).toBe("skipped");
+    } finally {
+      restore();
+    }
+  });
+
+  test("honors noFetch for PR worktree creation", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [],
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+    });
+    try {
+      const result = createPrWorktree(repo, "56", { noFetch: true });
+      expect(result.status).toBe("created");
+      expect(result.warnings.some((warning) => warning.includes("unable to fetch"))).toBe(false);
     } finally {
       restore();
     }

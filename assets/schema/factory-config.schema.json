@@ -194,7 +194,7 @@
             "properties": {
               "from": {
                 "$ref": "#/$defs/relativePath",
-                "description": "Tracked non-secret template source. Do not use real credential files."
+                "description": "Committed, tracked, non-secret template source read from HEAD. Do not use real credential files."
               },
               "to": {
                 "$ref": "#/$defs/relativePath",

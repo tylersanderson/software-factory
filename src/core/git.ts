@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { sanitizeProcessOutput } from "./output-safety.js";
+import { FactoryError } from "./errors.js";
 
 export interface CommandResult {
   ok: boolean;
@@ -42,7 +43,15 @@ export function runCommand(
       status: typeof err.status === "number" ? err.status : null,
     };
     if (!options.allowFailure) {
-      const timedOut = (error as { code?: string }).code === "ETIMEDOUT";
+      const errorCode = (error as { code?: string }).code;
+      if (errorCode === "ENOENT") {
+        throw new FactoryError(
+          "EXTERNAL_TOOL_MISSING",
+          `${command} could not be started; confirm that the executable is installed on PATH and that working directory exists: ${cwd}`,
+          { cause: error },
+        );
+      }
+      const timedOut = errorCode === "ETIMEDOUT";
       const rawDetail =
         result.stderr.trim() ||
         result.stdout.trim() ||
@@ -159,6 +168,10 @@ export interface WorktreeInfo {
   head?: string;
   branch?: string;
   detached: boolean;
+  locked: boolean;
+  lockedReason?: string;
+  prunable: boolean;
+  prunableReason?: string;
 }
 
 export function listWorktrees(cwd: string): WorktreeInfo[] {
@@ -172,6 +185,10 @@ export function listWorktrees(cwd: string): WorktreeInfo[] {
         ...(current.head ? { head: current.head } : {}),
         ...(current.branch ? { branch: current.branch } : {}),
         detached: current.detached ?? false,
+        locked: current.locked ?? false,
+        ...(current.lockedReason ? { lockedReason: current.lockedReason } : {}),
+        prunable: current.prunable ?? false,
+        ...(current.prunableReason ? { prunableReason: current.prunableReason } : {}),
       });
     }
     current = null;
@@ -186,6 +203,14 @@ export function listWorktrees(cwd: string): WorktreeInfo[] {
       current.branch = line.slice(7).replace(/^refs\/heads\//, "");
     } else if (current && line === "detached") {
       current.detached = true;
+    } else if (current && line.startsWith("locked")) {
+      current.locked = true;
+      const reason = line.slice("locked".length).trim();
+      if (reason) current.lockedReason = reason;
+    } else if (current && line.startsWith("prunable")) {
+      current.prunable = true;
+      const reason = line.slice("prunable".length).trim();
+      if (reason) current.prunableReason = reason;
     }
   }
   flush();

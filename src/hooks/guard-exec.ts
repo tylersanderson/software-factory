@@ -1,7 +1,8 @@
 #!/usr/bin/env node
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { evaluateExecCommand } from "../core/guard.js";
-import { loadConfig } from "../core/config.js";
+import { configPathFor, loadConfig } from "../core/config.js";
 import { getCurrentBranch, getPrimaryCheckoutRoot, isLinkedWorktree } from "../core/git.js";
 import { isDirectExecution } from "./entrypoint.js";
 
@@ -41,9 +42,29 @@ export async function runGuardExecCli(): Promise<void> {
   const invocationDir = path.resolve(workdir ?? process.env.DEVIN_PROJECT_DIR ?? process.cwd());
   let config;
   try {
-    config = loadConfig(getPrimaryCheckoutRoot(invocationDir));
-  } catch {
-    config = undefined;
+    const primaryRoot = getPrimaryCheckoutRoot(invocationDir);
+    try {
+      config = loadConfig(primaryRoot);
+    } catch (error) {
+      if (existsSync(configPathFor(primaryRoot))) {
+        process.stdout.write(
+          `${JSON.stringify({
+            decision: "block",
+            reason: `software-factory guard unavailable: ${error instanceof Error ? error.message : String(error)}. Repair .factory/config.json or run software-factory doctor before executing shell commands.`,
+          })}\n`,
+        );
+        process.exit(2);
+      }
+      config = undefined;
+    }
+  } catch (error) {
+    process.stdout.write(
+      `${JSON.stringify({
+        decision: "block",
+        reason: `software-factory guard unavailable: unable to resolve the trusted primary checkout: ${error instanceof Error ? error.message : String(error)}`,
+      })}\n`,
+    );
+    process.exit(2);
   }
 
   if (typeof payload.tool_input?.command !== "string" || !payload.tool_input.command) {

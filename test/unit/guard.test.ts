@@ -234,6 +234,26 @@ describe("evaluateExecCommand", () => {
     expect(evaluateExecCommand("git branch -f feat/x HEAD", feature).allowed).toBe(true);
   });
 
+  test("blocks update-ref HEAD while the base branch is checked out", () => {
+    for (const command of ["git update-ref HEAD HEAD~1", "git update-ref @ HEAD~1"]) {
+      expect(evaluateExecCommand(command, staticGuard("main", false)).allowed, command).toBe(false);
+      expect(evaluateExecCommand(command, feature).allowed, command).toBe(true);
+    }
+  });
+
+  test("recognizes attached and equals-form branch creation flags", () => {
+    for (const command of [
+      "git checkout -bfeat/issue-42-example",
+      "git checkout -Bfeat/issue-42-example main",
+      "git checkout --orphan=feat/issue-42-example",
+      "git switch -cfix/issue-7-bug",
+      "git switch -Cfix/issue-7-bug",
+      "git switch --create=fix/issue-7-bug",
+    ]) {
+      expect(evaluateExecCommand(command, primaryFeature).allowed, command).toBe(false);
+    }
+  });
+
   test("the primary-checkout escape hatch cannot be enabled through project config", () => {
     const config = validateConfig({ schemaVersion: 2 });
     expect(
@@ -242,5 +262,29 @@ describe("evaluateExecCommand", () => {
         config,
       }).allowed,
     ).toBe(false);
+  });
+
+  test("blocks implicit push refspecs even on a feature branch", () => {
+    for (const command of ["git push", "git push origin", "git push -u origin"]) {
+      expect(evaluateExecCommand(command, staticGuard("feat/x", true)).allowed, command).toBe(
+        false,
+      );
+    }
+  });
+
+  test("blocks bulk and ambiguous push modes even when the base branch is not explicit", () => {
+    for (const command of [
+      "git push --all origin",
+      "git push --branches origin",
+      "git push --follow-tags origin feat/x",
+      "git push --mirror origin",
+      "git push origin 'refs/heads/*:refs/heads/*'",
+      "git push origin :",
+      "git push origin refs/heads/feat/x:",
+    ]) {
+      expect(evaluateExecCommand(command, staticGuard("feat/x", true)).allowed, command).toBe(
+        false,
+      );
+    }
   });
 });

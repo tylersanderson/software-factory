@@ -183,6 +183,11 @@ function extractTargetBranch(subcommand: string, args: string[]): string | null 
     const arg = args[i]!;
     if (arg === "--") break;
     if (createFlags.has(arg) && i + 1 < args.length) return args[i + 1]!;
+    const attachedCreateFlags = subcommand === "switch" ? ["-c", "-C"] : ["-b", "-B"];
+    for (const flag of attachedCreateFlags) {
+      if (arg.startsWith(flag) && arg.length > flag.length) return arg.slice(flag.length);
+    }
+    if (arg.startsWith("--orphan=")) return arg.slice("--orphan=".length);
     if (subcommand === "switch") {
       if (arg.startsWith("--create=")) return arg.slice("--create=".length);
       if (arg.startsWith("--force-create=")) return arg.slice("--force-create=".length);
@@ -210,6 +215,13 @@ function targetsProtectedRef(refspec: string, baseBranch: string): boolean {
   const cleaned = refspec.replace(/^\+/, "");
   const dest = cleaned.includes(":") ? cleaned.split(":").pop()! : cleaned;
   return dest === baseBranch || dest === `refs/heads/${baseBranch}`;
+}
+
+function hasAmbiguousBulkPushSemantics(refspec: string): boolean {
+  const cleaned = refspec.replace(/^\+/, "");
+  if (cleaned === ":") return true;
+  const dest = cleaned.includes(":") ? cleaned.split(":").pop()! : cleaned;
+  return dest.length === 0 || dest.includes("*");
 }
 
 function parseGitCommand(tokens: string[]): {
@@ -391,7 +403,9 @@ export function evaluateExecCommand(command: string, options: GuardOptions = {})
         ref = arg;
         break;
       }
-      if (ref === baseBranch || ref === `refs/heads/${baseBranch}`) {
+      const rewritesBaseHead =
+        (ref === "HEAD" || ref === "@") && resolveBranch(targetDir) === baseBranch;
+      if (ref === baseBranch || ref === `refs/heads/${baseBranch}` || rewritesBaseHead) {
         return {
           allowed: false,
           reason: `Rewriting the base branch ref '${baseBranch}' is blocked by project policy.`,
@@ -445,6 +459,21 @@ export function evaluateExecCommand(command: string, options: GuardOptions = {})
 
     if (subcommand === "push") {
       if (args.includes("--no-verify")) return { allowed: false, reason: NO_VERIFY_REASON };
+      if (
+        args.some(
+          (arg) =>
+            arg === "--all" ||
+            arg === "--branches" ||
+            arg === "--follow-tags" ||
+            arg === "--mirror" ||
+            arg.startsWith("--mirror="),
+        )
+      ) {
+        return {
+          allowed: false,
+          reason: `Bulk push modes are blocked because they can affect '${baseBranch}'. Push one explicitly named feature branch instead.`,
+        };
+      }
       const positionals: string[] = [];
       let hasRepositoryFlag = false;
       for (let i = 0; i < args.length; i++) {
@@ -486,9 +515,19 @@ export function evaluateExecCommand(command: string, options: GuardOptions = {})
           reason: `Direct pushes to '${baseBranch}' are blocked. Push a feature branch and open a PR instead.`,
         };
       }
-      const pushesImplicitCurrentBranch =
-        refspecs.length === 0 || refspecs.some((ref) => ref === "HEAD");
-      if (pushesImplicitCurrentBranch && resolveBranch(targetDir) === baseBranch) {
+      if (refspecs.some((ref) => hasAmbiguousBulkPushSemantics(ref))) {
+        return {
+          allowed: false,
+          reason: `Wildcard or ambiguous push refspecs are blocked because they can affect '${baseBranch}'. Push one explicitly named feature branch instead.`,
+        };
+      }
+      if (refspecs.length === 0) {
+        return {
+          allowed: false,
+          reason: `Implicit push refspecs are blocked because push configuration can affect '${baseBranch}'. Push one explicitly named feature branch instead.`,
+        };
+      }
+      if (refspecs.some((ref) => ref === "HEAD") && resolveBranch(targetDir) === baseBranch) {
         return {
           allowed: false,
           reason: `Direct pushes from '${baseBranch}' are blocked. Push a feature branch and open a PR instead.`,

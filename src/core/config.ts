@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { isRecord } from "./json-util.js";
+import { FactoryError } from "./errors.js";
 
 export interface CopyFileConfig {
   from: string;
@@ -632,10 +633,19 @@ export function loadConfig(projectRoot: string): FactoryConfig {
   try {
     parsed = JSON.parse(readFileSync(configPath, "utf8"));
   } catch (error) {
-    throw new Error(
+    throw new FactoryError(
+      "CONFIG_INVALID",
       `Failed to parse ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
     );
   }
-  return validateConfig(parsed);
+  try {
+    return validateConfig(parsed);
+  } catch (error) {
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      `Invalid ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
 }

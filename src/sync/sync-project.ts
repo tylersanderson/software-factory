@@ -8,12 +8,19 @@ import {
   renderWindsurfWorkflow,
 } from "../agents/adapters.js";
 import { loadConfig, type FactoryConfig, type AgentTarget } from "../core/config.js";
+import { withFactoryLock } from "../core/lock.js";
 import { ensureNoSymlinkPath, normalizeRelative } from "../core/fs-safety.js";
 import { githubRepoArgs } from "../core/github.js";
 import { packageRoot, packageVersion } from "../core/package-meta.js";
 import { inferCliCommands } from "./cli-invocation.js";
 import { renderProjectContext } from "./context.js";
 import { loadManifest, writeManifest, type FactoryManifest } from "./manifest.js";
+import {
+  assertNoInterruptedOperation,
+  clearOperationJournal,
+  writeOperationJournal,
+} from "./journal.js";
+import { backupProjectFile } from "./backup.js";
 import { mergeAgentsBlock, removeAgentsBlock } from "./merge-agents.js";
 import { mergePackageJsonWithFactoryScripts } from "./package-scripts.js";
 import {
@@ -31,6 +38,8 @@ export interface SyncOptions {
   packageScripts?: boolean;
   installGitHook?: boolean;
   templates?: boolean;
+  journalOperation?: "sync" | "uninstall" | "init";
+  journalOperationOptions?: Record<string, unknown>;
 }
 
 export interface SyncResult {
@@ -45,6 +54,17 @@ function readAsset(...parts: string[]): string {
 
 function addConflict(result: SyncResult, message: string): void {
   if (!result.conflicts.includes(message)) result.conflicts.push(message);
+}
+
+function backupBeforeForce(
+  projectRoot: string,
+  relativePath: string,
+  result: SyncResult,
+  options: SyncOptions,
+): void {
+  if (options.force !== true || options.check === true || options.dryRun === true) return;
+  const backup = backupProjectFile(projectRoot, relativePath);
+  if (backup) result.actions.push(`backup ${relativePath} -> ${backup}`);
 }
 
 function writeGeneratedFile(
@@ -65,6 +85,7 @@ function writeGeneratedFile(
   result.changed.push(relativePath);
   result.actions.push(`${current === null ? "create" : "update"} ${relativePath}`);
   if (!options.check && !options.dryRun) {
+    if (current !== null) backupBeforeForce(projectRoot, relativePath, result, options);
     writeFileAtomic(absolute, content, executable ? 0o755 : undefined);
   }
 }
@@ -104,8 +125,10 @@ function syncManagedGeneratedFile(
   if (existingHash !== desiredHash) {
     result.changed.push(rel);
     result.actions.push(`update ${rel}`);
-    if (!options.check && !options.dryRun)
+    if (!options.check && !options.dryRun) {
+      backupBeforeForce(projectRoot, rel, result, options);
       writeFileAtomic(absolute, content, executable ? 0o755 : undefined);
+    }
   } else if (executable && !options.check && !options.dryRun) {
     chmodSync(absolute, 0o755);
   }
@@ -160,6 +183,7 @@ function syncManagedDirectory(
         result.changed.push(rel);
         result.actions.push(`remove stale managed file ${rel}`);
         if (!options.check && !options.dryRun) {
+          backupBeforeForce(projectRoot, rel, result, options);
           rmSync(existingFile.absolutePath, { force: true });
           removeEmptyParents(destination, path.dirname(existingFile.absolutePath));
         }
@@ -184,6 +208,7 @@ function syncManagedDirectory(
       result.changed.push(rel);
       result.actions.push(`update ${rel}`);
       if (!options.check && !options.dryRun) {
+        backupBeforeForce(projectRoot, rel, result, options);
         ensureNoSymlinkPath(projectRoot, rel);
         writeFileAtomic(path.join(projectRoot, rel), readFileSync(desiredFile.absolutePath));
       }
@@ -228,6 +253,7 @@ function removeManagedFile(
   result.changed.push(rel);
   result.actions.push(`remove managed file ${rel}`);
   if (!options.check && !options.dryRun) {
+    if (oldHash !== existingHash) backupBeforeForce(projectRoot, rel, result, options);
     rmSync(absolute, { force: true });
     removeEmptyParents(projectRoot, path.dirname(absolute));
   }
@@ -268,6 +294,11 @@ function removeManagedDirectory(
   result.changed.push(rel);
   result.actions.push(`remove managed directory ${rel}`);
   if (!options.check && !options.dryRun) {
+    if (options.force === true) {
+      for (const fileRel of [...unmanaged, ...modified]) {
+        backupBeforeForce(projectRoot, fileRel, result, options);
+      }
+    }
     rmSync(destination, { recursive: true, force: true });
     removeEmptyParents(projectRoot, path.dirname(destination));
   }
@@ -289,6 +320,10 @@ function hasHookTarget(config: FactoryConfig): boolean {
   );
 }
 
+function renderFactoryGitignore(): string {
+  return "locks/\noperation-journal.json\nworktree-state/\nbackups/\n";
+}
+
 function renderPrePush(baseBranch: string): string {
   return readAsset("templates", "pre-push").replaceAll("{{baseBranch}}", baseBranch);
 }
@@ -306,6 +341,16 @@ function syncProjectInternal(projectRoot: string, options: SyncOptions = {}): Sy
   const manifest = loadManifest(projectRoot);
   const oldFiles = manifest?.files ?? {};
   const newFiles: Record<string, string> = {};
+
+  syncManagedGeneratedFile(
+    projectRoot,
+    ".factory/.gitignore",
+    renderFactoryGitignore(),
+    oldFiles,
+    newFiles,
+    result,
+    options,
+  );
 
   const runtimeNeeded = hasHookTarget(config);
   if (runtimeNeeded) {
@@ -423,6 +468,7 @@ function syncProjectInternal(projectRoot: string, options: SyncOptions = {}): Sy
       target,
       projectRoot,
       config.agents.hooks && config.agents.targets.includes(target),
+      { force: options.force === true },
     );
     if (rendered) {
       writeGeneratedFile(projectRoot, rendered.relativePath, rendered.content, result, options);
@@ -502,9 +548,32 @@ function syncProjectInternal(projectRoot: string, options: SyncOptions = {}): Sy
 }
 
 export function syncProject(projectRoot: string, options: SyncOptions = {}): SyncResult {
-  if (!options.check && !options.dryRun) {
-    const preflight = syncProjectInternal(projectRoot, { ...options, check: true });
-    if (preflight.conflicts.length > 0) return preflight;
-  }
-  return syncProjectInternal(projectRoot, options);
+  return withFactoryLock(projectRoot, "mutation", () => {
+    if (!options.check && !options.dryRun && options.journalOperation === undefined) {
+      assertNoInterruptedOperation(projectRoot);
+    }
+    let preflight: SyncResult | undefined;
+    if (!options.check && !options.dryRun) {
+      preflight = syncProjectInternal(projectRoot, { ...options, check: true });
+      if (preflight.conflicts.length > 0) return preflight;
+    }
+    if (!options.check && !options.dryRun) {
+      writeOperationJournal(
+        projectRoot,
+        options.journalOperation ?? "sync",
+        preflight?.actions ?? [],
+        {
+          force: options.force === true,
+          packageScripts: options.packageScripts === true,
+          ...options.journalOperationOptions,
+        },
+      );
+    }
+    const result = syncProjectInternal(projectRoot, options);
+    const ownsJournal = (options.journalOperation ?? "sync") === "sync";
+    if (!options.check && !options.dryRun && ownsJournal && result.conflicts.length === 0) {
+      clearOperationJournal(projectRoot);
+    }
+    return result;
+  });
 }

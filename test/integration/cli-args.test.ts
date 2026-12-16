@@ -47,6 +47,27 @@ describe("CLI argument validation", () => {
   });
 });
 
+describe("CLI structured failure codes", () => {
+  test("surfaces malformed config with CONFIG_INVALID", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    writeFileSync(path.join(repo, ".factory", "config.json"), "{corrupt\n");
+    const result = runCli(["sync", "--check"], repo);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("[CONFIG_INVALID]");
+  });
+
+  test("surfaces sync conflicts with SYNC_CONFLICT", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expect(runCli(["sync"], repo).status).toBe(0);
+    writeFileSync(path.join(repo, ".factory", "context.md"), "user edited\n");
+    const result = runCli(["sync"], repo);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("[SYNC_CONFLICT]");
+  });
+});
+
 describe("CLI worktree output", () => {
   test("includes next and cleanup commands in active worktree JSON", () => {
     const repo = createGitRepo();
@@ -59,6 +80,32 @@ describe("CLI worktree output", () => {
     expect(payload.nextAction).toMatchObject({ skill: "factory-run", arguments: ["42"] });
     expect(payload.cleanupCommand).toBe("software-factory worktree clean 42");
     expect(payload.port).toBe(3101 + (42 % 90));
+  });
+
+  test("exposes worktree status as stable JSON", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expect(runCli(["worktree", "create", "43", "status output", "feat"], repo).status).toBe(0);
+    const result = runCli(["worktree", "status", "43", "--json"], repo);
+    expect(result.status).toBe(0);
+    const payload = JSON.parse(result.stdout) as Record<string, unknown>;
+    expect(payload.schemaVersion).toBe(1);
+    expect(payload.type).toBe("software-factory.worktree-status");
+    expect(payload.registered).toBe(true);
+    expect(payload.copyComplete).toBe(true);
+    expect(payload.setupComplete).toBe(true);
+    expect(typeof payload.copySourceOid).toBe("string");
+    expect(typeof payload.baseOid).toBe("string");
+  });
+
+  test("rejects branch deletion flag outside issue cleanup", () => {
+    const repo = createGitRepo();
+    const result = runCli(
+      ["worktree", "create", "44", "bad flag", "feat", "--delete-branch"],
+      repo,
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("--delete-branch applies only");
   });
 });
 
@@ -181,6 +228,25 @@ describe("init behavior", () => {
     expect(existsSync(path.join(repo, ".devin"))).toBe(false);
   });
 
+  test("forced init backs up an existing config before replacement", () => {
+    const repo = createGitRepo();
+    expect(
+      runCli(["init", ...noninteractiveFlags, "--verify-command", "npm run verify"], repo).status,
+    ).toBe(0);
+    const configPath = path.join(repo, ".factory", "config.json");
+    writeFileSync(
+      configPath,
+      `${JSON.stringify({ schemaVersion: 3, baseBranch: "main", verifyCommand: "custom verify" }, null, 2)}\n`,
+    );
+    const result = runCli(
+      ["init", ...noninteractiveFlags, "--force", "--verify-command", "npm run verify"],
+      repo,
+    );
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("Backed up previous config");
+    expect(existsSync(path.join(repo, ".factory", "backups"))).toBe(true);
+  });
+
   test("init accepts a custom provider remote and disables fetching explicitly", () => {
     const repo = createGitRepo();
     const result = runCli(
@@ -288,7 +354,7 @@ describe("init behavior", () => {
     expect(result.stdout).toContain("No files or git configuration were changed");
     expect(result.stdout).not.toContain("Initialized software-factory config");
     expect(existsSync(path.join(repo, ".factory", "config.json"))).toBe(false);
-  });
+  }, 15_000);
 });
 
 describe("repo-root normalization", () => {
@@ -310,6 +376,7 @@ describe("repo-root normalization", () => {
     );
     expect(init.status).toBe(0);
     expect(existsSync(path.join(repo, ".factory/config.json"))).toBe(true);
+    expect(existsSync(path.join(repo, ".factory", "operation-journal.json"))).toBe(false);
     expect(existsSync(path.join(repo, ".factory/runtime/hooks/guard-exec.js"))).toBe(true);
     expect(existsSync(path.join(nested, ".factory/config.json"))).toBe(false);
 

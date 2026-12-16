@@ -1,7 +1,8 @@
 #!/usr/bin/env node
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { evaluateExecCommand } from "../core/guard.js";
-import { loadConfig } from "../core/config.js";
+import { configPathFor, loadConfig } from "../core/config.js";
 import { getCurrentBranch, getPrimaryCheckoutRoot, isLinkedWorktree } from "../core/git.js";
 import { isDirectExecution } from "./entrypoint.js";
 import { buildSessionStartContext } from "./session-start.js";
@@ -139,9 +140,23 @@ function runGuard(host: HookHost, payload: HookPayload): void {
   const workdir = invocationDirectory(host, payload);
   let config;
   try {
-    config = loadConfig(getPrimaryCheckoutRoot(workdir));
-  } catch {
-    config = undefined;
+    const primaryRoot = getPrimaryCheckoutRoot(workdir);
+    try {
+      config = loadConfig(primaryRoot);
+    } catch (error) {
+      if (existsSync(configPathFor(primaryRoot))) {
+        emitGuardUnavailable(
+          host,
+          `${error instanceof Error ? error.message : String(error)}. Repair .factory/config.json or run software-factory doctor before executing shell commands.`,
+        );
+      }
+      config = undefined;
+    }
+  } catch (error) {
+    emitGuardUnavailable(
+      host,
+      `unable to resolve the trusted primary checkout: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 
   try {

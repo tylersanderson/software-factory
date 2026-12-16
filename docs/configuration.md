@@ -52,7 +52,7 @@ Supported targets are `devin`, `claude`, `codex`, `cursor`, `windsurf`, `gemini`
 
 Defaults: `type: "github"`, `remote: "origin"`, `fetch: true`
 
-GitHub is the only implemented issue/PR provider in this release. `remote` selects the git remote used when refreshing the base branch; when that remote URL is a parseable GitHub URL, issue/label/PR `gh` calls also use it as an explicit `--repo` selector instead of relying on GitHub CLI remote-resolution heuristics. `fetch: false` disables that network operation; the CLI also supports per-command `--no-fetch` for issue worktree creation.
+GitHub is the only implemented issue/PR provider in this release. `remote` selects the git remote used when refreshing the base branch; when that remote URL is a parseable GitHub URL, issue/label/PR `gh` calls also use it as an explicit `--repo` selector instead of relying on GitHub CLI remote-resolution heuristics. `fetch: false` disables that network operation; the CLI also supports per-command `--no-fetch` for issue and PR worktree creation.
 
 ### `layout.worktreeParent`, `layout.issueName`, and `layout.prName`
 
@@ -119,9 +119,11 @@ Template files copied from the trusted primary checkout into new issue worktrees
 Rules:
 
 - paths must be relative, stay inside their respective checkout, and must not use drive-prefixed or parent-traversal forms;
-- symlinked source or destination path components are rejected;
+- symlinked destination path components are rejected; committed symlink or other non-regular-file sources are skipped with a warning;
 - `ifMissing: true` preserves an existing destination;
 - use only tracked, non-secret templates. The destination should be gitignored and must not be tracked;
+- bytes are read from the committed `HEAD` version of the source, not from the mutable working-tree file. Dirty or untracked sources are skipped with a warning rather than propagated into a supposedly clean worktree;
+- copied files and completion state are recorded in factory worktree preparation metadata;
 - do not copy real `.env` files, credentials, or key material. Prefer non-secret local development values.
 
 `doctor` warns when a source does not look like a reviewable template, appears to contain non-placeholder secret assignments, or when the destination is tracked/not ignored.
@@ -170,7 +172,8 @@ Rules:
 - `passEnv` contains exact environment variable names copied from the parent process. Avoid token/secret-like names unless absolutely necessary;
 - setup commands receive a filtered environment rather than the full parent environment. Token-like variables, proxy variables, cloud credentials, and SSH agent state are omitted unless explicitly named in `passEnv`;
 - matching `ifFileExists`/`ifMissing` paths must be relative and stay inside the worktree;
-- setup failure output is truncated and best-effort redacted, but redaction is not a substitute for environment filtering.
+- setup failure output is truncated and best-effort redacted, but redaction is not a substitute for environment filtering;
+- timeouts terminate the spawned process tree where the platform supports process groups or task-tree termination. Setup completion is recorded in factory worktree metadata; `software-factory worktree repair` can explicitly resume interrupted preparation.
 
 These commands are project-trusted configuration and may execute arbitrary code. On Windows, `.cmd`/`.bat` shims are invoked through the command interpreter because Windows requires it; prefer direct executables where practical.
 

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { sanitizeProcessOutput } from "../../src/core/output-safety.js";
 import { buildSetupEnvironment, looksSensitiveEnvName } from "../../src/core/process-env.js";
+import { runCommand } from "../../src/core/git.js";
+import { quoteWindowsBatchArgument, quoteWindowsBatchCommand } from "../../src/core/worktree.js";
 
 describe("setup environment filtering", () => {
   test("keeps baseline variables and omits secrets by default", () => {
@@ -61,5 +63,39 @@ describe("process output sanitization", () => {
     expect(output).toContain("[truncated");
     expect(output.endsWith("TAIL")).toBe(true);
     expect(output.length).toBeLessThan(180);
+  });
+});
+
+describe("Windows batch command quoting", () => {
+  test("quotes commands and arguments using cmd.exe-safe batch rules", () => {
+    expect(quoteWindowsBatchCommand(String.raw`C:\tools\my tool.cmd`)).toBe(
+      String.raw`"C:\tools\my tool.cmd"`,
+    );
+    expect(quoteWindowsBatchArgument("plain")).toBe('"plain"');
+    expect(quoteWindowsBatchArgument("C:\\temp\\")).toBe('"C:\\temp\\\\"');
+  });
+
+  test("escapes percent expansion and embedded quotes for cmd.exe", () => {
+    expect(quoteWindowsBatchArgument("%CMDCMDLINE:~-1%&calc.exe")).toBe(
+      '"%%cd:~,%CMDCMDLINE:~-1%%cd:~,%&calc.exe"',
+    );
+    expect(quoteWindowsBatchArgument('a\\"b')).toBe('"a\\\\""b"');
+  });
+
+  test("rejects line breaks and unsafe executable spellings", () => {
+    expect(() => quoteWindowsBatchArgument("line\nbreak")).toThrow(/line breaks/);
+    expect(() => quoteWindowsBatchCommand('bad"command.cmd')).toThrow(/unsafe/);
+    expect(() => quoteWindowsBatchCommand("trailing.cmd ")).toThrow(/unsafe/);
+  });
+});
+
+describe("external command failures", () => {
+  test("missing executables use a structured factory error code", () => {
+    try {
+      runCommand("software-factory-definitely-missing-command", [], process.cwd());
+      expect.unreachable("missing command should throw");
+    } catch (error) {
+      expect((error as { code?: string }).code).toBe("EXTERNAL_TOOL_MISSING");
+    }
   });
 });

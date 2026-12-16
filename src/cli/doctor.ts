@@ -5,7 +5,9 @@ import { configPathFor, loadConfig, type FactoryConfig } from "../core/config.js
 import { isGitRepository, runCommand, runGit } from "../core/git.js";
 import { looksSensitiveEnvName } from "../core/process-env.js";
 import { hooksPathSafetyProblem } from "../core/git-hooks.js";
+import { hasFactoryLock } from "../core/lock.js";
 import { syncProject } from "../sync/sync-project.js";
+import { operationJournalPath, readOperationJournal } from "../sync/journal.js";
 import { factoryLabelsForProject, listLabelNames } from "./labels.js";
 
 export interface DoctorCheck {
@@ -244,6 +246,33 @@ export function runDoctor(cwd: string): { ok: boolean; checks: DoctorCheck[] } {
     } catch (error) {
       add("config valid", false, error instanceof Error ? error.message : String(error));
     }
+  }
+
+  add(
+    "operation lock",
+    !hasFactoryLock(cwd, "mutation"),
+    hasFactoryLock(cwd, "mutation")
+      ? "a factory mutation lock is present; if no operation is running it should be detected as stale on the next mutation"
+      : "no mutation lock present",
+    false,
+  );
+  try {
+    const journal = readOperationJournal(cwd);
+    add(
+      "operation journal",
+      journal === null,
+      journal
+        ? `interrupted ${journal.operation} recorded at ${journal.startedAt}; run software-factory recover for instructions`
+        : "no interrupted operation recorded",
+      false,
+    );
+  } catch (error) {
+    add(
+      "operation journal",
+      false,
+      `${error instanceof Error ? error.message : String(error)} (${operationJournalPath(cwd)})`,
+      false,
+    );
   }
 
   if (inRepo && hasConfig) {

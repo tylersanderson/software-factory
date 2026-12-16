@@ -89,6 +89,20 @@ describe("hook executables", () => {
     expect(result.stdout).toContain("Direct commits to 'main' are blocked");
   });
 
+  test("guard-exec fails closed when project config is malformed", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    writeFileSync(path.join(repo, ".factory", "config.json"), "{not json\n");
+    const result = runHook(
+      "guard-exec.js",
+      { tool_input: { command: "npm run verify", workdir: repo } },
+      { DEVIN_PROJECT_DIR: repo },
+    );
+    expect(result.status).toBe(2);
+    expect(result.stdout).toContain('"decision":"block"');
+    expect(result.stdout).toContain("Repair .factory/config.json");
+  });
+
   test("legacy guard-exec fails closed for malformed input", () => {
     const result = spawnSync(process.execPath, [path.join(hookDir, "guard-exec.js")], {
       input: "not json",
