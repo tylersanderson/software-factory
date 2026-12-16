@@ -25,6 +25,7 @@ function directCommands(prefix: string): FactoryCliCommands {
 }
 
 interface PackageJsonShape {
+  packageManager?: string;
   scripts?: Record<string, string>;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
@@ -39,6 +40,58 @@ function readPackageJson(projectRoot: string): PackageJsonShape | null {
   } catch {
     return null;
   }
+}
+
+function packageManagerRunner(
+  projectRoot: string,
+  parsed: PackageJsonShape,
+): "npm" | "pnpm" | "yarn" | "bun" {
+  const packageManager = parsed.packageManager ?? "";
+  if (packageManager.startsWith("pnpm@")) return "pnpm";
+  if (packageManager.startsWith("yarn@")) return "yarn";
+  if (packageManager.startsWith("bun@")) return "bun";
+  if (existsSync(path.join(projectRoot, "pnpm-lock.yaml"))) return "pnpm";
+  if (existsSync(path.join(projectRoot, "yarn.lock"))) return "yarn";
+  if (
+    existsSync(path.join(projectRoot, "bun.lock")) ||
+    existsSync(path.join(projectRoot, "bun.lockb"))
+  ) {
+    return "bun";
+  }
+  return "npm";
+}
+
+function aliasedCommands(runner: ReturnType<typeof packageManagerRunner>): FactoryCliCommands {
+  if (runner === "pnpm") {
+    return {
+      issueCreate: "pnpm factory:worktree",
+      issueClean: "pnpm factory:worktree:clean",
+      prCreate: "pnpm factory:worktree:pr",
+      prClean: "pnpm factory:worktree:pr:clean",
+    };
+  }
+  if (runner === "yarn") {
+    return {
+      issueCreate: "yarn factory:worktree",
+      issueClean: "yarn factory:worktree:clean",
+      prCreate: "yarn factory:worktree:pr",
+      prClean: "yarn factory:worktree:pr:clean",
+    };
+  }
+  if (runner === "bun") {
+    return {
+      issueCreate: "bun run factory:worktree",
+      issueClean: "bun run factory:worktree:clean",
+      prCreate: "bun run factory:worktree:pr",
+      prClean: "bun run factory:worktree:pr:clean",
+    };
+  }
+  return {
+    issueCreate: "npm run factory:worktree --",
+    issueClean: "npm run factory:worktree:clean --",
+    prCreate: "npm run factory:worktree:pr --",
+    prClean: "npm run factory:worktree:pr:clean --",
+  };
 }
 
 export function inferCliCommands(
@@ -64,12 +117,7 @@ export function inferCliCommands(
     scripts["factory:worktree:pr"]?.includes("software-factory worktree create-pr") &&
     scripts["factory:worktree:pr:clean"]?.includes("software-factory worktree clean-pr")
   ) {
-    return {
-      issueCreate: "npm run factory:worktree --",
-      issueClean: "npm run factory:worktree:clean --",
-      prCreate: "npm run factory:worktree:pr --",
-      prClean: "npm run factory:worktree:pr:clean --",
-    };
+    return aliasedCommands(packageManagerRunner(projectRoot, parsed));
   }
   const packageName = "@tylersanderson/software-factory";
   if (

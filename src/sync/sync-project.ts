@@ -1,13 +1,20 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import { loadConfig, type FactoryConfig } from "../core/config.js";
+import {
+  AGENT_ADAPTERS,
+  FACTORY_SKILLS,
+  renderAgentHookFile,
+  renderGeminiCommand,
+  renderWindsurfWorkflow,
+} from "../agents/adapters.js";
+import { loadConfig, type FactoryConfig, type AgentTarget } from "../core/config.js";
 import { ensureNoSymlinkPath, normalizeRelative } from "../core/fs-safety.js";
+import { githubRepoArgs } from "../core/github.js";
 import { packageRoot, packageVersion } from "../core/package-meta.js";
 import { inferCliCommands } from "./cli-invocation.js";
 import { renderProjectContext } from "./context.js";
-import { renderHooksFile } from "./hooks.js";
 import { loadManifest, writeManifest, type FactoryManifest } from "./manifest.js";
-import { mergeAgentsBlock } from "./merge-agents.js";
+import { mergeAgentsBlock, removeAgentsBlock } from "./merge-agents.js";
 import { mergePackageJsonWithFactoryScripts } from "./package-scripts.js";
 import {
   hashContent,
@@ -197,6 +204,91 @@ function syncManagedDirectory(
   }
 }
 
+function removeManagedFile(
+  projectRoot: string,
+  relativePath: string,
+  manifestFiles: Record<string, string>,
+  result: SyncResult,
+  options: SyncOptions,
+): void {
+  const rel = normalizeRelative(relativePath);
+  const absolute = path.join(projectRoot, rel);
+  if (!existsSync(absolute)) return;
+  if (manifestFiles[rel] === undefined) return;
+  const existingHash = hashContent(readFileSync(absolute));
+  const oldHash = manifestFiles[rel];
+  if (!options.force && oldHash && oldHash !== existingHash) {
+    addConflict(result, `${rel} was modified after installation; use --force to remove it`);
+    return;
+  }
+  if (!options.force && !oldHash) {
+    addConflict(result, `${rel} exists and is not managed by software-factory`);
+    return;
+  }
+  result.changed.push(rel);
+  result.actions.push(`remove managed file ${rel}`);
+  if (!options.check && !options.dryRun) {
+    rmSync(absolute, { force: true });
+    removeEmptyParents(projectRoot, path.dirname(absolute));
+  }
+}
+
+function removeManagedDirectory(
+  projectRoot: string,
+  destinationRelative: string,
+  manifestFiles: Record<string, string>,
+  result: SyncResult,
+  options: SyncOptions,
+): void {
+  const rel = normalizeRelative(destinationRelative);
+  const destination = path.join(projectRoot, rel);
+  if (!existsSync(destination)) return;
+  const wasManaged = Object.keys(manifestFiles).some(
+    (file) => file === rel || file.startsWith(`${rel}/`),
+  );
+  if (!wasManaged) return;
+  const existing = listFilesRecursive(destination);
+  const unmanaged: string[] = [];
+  const modified: string[] = [];
+  for (const file of existing) {
+    const fileRel = normalizeRelative(path.join(rel, file.relativePath));
+    const oldHash = manifestFiles[fileRel];
+    if (!oldHash) unmanaged.push(fileRel);
+    else if (oldHash !== file.hash) modified.push(fileRel);
+  }
+  if (!options.force && (unmanaged.length > 0 || modified.length > 0)) {
+    for (const fileRel of unmanaged) {
+      addConflict(result, `${fileRel} exists inside a removed factory path but is not managed`);
+    }
+    for (const fileRel of modified) {
+      addConflict(result, `${fileRel} was modified after installation; use --force to remove it`);
+    }
+    return;
+  }
+  result.changed.push(rel);
+  result.actions.push(`remove managed directory ${rel}`);
+  if (!options.check && !options.dryRun) {
+    rmSync(destination, { recursive: true, force: true });
+    removeEmptyParents(projectRoot, path.dirname(destination));
+  }
+}
+
+function dedupe(values: string[]): string[] {
+  return [...new Set(values)];
+}
+
+function desiredSkillRoots(config: FactoryConfig): string[] {
+  if (!config.agents.skills) return [];
+  return dedupe(config.agents.targets.flatMap((target) => AGENT_ADAPTERS[target].skillRoots));
+}
+
+function hasHookTarget(config: FactoryConfig): boolean {
+  return (
+    config.agents.hooks &&
+    config.agents.targets.some((target) => AGENT_ADAPTERS[target].supportsHooks)
+  );
+}
+
 function renderPrePush(baseBranch: string): string {
   return readAsset("templates", "pre-push").replaceAll("{{baseBranch}}", baseBranch);
 }
@@ -215,26 +307,78 @@ function syncProjectInternal(projectRoot: string, options: SyncOptions = {}): Sy
   const oldFiles = manifest?.files ?? {};
   const newFiles: Record<string, string> = {};
 
-  syncManagedDirectory(
-    projectRoot,
-    path.join(packageRoot(), "dist"),
-    ".factory/runtime",
-    oldFiles,
-    newFiles,
-    result,
-    options,
-    { includeFile: runtimeIncludeFile, extraUnmanagedFiles: ["package.json"] },
-  );
-  for (const skill of ["factory-spec", "factory-run", "factory-triage", "factory-review"]) {
+  const runtimeNeeded = hasHookTarget(config);
+  if (runtimeNeeded) {
     syncManagedDirectory(
       projectRoot,
-      path.join(packageRoot(), "assets", "skills", skill),
-      path.join(".agents", "skills", skill),
+      path.join(packageRoot(), "dist"),
+      ".factory/runtime",
       oldFiles,
       newFiles,
       result,
       options,
+      { includeFile: runtimeIncludeFile, extraUnmanagedFiles: ["package.json"] },
     );
+  } else {
+    removeManagedDirectory(projectRoot, ".factory/runtime", oldFiles, result, options);
+  }
+
+  const allSkillRoots = dedupe(
+    Object.values(AGENT_ADAPTERS).flatMap((adapter) => adapter.skillRoots),
+  );
+  const activeSkillRoots = desiredSkillRoots(config);
+  for (const skill of FACTORY_SKILLS) {
+    for (const skillRoot of allSkillRoots) {
+      const destination = path.join(skillRoot, skill);
+      if (activeSkillRoots.includes(skillRoot)) {
+        syncManagedDirectory(
+          projectRoot,
+          path.join(packageRoot(), "assets", "skills", skill),
+          destination,
+          oldFiles,
+          newFiles,
+          result,
+          options,
+        );
+      } else {
+        removeManagedDirectory(projectRoot, destination, oldFiles, result, options);
+      }
+    }
+  }
+
+  const windsurfSkillsEnabled = config.agents.skills && config.agents.targets.includes("windsurf");
+  const geminiSkillsEnabled = config.agents.skills && config.agents.targets.includes("gemini");
+  for (const skill of FACTORY_SKILLS) {
+    const skillSource = readAsset("skills", skill, "SKILL.md");
+    const workflowPath = path.join(".windsurf", "workflows", `${skill}.md`);
+    if (windsurfSkillsEnabled) {
+      syncManagedGeneratedFile(
+        projectRoot,
+        workflowPath,
+        renderWindsurfWorkflow(skill, skillSource),
+        oldFiles,
+        newFiles,
+        result,
+        options,
+      );
+    } else {
+      removeManagedFile(projectRoot, workflowPath, oldFiles, result, options);
+    }
+
+    const commandPath = path.join(".gemini", "commands", `${skill}.toml`);
+    if (geminiSkillsEnabled) {
+      syncManagedGeneratedFile(
+        projectRoot,
+        commandPath,
+        renderGeminiCommand(skill),
+        oldFiles,
+        newFiles,
+        result,
+        options,
+      );
+    } else {
+      removeManagedFile(projectRoot, commandPath, oldFiles, result, options);
+    }
   }
 
   let renderedPackage: string | null = null;
@@ -252,39 +396,56 @@ function syncProjectInternal(projectRoot: string, options: SyncOptions = {}): Sy
   syncManagedGeneratedFile(
     projectRoot,
     ".factory/context.md",
-    renderProjectContext(config, inferCliCommands(projectRoot, renderedPackage ?? undefined)),
+    renderProjectContext(
+      config,
+      inferCliCommands(projectRoot, renderedPackage ?? undefined),
+      githubRepoArgs(projectRoot, config.provider.remote)[1],
+    ),
     oldFiles,
     newFiles,
     result,
     options,
   );
-  syncManagedGeneratedFile(
-    projectRoot,
-    ".factory/runtime/package.json",
-    '{ "type": "module" }\n',
-    oldFiles,
-    newFiles,
-    result,
-    options,
-  );
-  writeGeneratedFile(
-    projectRoot,
-    ".devin/hooks.v1.json",
-    renderHooksFile(projectRoot),
-    result,
-    options,
-  );
+  if (runtimeNeeded) {
+    syncManagedGeneratedFile(
+      projectRoot,
+      ".factory/runtime/package.json",
+      '{ "type": "module" }\n',
+      oldFiles,
+      newFiles,
+      result,
+      options,
+    );
+  }
+
+  for (const target of Object.keys(AGENT_ADAPTERS) as AgentTarget[]) {
+    const rendered = renderAgentHookFile(
+      target,
+      projectRoot,
+      config.agents.hooks && config.agents.targets.includes(target),
+    );
+    if (rendered) {
+      writeGeneratedFile(projectRoot, rendered.relativePath, rendered.content, result, options);
+    }
+  }
 
   const agentsBody = readAsset("templates", "AGENTS.factory.md").replaceAll(
     "{{baseBranch}}",
     config.baseBranch,
   );
   const agentsPath = path.join(projectRoot, "AGENTS.md");
-  const mergedAgents = mergeAgentsBlock(
-    existsSync(agentsPath) ? readFileSync(agentsPath, "utf8") : null,
-    agentsBody,
-  );
-  writeGeneratedFile(projectRoot, "AGENTS.md", mergedAgents, result, options);
+  const existingAgents = existsSync(agentsPath) ? readFileSync(agentsPath, "utf8") : null;
+  const instructionsEnabled = config.agents.instructions && config.agents.targets.length > 0;
+  const nextAgents = instructionsEnabled
+    ? mergeAgentsBlock(existingAgents, agentsBody)
+    : removeAgentsBlock(existingAgents);
+  if (nextAgents !== null) {
+    writeGeneratedFile(projectRoot, "AGENTS.md", nextAgents, result, options);
+  } else if (existingAgents !== null) {
+    result.changed.push("AGENTS.md");
+    result.actions.push("remove empty generated AGENTS.md");
+    if (!options.check && !options.dryRun) rmSync(agentsPath, { force: true });
+  }
 
   const gitHookPath = ".githooks/pre-push";
   const shouldSyncGitHook = options.installGitHook === true || oldFiles[gitHookPath] !== undefined;
@@ -332,15 +493,7 @@ function syncProjectInternal(projectRoot: string, options: SyncOptions = {}): Sy
       package: "@tylersanderson/software-factory",
       version: packageVersion(),
       schemaVersion: 1,
-      files: {
-        ...Object.fromEntries(
-          Object.entries(oldFiles).filter(
-            ([key]) =>
-              !key.startsWith(".factory/runtime/") && !key.startsWith(".agents/skills/factory-"),
-          ),
-        ),
-        ...newFiles,
-      },
+      files: newFiles,
     };
     writeManifest(projectRoot, nextManifest);
   }

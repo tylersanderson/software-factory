@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/tylersanderson/software-factory/schema/factory-config.schema.json",
+  "$id": "https://raw.githubusercontent.com/tylersanderson/software-factory/main/assets/schema/factory-config.schema.json",
   "title": "Software Factory project configuration",
   "type": "object",
   "required": ["schemaVersion"],
@@ -11,9 +11,15 @@
       "description": "Relative path inside the project; absolute paths, drive-prefixed paths, and traversal segments are rejected by runtime validation.",
       "not": {
         "anyOf": [
-          { "pattern": "^[\\/]" },
-          { "pattern": "^[A-Za-z]:" },
-          { "pattern": "(^|[\\/])\\.\\.(?:[\\/]|$)" }
+          {
+            "pattern": "^[\\/]"
+          },
+          {
+            "pattern": "^[A-Za-z]:"
+          },
+          {
+            "pattern": "(^|[\\/])\\.\\.(?:[\\/]|$)"
+          }
         ]
       }
     },
@@ -49,7 +55,110 @@
       "type": "string"
     },
     "schemaVersion": {
-      "const": 2
+      "type": "integer",
+      "enum": [2, 3],
+      "description": "Current configurations use 3. Schema version 2 is accepted as legacy input and normalized in memory."
+    },
+    "agents": {
+      "type": "object",
+      "properties": {
+        "targets": {
+          "type": "array",
+          "items": {
+            "enum": ["devin", "claude", "codex", "cursor", "windsurf", "gemini", "manual"]
+          },
+          "uniqueItems": true,
+          "default": ["devin"],
+          "description": "Agent host integrations to install. Use an empty array for core CLI only. Non-Devin hosts are beta adapters."
+        },
+        "hooks": {
+          "type": "boolean",
+          "default": true,
+          "description": "Install host-specific mechanical guardrail hooks where supported."
+        },
+        "skills": {
+          "type": "boolean",
+          "default": true,
+          "description": "Install factory workflow skills for the selected hosts."
+        },
+        "instructions": {
+          "type": "boolean",
+          "default": true,
+          "description": "Maintain the software-factory block in AGENTS.md."
+        }
+      },
+      "additionalProperties": false
+    },
+    "provider": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "github",
+          "description": "GitHub is the only implemented issue/PR provider in this release."
+        },
+        "remote": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "default": "origin"
+        },
+        "fetch": {
+          "type": "boolean",
+          "default": true,
+          "description": "Fetch the configured remote base branch before creating issue worktrees."
+        }
+      },
+      "additionalProperties": false
+    },
+    "layout": {
+      "type": "object",
+      "properties": {
+        "worktreeParent": {
+          "type": "string",
+          "default": "..",
+          "description": "Relative POSIX-style directory outside the primary checkout where managed worktrees are created; resolved from the primary checkout."
+        },
+        "issueName": {
+          "type": "string",
+          "default": "{repo}-wt-{number}",
+          "description": "Single-directory worktree name template; supports {repo} and {number}."
+        },
+        "prName": {
+          "type": "string",
+          "default": "{repo}-wt-pr-{number}",
+          "description": "Single-directory worktree name template; supports {repo} and {number}."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ports": {
+      "type": "object",
+      "properties": {
+        "primary": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 3100
+        },
+        "issueBase": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 3101
+        },
+        "prBase": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 3201
+        },
+        "modulo": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 90
+        }
+      },
+      "additionalProperties": false
     },
     "baseBranch": {
       "type": "string",
@@ -172,7 +281,14 @@
                   }
                 },
                 "not": {
-                  "anyOf": [{ "required": ["executable"] }, { "required": ["args"] }]
+                  "anyOf": [
+                    {
+                      "required": ["executable"]
+                    },
+                    {
+                      "required": ["args"]
+                    }
+                  ]
                 }
               }
             ],

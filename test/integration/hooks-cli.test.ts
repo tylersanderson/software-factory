@@ -89,6 +89,24 @@ describe("hook executables", () => {
     expect(result.stdout).toContain("Direct commits to 'main' are blocked");
   });
 
+  test("legacy guard-exec fails closed for malformed input", () => {
+    const result = spawnSync(process.execPath, [path.join(hookDir, "guard-exec.js")], {
+      input: "not json",
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(2);
+    expect(result.stdout).toContain('"decision":"block"');
+    expect(result.stdout).toContain("guard unavailable");
+  });
+
+  test("legacy guard-exec fails closed when the command payload is missing", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const result = runHook("guard-exec.js", { tool_input: {} }, { DEVIN_PROJECT_DIR: repo });
+    expect(result.status).toBe(2);
+    expect(result.stdout).toContain('"decision":"block"');
+  });
+
   test("session-start emits Devin additional context", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {

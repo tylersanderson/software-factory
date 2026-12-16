@@ -87,6 +87,7 @@ try {
     "assets/skills/factory-run/SKILL.md",
     "assets/schema/factory-config.schema.json",
     "dist/hooks/guard-exec.js",
+    "dist/hooks/host-hook.js",
   ]) {
     if (!existsSync(path.join(installedRoot, required))) {
       throw new Error(`packed artifact missing ${required}`);
@@ -135,6 +136,17 @@ try {
     }
   }
 
+  writeFileSync(
+    path.join(consumer, "api-smoke.mjs"),
+    `import { validateConfig, evaluateExecCommand, AGENT_ADAPTERS } from "@tylersanderson/software-factory";
+const config = validateConfig({ schemaVersion: 3 });
+if (config.schemaVersion !== 3 || !AGENT_ADAPTERS.claude || typeof evaluateExecCommand !== "function") {
+  throw new Error("packed programmatic API is incomplete");
+}
+`,
+  );
+  run(process.execPath, [path.join(consumer, "api-smoke.mjs")], consumer);
+
   const fixture = path.join(tmp, "fixture-repo");
   mkdirSync(fixture);
   run("git", ["init", "-q", "-b", "main"], fixture);
@@ -157,7 +169,14 @@ try {
     fixture,
   );
   const doctor = run(binPath, ["doctor", "--json"], fixture);
-  if (!JSON.parse(doctor).ok) throw new Error(`doctor failed in packed fixture: ${doctor}`);
+  const doctorPayload = JSON.parse(doctor);
+  if (!doctorPayload.ok) throw new Error(`doctor failed in packed fixture: ${doctor}`);
+  if (
+    doctorPayload.schemaVersion !== 1 ||
+    doctorPayload.type !== "software-factory.doctor-report"
+  ) {
+    throw new Error("doctor JSON does not expose the versioned machine contract");
+  }
   if (!existsSync(path.join(fixture, ".factory/runtime/hooks/guard-exec.js"))) {
     throw new Error("packed fixture did not receive hook runtime");
   }

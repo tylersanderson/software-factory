@@ -6,6 +6,9 @@ const CONTROLLED_PREFIXES = [
   ".githooks/",
   ".windsurf/",
   ".cursor/",
+  ".codex/",
+  ".gemini/",
+  ".kiro/",
   ".github/workflows/",
   ".github/actions/",
   ".circleci/",
@@ -22,6 +25,9 @@ const CONTROLLED_EXACT = new Set([
   ".githooks",
   ".windsurf",
   ".cursor",
+  ".codex",
+  ".gemini",
+  ".kiro",
   ".windsurfrules",
   ".cursorrules",
   ".github/copilot-instructions.md",
@@ -40,7 +46,7 @@ const CONTROLLED_EXACT = new Set([
   ".travis.yml",
 ]);
 
-const INSTRUCTION_BASENAMES = new Set(["agents.md", "claude.md"]);
+const INSTRUCTION_BASENAMES = new Set(["agents.md", "claude.md", "gemini.md"]);
 
 export function normalizeControlPlanePath(filePath: string): string {
   return filePath

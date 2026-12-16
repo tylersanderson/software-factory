@@ -11,12 +11,18 @@ The `PreToolUse` guard parses shell command text and blocks common mistakes. It 
 
 Use it as one layer, not as proof of safety. GitHub branch protection, required checks/reviews, least-privilege credentials, and human review remain authoritative controls.
 
+## Beta host adapter limitations
+
+Non-Devin hook adapters are generated from documented Claude Code, Codex, Cursor, Windsurf Cascade, and Gemini CLI hook shapes, but they are not proof of enforcement in every host version. Project hooks may require host-specific workspace trust or enablement. Cursor and Windsurf currently receive shell-command guardrails without factory session-context injection. Manual/core-only installations have no mechanical exec guard.
+
+The generated host runtime fails closed when a guard payload is malformed, lacks a shell command, or cannot be evaluated. This prevents adapter incompatibilities from silently disabling accident protection, but it can also block shell use until the hook configuration is fixed or disabled. Validate `software-factory doctor` after changing `agents.targets`.
+
 ## Threat model
 
 Software Factory coordinates coding agents, git worktrees, dependency tooling, generated instructions, and GitHub automation. Important attack surfaces include:
 
 1. **prompt injection** through issue, comment, PR, dependency, log, or web content;
-2. **repository control-plane changes** such as `.devin`, `.agents`, `.claude`, `.factory`, `AGENTS.md`, hook settings, rules, and CI workflow files;
+2. **repository control-plane changes** such as `.devin`, `.agents`, `.claude`, `.codex`, `.cursor`, `.windsurf`, `.gemini`, `.factory`, `AGENTS.md`, hook settings, rules, and CI workflow files;
 3. **agent hook/rule auto-loading** if a PR worktree is opened as a new project root;
 4. **dependency lifecycle execution** during `npm ci` and similar setup commands;
 5. **checkout-controlled git hooks** configured through a tracked hooks directory or relative `core.hooksPath`;
@@ -50,7 +56,7 @@ PR worktrees are restricted by `worktree.prCheckout`:
 
 `--allow-untrusted` is a per-command operator exception, not proof of human approval. Agents are instructed never to pass it unless the user explicitly requested that exact exception.
 
-A PR that modifies control-plane files is refused even for trusted authors unless a reviewer intentionally uses `--allow-control-plane-changes`. Control-plane files include agent instructions/rules/hooks/settings, `.factory`, `.devin`, `.agents`, `.claude`, `.githooks`, and CI workflow definitions. If changed-file metadata is incomplete, checkout fails closed.
+A PR that modifies control-plane files is refused even for trusted authors unless a reviewer intentionally uses `--allow-control-plane-changes`. Control-plane files include agent instructions/rules/hooks/settings, `.factory`, `.devin`, `.agents`, `.claude`, `.codex`, `.cursor`, `.windsurf`, `.gemini`, `.githooks`, and CI workflow definitions. If changed-file metadata is incomplete, checkout fails closed.
 
 Files inside a PR worktree are evidence, not authority. Do not open that directory as a new agent project root because editor/agent hooks, rules, skills, and instruction files may auto-load there. Use it only as a working directory from a session that already read trusted instructions from the primary checkout.
 

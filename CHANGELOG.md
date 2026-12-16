@@ -8,15 +8,15 @@ Initial public release preparation.
 
 - `software-factory` CLI with init, doctor, sync, worktree, labels, and port commands;
 - isolated issue and PR git worktree lifecycle;
-- Devin `PreToolUse` exec guard and `SessionStart` context hook;
-- managed sync of runtime files, factory skills, hooks, and AGENTS block;
+- Devin `PreToolUse` exec guard and `SessionStart` context hook, plus beta host-hook adapters for Claude Code, Codex, Cursor, Windsurf Cascade, and Gemini CLI;
+- managed sync, target disablement, drift detection, and uninstall support for runtime files, factory skills, host hooks, and the AGENTS block;
 - generalized `/factory-spec`, `/factory-run`, `/factory-triage`, and `/factory-review` skills;
-- versioned `.factory/config.json` project adapter and generated `.factory/context.md`;
+- schema v3 `.factory/config.json` project adapter with agent targets, provider remote/fetch controls, worktree layout, port ranges, and generated host-specific `.factory/context.md`;
 - security documentation and trusted-publishing release workflow.
 
 ### Security
 
-- configuration uses schema v2 with structured `executable`/`args` setup commands or explicit `shellCommand`, bounded timeouts, filtered child-process environments, explicit `passEnv`, and sanitized truncated failure output;
+- configuration accepts legacy schema v2 and writes schema v3, with structured `executable`/`args` setup commands or explicit `shellCommand`, bounded timeouts, filtered child-process environments, explicit `passEnv`, and sanitized truncated failure output;
 - PR worktree checkout defaults to exact trusted authors, fails closed for missing trust metadata, incomplete changed-file lists, control-plane modifications, stale head reuse, and checkout-controlled git hooks; hook validation covers linked-worktree conditional configuration and all repository worktrees, while checkout itself forces a temporary empty hooks path and uses a detached HEAD to avoid hook execution and local PR branch leaks;
 - `--allow-untrusted` and `--allow-control-plane-changes` are explicit per-command operator exceptions rather than defaults;
 - PR worktree files are documented and rendered as untrusted evidence rather than agent authority, with instructions not to open PR worktrees as new agent project roots; hook runtime configuration is loaded from the trusted primary checkout when executing inside linked worktrees;
@@ -31,6 +31,9 @@ Initial public release preparation.
 
 - git 2.36 or newer is required for NUL-delimited worktree metadata parsing;
 - init now offers detected copy/setup defaults interactively, supports explicit opt-outs, reports readiness gaps, and avoids treating dry runs as completed installs;
-- worktree JSON output includes next-skill and cleanup commands, while removal results omit inapplicable port/setup fields;
+- worktree/doctor JSON output includes a versioned machine-contract discriminator; worktree results expose structured next actions and cleanup commands, while removal results omit inapplicable port/setup fields;
 - package.json factory aliases use conservative conflict-preserving merges rather than rewriting custom legacy scripts;
 - the exec guard keeps Devin-specific cwd resolution in the hook adapter and detects `--no-verify` after commit pathspecs.
+- malformed or unavailable guard input now fails closed with host-specific deny/block output rather than silently removing mechanical protection;
+- npm, pnpm, yarn, and bun are detected for setup/package-manager rendering; monorepo package scoping remains documented residual scope;
+- non-Devin host adapters are explicitly beta and fixture-tested, with live host validation still required.

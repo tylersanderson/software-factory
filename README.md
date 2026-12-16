@@ -2,7 +2,7 @@
 
 `@tylersanderson/software-factory` is an opinionated **human-in-the-loop software factory harness** for coding agents.
 
-It packages a repeatable issue-to-PR workflow:
+It packages a repeatable GitHub issue-to-PR workflow:
 
 ```text
 spec:draft → factory:ready → factory:in-progress → factory:in-review → human merge
@@ -10,30 +10,39 @@ spec:draft → factory:ready → factory:in-progress → factory:in-review → h
 
 The workflow combines structured specifications, isolated git worktrees, deterministic verification gates, independent review, and mechanical guardrails against common accidents such as direct pushes to the base branch or agent-initiated PR merges.
 
-## What it is
+## Product scope
 
-- a small CLI for creating and cleaning issue/PR worktrees;
-- an installer/sync system for agent skills and Devin hook integration;
-- a project adapter driven by `.factory/config.json`;
-- a guard that blocks common destructive or collision-prone git/GitHub commands;
-- a set of generalized agent skills: `/factory-spec`, `/factory-run`, `/factory-triage`, and `/factory-review`.
+- **GitHub-only in this release.** Issue metadata, labels, PR metadata, and PR checkout use `gh` and GitHub. GitLab, Bitbucket, and local-only providers are not implemented.
+- **Human merge only.** Agents may open and update PRs but must never merge them.
+- **Accident prevention, not sandboxing.** The exec guard is not a security boundary and does not make malicious or prompt-injected code safe.
+- **Node-based CLI.** Node.js 22.14+ is required even when the target project is not a Node project.
 
-## What it is not
+## Compatibility matrix
 
-- **not a sandbox or security boundary** — the guard is accident prevention, not protection against a malicious or prompt-injected agent;
-- not an autonomous background agent service, daemon, or dashboard;
-- not a replacement for CI, code review, or GitHub branch protection;
-- not an auto-merge system;
-- not a guarantee that agent-generated code is correct.
+| Host                  | Core worktree CLI |                                          Workflow skills |  Mechanical shell guard | Session context | Status                                                   |
+| --------------------- | ----------------: | -------------------------------------------------------: | ----------------------: | --------------: | -------------------------------------------------------- |
+| Devin                 |               Yes |                                         `.agents/skills` |  `.devin/hooks.v1.json` |             Yes | Supported                                                |
+| Claude Code           |               Yes |                                         `.claude/skills` | `.claude/settings.json` |             Yes | **Beta**                                                 |
+| OpenAI Codex          |               Yes |                                         `.agents/skills` |     `.codex/hooks.json` |             Yes | **Beta; trusted project required**                       |
+| Cursor                |               Yes |                                         `.agents/skills` |    `.cursor/hooks.json` |              No | **Beta**                                                 |
+| Windsurf Cascade      |               Yes |                        `.windsurf/skills` plus workflows |  `.windsurf/hooks.json` |              No | **Beta**                                                 |
+| Gemini CLI            |               Yes |                           `.gemini/skills` plus commands | `.gemini/settings.json` |             Yes | **Beta; workspace trust/skills setting may be required** |
+| Manual / other agents |               Yes | `.agents/skills` for humans or compatible agents to read |                      No |              No | Partial                                                  |
+| Core CLI only         |               Yes |                                                       No |                      No |              No | Supported                                                |
+
+Beta adapters generate host hook configuration from documented hook shapes and have fixture-based tests, but they still need validation in live host versions. Treat them as guardrail conveniences, not proof of enforcement.
+
+Malformed guard input, missing shell-command payloads, and internal guard evaluation errors fail closed: the host receives an explicit deny/block response with a visible “guard unavailable” reason rather than silently losing mechanical protection. This intentionally favors prevention over convenience for misconfigured beta adapters.
 
 ## Requirements
 
-- Node.js 22.14 or newer for the CLI and hook runtime;
+- Node.js 22.14 or newer for the CLI and generated hook runtime;
 - git 2.36 or newer;
 - GitHub CLI (`gh`) for issue/PR metadata, labels, and PR worktree checkout;
-- a GitHub-hosted git repository for the full workflow.
+- a GitHub-hosted repository for the complete spec/run/review/triage workflow;
+- `gh auth login` and a git remote matching `provider.remote` (default `origin`) for full readiness.
 
-The core CLI is agent-agnostic. The included hook and skill installation currently targets Devin-compatible project layouts, while the worktree commands can be used independently.
+Manual issue worktrees with an explicit slug/prefix can work without GitHub metadata, but labels, PR worktrees, issue metadata inference, and the packaged end-to-end workflow are GitHub-scoped.
 
 ## Quick start
 
@@ -46,7 +55,7 @@ npx software-factory labels create
 npx software-factory doctor
 ```
 
-For a non-Node project, install globally or run through `npx --package`:
+For a non-Node project, install globally or run through `npx --package` with an exact version:
 
 ```bash
 npm install --global @tylersanderson/software-factory@0.1.0
@@ -57,39 +66,84 @@ software-factory doctor
 npx --package @tylersanderson/software-factory@0.1.0 software-factory init
 ```
 
-`labels create` ensures the factory lifecycle labels plus the standard `bug`/`enhancement` type labels. The type labels are intentional: the packaged issue templates apply them and branch-type inference uses them when present. `init` writes `.factory/config.json` and syncs managed files:
+Interactive init asks which agent targets to install. Noninteractive init can select them explicitly:
+
+```bash
+# Devin only
+software-factory init --yes --agents devin
+
+# Several beta hosts at once
+software-factory init --yes --agents claude,codex,cursor,windsurf,gemini
+
+# Skills/instructions for a human or unsupported agent, with no hook parity claim
+software-factory init --yes --agents manual
+
+# Core CLI only; no host hooks, skills, or AGENTS.md integration
+software-factory init --yes --agents none
+```
+
+Use `--no-agent-hooks`, `--no-agent-skills`, or `--no-agent-instructions` to disable individual integration layers. `labels create` requires `gh` authentication and a GitHub remote.
+
+Use `--remote <name>` when the GitHub remote is not `origin`, and `--no-fetch` when init should configure offline/local-base behavior. Both can also be edited later under `provider` in `.factory/config.json`.
+
+`init` writes `.factory/config.json` and syncs managed files. Depending on selected targets this can include:
 
 ```text
 .factory/config.json       project-owned adapter configuration
 .factory/context.md        generated operating contract for agents
 .factory/manifest.json     managed-file ownership/hashes
 .factory/runtime/          generated hook runtime; do not edit
-.agents/skills/            factory-spec/run/triage/review skills
+.agents/skills/            vendor-neutral skills for Devin/Codex/Cursor/manual use
+.claude/skills/            Claude Code skills
+.windsurf/skills/          Windsurf skills
+.windsurf/workflows/       Windsurf slash-command workflow wrappers
+.gemini/skills/            Gemini CLI skills
+.gemini/commands/          Gemini slash-command wrappers
 .devin/hooks.v1.json       merged Devin hook configuration
+.claude/settings.json      merged Claude hook configuration
+.codex/hooks.json          merged Codex hook configuration
+.cursor/hooks.json         merged Cursor hook configuration
+.windsurf/hooks.json       merged Windsurf hook configuration
+.gemini/settings.json      merged Gemini hook configuration
 AGENTS.md                  managed factory instruction block
 ```
 
-Commit these files. They are part of the project's reviewable workflow contract.
+Commit the files for the hosts your project intentionally supports. They are part of the project's reviewable workflow contract.
 
-Interactive `init` asks before adding detected `.env.example` copy rules or `npm ci` setup commands, defaulting to no. With `--yes`, those behaviors are not silently enabled; pass explicit `--copy-config` and/or `--setup-commands` only when you have decided they are safe. After installation, init prints remaining readiness gaps rather than requiring you to infer them from `doctor` separately.
+Interactive `init` asks before adding detected `.env.example` copy rules or dependency install setup commands, defaulting to no. npm, pnpm, yarn, and bun lockfiles are detected. With `--yes`, those behaviors are not silently enabled; pass explicit `--copy-config` and/or `--setup-commands` only when you have decided they are safe. After installation, init prints remaining readiness gaps.
+
+## First successful run by host
+
+Create or choose a GitHub issue first. The fastest path is:
+
+```bash
+software-factory labels create   # once, after gh auth login
+gh issue create --title "Small test task" --body "Acceptance criteria: ..."
+```
+
+Then invoke the workflow in the selected host:
+
+| Host         | Implementation invocation                                | Triage invocation                                           |
+| ------------ | -------------------------------------------------------- | ----------------------------------------------------------- |
+| Devin        | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
+| Claude Code  | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
+| Codex        | `$factory-run <issue>` or mention the skill              | `$factory-triage <pr>` or mention the skill                 |
+| Cursor       | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
+| Windsurf     | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
+| Gemini CLI   | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
+| Manual/human | Read `.agents/skills/factory-run/SKILL.md` and follow it | Read `.agents/skills/factory-triage/SKILL.md` and follow it |
+
+These are agent skills/prompts, not shell commands. Do not type `/factory-run` into a terminal. The terminal commands that the workflows use are rendered in `.factory/context.md`.
 
 ## Typical workflow
 
 ### 1. Refine an idea
 
-```text
-/factory-spec 123
-```
-
-The agent inspects the actual project, resolves ambiguity, proposes testable acceptance criteria, and only after confirmation moves the issue to `factory:ready`.
+Invoke `factory-spec` for your host. The agent inspects the actual project, resolves ambiguity, proposes testable acceptance criteria, and only after confirmation moves the issue to `factory:ready`.
 
 ### 2. Implement the issue
 
-```text
-/factory-run 123
-```
-
-The agent claims the issue, creates an isolated sibling worktree, implements and verifies within a bounded repair budget, runs independent `/factory-review`, and opens a PR linking `Closes #123`.
+Invoke `factory-run` for your host. The agent claims the issue, creates an isolated worktree, implements and verifies within a bounded repair budget, runs independent `factory-review`, and opens a PR linking `Closes #<issue>`.
 
 ### 3. Human review and merge
 
@@ -101,28 +155,66 @@ Agents never merge. A human reviews the PR, waits for required checks, and merge
 software-factory worktree clean 123
 ```
 
+Useful scripting options:
+
+```bash
+software-factory worktree clean 123 --if-exists
+software-factory worktree clean 123 --force   # deliberate dirty-worktree removal
+```
+
+## PR triage onboarding
+
+PR worktree creation is intentionally unavailable for a default installation until you configure trusted authors. The default is:
+
+```json
+{
+  "worktree": {
+    "prCheckout": "trusted-authors",
+    "prSetup": "never",
+    "trustedPrAuthors": []
+  }
+}
+```
+
+To triage Dependabot PRs intentionally, add exact author forms after reviewing the risk:
+
+```json
+{
+  "worktree": {
+    "trustedPrAuthors": ["app/dependabot", "dependabot[bot]"]
+  }
+}
+```
+
+Keep `prSetup` at `never` unless you understand that dependency installation in a PR checkout can execute PR-controlled code.
+
 ## CLI overview
 
 ```text
 software-factory init [options]
 software-factory doctor [--json]
 software-factory sync [--check] [--dry-run] [--force] [--package-scripts]
-software-factory worktree create <issue> [slug] [prefix] [--json]
-software-factory worktree clean <issue>
+software-factory uninstall [--dry-run] [--force] [--include-config]
+software-factory worktree create <issue> [slug] [prefix] [--json] [--no-fetch]
+software-factory worktree clean <issue> [--force] [--if-exists]
 software-factory worktree create-pr <pr> [--json] [--allow-untrusted] [--allow-control-plane-changes]
-software-factory worktree clean-pr <pr>
+software-factory worktree clean-pr <pr> [--force] [--if-exists]
 software-factory labels create [--dry-run]
 software-factory port issue <number>
 software-factory port pr <number>
 ```
 
+### Machine-readable output
+
+`worktree --json` and `doctor --json` include `schemaVersion: 1` and a stable `type` discriminator (`software-factory.worktree-result` or `software-factory.doctor-report`) alongside their payload fields. Worktree results expose structured `nextAction` data rather than host-specific slash-command text. Error-code and differentiated exit-code contracts are still pre-1.0 residual work; automation should treat nonzero exit as failure and use JSON only for successful results.
+
 ### CLI invocation in Node projects
 
-When `package.json` is present, `init` adds `factory:worktree*` npm script aliases unless `--skip-package-scripts` is used. `sync --package-scripts` performs the same conservative merge later. Existing aliases with different values — including legacy project-specific factory scripts — are reported as conflicts rather than overwritten. If the aliases are already correct, `package.json` is left byte-for-byte unchanged; when missing aliases must be added, the file is serialized as JSON and the resulting diff should be reviewed.
+When `package.json` is present, `init` adds `factory:worktree*` package script aliases unless `--skip-package-scripts` is used. `sync --package-scripts` performs the same conservative merge later. Existing aliases with different values are reported as conflicts rather than overwritten. If aliases are already correct, `package.json` is left byte-for-byte unchanged.
 
-Generated `.factory/context.md` then tells agents to use those aliases, for example `npm run factory:worktree -- 123`. If aliases are skipped, local-package consumers use `npx software-factory ...`; non-Node projects use the globally installed `software-factory` binary or an explicit `npx --package @tylersanderson/software-factory@<exact-version> software-factory ...` invocation.
+Generated `.factory/context.md` renders aliases for the detected package manager where possible (`npm`, `pnpm`, `yarn`, or `bun`). If aliases are skipped, local-package consumers use `npx software-factory ...`; non-Node projects use the globally installed `software-factory` binary or an explicit exact-version `npx --package` invocation.
 
-Worktrees are siblings of the primary checkout:
+By default worktrees are siblings of the primary checkout:
 
 ```text
 repo/
@@ -130,7 +222,7 @@ repo-wt-123/       # issue 123
 repo-wt-pr-456/    # PR 456
 ```
 
-The CLI allocates stable local E2E/dev port suggestions:
+This layout, the templates, the remote name, fetching, and port ranges are configurable in schema version 3. Default local port suggestions are:
 
 - primary checkout: `3100`
 - issue `n`: `3101 + (n % 90)`
@@ -138,11 +230,25 @@ The CLI allocates stable local E2E/dev port suggestions:
 
 ## Configuration
 
-The project adapter lives in `.factory/config.json`. A typical Node project:
+The project adapter lives in `.factory/config.json`. A typical Node project using schema v3:
 
 ```json
 {
-  "schemaVersion": 2,
+  "$schema": "https://raw.githubusercontent.com/tylersanderson/software-factory/main/assets/schema/factory-config.schema.json",
+  "schemaVersion": 3,
+  "agents": {
+    "targets": ["devin"],
+    "hooks": true,
+    "skills": true,
+    "instructions": true
+  },
+  "provider": { "type": "github", "remote": "origin", "fetch": true },
+  "layout": {
+    "worktreeParent": "..",
+    "issueName": "{repo}-wt-{number}",
+    "prName": "{repo}-wt-pr-{number}"
+  },
+  "ports": { "primary": 3100, "issueBase": 3101, "prBase": 3201, "modulo": 90 },
   "baseBranch": "main",
   "verifyCommand": "npm run verify",
   "verificationGuidance": ["Run targeted tests for changed behavior."],
@@ -161,19 +267,16 @@ The project adapter lives in `.factory/config.json`. A typical Node project:
     "prSetup": "never",
     "trustedPrAuthors": []
   },
-  "risk": {
-    "label": "risk:high",
-    "paths": []
-  },
+  "risk": { "label": "risk:high", "paths": [] },
   "maintenance": {},
   "review": { "required": true, "skill": "factory-review" },
   "maxRepairCycles": 3
 }
 ```
 
-See [docs/configuration.md](docs/configuration.md) for the full reference and [examples/](examples/) for Node and non-Node examples.
+Schema v2 files are accepted as legacy input and normalized in memory. New installations write schema v3. See [docs/configuration.md](docs/configuration.md), [docs/migration.md](docs/migration.md), and [examples/](examples/) for details.
 
-## Upgrades and drift detection
+## Upgrades, drift detection, disabling, and uninstall
 
 Managed files are versioned and hashed in `.factory/manifest.json`.
 
@@ -183,14 +286,23 @@ software-factory sync --check  # CI-friendly drift check
 software-factory sync --force  # overwrite user-modified managed files intentionally
 ```
 
-The syncer preserves unrelated Devin hooks and uses a marked block in `AGENTS.md`. It refuses to overwrite unrecognized files inside managed skill/runtime directories unless `--force` is explicit.
+To disable host integration while keeping the core CLI and config, edit `.factory/config.json` so `agents.targets` is empty (or rerun init with `--agents none` and `--force` after reviewing the overwrite), then run `software-factory sync`.
+
+To remove generated integration:
+
+```bash
+software-factory uninstall --dry-run
+software-factory uninstall
+```
+
+Uninstall removes generated runtime/skills/context/hook entries/factory package aliases and the managed factory instruction block. It preserves `.factory/config.json` unless `--include-config` is explicitly passed. Customized hook entries, customized package script aliases, and unrelated files are preserved where possible; modified managed files require `--force`.
 
 ## Security notes
 
 - Keep `worktree.prSetup` at `never` unless you understand that dependency installation in a PR checkout can execute PR-controlled code.
 - PR checkout is limited to trusted authors by default. `--allow-untrusted` and `--allow-control-plane-changes` are explicit per-command operator exceptions, not sandboxing.
-- PRs that modify agent instructions, hooks, rules, `.factory`/`.devin`/`.agents` files, or CI control files are refused unless explicitly approved after human review.
-- Tracked/relative `core.hooksPath` configurations are incompatible with PR worktree creation and fail closed. Factory-controlled PR checkout also forces a temporary empty hooks path and uses a detached HEAD, avoiding checkout-time hook execution and local PR branch leaks.
+- PRs that modify agent instructions, hooks, rules, `.factory`/`.devin`/`.agents`/`.claude` and similar control-plane files or CI control files are refused unless explicitly approved after human review.
+- Tracked/relative `core.hooksPath` configurations are incompatible with PR worktree creation and fail closed. Factory-controlled PR checkout also forces a temporary empty hooks path and uses a detached HEAD.
 - Use GitHub branch protection and required checks in addition to the local guard.
 - Treat public issue and PR text as prompt-injection input. Maintainers should review content before applying `factory:ready`.
 - Do not configure copying of real `.env` files, credentials, or key material into worktrees.

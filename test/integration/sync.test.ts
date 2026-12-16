@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { syncProject } from "../../src/sync/sync-project.js";
-import { cleanupTempDirs, createGitRepo, writeFactoryConfig } from "../helpers/git-fixture.js";
+import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
 
 afterEach(() => cleanupTempDirs());
 
@@ -26,6 +26,141 @@ describe("syncProject", () => {
     const second = syncProject(repo, { check: true, packageScripts: false });
     expect(second.conflicts).toEqual([]);
     expect(second.changed).toEqual([]);
+  });
+
+  test("installs beta adapter files for multiple non-Devin agent targets", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      schemaVersion: 3,
+      agents: {
+        targets: ["claude", "codex", "cursor", "windsurf", "gemini"],
+        hooks: true,
+        skills: true,
+        instructions: true,
+      },
+    });
+    const result = syncProject(repo, { packageScripts: false });
+    expect(result.conflicts).toEqual([]);
+
+    for (const hookPath of [
+      ".claude/settings.json",
+      ".codex/hooks.json",
+      ".cursor/hooks.json",
+      ".windsurf/hooks.json",
+      ".gemini/settings.json",
+    ]) {
+      expect(existsSync(path.join(repo, hookPath)), hookPath).toBe(true);
+      expect(readFileSync(path.join(repo, hookPath), "utf8")).toContain(
+        ".factory/runtime/hooks/host-hook.js",
+      );
+    }
+    expect(existsSync(path.join(repo, ".devin/hooks.v1.json"))).toBe(false);
+    expect(existsSync(path.join(repo, ".claude/skills/factory-run/SKILL.md"))).toBe(true);
+    expect(existsSync(path.join(repo, ".agents/skills/factory-run/SKILL.md"))).toBe(true);
+    expect(existsSync(path.join(repo, ".windsurf/skills/factory-run/SKILL.md"))).toBe(true);
+    expect(existsSync(path.join(repo, ".gemini/skills/factory-run/SKILL.md"))).toBe(true);
+    const windsurfWorkflow = readFileSync(
+      path.join(repo, ".windsurf/workflows/factory-run.md"),
+      "utf8",
+    );
+    expect(windsurfWorkflow).toContain("# factory-run");
+    expect(windsurfWorkflow).toContain(
+      "description: Run the software-factory factory-run workflow.",
+    );
+    expect(readFileSync(path.join(repo, ".gemini/commands/factory-run.toml"), "utf8")).toContain(
+      "{{args}}",
+    );
+
+    const geminiSettings = JSON.parse(
+      readFileSync(path.join(repo, ".gemini/settings.json"), "utf8"),
+    ) as {
+      hooks: Record<string, unknown>;
+    };
+    expect(geminiSettings.hooks.BeforeTool).toBeDefined();
+    expect(geminiSettings.hooks.PreToolUse).toBeUndefined();
+
+    const cursorHooks = JSON.parse(readFileSync(path.join(repo, ".cursor/hooks.json"), "utf8")) as {
+      version: number;
+      hooks: { beforeShellExecution: { failClosed?: boolean }[] };
+    };
+    expect(cursorHooks.version).toBe(1);
+    expect(cursorHooks.hooks.beforeShellExecution[0]?.failClosed).toBe(true);
+    const codexHooks = JSON.parse(readFileSync(path.join(repo, ".codex/hooks.json"), "utf8")) as {
+      hooks: { PreToolUse: { hooks: { command?: string; commandWindows?: string }[] }[] };
+    };
+    const codexGuard = codexHooks.hooks.PreToolUse[0]?.hooks[0];
+    expect(codexGuard?.command).toContain("git rev-parse --path-format=absolute --git-common-dir");
+    expect(codexGuard?.commandWindows).toBe(codexGuard?.command);
+
+    const windsurfHooks = JSON.parse(
+      readFileSync(path.join(repo, ".windsurf/hooks.json"), "utf8"),
+    ) as {
+      hooks: { pre_run_command: { powershell?: string }[] };
+    };
+    expect(windsurfHooks.hooks.pre_run_command[0]?.powershell).toContain("host-hook.js");
+
+    const check = syncProject(repo, { check: true, packageScripts: false });
+    expect(check.conflicts).toEqual([]);
+    expect(check.changed).toEqual([]);
+  });
+
+  test("renders the configured GitHub repository selector into project context", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      schemaVersion: 3,
+      provider: { type: "github", remote: "upstream", fetch: true },
+    });
+    git(repo, ["remote", "add", "upstream", "git@github.com:acme/widgets.git"]);
+    const result = syncProject(repo, { packageScripts: false });
+    expect(result.conflicts).toEqual([]);
+    expect(readFileSync(path.join(repo, ".factory/context.md"), "utf8")).toContain(
+      "--repo acme/widgets",
+    );
+  });
+
+  test("supports a core-only installation footprint and removes disabled managed integration", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const initial = syncProject(repo, { packageScripts: false });
+    expect(initial.conflicts).toEqual([]);
+    expect(existsSync(path.join(repo, ".factory/runtime/hooks/host-hook.js"))).toBe(true);
+    expect(existsSync(path.join(repo, ".agents/skills/factory-run/SKILL.md"))).toBe(true);
+
+    writeFactoryConfig(repo, {
+      schemaVersion: 3,
+      agents: { targets: [], hooks: true, skills: true, instructions: true },
+    });
+    const coreOnly = syncProject(repo, { packageScripts: false });
+    expect(coreOnly.conflicts).toEqual([]);
+    expect(existsSync(path.join(repo, ".factory/context.md"))).toBe(true);
+    expect(existsSync(path.join(repo, ".factory/runtime"))).toBe(false);
+    expect(existsSync(path.join(repo, ".agents/skills/factory-run"))).toBe(false);
+    expect(existsSync(path.join(repo, ".agents"))).toBe(false);
+    expect(existsSync(path.join(repo, "AGENTS.md"))).toBe(false);
+    const devinHooks = readFileSync(path.join(repo, ".devin/hooks.v1.json"), "utf8");
+    expect(devinHooks).not.toContain(".factory/runtime/hooks/");
+
+    const check = syncProject(repo, { check: true, packageScripts: false });
+    expect(check.conflicts).toEqual([]);
+    expect(check.changed).toEqual([]);
+  });
+
+  test("disables only hooks while retaining skills and instructions", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expect(syncProject(repo, { packageScripts: false }).conflicts).toEqual([]);
+    writeFactoryConfig(repo, {
+      schemaVersion: 3,
+      agents: { targets: ["devin"], hooks: false, skills: true, instructions: true },
+    });
+    const result = syncProject(repo, { packageScripts: false });
+    expect(result.conflicts).toEqual([]);
+    expect(existsSync(path.join(repo, ".factory/runtime"))).toBe(false);
+    expect(existsSync(path.join(repo, ".agents/skills/factory-run/SKILL.md"))).toBe(true);
+    expect(readFileSync(path.join(repo, "AGENTS.md"), "utf8")).toContain("BEGIN software-factory");
+    expect(readFileSync(path.join(repo, ".devin/hooks.v1.json"), "utf8")).not.toContain(
+      ".factory/runtime/hooks/",
+    );
   });
 
   test("installs the optional git hook once and keeps it managed in later syncs", () => {
@@ -103,6 +238,25 @@ describe("syncProject", () => {
     const result = syncProject(repo, { packageScripts: true });
     expect(result.conflicts.some((item) => item.includes("factory:worktree"))).toBe(true);
     expect(readFileSync(path.join(repo, "package.json"), "utf8")).toBe(original);
+  });
+
+  test("renders pnpm aliases when pnpm is the detected package manager", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    writeFileSync(
+      path.join(repo, "package.json"),
+      JSON.stringify({
+        name: "pnpm-consumer",
+        packageManager: "pnpm@9.15.0",
+        devDependencies: { "@tylersanderson/software-factory": "0.1.0" },
+      }),
+    );
+    writeFileSync(path.join(repo, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    const result = syncProject(repo, { packageScripts: true });
+    expect(result.conflicts).toEqual([]);
+    const context = readFileSync(path.join(repo, ".factory/context.md"), "utf8");
+    expect(context).toContain("`pnpm factory:worktree <issue-number>`");
+    expect(context).not.toContain("npm run factory:worktree");
   });
 
   test("renders npx worktree commands for local package consumers without aliases", () => {

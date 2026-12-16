@@ -27,8 +27,41 @@ export type SetupCommandConfig =
       args?: undefined;
     });
 
+export type AgentTarget =
+  "devin" | "claude" | "codex" | "cursor" | "windsurf" | "gemini" | "manual";
+
+export interface AgentsConfig {
+  targets: AgentTarget[];
+  hooks: boolean;
+  skills: boolean;
+  instructions: boolean;
+}
+
+export interface ProviderConfig {
+  type: "github";
+  remote: string;
+  fetch: boolean;
+}
+
+export interface LayoutConfig {
+  worktreeParent: string;
+  issueName: string;
+  prName: string;
+}
+
+export interface PortsConfig {
+  primary: number;
+  issueBase: number;
+  prBase: number;
+  modulo: number;
+}
+
 export interface FactoryConfig {
-  schemaVersion: 2;
+  schemaVersion: 3;
+  agents: AgentsConfig;
+  provider: ProviderConfig;
+  layout: LayoutConfig;
+  ports: PortsConfig;
   baseBranch: string;
   verifyCommand: string;
   verificationGuidance: string[];
@@ -54,8 +87,35 @@ export interface FactoryConfig {
   maxRepairCycles: number;
 }
 
+export const FACTORY_CONFIG_SCHEMA_URL =
+  "https://raw.githubusercontent.com/tylersanderson/software-factory/main/assets/schema/factory-config.schema.json";
+
+export const DEFAULT_PORTS: PortsConfig = {
+  primary: 3100,
+  issueBase: 3101,
+  prBase: 3201,
+  modulo: 90,
+};
+
 export const DEFAULT_CONFIG: FactoryConfig = {
-  schemaVersion: 2,
+  schemaVersion: 3,
+  agents: {
+    targets: ["devin"],
+    hooks: true,
+    skills: true,
+    instructions: true,
+  },
+  provider: {
+    type: "github",
+    remote: "origin",
+    fetch: true,
+  },
+  layout: {
+    worktreeParent: "..",
+    issueName: "{repo}-wt-{number}",
+    prName: "{repo}-wt-pr-{number}",
+  },
+  ports: DEFAULT_PORTS,
   baseBranch: "main",
   verifyCommand: "",
   verificationGuidance: [],
@@ -295,9 +355,170 @@ function validateMaxRepairCycles(input: Record<string, unknown>): number {
   return Number(maxRepairCycles);
 }
 
+function readBoolean(value: unknown, field: string, fallback: boolean): boolean {
+  if (value === undefined) return fallback;
+  if (typeof value !== "boolean") throw new Error(`${field} must be a boolean`);
+  return value;
+}
+
+function validateAgents(input: Record<string, unknown>): AgentsConfig {
+  assertAllowedKeys(input, ["targets", "hooks", "skills", "instructions"], "agents");
+  const rawTargets = input.targets ?? DEFAULT_CONFIG.agents.targets;
+  if (!Array.isArray(rawTargets)) throw new Error("agents.targets must be an array");
+  const validTargets = new Set<AgentTarget>([
+    "devin",
+    "claude",
+    "codex",
+    "cursor",
+    "windsurf",
+    "gemini",
+    "manual",
+  ]);
+  const targets: AgentTarget[] = [];
+  for (const target of rawTargets) {
+    if (typeof target !== "string" || !validTargets.has(target as AgentTarget)) {
+      throw new Error(`agents.targets contains unsupported target: ${String(target)}`);
+    }
+    if (targets.includes(target as AgentTarget)) {
+      throw new Error(`agents.targets contains duplicate target: ${target}`);
+    }
+    targets.push(target as AgentTarget);
+  }
+  return {
+    targets,
+    hooks: readBoolean(input.hooks, "agents.hooks", DEFAULT_CONFIG.agents.hooks),
+    skills: readBoolean(input.skills, "agents.skills", DEFAULT_CONFIG.agents.skills),
+    instructions: readBoolean(
+      input.instructions,
+      "agents.instructions",
+      DEFAULT_CONFIG.agents.instructions,
+    ),
+  };
+}
+
+function validateProvider(input: Record<string, unknown>): ProviderConfig {
+  assertAllowedKeys(input, ["type", "remote", "fetch"], "provider");
+  const type = input.type ?? DEFAULT_CONFIG.provider.type;
+  if (type !== "github") {
+    throw new Error('provider.type must be "github"; other hosting providers are not implemented');
+  }
+  const remote = optionalString(input.remote, "provider.remote", DEFAULT_CONFIG.provider.remote);
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(remote)) {
+    throw new Error("provider.remote must be a valid git remote name");
+  }
+  return {
+    type: "github",
+    remote,
+    fetch: readBoolean(input.fetch, "provider.fetch", DEFAULT_CONFIG.provider.fetch),
+  };
+}
+
+function validateWorktreeParent(value: string): void {
+  const normalized = value.replaceAll("\\", "/");
+  if (
+    value.length === 0 ||
+    value.includes("\0") ||
+    normalized.startsWith("/") ||
+    /^[A-Za-z]:/.test(normalized) ||
+    normalized.split("/").some((part) => part.length === 0) ||
+    (normalized !== ".." && !normalized.startsWith("../"))
+  ) {
+    throw new Error(
+      "layout.worktreeParent must be a relative POSIX-style path outside the primary checkout",
+    );
+  }
+}
+
+function validateNameTemplate(value: string, field: string): string {
+  if (!value.includes("{number}")) throw new Error(`${field} must contain {number}`);
+  const unknownTokens = value
+    .match(/\{[^{}]+\}/g)
+    ?.filter((token) => token !== "{number}" && token !== "{repo}");
+  if (unknownTokens && unknownTokens.length > 0) {
+    throw new Error(`${field} contains unsupported token: ${unknownTokens[0]}`);
+  }
+  const rendered = value.replaceAll("{repo}", "repo").replaceAll("{number}", "1");
+  if (
+    rendered.length === 0 ||
+    rendered.includes("\0") ||
+    rendered.includes("/") ||
+    rendered.includes("\\") ||
+    rendered === "." ||
+    rendered === ".." ||
+    /^[A-Za-z]:/.test(rendered)
+  ) {
+    throw new Error(`${field} must render a single safe directory name`);
+  }
+  return value;
+}
+
+function validateLayout(input: Record<string, unknown>): LayoutConfig {
+  assertAllowedKeys(input, ["worktreeParent", "issueName", "prName"], "layout");
+  const worktreeParent = optionalString(
+    input.worktreeParent,
+    "layout.worktreeParent",
+    DEFAULT_CONFIG.layout.worktreeParent,
+  );
+  validateWorktreeParent(worktreeParent);
+  const issueName = validateNameTemplate(
+    optionalString(input.issueName, "layout.issueName", DEFAULT_CONFIG.layout.issueName),
+    "layout.issueName",
+  );
+  const prName = validateNameTemplate(
+    optionalString(input.prName, "layout.prName", DEFAULT_CONFIG.layout.prName),
+    "layout.prName",
+  );
+  if (issueName === prName) {
+    throw new Error("layout.issueName and layout.prName must not render the same directory name");
+  }
+  return { worktreeParent, issueName, prName };
+}
+
+function validatePort(value: unknown, field: string): number {
+  if (!Number.isInteger(value) || Number(value) < 1 || Number(value) > 65535) {
+    throw new Error(`${field} must be an integer TCP port between 1 and 65535`);
+  }
+  return Number(value);
+}
+
+function validatePorts(input: Record<string, unknown>): PortsConfig {
+  assertAllowedKeys(input, ["primary", "issueBase", "prBase", "modulo"], "ports");
+  const ports = {
+    primary: validatePort(input.primary ?? DEFAULT_CONFIG.ports.primary, "ports.primary"),
+    issueBase: validatePort(input.issueBase ?? DEFAULT_CONFIG.ports.issueBase, "ports.issueBase"),
+    prBase: validatePort(input.prBase ?? DEFAULT_CONFIG.ports.prBase, "ports.prBase"),
+    modulo: validatePort(input.modulo ?? DEFAULT_CONFIG.ports.modulo, "ports.modulo"),
+  };
+  if (ports.modulo > 1000) throw new Error("ports.modulo must be at most 1000");
+  if (ports.issueBase + ports.modulo - 1 > 65535) {
+    throw new Error("ports.issueBase plus ports.modulo exceeds the TCP port range");
+  }
+  if (ports.prBase + ports.modulo - 1 > 65535) {
+    throw new Error("ports.prBase plus ports.modulo exceeds the TCP port range");
+  }
+  const issueStart = ports.issueBase;
+  const issueEnd = ports.issueBase + ports.modulo - 1;
+  const prStart = ports.prBase;
+  const prEnd = ports.prBase + ports.modulo - 1;
+  if (issueStart <= prEnd && prStart <= issueEnd) {
+    throw new Error("ports issue and PR ranges must not overlap");
+  }
+  if (ports.primary >= issueStart && ports.primary <= issueEnd) {
+    throw new Error("ports.primary must not overlap the issue port range");
+  }
+  if (ports.primary >= prStart && ports.primary <= prEnd) {
+    throw new Error("ports.primary must not overlap the PR port range");
+  }
+  return ports;
+}
+
 const ALLOWED_TOP_LEVEL = new Set([
   "$schema",
   "schemaVersion",
+  "agents",
+  "provider",
+  "layout",
+  "ports",
   "baseBranch",
   "verifyCommand",
   "verificationGuidance",
@@ -319,14 +540,20 @@ export function validateConfig(input: unknown): FactoryConfig {
   if (!isRecord(input)) throw new Error("factory config must be a JSON object");
   if (input.schemaVersion === 1) {
     throw new Error(
-      "schemaVersion 1 is unsupported; migrate worktree.setupCommands entries from command strings to schemaVersion 2 executable/args or explicit shellCommand objects",
+      "schemaVersion 1 is unsupported; migrate worktree.setupCommands entries to executable/args or explicit shellCommand objects, then use schemaVersion 3",
     );
   }
-  if (input.schemaVersion !== 2) throw new Error("schemaVersion must be 2");
+  if (input.schemaVersion !== 2 && input.schemaVersion !== 3) {
+    throw new Error("schemaVersion must be 2 or 3; schemaVersion 2 is accepted as legacy input");
+  }
   for (const key of Object.keys(input)) {
     if (!ALLOWED_TOP_LEVEL.has(key)) throw new Error(`unknown config field: ${key}`);
   }
 
+  const agentsInput = sectionObject(input, "agents");
+  const providerInput = sectionObject(input, "provider");
+  const layoutInput = sectionObject(input, "layout");
+  const portsInput = sectionObject(input, "ports");
   const worktreeInput = sectionObject(input, "worktree");
   const riskInput = sectionObject(input, "risk");
   const maintenanceInput = sectionObject(input, "maintenance");
@@ -360,7 +587,11 @@ export function validateConfig(input: unknown): FactoryConfig {
   if (!reviewSkill.trim()) throw new Error("review.skill must not be empty");
 
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
+    agents: validateAgents(agentsInput),
+    provider: validateProvider(providerInput),
+    layout: validateLayout(layoutInput),
+    ports: validatePorts(portsInput),
     baseBranch: validateBaseBranch(input),
     verifyCommand: optionalString(input.verifyCommand, "verifyCommand", ""),
     verificationGuidance: readStringArray(input.verificationGuidance, "verificationGuidance"),

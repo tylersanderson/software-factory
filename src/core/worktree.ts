@@ -24,6 +24,7 @@ import {
 } from "./slug.js";
 import { parsePositiveInteger } from "./number.js";
 import { resolveFactoryPort } from "./ports.js";
+import { githubRepoArgs } from "./github.js";
 import { findControlPlanePaths } from "./control-plane.js";
 import { assertSafeHooksPathForPr } from "./git-hooks.js";
 import { evaluatePrCheckout, evaluatePrSetup, type PrSetupDecision } from "./trust.js";
@@ -42,12 +43,17 @@ export interface ActiveWorktreeResult {
   branch?: string;
   port: number;
   setup?: SetupResult;
-  nextSkillCommand: string;
+  nextAction: {
+    skill: "factory-run" | "factory-triage";
+    arguments: string[];
+    instruction: string;
+  };
   cleanupCommand: string;
+  warnings: string[];
 }
 
 export interface RemovedWorktreeResult {
-  status: "removed";
+  status: "removed" | "missing";
   kind: "issue" | "pr";
   number: number;
   path: string;
@@ -73,11 +79,12 @@ function repoContext(cwd: string): {
   config: FactoryConfig;
 } {
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  const config = loadConfig(primaryRoot);
   return {
     primaryRoot,
-    parentDir: path.dirname(primaryRoot),
+    parentDir: path.resolve(primaryRoot, config.layout.worktreeParent),
     repoName: path.basename(primaryRoot),
-    config: loadConfig(primaryRoot),
+    config,
   };
 }
 
@@ -85,14 +92,16 @@ function worktreeTarget(cwd: string, input: string, kind: WorktreeKind): Worktre
   const number = parsePositiveInteger(input, kind === "pr" ? "PR number" : "issue number");
   const { primaryRoot, parentDir, repoName, config } = repoContext(cwd);
   const name =
-    kind === "pr" ? prWorktreeName(repoName, number) : issueWorktreeName(repoName, number);
+    kind === "pr"
+      ? prWorktreeName(repoName, number, config.layout.prName)
+      : issueWorktreeName(repoName, number, config.layout.issueName);
   return {
     kind,
     number,
     primaryRoot,
     config,
     worktreeDir: path.join(parentDir, name),
-    port: resolveFactoryPort(kind, number),
+    port: resolveFactoryPort(kind, number, config.ports),
   };
 }
 
@@ -131,11 +140,33 @@ function refExists(cwd: string, ref: string): boolean {
   return runGit(cwd, ["show-ref", "--verify", "--quiet", ref], { allowFailure: true }).ok;
 }
 
-function baseRef(primaryRoot: string, config: FactoryConfig): string {
-  runGit(primaryRoot, ["fetch", "origin", config.baseBranch, "--quiet"], { allowFailure: true });
-  const remoteRef = `refs/remotes/origin/${config.baseBranch}`;
-  if (refExists(primaryRoot, remoteRef)) return `origin/${config.baseBranch}`;
-  return config.baseBranch;
+function baseRef(primaryRoot: string, config: FactoryConfig): { ref: string; warnings: string[] } {
+  const remote = config.provider.remote;
+  const remoteBranch = `${remote}/${config.baseBranch}`;
+  const remoteRef = `refs/remotes/${remote}/${config.baseBranch}`;
+  const warnings: string[] = [];
+  let fetchResult: { ok: boolean; stdout: string; stderr: string } | undefined;
+  if (config.provider.fetch) {
+    fetchResult = runGit(primaryRoot, ["fetch", remote, config.baseBranch, "--quiet"], {
+      allowFailure: true,
+    });
+  }
+  const hasRemoteRef = refExists(primaryRoot, remoteRef);
+  if (fetchResult && !fetchResult.ok) {
+    const detail = sanitizeProcessOutput(
+      fetchResult.stderr.trim() || fetchResult.stdout.trim(),
+      300,
+    );
+    warnings.push(
+      `unable to fetch ${remoteBranch}${detail ? ` (${detail})` : ""}; using ${hasRemoteRef ? `possibly stale ${remoteBranch}` : `local ${config.baseBranch}`}`,
+    );
+  } else if (fetchResult?.ok && !hasRemoteRef) {
+    warnings.push(`${remoteBranch} was not found after fetch; using local ${config.baseBranch}`);
+  }
+  return {
+    ref: hasRemoteRef ? remoteBranch : config.baseBranch,
+    warnings,
+  };
 }
 
 function copyConfiguredFiles(
@@ -320,9 +351,9 @@ function activeWorktreeResult(
   status: ActiveWorktreeResult["status"],
   branch: string | undefined,
   setup: SetupResult,
+  warnings: string[] = [],
 ): ActiveWorktreeResult {
-  const nextSkillCommand =
-    target.kind === "pr" ? `/factory-triage ${target.number}` : `/factory-run ${target.number}`;
+  const skill = target.kind === "pr" ? ("factory-triage" as const) : ("factory-run" as const);
   const cleanupCommand =
     target.kind === "pr"
       ? `software-factory worktree clean-pr ${target.number}`
@@ -335,8 +366,13 @@ function activeWorktreeResult(
     ...(branch ? { branch } : {}),
     port: target.port,
     setup,
-    nextSkillCommand,
+    nextAction: {
+      skill,
+      arguments: [String(target.number)],
+      instruction: `Invoke the ${skill} workflow for ${target.kind} #${target.number} using your configured agent host; see .factory/context.md for host-specific invocation.`,
+    },
     cleanupCommand,
+    warnings,
   };
 }
 
@@ -345,23 +381,47 @@ interface IssueMetadata {
   labels: string[];
 }
 
-function getIssueMetadata(primaryRoot: string, issueNumber: number): IssueMetadata {
+function getIssueMetadata(
+  primaryRoot: string,
+  issueNumber: number,
+  remote: string,
+): { metadata: IssueMetadata; warnings: string[] } {
   const result = runCommand(
     "gh",
-    ["issue", "view", String(issueNumber), "--json", "title,labels"],
+    [
+      "issue",
+      "view",
+      String(issueNumber),
+      "--json",
+      "title,labels",
+      ...githubRepoArgs(primaryRoot, remote),
+    ],
     primaryRoot,
     { allowFailure: true },
   );
-  if (!result.ok || !result.stdout.trim()) return { labels: [] };
+  const fallback = {
+    metadata: { labels: [] },
+    warnings: [
+      `unable to load issue #${issueNumber} metadata; using fallback title 'work' and branch prefix 'chore'`,
+    ],
+  };
+  if (!result.ok || !result.stdout.trim()) return fallback;
   try {
     const parsed = JSON.parse(result.stdout) as { title?: string; labels?: { name?: string }[] };
     return {
-      ...(parsed.title ? { title: parsed.title } : {}),
-      labels: (parsed.labels ?? []).map((label) => label.name ?? "").filter(Boolean),
+      metadata: {
+        ...(parsed.title ? { title: parsed.title } : {}),
+        labels: (parsed.labels ?? []).map((label) => label.name ?? "").filter(Boolean),
+      },
+      warnings: [],
     };
   } catch {
-    return { labels: [] };
+    return fallback;
   }
+}
+
+export interface CreateIssueWorktreeOptions {
+  noFetch?: boolean;
 }
 
 export function createIssueWorktree(
@@ -369,12 +429,24 @@ export function createIssueWorktree(
   issueInput: string,
   slugInput?: string,
   prefixInput?: string,
+  options: CreateIssueWorktreeOptions = {},
 ): ActiveWorktreeResult {
   const target = worktreeTarget(cwd, issueInput, "issue");
+  if (options.noFetch) {
+    target.config = {
+      ...target.config,
+      provider: { ...target.config.provider, fetch: false },
+    };
+  }
   const { primaryRoot, config, worktreeDir } = target;
 
-  const metadata =
-    slugInput && prefixInput ? { labels: [] } : getIssueMetadata(primaryRoot, target.number);
+  const warnings: string[] = [];
+  let metadata: IssueMetadata = { labels: [] };
+  if (!slugInput || !prefixInput) {
+    const issueMetadata = getIssueMetadata(primaryRoot, target.number, config.provider.remote);
+    metadata = issueMetadata.metadata;
+    warnings.push(...issueMetadata.warnings);
+  }
   const slug = slugify(slugInput ?? metadata.title ?? "work") || "work";
   const prefix = prefixInput ?? branchTypeFromLabels(metadata.labels);
   const branch = issueBranchName(target.number, slug, prefix);
@@ -388,7 +460,7 @@ export function createIssueWorktree(
       );
     }
     const setup = prepareWorktree(primaryRoot, worktreeDir, config);
-    return activeWorktreeResult(target, "reused", currentBranch, setup);
+    return activeWorktreeResult(target, "reused", currentBranch, setup, warnings);
   }
 
   const existingWorktree = findWorktreeForBranch(primaryRoot, branch);
@@ -399,23 +471,54 @@ export function createIssueWorktree(
   }
 
   const selectedBaseRef = baseRef(primaryRoot, config);
+  warnings.push(...selectedBaseRef.warnings);
   if (refExists(primaryRoot, `refs/heads/${branch}`)) {
     runGit(primaryRoot, ["worktree", "add", worktreeDir, branch]);
   } else {
-    runGit(primaryRoot, ["worktree", "add", "-b", branch, worktreeDir, selectedBaseRef]);
+    runGit(primaryRoot, ["worktree", "add", "-b", branch, worktreeDir, selectedBaseRef.ref]);
   }
 
-  const setup = prepareWorktree(primaryRoot, worktreeDir, config);
-  return activeWorktreeResult(target, "created", branch, setup);
+  let setup: SetupResult;
+  try {
+    setup = prepareWorktree(primaryRoot, worktreeDir, config);
+  } catch (error) {
+    runGit(primaryRoot, ["worktree", "remove", "--force", worktreeDir], { allowFailure: true });
+    throw error;
+  }
+  return activeWorktreeResult(target, "created", branch, setup, warnings);
 }
 
-function cleanWorktree(cwd: string, input: string, kind: WorktreeKind): RemovedWorktreeResult {
+export interface CleanWorktreeOptions {
+  force?: boolean;
+  ifExists?: boolean;
+}
+
+function cleanWorktree(
+  cwd: string,
+  input: string,
+  kind: WorktreeKind,
+  options: CleanWorktreeOptions = {},
+): RemovedWorktreeResult {
   const target = worktreeTarget(cwd, input, kind);
   if (!existsSync(target.worktreeDir)) {
+    if (options.ifExists === true) {
+      return {
+        status: "missing",
+        kind,
+        number: target.number,
+        path: target.worktreeDir,
+      };
+    }
     const label = kind === "pr" ? "PR worktree" : "worktree";
-    throw new Error(`${label} directory not found: ${target.worktreeDir}`);
+    throw new Error(
+      `${label} directory not found: ${target.worktreeDir}. Use --if-exists when missing worktrees are acceptable.`,
+    );
   }
-  runGit(target.primaryRoot, ["worktree", "remove", target.worktreeDir]);
+  runGit(
+    target.primaryRoot,
+    ["worktree", "remove", ...(options.force === true ? ["--force"] : []), target.worktreeDir],
+    { allowFailure: false },
+  );
   return {
     status: "removed",
     kind,
@@ -424,8 +527,12 @@ function cleanWorktree(cwd: string, input: string, kind: WorktreeKind): RemovedW
   };
 }
 
-export function cleanIssueWorktree(cwd: string, issueInput: string): RemovedWorktreeResult {
-  return cleanWorktree(cwd, issueInput, "issue");
+export function cleanIssueWorktree(
+  cwd: string,
+  issueInput: string,
+  options: CleanWorktreeOptions = {},
+): RemovedWorktreeResult {
+  return cleanWorktree(cwd, issueInput, "issue", options);
 }
 
 interface PrMetadata {
@@ -441,10 +548,17 @@ export interface CreatePrWorktreeOptions {
   allowControlPlaneChanges?: boolean;
 }
 
-function getPrMetadata(primaryRoot: string, prNumber: number): PrMetadata {
+function getPrMetadata(primaryRoot: string, prNumber: number, remote: string): PrMetadata {
   const result = runCommand(
     "gh",
-    ["pr", "view", String(prNumber), "--json", "headRefName,headRefOid,author,files,changedFiles"],
+    [
+      "pr",
+      "view",
+      String(prNumber),
+      "--json",
+      "headRefName,headRefOid,author,files,changedFiles",
+      ...githubRepoArgs(primaryRoot, remote),
+    ],
     primaryRoot,
     { allowFailure: true },
   );
@@ -582,7 +696,7 @@ export function createPrWorktree(
 ): ActiveWorktreeResult {
   const target = worktreeTarget(cwd, prInput, "pr");
   const { primaryRoot, config, worktreeDir } = target;
-  const metadata = getPrMetadata(primaryRoot, target.number);
+  const metadata = getPrMetadata(primaryRoot, target.number, config.provider.remote);
   assertPrCheckoutAllowed(config, metadata, target.number, options);
   assertSafeHooksPathForPr(primaryRoot, worktreeDir);
 
@@ -598,18 +712,25 @@ export function createPrWorktree(
   }
 
   const selectedBaseRef = baseRef(primaryRoot, config);
+  const prWarnings = selectedBaseRef.warnings;
   const hooksIsolation = createEmptyHooksIsolation();
   try {
     let added = false;
     try {
-      runGit(primaryRoot, ["worktree", "add", "--detach", worktreeDir, selectedBaseRef], {
+      runGit(primaryRoot, ["worktree", "add", "--detach", worktreeDir, selectedBaseRef.ref], {
         env: hooksIsolation.env,
       });
       added = true;
       assertSafeHooksPathForPr(primaryRoot, worktreeDir, worktreeDir);
       const checkout = runCommand(
         "gh",
-        ["pr", "checkout", String(target.number), "--detach"],
+        [
+          "pr",
+          "checkout",
+          String(target.number),
+          "--detach",
+          ...githubRepoArgs(primaryRoot, config.provider.remote),
+        ],
         worktreeDir,
         {
           allowFailure: true,
@@ -650,9 +771,13 @@ export function createPrWorktree(
     throw error;
   }
 
-  return activeWorktreeResult(target, "created", getCurrentBranch(worktreeDir), setup);
+  return activeWorktreeResult(target, "created", getCurrentBranch(worktreeDir), setup, prWarnings);
 }
 
-export function cleanPrWorktree(cwd: string, prInput: string): RemovedWorktreeResult {
-  return cleanWorktree(cwd, prInput, "pr");
+export function cleanPrWorktree(
+  cwd: string,
+  prInput: string,
+  options: CleanWorktreeOptions = {},
+): RemovedWorktreeResult {
+  return cleanWorktree(cwd, prInput, "pr", options);
 }

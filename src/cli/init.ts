@@ -4,6 +4,7 @@ import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import {
   DEFAULT_CONFIG,
+  FACTORY_CONFIG_SCHEMA_URL,
   configPathFor,
   validateConfig,
   type FactoryConfig,
@@ -26,13 +27,22 @@ export interface InitOptions {
   setupCommands?: boolean;
   noCopyConfig?: boolean;
   noSetupCommands?: boolean;
+  agents?: string;
+  agentHooks?: boolean;
+  noAgentHooks?: boolean;
+  agentSkills?: boolean;
+  noAgentSkills?: boolean;
+  agentInstructions?: boolean;
+  noAgentInstructions?: boolean;
+  remote?: string;
+  noFetch?: boolean;
 }
 
-function detectBaseBranch(cwd: string): string {
-  const head = runGit(cwd, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], {
+function detectBaseBranch(cwd: string, remote: string): string {
+  const head = runGit(cwd, ["symbolic-ref", "--quiet", "--short", `refs/remotes/${remote}/HEAD`], {
     allowFailure: true,
   }).stdout.trim();
-  if (head.startsWith("origin/")) return head.slice("origin/".length);
+  if (head.startsWith(`${remote}/`)) return head.slice(remote.length + 1);
   if (
     runGit(cwd, ["show-ref", "--verify", "--quiet", "refs/heads/main"], { allowFailure: true }).ok
   )
@@ -44,18 +54,95 @@ function detectBaseBranch(cwd: string): string {
   return getCurrentBranch(cwd) || DEFAULT_CONFIG.baseBranch;
 }
 
-function detectVerifyCommand(cwd: string): string {
+function verifyRunnerForPackageManager(packageManager: string): string {
+  if (packageManager === "yarn") return "yarn";
+  if (packageManager === "bun") return "bun run";
+  if (packageManager === "pnpm") return "pnpm run";
+  return "npm run";
+}
+
+function detectVerifyCommand(cwd: string, packageManager: PackageManagerSetup | null): string {
   const packagePath = path.join(cwd, "package.json");
   if (!existsSync(packagePath)) return "";
   try {
     const parsed = JSON.parse(readFileSync(packagePath, "utf8")) as {
+      packageManager?: unknown;
       scripts?: Record<string, string>;
     };
-    if (parsed.scripts?.verify) return "npm run verify";
+    const declared =
+      typeof parsed.packageManager === "string"
+        ? (parsed.packageManager.match(/^([a-z]+)@/)?.[1] ?? "")
+        : "";
+    const runner = verifyRunnerForPackageManager(declared || packageManager?.executable || "npm");
+    if (parsed.scripts?.verify) return `${runner} verify`;
   } catch {
     return "";
   }
   return "";
+}
+
+interface PackageManagerSetup {
+  executable: string;
+  args: string[];
+  lockfile: string;
+  description: string;
+}
+
+function detectPackageManagerSetup(cwd: string): PackageManagerSetup | null {
+  const packageJsonPath = path.join(cwd, "package.json");
+  let packageManagerField = "";
+  if (existsSync(packageJsonPath)) {
+    try {
+      const parsed = JSON.parse(readFileSync(packageJsonPath, "utf8")) as {
+        packageManager?: unknown;
+      };
+      if (typeof parsed.packageManager === "string") packageManagerField = parsed.packageManager;
+    } catch {
+      // Lockfiles below are still useful evidence.
+    }
+  }
+  const has = (file: string) => existsSync(path.join(cwd, file));
+  const preferred = packageManagerField.match(/^([a-z]+)@/)?.[1] ?? "";
+
+  if (preferred === "pnpm" && !has("pnpm-lock.yaml")) return null;
+  if (has("pnpm-lock.yaml")) {
+    return {
+      executable: "pnpm",
+      args: ["install", "--frozen-lockfile"],
+      lockfile: "pnpm-lock.yaml",
+      description: "pnpm install --frozen-lockfile",
+    };
+  }
+  if (preferred === "yarn" && !has("yarn.lock")) return null;
+  if (preferred !== "pnpm" && has("yarn.lock")) {
+    const major = Number(packageManagerField.match(/^yarn@(\d+)/)?.[1] ?? "1");
+    const immutable = Number.isInteger(major) && major >= 2 ? "--immutable" : "--frozen-lockfile";
+    return {
+      executable: "yarn",
+      args: ["install", immutable],
+      lockfile: "yarn.lock",
+      description: `yarn install ${immutable}`,
+    };
+  }
+  if (preferred === "bun" && !has("bun.lock") && !has("bun.lockb")) return null;
+  if (preferred !== "pnpm" && preferred !== "yarn" && (has("bun.lock") || has("bun.lockb"))) {
+    return {
+      executable: "bun",
+      args: ["install", "--frozen-lockfile"],
+      lockfile: has("bun.lock") ? "bun.lock" : "bun.lockb",
+      description: "bun install --frozen-lockfile",
+    };
+  }
+  if (preferred && preferred !== "npm") return null;
+  if (has("package-lock.json")) {
+    return {
+      executable: "npm",
+      args: ["ci"],
+      lockfile: "package-lock.json",
+      description: "npm ci",
+    };
+  }
+  return null;
 }
 
 interface Prompter {
@@ -67,16 +154,29 @@ interface Prompter {
 function createPrompter(): Prompter {
   const rl = readline.createInterface({ input, output });
   const bufferedLines: string[] = [];
-  const waiters: ((line: string) => void)[] = [];
+  const waiters: {
+    resolve: (line: string) => void;
+    reject: (error: Error) => void;
+  }[] = [];
+  let closed = false;
+  const eofError = (): Error =>
+    new Error(
+      "interactive input ended before init completed; rerun in a terminal or pass --yes with explicit init flags",
+    );
   rl.on("line", (line) => {
     const waiter = waiters.shift();
-    if (waiter) waiter(line);
+    if (waiter) waiter.resolve(line);
     else bufferedLines.push(line);
+  });
+  rl.on("close", () => {
+    closed = true;
+    for (const waiter of waiters.splice(0)) waiter.reject(eofError());
   });
   const nextLine = (): Promise<string> => {
     const buffered = bufferedLines.shift();
     if (buffered !== undefined) return Promise.resolve(buffered);
-    return new Promise((resolve) => waiters.push(resolve));
+    if (closed) return Promise.reject(eofError());
+    return new Promise((resolve, reject) => waiters.push({ resolve, reject }));
   };
   return {
     async ask(question, defaultValue) {
@@ -103,16 +203,43 @@ export interface InitResult {
   dryRun: boolean;
 }
 
+function parseAgentTargets(
+  value: string | undefined,
+): FactoryConfig["agents"]["targets"] | undefined {
+  if (value === undefined) return undefined;
+  const rawParts = value
+    .split(",")
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+  if (rawParts.includes("none") && rawParts.length > 1) {
+    throw new Error("agents target 'none' cannot be combined with other targets");
+  }
+  const targets: FactoryConfig["agents"]["targets"] = [];
+  for (const target of rawParts) {
+    if (target === "none") continue;
+    if (!["devin", "claude", "codex", "cursor", "windsurf", "gemini", "manual"].includes(target)) {
+      throw new Error(
+        `unsupported agent target '${target}'; expected comma-separated values from devin,claude,codex,cursor,windsurf,gemini,manual or 'none'`,
+      );
+    }
+    if (!targets.includes(target as FactoryConfig["agents"]["targets"][number])) {
+      targets.push(target as FactoryConfig["agents"]["targets"][number]);
+    }
+  }
+  return targets;
+}
+
 export async function initProject(options: InitOptions): Promise<InitResult> {
   const cwd = path.resolve(options.cwd);
   if (!isGitRepository(cwd)) throw new Error(`not inside a git repository: ${cwd}`);
 
-  const baseBranch = detectBaseBranch(cwd);
-  let verifyCommand = options.verifyCommand ?? detectVerifyCommand(cwd);
+  const remote = options.remote ?? DEFAULT_CONFIG.provider.remote;
+  const baseBranch = detectBaseBranch(cwd, remote);
+  const packageManagerSetup = detectPackageManagerSetup(cwd);
+  let verifyCommand = options.verifyCommand ?? detectVerifyCommand(cwd, packageManagerSetup);
   let installGitHooks = options.installGitHooks === true;
   let templates = options.templates === true;
   const envTemplateDetected = existsSync(path.join(cwd, ".env.example"));
-  const npmLockDetected = existsSync(path.join(cwd, "package-lock.json"));
   if (options.copyConfig && options.noCopyConfig) {
     throw new Error("conflicting init options: copyConfig and noCopyConfig");
   }
@@ -120,7 +247,17 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
     throw new Error("conflicting init options: setupCommands and noSetupCommands");
   }
   let includeCopyConfig = envTemplateDetected && options.copyConfig === true;
-  let includeSetupCommands = npmLockDetected && options.setupCommands === true;
+  let includeSetupCommands = packageManagerSetup !== null && options.setupCommands === true;
+  let agentTargets = parseAgentTargets(options.agents) ?? DEFAULT_CONFIG.agents.targets;
+  if (options.agentHooks && options.noAgentHooks) {
+    throw new Error("conflicting init options: agentHooks and noAgentHooks");
+  }
+  if (options.agentSkills && options.noAgentSkills) {
+    throw new Error("conflicting init options: agentSkills and noAgentSkills");
+  }
+  if (options.agentInstructions && options.noAgentInstructions) {
+    throw new Error("conflicting init options: agentInstructions and noAgentInstructions");
+  }
 
   if (!options.yes) {
     const prompter = createPrompter();
@@ -130,12 +267,19 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
       }
       if (!options.installGitHooks && !options.noInstallGitHooks) {
         installGitHooks = await prompter.askYesNo(
-          "Install optional .githooks/pre-push and set core.hooksPath?",
+          "Install optional .githooks/pre-push and set core.hooksPath? This blocks PR worktree creation because checkout-controlled hooks are unsafe",
           false,
         );
       }
       if (!options.templates && !options.noTemplates) {
         templates = await prompter.askYesNo("Install generic GitHub issue/PR templates?", false);
+      }
+      if (options.agents === undefined) {
+        const answer = await prompter.ask(
+          "Agent targets comma-separated (devin,claude,codex,cursor,windsurf,gemini,manual; use none for core CLI only)",
+          agentTargets.join(","),
+        );
+        agentTargets = parseAgentTargets(answer) ?? [];
       }
       if (envTemplateDetected && options.copyConfig !== true && options.noCopyConfig !== true) {
         includeCopyConfig = await prompter.askYesNo(
@@ -143,9 +287,13 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
           false,
         );
       }
-      if (npmLockDetected && options.setupCommands !== true && options.noSetupCommands !== true) {
+      if (
+        packageManagerSetup &&
+        options.setupCommands !== true &&
+        options.noSetupCommands !== true
+      ) {
         includeSetupCommands = await prompter.askYesNo(
-          "Run npm ci in new issue worktrees when package-lock.json exists and node_modules is missing? Dependency lifecycle scripts can execute code",
+          `Run ${packageManagerSetup.description} in new issue worktrees when ${packageManagerSetup.lockfile} exists and node_modules is missing? Dependency lifecycle scripts can execute code`,
           false,
         );
       }
@@ -157,19 +305,27 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
   const copyFiles = includeCopyConfig
     ? [{ from: ".env.example", to: ".env.local", ifMissing: true }]
     : [];
-  const setupCommands = includeSetupCommands
-    ? [
-        {
-          executable: "npm",
-          args: ["ci"],
-          ifFileExists: "package-lock.json",
-          ifMissing: "node_modules",
-        },
-      ]
-    : [];
+  const setupCommands =
+    includeSetupCommands && packageManagerSetup
+      ? [
+          {
+            executable: packageManagerSetup.executable,
+            args: packageManagerSetup.args,
+            ifFileExists: packageManagerSetup.lockfile,
+            ifMissing: "node_modules",
+          },
+        ]
+      : [];
 
   const config: FactoryConfig = validateConfig({
-    schemaVersion: 2,
+    schemaVersion: 3,
+    agents: {
+      targets: agentTargets,
+      hooks: options.noAgentHooks === true ? false : true,
+      skills: options.noAgentSkills === true ? false : true,
+      instructions: options.noAgentInstructions === true ? false : true,
+    },
+    provider: { type: "github", remote, fetch: options.noFetch === true ? false : true },
     baseBranch,
     verifyCommand,
     projectDocs: ["AGENTS.md"],
@@ -210,7 +366,10 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
 
   if (!dryRun) {
     mkdirSync(path.dirname(configPath), { recursive: true });
-    writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+    writeFileSync(
+      configPath,
+      `${JSON.stringify({ $schema: FACTORY_CONFIG_SCHEMA_URL, ...config }, null, 2)}\n`,
+    );
   }
 
   const syncResult = dryRun ? preflight : syncProject(cwd, sharedSyncOptions);

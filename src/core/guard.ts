@@ -352,7 +352,7 @@ export function evaluateExecCommand(command: string, options: GuardOptions = {})
           const prArg = tokens.slice(3).find((token) => /^\d+$/.test(token)) ?? "<pr>";
           return {
             allowed: false,
-            reason: `Running 'gh pr checkout' in the primary checkout is blocked so parallel sessions do not collide. Run \`software-factory worktree create-pr ${prArg}\` instead (override with FACTORY_ALLOW_PRIMARY_CHECKOUT=1).`,
+            reason: `Running 'gh pr checkout' in the primary checkout is blocked so parallel sessions do not collide. Run the configured factory PR-worktree creation command for PR #${prArg} instead (override with FACTORY_ALLOW_PRIMARY_CHECKOUT=1).`,
           };
         }
       }
@@ -418,7 +418,7 @@ export function evaluateExecCommand(command: string, options: GuardOptions = {})
       if (issueMatch && !allowPrimaryCheckout && !resolveLinked(targetDir)) {
         return {
           allowed: false,
-          reason: `Creating or checking out issue branch '${targetBranch}' in the primary checkout is blocked so parallel sessions do not collide. Run \`software-factory worktree create ${issueMatch[1]}\` instead (override with FACTORY_ALLOW_PRIMARY_CHECKOUT=1).`,
+          reason: `Creating or checking out issue branch '${targetBranch}' in the primary checkout is blocked so parallel sessions do not collide. Run the configured factory issue-worktree creation command instead (override with FACTORY_ALLOW_PRIMARY_CHECKOUT=1).`,
         };
       }
     }
@@ -438,7 +438,7 @@ export function evaluateExecCommand(command: string, options: GuardOptions = {})
       if (issueMatch && !allowPrimaryCheckout && !resolveLinked(targetDir)) {
         return {
           allowed: false,
-          reason: `Committing to issue branch '${branch}' in the primary checkout is blocked so parallel sessions do not collide. Work in a linked worktree via \`software-factory worktree create ${issueMatch[1]}\` instead (override with FACTORY_ALLOW_PRIMARY_CHECKOUT=1).`,
+          reason: `Committing to issue branch '${branch}' in the primary checkout is blocked so parallel sessions do not collide. Work in a linked worktree created by the configured factory issue-worktree command instead (override with FACTORY_ALLOW_PRIMARY_CHECKOUT=1).`,
         };
       }
     }

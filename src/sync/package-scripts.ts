@@ -86,3 +86,51 @@ export function mergePackageJsonWithFactoryScripts(
     conflicts: [],
   };
 }
+
+export function removeFactoryScriptsFromPackageJson(
+  projectRoot: string,
+): PackageJsonScriptMerge | null {
+  const packagePath = path.join(projectRoot, "package.json");
+  if (!existsSync(packagePath)) return null;
+  const currentContent = readFileSync(packagePath, "utf8");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(currentContent);
+  } catch {
+    return {
+      content: currentContent,
+      changed: false,
+      conflicts: ["package.json could not be parsed; factory aliases were not removed"],
+    };
+  }
+  if (!isRecord(parsed)) {
+    return {
+      content: currentContent,
+      changed: false,
+      conflicts: ["package.json is not a JSON object; factory aliases were not removed"],
+    };
+  }
+  if (!isRecord(parsed.scripts)) return { content: currentContent, changed: false, conflicts: [] };
+  const scripts: Record<string, unknown> = { ...parsed.scripts };
+  let changed = false;
+  const mismatched: string[] = [];
+  for (const [name, command] of Object.entries(FACTORY_PACKAGE_SCRIPTS)) {
+    if (scripts[name] === command) {
+      delete scripts[name];
+      changed = true;
+    } else if (name in scripts) {
+      mismatched.push(name);
+    }
+  }
+  if (!changed) {
+    return { content: currentContent, changed: false, conflicts: [] };
+  }
+  const merged: Record<string, unknown> = { ...parsed };
+  if (Object.keys(scripts).length > 0) merged.scripts = scripts;
+  else delete merged.scripts;
+  return {
+    content: `${JSON.stringify(merged, null, 2)}\n`,
+    changed: true,
+    conflicts: [],
+  };
+}

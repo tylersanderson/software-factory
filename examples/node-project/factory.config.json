@@ -1,5 +1,27 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
+  "agents": {
+    "targets": ["devin"],
+    "hooks": true,
+    "skills": true,
+    "instructions": true
+  },
+  "provider": {
+    "type": "github",
+    "remote": "origin",
+    "fetch": true
+  },
+  "layout": {
+    "worktreeParent": "..",
+    "issueName": "{repo}-wt-{number}",
+    "prName": "{repo}-wt-pr-{number}"
+  },
+  "ports": {
+    "primary": 3100,
+    "issueBase": 3101,
+    "prBase": 3201,
+    "modulo": 90
+  },
   "baseBranch": "main",
   "verifyCommand": "npm run verify",
   "verificationGuidance": [

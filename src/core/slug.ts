@@ -24,10 +24,22 @@ export function issueBranchName(issueNumber: number, slug: string, prefix = "cho
   return `${normalizedPrefix}/issue-${issueNumber}-${normalizedSlug}`;
 }
 
-export function issueWorktreeName(repoName: string, issueNumber: number): string {
-  return `${repoName}-wt-${issueNumber}`;
+export function renderWorktreeName(template: string, repoName: string, number: number): string {
+  return template.replaceAll("{repo}", repoName).replaceAll("{number}", String(number));
 }
 
-export function prWorktreeName(repoName: string, prNumber: number): string {
-  return `${repoName}-wt-pr-${prNumber}`;
+export function issueWorktreeName(
+  repoName: string,
+  issueNumber: number,
+  template = "{repo}-wt-{number}",
+): string {
+  return renderWorktreeName(template, repoName, issueNumber);
+}
+
+export function prWorktreeName(
+  repoName: string,
+  prNumber: number,
+  template = "{repo}-wt-pr-{number}",
+): string {
+  return renderWorktreeName(template, repoName, prNumber);
 }

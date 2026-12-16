@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { configPathFor, loadConfig } from "../core/config.js";
+import { AGENT_ADAPTERS } from "../agents/adapters.js";
+import { configPathFor, loadConfig, type FactoryConfig } from "../core/config.js";
 import { isGitRepository, runCommand, runGit } from "../core/git.js";
 import { looksSensitiveEnvName } from "../core/process-env.js";
 import { hooksPathSafetyProblem } from "../core/git-hooks.js";
@@ -18,9 +19,9 @@ function commandAvailable(command: string, args: string[], cwd: string): boolean
   return runCommand(command, args, cwd, { allowFailure: true }).ok;
 }
 
-function hasGitRemote(cwd: string): boolean {
+function hasGitRemote(cwd: string, remote: string): boolean {
   const remotes = runCommand("git", ["remote"], cwd, { allowFailure: true });
-  return remotes.ok && remotes.stdout.trim().length > 0;
+  return remotes.ok && remotes.stdout.split(/\s+/).includes(remote);
 }
 
 function looksLikeSecretFile(filePath: string): boolean {
@@ -73,6 +74,37 @@ function contentLooksSecret(filePath: string): boolean {
   return false;
 }
 
+function guardProbePayload(target: string, cwd: string): Record<string, unknown> {
+  if (target === "cursor") return { command: "git status --short", cwd };
+  if (target === "windsurf") {
+    return { tool_info: { command_line: "git status --short", cwd } };
+  }
+  return { cwd, tool_input: { command: "git status --short", workdir: cwd } };
+}
+
+function probeHostGuard(cwd: string, target: string): { ok: boolean; detail: string } {
+  const runtime = path.join(cwd, ".factory", "runtime", "hooks", "host-hook.js");
+  if (!existsSync(runtime)) return { ok: false, detail: "generated host-hook runtime is missing" };
+  const probe = runCommand(process.execPath, [runtime, target, "guard"], cwd, {
+    allowFailure: true,
+    input: JSON.stringify(guardProbePayload(target, cwd)),
+    timeoutMs: 5_000,
+  });
+  if (!probe.ok) {
+    return {
+      ok: false,
+      detail: `guard probe exited ${probe.status ?? "without a status"}: ${(probe.stderr || probe.stdout).trim() || "no output"}`,
+    };
+  }
+  if (probe.stdout.trim() || probe.stderr.trim()) {
+    return {
+      ok: false,
+      detail: `guard probe unexpectedly emitted output: ${(probe.stdout || probe.stderr).trim()}`,
+    };
+  }
+  return { ok: true, detail: "guard runtime accepted a benign shell command" };
+}
+
 export function runDoctor(cwd: string): { ok: boolean; checks: DoctorCheck[] } {
   const checks: DoctorCheck[] = [];
   const add = (name: string, ok: boolean, detail: string, required = true): void => {
@@ -84,6 +116,23 @@ export function runDoctor(cwd: string): { ok: boolean; checks: DoctorCheck[] } {
     (nodeMajorMinor[0] ?? 0) > 22 ||
     ((nodeMajorMinor[0] ?? 0) === 22 && (nodeMajorMinor[1] ?? 0) >= 14);
   add("node", nodeOk, process.version);
+  const hookNode = runCommand("node", ["--version"], cwd, { allowFailure: true });
+  const hookNodeMatch = hookNode.stdout.trim().match(/^v?(\d+)\.(\d+)/);
+  const hookNodeOk = Boolean(
+    hookNode.ok &&
+    hookNodeMatch &&
+    (Number(hookNodeMatch[1]) > 22 ||
+      (Number(hookNodeMatch[1]) === 22 && Number(hookNodeMatch[2]) >= 14)),
+  );
+  const hookNodeCheck: DoctorCheck = {
+    name: "hook node runtime",
+    ok: hookNodeOk,
+    detail: hookNode.ok
+      ? `${hookNode.stdout.trim()} on PATH${hookNodeOk ? "" : " (node 22.14 or newer required by generated hooks)"}`
+      : "node executable unavailable on PATH for generated hooks",
+    required: false,
+  };
+  checks.push(hookNodeCheck);
   const gitVersion = runCommand("git", ["--version"], cwd, { allowFailure: true });
   const gitVersionMatch = gitVersion.stdout.match(/version\s+(\d+)\.(\d+)/i);
   const gitVersionOk = Boolean(
@@ -104,10 +153,12 @@ export function runDoctor(cwd: string): { ok: boolean; checks: DoctorCheck[] } {
 
   const configPath = configPathFor(cwd);
   const hasConfig = existsSync(configPath);
+  let projectConfig: FactoryConfig | undefined;
   add("config", hasConfig, hasConfig ? configPath : `missing ${configPath}`);
   if (hasConfig) {
     try {
       const config = loadConfig(cwd);
+      projectConfig = config;
       add(
         "verify command",
         Boolean(config.verifyCommand),
@@ -166,6 +217,22 @@ export function runDoctor(cwd: string): { ok: boolean; checks: DoctorCheck[] } {
           : `prCheckout is ${config.worktree.prCheckout}`,
         false,
       );
+      const prTriageReady =
+        config.worktree.prCheckout === "never" ||
+        config.worktree.prCheckout === "any-author" ||
+        config.worktree.trustedPrAuthors.length > 0;
+      add(
+        "PR triage readiness",
+        prTriageReady,
+        config.worktree.prCheckout === "never"
+          ? "PR checkout is disabled"
+          : config.worktree.prCheckout === "any-author"
+            ? "any-author PR checkout is enabled"
+            : config.worktree.trustedPrAuthors.length > 0
+              ? `trusted PR authors: ${config.worktree.trustedPrAuthors.join(", ")}`
+              : "trustedPrAuthors is empty; PR worktree creation will refuse authors until explicit logins are configured",
+        false,
+      );
       add(
         "PR setup trust",
         config.worktree.prSetup === "never",
@@ -193,11 +260,25 @@ export function runDoctor(cwd: string): { ok: boolean; checks: DoctorCheck[] } {
     } catch (error) {
       add("managed files", false, error instanceof Error ? error.message : String(error));
     }
-    add(
-      "devin hooks",
-      existsSync(path.join(cwd, ".devin", "hooks.v1.json")),
-      ".devin/hooks.v1.json",
-    );
+    const hookTargets =
+      projectConfig?.agents.targets.filter((target) => AGENT_ADAPTERS[target].supportsHooks) ?? [];
+    if (projectConfig?.agents.hooks && hookTargets.length > 0) {
+      hookNodeCheck.required = true;
+      for (const target of hookTargets) {
+        const adapter = AGENT_ADAPTERS[target];
+        const hookPath = adapter.hookPath ?? "";
+        const absolute = path.join(cwd, hookPath);
+        const installed =
+          existsSync(absolute) && readFileSync(absolute, "utf8").includes("host-hook.js");
+        add(`agent hooks: ${target}`, installed, hookPath, true);
+        if (installed) {
+          const probe = probeHostGuard(cwd, target);
+          add(`agent hook probe: ${target}`, probe.ok, probe.detail, true);
+        }
+      }
+    } else {
+      add("agent hooks", true, "disabled or no hook-capable agent target configured", false);
+    }
     add("context", existsSync(path.join(cwd, ".factory", "context.md")), ".factory/context.md");
     const hooksPath = runGit(cwd, ["config", "--get", "core.hooksPath"], {
       allowFailure: true,
@@ -216,8 +297,13 @@ export function runDoctor(cwd: string): { ok: boolean; checks: DoctorCheck[] } {
           : "default .git/hooks location",
       false,
     );
-    if (!hasGitRemote(cwd)) {
-      add("labels", false, "no git remote configured; label state unknown", false);
+    if (!hasGitRemote(cwd, projectConfig?.provider.remote ?? "origin")) {
+      add(
+        "labels",
+        false,
+        `remote ${projectConfig?.provider.remote ?? "origin"} is not configured; label state unknown`,
+        false,
+      );
     } else {
       const labels = listLabelNames(cwd);
       if (labels.ok) {
