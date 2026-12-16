@@ -363,6 +363,7 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
       packageScripts: !options.skipPackageScripts,
       installGitHook: installGitHooks,
       templates,
+      config,
     },
     installGitHook: installGitHooks,
     templates,
@@ -392,6 +393,7 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
           packageScripts: !options.skipPackageScripts,
           installGitHook: installGitHooks,
           templates,
+          config,
         },
       );
       mkdirSync(path.dirname(configPath), { recursive: true });

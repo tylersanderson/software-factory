@@ -230,6 +230,8 @@ interface WorktreePreparationState {
   setupComplete: boolean;
   copiedFiles: string[];
   setupCommands: string[];
+  setupCommandKeys?: string[];
+  activeSetupCommandKey?: string;
   setupStatus?: SetupResult["status"];
   baseRef?: string;
   baseOid?: string;
@@ -274,7 +276,14 @@ function readWorktreeState(
       typeof (parsed as { setupComplete?: unknown }).setupComplete !== "boolean" ||
       typeof (parsed as { path?: unknown }).path !== "string" ||
       !Array.isArray((parsed as { copiedFiles?: unknown }).copiedFiles) ||
-      !Array.isArray((parsed as { setupCommands?: unknown }).setupCommands)
+      !Array.isArray((parsed as { setupCommands?: unknown }).setupCommands) ||
+      ((parsed as { setupCommandKeys?: unknown }).setupCommandKeys !== undefined &&
+        (!Array.isArray((parsed as { setupCommandKeys?: unknown }).setupCommandKeys) ||
+          (parsed as { setupCommandKeys: unknown[] }).setupCommandKeys.some(
+            (key) => typeof key !== "string",
+          ))) ||
+      ((parsed as { activeSetupCommandKey?: unknown }).activeSetupCommandKey !== undefined &&
+        typeof (parsed as { activeSetupCommandKey?: unknown }).activeSetupCommandKey !== "string")
     ) {
       return null;
     }
@@ -496,23 +505,44 @@ function runOneSetupCommand(setup: SetupCommandConfig, worktreeDir: string): voi
   }
 }
 
+interface SetupRunProgress {
+  completedKeys: ReadonlySet<string>;
+  forceKeys: ReadonlySet<string>;
+  onStart: (key: string) => void;
+  onComplete: (key: string, display: string) => void;
+}
+
+function setupCommandKey(index: number, setup: SetupCommandConfig): string {
+  return `${index}:${JSON.stringify(setup)}`;
+}
+
 function runConfiguredSetup(
   worktreeDir: string,
   config: FactoryConfig,
   policy: PrSetupDecision,
+  progress?: SetupRunProgress,
 ): SetupResult {
   if (!policy.enabled) return { status: "skipped", reason: policy.reason, commands: [] };
   const commands: string[] = [];
-  for (const setup of config.worktree.setupCommands) {
-    if (!shouldRunSetupCommand(worktreeDir, setup)) continue;
+  for (const [index, setup] of config.worktree.setupCommands.entries()) {
+    const key = setupCommandKey(index, setup);
+    if (progress?.completedKeys.has(key)) continue;
+    if (!progress?.forceKeys.has(key) && !shouldRunSetupCommand(worktreeDir, setup)) continue;
+    const display = displaySetupCommand(setup);
+    progress?.onStart(key);
     runOneSetupCommand(setup, worktreeDir);
-    commands.push(displaySetupCommand(setup));
+    progress?.onComplete(key, display);
+    commands.push(display);
   }
   return {
     status: commands.length > 0 ? "ran" : "skipped",
     reason: commands.length > 0 ? undefined : "no matching setup commands",
     commands,
   };
+}
+
+function uniqueStrings(values: string[]): string[] {
+  return [...new Set(values)];
 }
 
 function prepareWorktree(
@@ -536,48 +566,67 @@ function prepareWorktree(
     allowFailure: true,
   }).stdout.trim();
   const copySourceOid = gitHead(primaryRoot);
-  const initialState = {
-    copyComplete: false,
-    setupComplete: false,
-    copiedFiles: [],
-    setupCommands: [],
+  const priorPreparation = readWorktreeState(primaryRoot, worktreeDir);
+  const stateCopiedFiles = uniqueStrings(priorPreparation?.copiedFiles ?? []);
+  const stateSetupCommands = uniqueStrings(priorPreparation?.setupCommands ?? []);
+  const provenanceSetupKeys = new Set(priorPreparation?.setupCommandKeys ?? []);
+  const resumeIncomplete = priorPreparation !== null && !priorPreparation.setupComplete;
+  const completedSetupKeys = new Set(resumeIncomplete ? provenanceSetupKeys : []);
+  const forcedSetupKeys = new Set(
+    resumeIncomplete && priorPreparation?.activeSetupCommandKey
+      ? [priorPreparation.activeSetupCommandKey]
+      : [],
+  );
+  const stateBase = {
     ...(branch ? { branch } : {}),
     ...(branchOid ? { branchOid } : {}),
     ...(baseOid ? { baseRef: baseRefName, baseOid } : {}),
     ...(copySourceOid ? { copySourceOid } : {}),
   };
-  writeWorktreeState(primaryRoot, worktreeDir, {
-    phase: "created",
-    ...initialState,
-  });
-  writeWorktreeState(primaryRoot, worktreeDir, {
-    phase: "copying",
-    ...initialState,
-  });
+  const writeState = (
+    phase: WorktreePreparationState["phase"],
+    copyComplete: boolean,
+    setupComplete: boolean,
+    activeSetupCommandKey?: string,
+  ): void => {
+    writeWorktreeState(primaryRoot, worktreeDir, {
+      phase,
+      copyComplete,
+      setupComplete,
+      copiedFiles: stateCopiedFiles,
+      setupCommands: stateSetupCommands,
+      setupCommandKeys: [...provenanceSetupKeys],
+      ...(activeSetupCommandKey ? { activeSetupCommandKey } : {}),
+      ...stateBase,
+    });
+  };
+
+  writeState("created", false, false);
+  writeState("copying", false, false);
   const copiedFiles = copyConfiguredFiles(primaryRoot, worktreeDir, config, warnings);
-  writeWorktreeState(primaryRoot, worktreeDir, {
-    phase: "setup",
-    copyComplete: true,
-    setupComplete: false,
-    copiedFiles,
-    setupCommands: [],
-    ...(branch ? { branch } : {}),
-    ...(branchOid ? { branchOid } : {}),
-    ...(baseOid ? { baseRef: baseRefName, baseOid } : {}),
-    ...(copySourceOid ? { copySourceOid } : {}),
+  stateCopiedFiles.push(...copiedFiles.filter((copied) => !stateCopiedFiles.includes(copied)));
+  writeState("setup", true, false);
+  const setup = runConfiguredSetup(worktreeDir, config, setupPolicy, {
+    completedKeys: completedSetupKeys,
+    forceKeys: forcedSetupKeys,
+    onStart: (key) => {
+      writeState("setup", true, false, key);
+    },
+    onComplete: (key, display) => {
+      provenanceSetupKeys.add(key);
+      if (!stateSetupCommands.includes(display)) stateSetupCommands.push(display);
+      writeState("setup", true, false);
+    },
   });
-  const setup = runConfiguredSetup(worktreeDir, config, setupPolicy);
   writeWorktreeState(primaryRoot, worktreeDir, {
     phase: "prepared",
     copyComplete: true,
     setupComplete: true,
-    copiedFiles,
-    setupCommands: setup.commands,
+    copiedFiles: stateCopiedFiles,
+    setupCommands: stateSetupCommands,
+    setupCommandKeys: [...provenanceSetupKeys],
     setupStatus: setup.status,
-    ...(branch ? { branch } : {}),
-    ...(branchOid ? { branchOid } : {}),
-    ...(baseOid ? { baseRef: baseRefName, baseOid } : {}),
-    ...(copySourceOid ? { copySourceOid } : {}),
+    ...stateBase,
   });
   return setup;
 }
@@ -667,6 +716,41 @@ function localIssueBranches(primaryRoot: string, issueNumber: number): string[] 
     .map((line) => line.trim())
     .filter((line) => pattern.test(line))
     .sort();
+}
+
+function isIssueBranchForNumber(branch: string, issueNumber: number): boolean {
+  return new RegExp(`^[^/]+/issue-${issueNumber}(?:-|$)`).test(branch);
+}
+
+function issueBranchOwnershipProblem(
+  target: WorktreeTarget,
+  branch: string,
+  preparation: WorktreePreparationState | null,
+): string | null {
+  if (target.kind !== "issue") return null;
+  if (preparation?.branch) {
+    return branch === preparation.branch
+      ? null
+      : `worktree is on branch '${branch}', but factory preparation recorded '${preparation.branch}'`;
+  }
+  return isIssueBranchForNumber(branch, target.number)
+    ? null
+    : `worktree is on branch '${branch}', which does not match the factory issue-branch pattern for issue #${target.number}`;
+}
+
+function assertIssueBranchOwnership(
+  target: WorktreeTarget,
+  branch: string,
+  preparation: WorktreePreparationState | null,
+  action: string,
+): void {
+  const problem = issueBranchOwnershipProblem(target, branch, preparation);
+  if (problem) {
+    throw new FactoryError(
+      "WORKTREE_STALE_METADATA",
+      `${problem}; refusing to ${action} because that could affect an unrelated user branch. Clean or repair the worktree only after reviewing its branch state.`,
+    );
+  }
 }
 
 export interface WorktreeStatusResult {
@@ -765,6 +849,10 @@ function worktreeStatusInternal(
       }).stdout.trim(),
     );
     if (dirty) warnings.push("worktree has uncommitted changes");
+    if (branch && kind === "issue") {
+      const problem = issueBranchOwnershipProblem(target, branch, preparation);
+      if (problem) issues.push(problem);
+    }
     if (preparation?.branchOid && head && preparation.branchOid !== head) {
       warnings.push("HEAD has moved since factory preparation completed");
     }
@@ -899,6 +987,10 @@ function repairWorktreeInternal(
   }
 
   const preparation = readWorktreeState(target.primaryRoot, target.worktreeDir);
+  const currentBranch = getCurrentBranch(target.worktreeDir);
+  if (kind === "issue" && currentBranch) {
+    assertIssueBranchOwnership(target, currentBranch, preparation, "repair this worktree");
+  }
   if (!preparation || !preparation.copyComplete || !preparation.setupComplete) {
     result.warnings.push(
       "factory preparation is incomplete; rerunning copy/setup recovery explicitly",
@@ -1215,9 +1307,18 @@ function cleanWorktreeInternal(
   if (!existsSync(target.worktreeDir)) {
     const registered = findRegisteredWorktree(target.primaryRoot, target.worktreeDir);
     if (registered) {
+      const preparation = readWorktreeState(target.primaryRoot, target.worktreeDir);
+      if (options.deleteBranch === true && registered.branch) {
+        assertIssueBranchOwnership(
+          target,
+          registered.branch,
+          preparation,
+          "delete its recorded branch",
+        );
+      }
       runGit(target.primaryRoot, ["worktree", "remove", "--force", target.worktreeDir]);
-      rmSync(worktreeStatePath(target.primaryRoot, target.worktreeDir), { force: true });
       const deletedBranch = deleteIssueBranchAfterRemoval(target, registered.branch, options);
+      rmSync(worktreeStatePath(target.primaryRoot, target.worktreeDir), { force: true });
       return {
         status: "removed",
         kind,
@@ -1242,13 +1343,22 @@ function cleanWorktreeInternal(
   const branchBeforeRemoval =
     getCurrentBranch(target.worktreeDir) ??
     findRegisteredWorktree(target.primaryRoot, target.worktreeDir)?.branch;
+  const preparation = readWorktreeState(target.primaryRoot, target.worktreeDir);
+  if (options.deleteBranch === true && branchBeforeRemoval) {
+    assertIssueBranchOwnership(
+      target,
+      branchBeforeRemoval,
+      preparation,
+      "delete its checked-out branch",
+    );
+  }
   runGit(
     target.primaryRoot,
     ["worktree", "remove", ...(options.force === true ? ["--force"] : []), target.worktreeDir],
     { allowFailure: false },
   );
-  rmSync(worktreeStatePath(target.primaryRoot, target.worktreeDir), { force: true });
   const deletedBranch = deleteIssueBranchAfterRemoval(target, branchBeforeRemoval, options);
+  rmSync(worktreeStatePath(target.primaryRoot, target.worktreeDir), { force: true });
   return {
     status: "removed",
     kind,

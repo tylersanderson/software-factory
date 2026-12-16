@@ -183,6 +183,11 @@ function extractTargetBranch(subcommand: string, args: string[]): string | null 
     const arg = args[i]!;
     if (arg === "--") break;
     if (createFlags.has(arg) && i + 1 < args.length) return args[i + 1]!;
+    const attachedCreateFlags = subcommand === "switch" ? ["-c", "-C"] : ["-b", "-B"];
+    for (const flag of attachedCreateFlags) {
+      if (arg.startsWith(flag) && arg.length > flag.length) return arg.slice(flag.length);
+    }
+    if (arg.startsWith("--orphan=")) return arg.slice("--orphan=".length);
     if (subcommand === "switch") {
       if (arg.startsWith("--create=")) return arg.slice("--create=".length);
       if (arg.startsWith("--force-create=")) return arg.slice("--force-create=".length);
@@ -398,7 +403,9 @@ export function evaluateExecCommand(command: string, options: GuardOptions = {})
         ref = arg;
         break;
       }
-      if (ref === baseBranch || ref === `refs/heads/${baseBranch}`) {
+      const rewritesBaseHead =
+        (ref === "HEAD" || ref === "@") && resolveBranch(targetDir) === baseBranch;
+      if (ref === baseBranch || ref === `refs/heads/${baseBranch}` || rewritesBaseHead) {
         return {
           allowed: false,
           reason: `Rewriting the base branch ref '${baseBranch}' is blocked by project policy.`,

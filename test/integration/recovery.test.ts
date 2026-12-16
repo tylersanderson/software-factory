@@ -1,12 +1,25 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { factoryLockPath } from "../../src/core/lock.js";
 import { writeOperationJournal } from "../../src/sync/journal.js";
+import { backupProjectFile } from "../../src/sync/backup.js";
 import { recoverProject } from "../../src/sync/recover.js";
 import { syncProject } from "../../src/sync/sync-project.js";
-import { cleanupTempDirs, createGitRepo, writeFactoryConfig } from "../helpers/git-fixture.js";
+import {
+  cleanupTempDirs,
+  createGitRepo,
+  makeTempDir,
+  writeFactoryConfig,
+} from "../helpers/git-fixture.js";
 
 afterEach(() => cleanupTempDirs());
 
@@ -61,6 +74,40 @@ describe("operation recovery and locking", () => {
     expect(readFileSync(path.join(repo, ".factory", "operation-journal.json"), "utf8")).toContain(
       '"operation": "sync"',
     );
+  });
+
+  test("recover --force reconstructs a missing config from a recorded init payload", () => {
+    const repo = createGitRepo();
+    writeOperationJournal(repo, "init", ["write .factory/config.json"], {
+      force: false,
+      packageScripts: false,
+      installGitHook: false,
+      templates: false,
+      config: { schemaVersion: 2, baseBranch: "main" },
+    });
+
+    const recovered = recoverProject(repo, { force: true });
+    expect(recovered.status).toBe("recovered");
+    const configPath = path.join(repo, ".factory", "config.json");
+    expect(existsSync(configPath)).toBe(true);
+    expect(JSON.parse(readFileSync(configPath, "utf8")).baseBranch).toBe("main");
+    expect(existsSync(path.join(repo, ".factory", "operation-journal.json"))).toBe(false);
+  });
+
+  test("recover --force refuses legacy init journals that cannot reconstruct a missing config", () => {
+    const repo = createGitRepo();
+    writeOperationJournal(repo, "init", ["write .factory/config.json"], {
+      force: false,
+      packageScripts: false,
+      installGitHook: false,
+      templates: false,
+    });
+
+    expect(() => recoverProject(repo, { force: true })).toThrow(
+      /did not record its intended config/,
+    );
+    expect(existsSync(path.join(repo, ".factory", "config.json"))).toBe(false);
+    expect(existsSync(path.join(repo, ".factory", "operation-journal.json"))).toBe(true);
   });
 
   test("recover --force completes recorded init hook installation", () => {
@@ -149,4 +196,16 @@ describe("operation recovery and locking", () => {
     expect(result.conflicts).toEqual([]);
     expect(existsSync(lockDir)).toBe(false);
   });
+
+  test.skipIf(process.platform === "win32")(
+    "backup writes reject a symlinked backup directory",
+    () => {
+      const repo = createGitRepo();
+      writeFactoryConfig(repo);
+      const outside = makeTempDir("software-factory-backup-outside-");
+      symlinkSync(outside, path.join(repo, ".factory", "backups"));
+      expect(() => backupProjectFile(repo, ".factory/config.json")).toThrow(/symlink/);
+      expect(readdirSync(outside)).toEqual([]);
+    },
+  );
 });

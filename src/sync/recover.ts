@@ -1,9 +1,14 @@
+import { existsSync, readFileSync } from "node:fs";
 import { syncProject, type SyncResult } from "./sync-project.js";
 import { uninstallProject } from "./uninstall.js";
 import { readOperationJournal, type OperationJournal } from "./journal.js";
+import { FACTORY_CONFIG_SCHEMA_URL, configPathFor, validateConfig } from "../core/config.js";
 import { FactoryError } from "../core/errors.js";
 import { clearOperationJournal } from "./journal.js";
 import { runGit } from "../core/git.js";
+import { isRecord } from "../core/json-util.js";
+import { backupProjectFile } from "./backup.js";
+import { writeFileAtomic } from "./write-files.js";
 
 export interface RecoveryResult {
   status: "none" | "recovered" | "requires-force";
@@ -20,6 +25,43 @@ function processAppearsAlive(pid: number): boolean {
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "EPERM";
   }
+}
+
+function restoreInitConfigIfNeeded(
+  projectRoot: string,
+  recordedOptions: Record<string, unknown>,
+): void {
+  const configPath = configPathFor(projectRoot);
+  const recordedConfig = recordedOptions.config;
+  if (recordedConfig === undefined) {
+    if (!existsSync(configPath)) {
+      throw new FactoryError(
+        "RECOVERY_REQUIRED",
+        `interrupted init did not record its intended config and ${configPath} is missing; rerun init manually instead of applying default configuration`,
+      );
+    }
+    return;
+  }
+  if (!isRecord(recordedConfig)) {
+    throw new FactoryError(
+      "JOURNAL_CORRUPT",
+      "operation journal is invalid: recorded init config is not an object",
+    );
+  }
+  let serialized: string;
+  try {
+    serialized = `${JSON.stringify({ $schema: FACTORY_CONFIG_SCHEMA_URL, ...validateConfig(recordedConfig) }, null, 2)}\n`;
+  } catch (error) {
+    throw new FactoryError(
+      "JOURNAL_CORRUPT",
+      `operation journal is invalid: recorded init config is invalid: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+  const current = existsSync(configPath) ? readFileSync(configPath, "utf8") : null;
+  if (current === serialized) return;
+  if (current !== null) backupProjectFile(projectRoot, ".factory/config.json");
+  writeFileAtomic(configPath, serialized);
 }
 
 export function recoverProject(
@@ -44,6 +86,7 @@ export function recoverProject(
     };
   }
   const recordedOptions = journal.operationOptions ?? {};
+  if (journal.operation === "init") restoreInitConfigIfNeeded(projectRoot, recordedOptions);
   const result =
     journal.operation === "uninstall"
       ? uninstallProject(projectRoot, {
