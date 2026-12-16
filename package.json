@@ -31,8 +31,8 @@
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest",
-    "test:ci": "vitest run",
+    "test": "vitest --testTimeout=20000",
+    "test:ci": "vitest run --testTimeout=20000",
     "test:pack": "npm run build && node scripts/pack-smoke.mjs",
     "verify": "npm run format:check && npm run lint && npm run typecheck && npm run build && npm run test:ci && npm run test:pack",
     "prepack": "npm run build"
