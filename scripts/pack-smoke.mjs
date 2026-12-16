@@ -147,6 +147,162 @@ if (config.schemaVersion !== 3 || !AGENT_ADAPTERS.claude || typeof evaluateExecC
   );
   run(process.execPath, [path.join(consumer, "api-smoke.mjs")], consumer);
 
+  writeFileSync(
+    path.join(consumer, "api-smoke.ts"),
+    `import {
+  AGENT_ADAPTERS,
+  DEFAULT_CONFIG,
+  FactoryError,
+  branchTypeFromLabels,
+  cleanIssueWorktree,
+  cleanPrWorktree,
+  createIssueWorktree,
+  createPrWorktree,
+  evaluateExecCommand,
+  factoryErrorCode,
+  issueBranchName,
+  issueWorktreeName,
+  loadConfig,
+  prWorktreeName,
+  pruneFactoryWorktrees,
+  recoverProject,
+  renderWorktreeName,
+  repairWorktree,
+  resolveFactoryPort,
+  slugify,
+  syncProject,
+  uninstallProject,
+  validateConfig,
+  worktreeStatus,
+} from "@tylersanderson/software-factory";
+import type {
+  ActiveWorktreeResult,
+  AgentAdapter,
+  AgentTarget,
+  AgentsConfig,
+  CopyFileConfig,
+  CreateIssueWorktreeOptions,
+  CreatePrWorktreeOptions,
+  FactoryConfig,
+  FactoryErrorCode,
+  GuardDecision,
+  GuardOptions,
+  LayoutConfig,
+  PortsConfig,
+  ProviderConfig,
+  PruneWorktreesResult,
+  RecoveryResult,
+  RemovedWorktreeResult,
+  RepairWorktreeResult,
+  SetupCommandConfig,
+  SetupResult,
+  SyncOptions,
+  SyncResult,
+  UninstallOptions,
+  WorktreeKind,
+  WorktreeResult,
+  WorktreeStatusResult,
+} from "@tylersanderson/software-factory";
+
+const runtimeSurface = [
+  AGENT_ADAPTERS,
+  DEFAULT_CONFIG,
+  FactoryError,
+  branchTypeFromLabels,
+  cleanIssueWorktree,
+  cleanPrWorktree,
+  createIssueWorktree,
+  createPrWorktree,
+  evaluateExecCommand,
+  factoryErrorCode,
+  issueBranchName,
+  issueWorktreeName,
+  loadConfig,
+  prWorktreeName,
+  pruneFactoryWorktrees,
+  recoverProject,
+  renderWorktreeName,
+  repairWorktree,
+  resolveFactoryPort,
+  slugify,
+  syncProject,
+  uninstallProject,
+  validateConfig,
+  worktreeStatus,
+];
+if (runtimeSurface.some((value) => value === undefined)) {
+  throw new Error("packed runtime export surface is incomplete");
+}
+
+const config: FactoryConfig = validateConfig({ schemaVersion: 3 });
+const copyFile: CopyFileConfig = { from: ".env.example", to: ".env.local" };
+const setupCommand: SetupCommandConfig = {
+  executable: "npm",
+  args: ["ci"],
+  timeoutSeconds: 600,
+  passEnv: [],
+};
+const agents: AgentsConfig = config.agents;
+const provider: ProviderConfig = config.provider;
+const layout: LayoutConfig = config.layout;
+const ports: PortsConfig = config.ports;
+const target: AgentTarget = "devin";
+const adapter: AgentAdapter = AGENT_ADAPTERS[target];
+const guardOptions: GuardOptions = { workdir: ".", config };
+const guardDecision: GuardDecision = evaluateExecCommand("git status", guardOptions);
+const issueOptions: CreateIssueWorktreeOptions = { noFetch: true };
+const prOptions: CreatePrWorktreeOptions = { noFetch: true };
+const syncOptions: SyncOptions = { check: true };
+const uninstallOptions: UninstallOptions = { dryRun: true };
+const errorCode: FactoryErrorCode = "CONFIG_INVALID";
+const kind: WorktreeKind = "issue";
+void [
+  copyFile,
+  setupCommand,
+  agents,
+  provider,
+  layout,
+  ports,
+  adapter,
+  guardDecision,
+  issueOptions,
+  prOptions,
+  syncOptions,
+  uninstallOptions,
+  errorCode,
+  kind,
+];
+type ResultTypes = [
+  ActiveWorktreeResult,
+  PruneWorktreesResult,
+  RecoveryResult,
+  RemovedWorktreeResult,
+  RepairWorktreeResult,
+  SetupResult,
+  SyncResult,
+  WorktreeResult,
+  WorktreeStatusResult,
+];
+void (null as unknown as ResultTypes | null);
+`,
+  );
+  run(
+    process.execPath,
+    [
+      path.join(root, "node_modules", "typescript", "bin", "tsc"),
+      "--strict",
+      "--target",
+      "ES2022",
+      "--module",
+      "NodeNext",
+      "--moduleResolution",
+      "NodeNext",
+      "api-smoke.ts",
+    ],
+    consumer,
+  );
+  run(process.execPath, [path.join(consumer, "api-smoke.js")], consumer);
+
   const fixture = path.join(tmp, "fixture-repo");
   mkdirSync(fixture);
   run("git", ["init", "-q", "-b", "main"], fixture);

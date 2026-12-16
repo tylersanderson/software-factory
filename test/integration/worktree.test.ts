@@ -20,6 +20,7 @@ import {
   repairWorktree,
   worktreeStatus,
 } from "../../src/core/worktree.js";
+import { fakeGhPrHandler } from "../helpers/fake-gh-scripts.js";
 import {
   cleanupTempDirs,
   createGitRepo,
@@ -559,36 +560,6 @@ describe("issue worktrees", () => {
     },
   );
 });
-
-function fakeGhPrHandler(
-  branch: string,
-  author: string,
-  filesJson = "[]",
-  changedFiles = 0,
-): string {
-  return `const { execFileSync } = require("node:child_process");
-const args = process.argv.slice(2);
-if (args[0] === "view") {
-  const oid = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-  console.log(JSON.stringify({
-    headRefName: ${JSON.stringify(branch)},
-    headRefOid: oid,
-    author: { login: ${JSON.stringify(author)} },
-    files: ${filesJson},
-    changedFiles: ${changedFiles},
-  }));
-  process.exit(0);
-}
-if (args[0] === "checkout") {
-  if (!args.includes("--detach")) {
-    console.error("gh pr checkout missing --detach");
-    process.exit(1);
-  }
-  execFileSync("git", ["checkout", "-q", "--detach", "HEAD"], { stdio: "inherit" });
-  process.exit(0);
-}
-process.exit(1);`;
-}
 
 describe("PR worktrees", () => {
   test("creates a PR worktree through gh and skips setup by default", () => {

@@ -1,14 +1,8 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { runCli } from "../helpers/cli.js";
 import { afterEach, describe, expect, test } from "vitest";
 import { cleanupTempDirs, createGitRepo, writeFactoryConfig } from "../helpers/git-fixture.js";
-
-const cli = path.resolve(process.cwd(), "dist/cli.js");
-
-function runCli(args: string[], cwd: string, input?: string) {
-  return spawnSync(process.execPath, [cli, ...args], { cwd, encoding: "utf8", input });
-}
 
 afterEach(() => cleanupTempDirs());
 

@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
+import { runCli } from "../helpers/cli.js";
 import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
 
 const hookDir = path.resolve(process.cwd(), "dist/hooks");
@@ -140,11 +141,8 @@ describe("hook executables", () => {
 describe("installed CLI fixture behavior", () => {
   test("init writes config and doctor passes in a fixture repository", () => {
     const repo = createGitRepo();
-    const cli = path.resolve(process.cwd(), "dist/cli.js");
-    const init = spawnSync(
-      process.execPath,
+    const init = runCli(
       [
-        cli,
         "init",
         "--yes",
         "--verify-command",
@@ -153,25 +151,17 @@ describe("installed CLI fixture behavior", () => {
         "--no-templates",
         "--skip-package-scripts",
       ],
-      {
-        cwd: repo,
-        encoding: "utf8",
-      },
+      repo,
     );
     expect(init.status).toBe(0);
     expect(existsSync(path.join(repo, ".factory/config.json"))).toBe(true);
-    const doctor = spawnSync(process.execPath, [cli, "doctor", "--json"], {
-      cwd: repo,
-      encoding: "utf8",
-    });
+    const doctor = runCli(["doctor", "--json"], repo);
     expect(doctor.status).toBe(0);
     const report = JSON.parse(doctor.stdout) as { ok: boolean };
     expect(report.ok).toBe(true);
 
-    const secondInit = spawnSync(
-      process.execPath,
+    const secondInit = runCli(
       [
-        cli,
         "init",
         "--yes",
         "--verify-command",
@@ -179,7 +169,7 @@ describe("installed CLI fixture behavior", () => {
         "--no-install-git-hooks",
         "--no-templates",
       ],
-      { cwd: repo, encoding: "utf8" },
+      repo,
     );
     expect(secondInit.status).toBe(1);
     expect(secondInit.stderr).toContain("already exists");
@@ -189,11 +179,8 @@ describe("installed CLI fixture behavior", () => {
     const repo = createGitRepo();
     mkdirSync(path.join(repo, ".githooks"), { recursive: true });
     writeFileSync(path.join(repo, ".githooks/pre-push"), "#!/usr/bin/env bash\necho custom\n");
-    const cli = path.resolve(process.cwd(), "dist/cli.js");
-    const init = spawnSync(
-      process.execPath,
+    const init = runCli(
       [
-        cli,
         "init",
         "--yes",
         "--verify-command",
@@ -202,7 +189,7 @@ describe("installed CLI fixture behavior", () => {
         "--no-templates",
         "--skip-package-scripts",
       ],
-      { cwd: repo, encoding: "utf8" },
+      repo,
     );
     expect(init.status).toBe(1);
     expect(init.stderr).toContain(".githooks/pre-push");

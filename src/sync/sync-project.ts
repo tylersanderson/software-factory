@@ -29,6 +29,7 @@ import {
   removeEmptyParents,
   writeFileAtomic,
 } from "./write-files.js";
+import { getSyncTestingHooks } from "./testing.js";
 
 export interface SyncOptions {
   config?: FactoryConfig;
@@ -549,6 +550,7 @@ function syncProjectInternal(projectRoot: string, options: SyncOptions = {}): Sy
 
 export function syncProject(projectRoot: string, options: SyncOptions = {}): SyncResult {
   return withFactoryLock(projectRoot, "mutation", () => {
+    getSyncTestingHooks()?.afterLockAcquired?.();
     if (!options.check && !options.dryRun && options.journalOperation === undefined) {
       assertNoInterruptedOperation(projectRoot);
     }
@@ -568,6 +570,7 @@ export function syncProject(projectRoot: string, options: SyncOptions = {}): Syn
           ...options.journalOperationOptions,
         },
       );
+      getSyncTestingHooks()?.afterOperationJournalWritten?.();
     }
     const result = syncProjectInternal(projectRoot, options);
     const ownsJournal = (options.journalOperation ?? "sync") === "sync";

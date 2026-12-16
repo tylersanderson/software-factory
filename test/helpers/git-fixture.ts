@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
+  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -49,7 +51,27 @@ export function writeFactoryConfig(repo: string, extra: Record<string, unknown> 
   );
 }
 
-export function installFakeGh(repo: string, handlers: Record<string, string>): () => void {
+export interface FakeGhInvocation {
+  endpoint: string;
+  argv: string[];
+  cwd: string;
+}
+
+export interface FakeGhRestore {
+  (): void;
+  logPath: string;
+  invocations(): FakeGhInvocation[];
+}
+
+function readFakeGhInvocations(logPath: string): FakeGhInvocation[] {
+  if (!existsSync(logPath)) return [];
+  return readFileSync(logPath, "utf8")
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as FakeGhInvocation);
+}
+
+export function installFakeGh(repo: string, handlers: Record<string, string>): FakeGhRestore {
   const bin = makeTempDir("software-factory-fake-bin-");
   const executable = path.join(bin, process.platform === "win32" ? "gh.exe" : "gh");
   if (process.platform === "win32") {
@@ -67,14 +89,32 @@ export function installFakeGh(repo: string, handlers: Record<string, string>): (
     if (!/^[a-z][a-z0-9-]*$/i.test(endpoint)) {
       throw new Error(`invalid fake gh endpoint: ${endpoint}`);
     }
-    writeFileSync(path.join(repo, endpoint), `${handlers[endpoint]!.trim()}\n`);
+    const recorder = [
+      'const __factoryFakeGhFs = require("node:fs");',
+      "if (process.env.FACTORY_FAKE_GH_LOG) {",
+      "  __factoryFakeGhFs.appendFileSync(process.env.FACTORY_FAKE_GH_LOG, JSON.stringify({",
+      `    endpoint: ${JSON.stringify(endpoint)},`,
+      "    argv: process.argv.slice(2),",
+      "    cwd: process.cwd(),",
+      '  }) + "\\n");',
+      "}",
+    ].join("\n");
+    writeFileSync(path.join(repo, endpoint), `${recorder}\n${handlers[endpoint]!.trim()}\n`);
   }
   git(repo, ["add", "--", ...endpoints]);
   git(repo, ["commit", "-qm", "install fake gh endpoint"]);
 
+  const logPath = path.join(makeTempDir("software-factory-gh-log-"), "invocations.jsonl");
   const oldPath = process.env.PATH;
+  const oldLogPath = process.env.FACTORY_FAKE_GH_LOG;
   process.env.PATH = `${bin}${path.delimiter}${oldPath ?? ""}`;
-  return () => {
+  process.env.FACTORY_FAKE_GH_LOG = logPath;
+  const restore = (() => {
     process.env.PATH = oldPath;
-  };
+    if (oldLogPath === undefined) delete process.env.FACTORY_FAKE_GH_LOG;
+    else process.env.FACTORY_FAKE_GH_LOG = oldLogPath;
+  }) as FakeGhRestore;
+  restore.logPath = logPath;
+  restore.invocations = () => readFakeGhInvocations(logPath);
+  return restore;
 }
