@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -16,7 +17,7 @@ import path from "node:path";
 const dirs: string[] = [];
 
 export function makeTempDir(prefix = "software-factory-test-"): string {
-  const dir = mkdtempSync(path.join(tmpdir(), prefix));
+  const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), prefix)));
   dirs.push(dir);
   return dir;
 }

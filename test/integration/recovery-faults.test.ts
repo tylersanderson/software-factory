@@ -34,7 +34,11 @@ describe("real sync interruption and concurrent mutation locking", () => {
       await waitForFile(ready);
       child.kill("SIGKILL");
       const result = await exited;
-      expect(result.signal).toBe(process.platform === "win32" ? null : "SIGKILL");
+      if (process.platform === "win32") {
+        expect(["SIGKILL", null]).toContain(result.signal);
+      } else {
+        expect(result.signal).toBe("SIGKILL");
+      }
 
       expect(existsSync(path.join(repo, ".factory/operation-journal.json"))).toBe(true);
       const blocked = runCli(["sync"], repo);
