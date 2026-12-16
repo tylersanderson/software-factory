@@ -190,7 +190,7 @@ The syncer preserves unrelated Devin hooks and uses a marked block in `AGENTS.md
 - Keep `worktree.prSetup` at `never` unless you understand that dependency installation in a PR checkout can execute PR-controlled code.
 - PR checkout is limited to trusted authors by default. `--allow-untrusted` and `--allow-control-plane-changes` are explicit per-command operator exceptions, not sandboxing.
 - PRs that modify agent instructions, hooks, rules, `.factory`/`.devin`/`.agents` files, or CI control files are refused unless explicitly approved after human review.
-- Tracked/relative `core.hooksPath` configurations are incompatible with PR worktree creation and fail closed.
+- Tracked/relative `core.hooksPath` configurations are incompatible with PR worktree creation and fail closed. Factory-controlled PR checkout also forces a temporary empty hooks path and uses a detached HEAD, avoiding checkout-time hook execution and local PR branch leaks.
 - Use GitHub branch protection and required checks in addition to the local guard.
 - Treat public issue and PR text as prompt-injection input. Maintainers should review content before applying `factory:ready`.
 - Do not configure copying of real `.env` files, credentials, or key material into worktrees.

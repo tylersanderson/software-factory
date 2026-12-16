@@ -1,4 +1,5 @@
-import { copyFileSync, existsSync, mkdirSync, realpathSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { loadConfig, type FactoryConfig, type SetupCommandConfig } from "./config.js";
@@ -527,8 +528,46 @@ function assertPrCheckoutAllowed(
   }
 }
 
-function assertPrHeadMatches(worktreeDir: string, expectedOid: string, prNumber: number): void {
-  const actualOid = runGit(worktreeDir, ["rev-parse", "HEAD"]).stdout.trim();
+function quoteGitConfigParameter(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+function gitConfigOverrideEnv(entries: Record<string, string>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  const parsedCount = Number.parseInt(env.GIT_CONFIG_COUNT ?? "0", 10);
+  const offset = Number.isInteger(parsedCount) && parsedCount >= 0 ? parsedCount : 0;
+  const keys = Object.keys(entries);
+  env.GIT_CONFIG_COUNT = String(offset + keys.length);
+  keys.forEach((key, index) => {
+    env[`GIT_CONFIG_KEY_${offset + index}`] = key;
+    env[`GIT_CONFIG_VALUE_${offset + index}`] = entries[key];
+  });
+  const parameters = keys
+    .map((key) => `${quoteGitConfigParameter(key)}=${quoteGitConfigParameter(entries[key]!)}`)
+    .join(" ");
+  env.GIT_CONFIG_PARAMETERS = env.GIT_CONFIG_PARAMETERS
+    ? `${env.GIT_CONFIG_PARAMETERS} ${parameters}`
+    : parameters;
+  return env;
+}
+
+function createEmptyHooksIsolation(): { env: NodeJS.ProcessEnv; cleanup: () => void } {
+  const hooksDir = mkdtempSync(path.join(tmpdir(), "software-factory-empty-hooks-"));
+  return {
+    env: gitConfigOverrideEnv({ "core.hooksPath": hooksDir }),
+    cleanup: () => {
+      rmSync(hooksDir, { recursive: true, force: true });
+    },
+  };
+}
+
+function assertPrHeadMatches(
+  worktreeDir: string,
+  expectedOid: string,
+  prNumber: number,
+  env?: NodeJS.ProcessEnv,
+): void {
+  const actualOid = runGit(worktreeDir, ["rev-parse", "HEAD"], { env }).stdout.trim();
   if (actualOid.toLowerCase() !== expectedOid.toLowerCase()) {
     throw new Error(
       `worktree HEAD ${actualOid} does not match PR #${prNumber} head ${expectedOid}; the worktree is stale or ambiguous. Clean and recreate it rather than reusing it.`,
@@ -549,6 +588,7 @@ export function createPrWorktree(
 
   if (existsSync(worktreeDir)) {
     assertReusableWorktree(worktreeDir, primaryRoot);
+    assertSafeHooksPathForPr(primaryRoot, worktreeDir, worktreeDir);
     assertPrHeadMatches(worktreeDir, metadata.headRefOid, target.number);
     const setup = prepareWorktree(primaryRoot, worktreeDir, configWithoutCopyFiles(config), {
       enabled: false,
@@ -557,30 +597,43 @@ export function createPrWorktree(
     return activeWorktreeResult(target, "reused", getCurrentBranch(worktreeDir), setup);
   }
 
-  const existingWorktree = findWorktreeForBranch(primaryRoot, metadata.headRefName);
-  if (existingWorktree) {
-    throw new Error(
-      `PR #${target.number} branch '${metadata.headRefName}' is already checked out in worktree: ${existingWorktree}`,
-    );
-  }
-
   const selectedBaseRef = baseRef(primaryRoot, config);
-  runGit(primaryRoot, ["worktree", "add", "--detach", worktreeDir, selectedBaseRef]);
-  const checkout = runCommand("gh", ["pr", "checkout", String(target.number)], worktreeDir, {
-    allowFailure: true,
-  });
-  if (!checkout.ok) {
-    runGit(primaryRoot, ["worktree", "remove", "--force", worktreeDir], { allowFailure: true });
-    throw new Error(
-      `gh pr checkout ${target.number} failed: ${sanitizeProcessOutput(checkout.stderr.trim() || checkout.stdout.trim())}`,
-    );
-  }
-
+  const hooksIsolation = createEmptyHooksIsolation();
   try {
-    assertPrHeadMatches(worktreeDir, metadata.headRefOid, target.number);
-  } catch (error) {
-    runGit(primaryRoot, ["worktree", "remove", "--force", worktreeDir], { allowFailure: true });
-    throw error;
+    let added = false;
+    try {
+      runGit(primaryRoot, ["worktree", "add", "--detach", worktreeDir, selectedBaseRef], {
+        env: hooksIsolation.env,
+      });
+      added = true;
+      assertSafeHooksPathForPr(primaryRoot, worktreeDir, worktreeDir);
+      const checkout = runCommand(
+        "gh",
+        ["pr", "checkout", String(target.number), "--detach"],
+        worktreeDir,
+        {
+          allowFailure: true,
+          env: hooksIsolation.env,
+        },
+      );
+      if (!checkout.ok) {
+        throw new Error(
+          `gh pr checkout ${target.number} failed: ${sanitizeProcessOutput(checkout.stderr.trim() || checkout.stdout.trim())}`,
+        );
+      }
+      assertSafeHooksPathForPr(primaryRoot, worktreeDir, worktreeDir);
+      assertPrHeadMatches(worktreeDir, metadata.headRefOid, target.number, hooksIsolation.env);
+    } catch (error) {
+      if (added) {
+        runGit(primaryRoot, ["worktree", "remove", "--force", worktreeDir], {
+          allowFailure: true,
+          env: hooksIsolation.env,
+        });
+      }
+      throw error;
+    }
+  } finally {
+    hooksIsolation.cleanup();
   }
 
   const setupPolicy = evaluatePrSetup(config, {

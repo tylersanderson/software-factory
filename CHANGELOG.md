@@ -17,7 +17,7 @@ Initial public release preparation.
 ### Security
 
 - configuration uses schema v2 with structured `executable`/`args` setup commands or explicit `shellCommand`, bounded timeouts, filtered child-process environments, explicit `passEnv`, and sanitized truncated failure output;
-- PR worktree checkout defaults to exact trusted authors, fails closed for missing trust metadata, incomplete changed-file lists, control-plane modifications, stale head reuse, and checkout-controlled git hooks;
+- PR worktree checkout defaults to exact trusted authors, fails closed for missing trust metadata, incomplete changed-file lists, control-plane modifications, stale head reuse, and checkout-controlled git hooks; hook validation covers linked-worktree conditional configuration and all repository worktrees, while checkout itself forces a temporary empty hooks path and uses a detached HEAD to avoid hook execution and local PR branch leaks;
 - `--allow-untrusted` and `--allow-control-plane-changes` are explicit per-command operator exceptions rather than defaults;
 - PR worktree files are documented and rendered as untrusted evidence rather than agent authority, with instructions not to open PR worktrees as new agent project roots; hook runtime configuration is loaded from the trusted primary checkout when executing inside linked worktrees;
 - init no longer silently enables detected env copying or dependency setup in `--yes` mode; positive opt-in flags are required;

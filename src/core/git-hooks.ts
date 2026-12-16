@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { runGit } from "./git.js";
+import { listWorktrees, runGit } from "./git.js";
 
 function comparablePath(target: string): string {
   let resolved = path.resolve(target);
@@ -18,6 +18,18 @@ function comparablePath(target: string): string {
     // Use the lexical path when it cannot be resolved.
   }
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+function uniquePaths(targets: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const target of targets) {
+    const comparable = comparablePath(target);
+    if (seen.has(comparable)) continue;
+    seen.add(comparable);
+    result.push(target);
+  }
+  return result;
 }
 
 function resolvePossiblyDanglingSymlink(target: string): string {
@@ -44,8 +56,19 @@ function isSameOrInside(root: string, target: string): boolean {
   );
 }
 
-function isCheckoutControlled(root: string, target: string, gitDir: string): boolean {
-  return isSameOrInside(root, target) && !isSameOrInside(gitDir, target);
+function isCheckoutControlled(root: string, target: string, metadataDirs: string[]): boolean {
+  return (
+    isSameOrInside(root, target) &&
+    !metadataDirs.some((metadataDir) => isSameOrInside(metadataDir, target))
+  );
+}
+
+function isControlledByAnyCheckout(
+  checkoutRoots: string[],
+  target: string,
+  metadataDirs: string[],
+): boolean {
+  return checkoutRoots.some((root) => isCheckoutControlled(root, target, metadataDirs));
 }
 
 function gitAbsolutePath(cwd: string, gitPathArgs: string[]): string | null {
@@ -57,11 +80,20 @@ function gitAbsolutePath(cwd: string, gitPathArgs: string[]): string | null {
   return value ? path.normalize(value) : null;
 }
 
+function repositoryCheckoutRoots(primaryRoot: string, worktreeDir: string): string[] | null {
+  let listed;
+  try {
+    listed = listWorktrees(primaryRoot);
+  } catch {
+    return null;
+  }
+  return uniquePaths([primaryRoot, worktreeDir, ...listed.map((worktree) => worktree.path)]);
+}
+
 function symlinkedHookProblem(
   hooksPath: string,
-  primaryRoot: string,
-  worktreeDir: string,
-  gitDir: string,
+  checkoutRoots: string[],
+  metadataDirs: string[],
 ): string | null {
   let entries;
   try {
@@ -78,41 +110,53 @@ function symlinkedHookProblem(
     } catch {
       continue;
     }
-    if (isCheckoutControlled(primaryRoot, target, gitDir) || isSameOrInside(worktreeDir, target)) {
+    if (isControlledByAnyCheckout(checkoutRoots, target, metadataDirs)) {
       return `git hook ${entry.name} is a symlink into repository-controlled content; checkout-controlled hooks are unsafe for PR worktrees`;
     }
   }
   return null;
 }
 
-export function hooksPathSafetyProblem(primaryRoot: string, worktreeDir: string): string | null {
-  const configured = runGit(primaryRoot, ["config", "--get", "core.hooksPath"], {
+export function hooksPathSafetyProblem(
+  primaryRoot: string,
+  worktreeDir: string,
+  configCwd = primaryRoot,
+): string | null {
+  const checkoutRoots = repositoryCheckoutRoots(primaryRoot, worktreeDir);
+  if (!checkoutRoots) {
+    return "unable to enumerate repository worktrees; refusing PR worktree creation";
+  }
+
+  const configured = runGit(configCwd, ["config", "--get", "core.hooksPath"], {
     allowFailure: true,
   }).stdout.trim();
   if (configured && !path.isAbsolute(configured)) {
     return `core.hooksPath is relative (${configured}); relative hook paths are checkout-controlled and are unsafe for PR worktrees`;
   }
 
-  const gitDir = gitAbsolutePath(primaryRoot, ["--git-dir"]);
-  const configuredHooksPath = gitAbsolutePath(primaryRoot, ["--git-path", "hooks"]);
-  if (!gitDir || !configuredHooksPath) {
+  const gitDir = gitAbsolutePath(configCwd, ["--git-dir"]);
+  const commonGitDir = gitAbsolutePath(configCwd, ["--git-common-dir"]);
+  const configuredHooksPath = gitAbsolutePath(configCwd, ["--git-path", "hooks"]);
+  if (!gitDir || !commonGitDir || !configuredHooksPath) {
     return "unable to determine the effective git hooks path; refusing PR worktree creation";
   }
+  const metadataDirs = uniquePaths([gitDir, commonGitDir]);
   const hooksPath = resolvePossiblyDanglingSymlink(configuredHooksPath);
 
-  if (
-    !isSameOrInside(gitDir, hooksPath) &&
-    (isCheckoutControlled(primaryRoot, hooksPath, gitDir) || isSameOrInside(worktreeDir, hooksPath))
-  ) {
+  if (isControlledByAnyCheckout(checkoutRoots, hooksPath, metadataDirs)) {
     const location = configured ? `core.hooksPath (${configured})` : "the default hooks path";
     return `${location} resolves inside repository-controlled content (${hooksPath}); checkout-controlled hooks are unsafe for PR worktrees`;
   }
 
-  return symlinkedHookProblem(hooksPath, primaryRoot, worktreeDir, gitDir);
+  return symlinkedHookProblem(hooksPath, checkoutRoots, metadataDirs);
 }
 
-export function assertSafeHooksPathForPr(primaryRoot: string, worktreeDir: string): void {
-  const problem = hooksPathSafetyProblem(primaryRoot, worktreeDir);
+export function assertSafeHooksPathForPr(
+  primaryRoot: string,
+  worktreeDir: string,
+  configCwd = primaryRoot,
+): void {
+  const problem = hooksPathSafetyProblem(primaryRoot, worktreeDir, configCwd);
   if (problem) {
     throw new Error(
       `${problem}\nUse the default .git/hooks directory or an absolute hooks path outside repository-controlled content before creating PR worktrees.`,

@@ -10,11 +10,18 @@ export interface CommandResult {
   status: number | null;
 }
 
+export interface CommandOptions {
+  allowFailure?: boolean;
+  input?: string;
+  timeoutMs?: number;
+  env?: NodeJS.ProcessEnv;
+}
+
 export function runCommand(
   command: string,
   args: string[],
   cwd: string,
-  options: { allowFailure?: boolean; input?: string; timeoutMs?: number } = {},
+  options: CommandOptions = {},
 ): CommandResult {
   try {
     const stdout = execFileSync(command, args, {
@@ -23,6 +30,7 @@ export function runCommand(
       input: options.input,
       stdio: ["pipe", "pipe", "pipe"],
       timeout: options.timeoutMs ?? 120_000,
+      env: options.env,
     });
     return { ok: true, stdout, stderr: "", status: 0 };
   } catch (error) {
@@ -53,7 +61,7 @@ export function runCommand(
 export function runGit(
   cwd: string,
   args: string[],
-  options: { allowFailure?: boolean; timeoutMs?: number } = {},
+  options: Omit<CommandOptions, "input"> = {},
 ): CommandResult {
   return runCommand("git", args, cwd, options);
 }
