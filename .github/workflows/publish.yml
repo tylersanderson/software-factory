@@ -150,11 +150,18 @@ jobs:
           const packageName = "@tylersanderson/software-factory";
           const version = process.env.RELEASE_VERSION;
           const distTag = process.env.DIST_TAG;
-          const raw = execFileSync(
-            "npm",
-            ["view", packageName, "versions", "dist-tags", "--json"],
-            { encoding: "utf8" },
-          );
+          let raw;
+          try {
+            raw = execFileSync(
+              "npm",
+              ["view", packageName, "versions", "dist-tags", "--json"],
+              { encoding: "utf8" },
+            );
+          } catch (error) {
+            const text = `${error.stdout ?? ""}\n${error.stderr ?? ""}\n${error.message ?? ""}`;
+            if (!text.includes("E404") && !text.includes("404")) throw error;
+            raw = JSON.stringify({ versions: [], "dist-tags": {} });
+          }
           const payload = JSON.parse(raw);
           const versionsValue = payload.versions;
           const versions = (Array.isArray(versionsValue) ? versionsValue : [versionsValue]).filter(

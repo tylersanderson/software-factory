@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { packageVersion } from "../core/package-meta.js";
 
 export interface FactoryCliCommands {
   issueCreate: string;
@@ -22,6 +23,13 @@ function directCommands(prefix: string): FactoryCliCommands {
     prCreate: `${prefix} worktree create-pr`,
     prClean: `${prefix} worktree clean-pr`,
   };
+}
+
+function isExactPackageVersion(version: string | undefined): version is string {
+  return (
+    typeof version === "string" &&
+    /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(version)
+  );
 }
 
 interface PackageJsonShape {
@@ -120,12 +128,17 @@ export function inferCliCommands(
     return aliasedCommands(packageManagerRunner(projectRoot, parsed));
   }
   const packageName = "@tylersanderson/software-factory";
-  if (
-    parsed.dependencies?.[packageName] ||
-    parsed.devDependencies?.[packageName] ||
-    parsed.optionalDependencies?.[packageName]
-  ) {
-    return directCommands("npx software-factory");
+  const declaredVersion =
+    parsed.dependencies?.[packageName] ??
+    parsed.devDependencies?.[packageName] ??
+    parsed.optionalDependencies?.[packageName];
+  if (declaredVersion) {
+    const invocationVersion = isExactPackageVersion(declaredVersion)
+      ? declaredVersion
+      : packageVersion();
+    return directCommands(
+      `npx --package @tylersanderson/software-factory@${invocationVersion} software-factory`,
+    );
   }
   return DIRECT_COMMANDS;
 }

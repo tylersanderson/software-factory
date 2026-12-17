@@ -7,7 +7,7 @@ This guide migrates an existing repository to Software Factory or replaces a pre
 1. Install the package as an exact-version dev dependency in Node projects:
 
    ```bash
-   npm install --save-dev --save-exact @tylersanderson/software-factory
+   npm install --save-dev --save-exact @tylersanderson/software-factory@0.1.0
    ```
 
    For non-Node projects, use an exact-version global installation or `npx --package` invocation.
@@ -15,7 +15,7 @@ This guide migrates an existing repository to Software Factory or replaces a pre
 2. Initialize:
 
    ```bash
-   software-factory init
+   npx --package @tylersanderson/software-factory@0.1.0 software-factory init
    ```
 
 3. Review `.factory/config.json`. In particular configure:

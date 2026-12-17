@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { packageVersion } from "../../src/core/package-meta.js";
 import { runCli } from "../helpers/cli.js";
 import { afterEach, describe, expect, test } from "vitest";
 import { cleanupTempDirs, createGitRepo, writeFactoryConfig } from "../helpers/git-fixture.js";
@@ -332,7 +333,7 @@ describe("init behavior", () => {
       $schema?: string;
     };
     expect(config.$schema).toBe(
-      "https://raw.githubusercontent.com/tylersanderson/software-factory/main/assets/schema/factory-config.schema.json",
+      `https://raw.githubusercontent.com/tylersanderson/software-factory/v${packageVersion()}/assets/schema/factory-config.schema.json`,
     );
   });
 

@@ -293,7 +293,9 @@ describe("syncProject", () => {
     const result = syncProject(repo, { packageScripts: false });
     expect(result.conflicts).toEqual([]);
     const context = readFileSync(path.join(repo, ".factory/context.md"), "utf8");
-    expect(context).toContain("`npx software-factory worktree create <issue-number>`");
+    expect(context).toContain(
+      "`npx --package @tylersanderson/software-factory@0.1.0 software-factory worktree create <issue-number>`",
+    );
   });
 
   test("fresh hook output matches the packaged hooks template", () => {

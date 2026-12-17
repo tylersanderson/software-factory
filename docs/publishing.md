@@ -198,6 +198,8 @@ Major npm upgrades require deliberate compatibility review rather than automatic
 
 The release artifact upload contains the exact tarball, SHA-256 checksums, a runtime SPDX SBOM, and a build CycloneDX SBOM. The reviewer should inspect those files before approving the `npm-release` environment. The exact tarball also receives npm provenance/publish attestations through trusted publishing and a GitHub artifact attestation in the privileged job.
 
+The package-artifact inclusion policy is intentionally narrow: root metadata is limited to `README.md`, `LICENSE`, `SECURITY.md`, and `package.json`; packaged assets must match the explicit reviewed asset list in `scripts/release-artifact-utils.mjs`; `dist` may contain only compiled `.js` runtime files and `.d.ts` type declarations. Source maps, declaration maps, TypeScript sources, tests, examples, docs, CI configuration, lockfiles, hidden files, and credential-like files are rejected even if npm file-selection behavior changes. The workflow artifact upload is temporary reviewer evidence; npm registry integrity plus persistent npm/GitHub attestations are the long-term consumer verification mechanism.
+
 ## Consumer verification
 
 Consumers should install exact versions rather than mutable latest resolution when pinning is appropriate:
@@ -224,6 +226,6 @@ On npmjs.com, the package provenance check links to the source commit, workflow 
 
 ## Distribution and package identity
 
-The pre-1.0 distribution decision remains a zero-runtime-dependency npm package named `@tylersanderson/software-factory` with a Node.js 22.14+ floor. Alternatives considered include the already-occupied unscoped `software-factory` name, a future organization scope, a lower Node floor, and signed standalone binaries. Those alternatives are deferred because they add namespace, compatibility, signing, or support complexity without enough adoption evidence.
+The pre-1.0 distribution decision remains a zero-runtime-dependency npm package named `@tylersanderson/software-factory` with a Node.js 22.14+ floor. Alternatives considered include the already-occupied unscoped `software-factory` name, a future organization scope, a lower Node floor, and signed standalone binaries. Those alternatives are deferred because they add namespace, compatibility, signing, or support complexity without enough adoption evidence. Documentation and generated fallback commands must always use the exact scoped name; the unscoped package is unrelated and must never be treated as a fallback.
 
-The package intentionally keeps zero runtime dependencies and no consumer install lifecycle scripts. `prepack` is package-build behavior for normal local packing; the release pipeline builds explicitly and packs with `--ignore-scripts`. It is not executed by consumers installing the published tarball.
+The package intentionally keeps zero runtime dependencies and no lifecycle scripts, including `prepack`. Release artifact creation always performs two independent clean builds, packs each result with `--ignore-scripts`, requires identical tarball SHA-256 digests, and structurally inspects the final tarball. Because repository `.npmrc` also sets `ignore-scripts=true`, a lifecycle-based build hook would be skipped during local packing and could create a misleading artifact; explicit build steps are therefore intentional rather than redundant. Contributors and release automation should use `npm run verify` (or `npm run build` followed by the release-artifact scripts), not rely on bare `npm pack` to build output.

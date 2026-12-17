@@ -128,6 +128,52 @@ function basename(relativePath) {
   return relativePath.split("/").at(-1) ?? relativePath;
 }
 
+const expectedRootFiles = new Set(["README.md", "LICENSE", "SECURITY.md", "package.json"]);
+export const EXPECTED_ASSET_FILES = new Set([
+  "assets/schema/factory-config.schema.json",
+  "assets/skills/factory-review/SKILL.md",
+  "assets/skills/factory-run/SKILL.md",
+  "assets/skills/factory-spec/SKILL.md",
+  "assets/skills/factory-triage/SKILL.md",
+  "assets/templates/AGENTS.factory.md",
+  "assets/templates/github/ISSUE_TEMPLATE/factory-bug.yml",
+  "assets/templates/github/ISSUE_TEMPLATE/factory-feature.yml",
+  "assets/templates/github/ISSUE_TEMPLATE/factory-maintenance.yml",
+  "assets/templates/github/PULL_REQUEST_TEMPLATE.md",
+  "assets/templates/hooks.v1.json",
+  "assets/templates/pre-push",
+]);
+
+export function validatePackagedRelativePath(relative) {
+  const segments = relative.split("/");
+  const base = basename(relative);
+  if (segments.some((segment) => !segment || segment === "." || segment === "..")) {
+    throw new Error(`packaged path is unsafe: ${relative}`);
+  }
+  if (segments.some((segment) => segment.startsWith("."))) {
+    throw new Error(`packaged artifact unexpectedly contains hidden path ${relative}`);
+  }
+  if (segments.length === 1) {
+    if (!expectedRootFiles.has(relative)) {
+      throw new Error(`packaged artifact contains unexpected root file ${relative}`);
+    }
+    return;
+  }
+  if (segments[0] === "assets") {
+    if (!EXPECTED_ASSET_FILES.has(relative)) {
+      throw new Error(
+        `packaged artifact contains asset outside the explicit inclusion policy: ${relative}`,
+      );
+    }
+    return;
+  }
+  if (segments[0] === "dist") {
+    if (/\.(?:js|d\.ts)$/.test(base) && !/\.(?:test|spec)\./.test(base)) return;
+    throw new Error(`packaged artifact contains non-runtime dist file ${relative}`);
+  }
+  throw new Error(`packaged artifact contains unexpected top-level path ${relative}`);
+}
+
 function validateEntryPath(entry) {
   if (entry.name.includes("\\") || /^[A-Za-z]:/.test(entry.name)) {
     throw new Error(`tar entry uses a non-portable path: ${entry.name}`);
@@ -207,12 +253,7 @@ export function validateReleaseTarball(gzipBuffer, { expectedName, expectedVersi
     if (forbiddenCredentialNames.has(base) || /\.(?:pem|p12|pfx|key)$/i.test(base)) {
       throw new Error(`tarball unexpectedly contains credential-like file ${relative}`);
     }
-    if (relative.endsWith(".map")) {
-      const sourceMap = JSON.parse(entry.data.toString("utf8"));
-      if ("sourcesContent" in sourceMap) {
-        throw new Error(`source map embeds sourcesContent: ${relative}`);
-      }
-    }
+    validatePackagedRelativePath(relative);
   }
 
   return {

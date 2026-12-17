@@ -113,7 +113,7 @@ describe("release tarball parser and validator", () => {
   });
 
   test("supports GNU long names and PAX path headers", () => {
-    const longName = `package/${"long-path-segment-".repeat(8)}file.txt`;
+    const longName = `package/dist/${"long-path-segment-".repeat(8)}file.js`;
     const gnu = gzipSync(
       createTar([
         ...validPackageEntries(),
@@ -134,7 +134,7 @@ describe("release tarball parser and validator", () => {
     expect(parseTarEntries(pax).some((entry) => entry.name === longName)).toBe(true);
     expect(validateReleaseTarball(pax, expected).fileCount).toBe(11);
 
-    const unicodeName = `package/é-${"unicode-path-segment-".repeat(5)}.txt`;
+    const unicodeName = `package/dist/é-${"unicode-path-segment-".repeat(5)}.js`;
     const unicodePax = gzipSync(
       createTar([
         ...validPackageEntries(),
@@ -191,7 +191,7 @@ describe("release tarball parser and validator", () => {
     ).toThrow(/env file/);
   });
 
-  test("rejects source maps with embedded source content", () => {
+  test("rejects source maps and files outside the explicit inclusion policy", () => {
     expect(() =>
       validateReleaseTarball(
         validTarball([
@@ -206,7 +206,19 @@ describe("release tarball parser and validator", () => {
         ]),
         expected,
       ),
-    ).toThrow(/sourcesContent/);
+    ).toThrow(/non-runtime dist file/);
+    expect(() =>
+      validateReleaseTarball(
+        validTarball([{ name: "package/assets/skills/unreviewed/SKILL.md", content: "asset" }]),
+        expected,
+      ),
+    ).toThrow(/explicit inclusion policy/);
+    expect(() =>
+      validateReleaseTarball(
+        validTarball([{ name: "package/CHANGELOG.md", content: "changelog" }]),
+        expected,
+      ),
+    ).toThrow(/unexpected root file/);
   });
 
   test("rejects corrupted tar checksums", () => {

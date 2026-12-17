@@ -13,6 +13,8 @@ export interface ReleaseTarballInspection {
 
 export function parseTarEntries(gzipBuffer: Buffer): TarEntry[];
 export function sha256Hex(buffer: Buffer): string;
+export const EXPECTED_ASSET_FILES: Set<string>;
+export function validatePackagedRelativePath(relative: string): void;
 export function validateReleaseTarball(
   gzipBuffer: Buffer,
   expected: { expectedName: string; expectedVersion: string },

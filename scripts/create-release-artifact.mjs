@@ -1,13 +1,14 @@
 import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
-  existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspectReleaseArtifactFile, sha256Hex } from "./release-artifact-utils.mjs";
@@ -39,6 +40,16 @@ function writeSummary(lines) {
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join("\n")}\n`);
 }
 
+function packOnce(destination) {
+  mkdirSync(destination, { recursive: true });
+  run("npm", ["pack", "--ignore-scripts", "--pack-destination", destination]);
+  const tarballs = readdirSync(destination).filter((entry) => entry.endsWith(".tgz"));
+  if (tarballs.length !== 1) {
+    throw new Error(`expected exactly one release tarball, found ${tarballs.length}`);
+  }
+  return path.join(destination, tarballs[0]);
+}
+
 function writeSbom(fileName, args) {
   const output = run("npm", ["sbom", ...args]);
   const parsed = JSON.parse(output);
@@ -51,21 +62,24 @@ function main() {
   if (packageJson.name !== PACKAGE_NAME) {
     throw new Error(`package.json name must be ${PACKAGE_NAME}`);
   }
-  if (!existsSync(path.join(root, "dist", "cli.js"))) {
-    throw new Error(
-      "dist/cli.js is missing; run npm run build before creating the release artifact",
-    );
-  }
-
   rmSync(outputDir, { recursive: true, force: true });
   mkdirSync(outputDir, { recursive: true });
-  run("npm", ["pack", "--ignore-scripts", "--pack-destination", outputDir]);
-  const tarballs = readdirSync(outputDir).filter((entry) => entry.endsWith(".tgz"));
-  if (tarballs.length !== 1) {
-    throw new Error(`expected exactly one release tarball, found ${tarballs.length}`);
+
+  const reproductionDir = mkdtempSync(path.join(tmpdir(), "software-factory-release-repro-"));
+  let firstSha256;
+  try {
+    run("npm", ["run", "build"]);
+    firstSha256 = sha256Hex(readFileSync(packOnce(reproductionDir)));
+    run("npm", ["run", "build"]);
+  } finally {
+    rmSync(reproductionDir, { recursive: true, force: true });
   }
-  const artifactFile = tarballs[0];
-  const artifactPath = path.join(outputDir, artifactFile);
+
+  const artifactPath = packOnce(outputDir);
+  const artifactFile = path.basename(artifactPath);
+  if (sha256Hex(readFileSync(artifactPath)) !== firstSha256) {
+    throw new Error("two clean release builds did not produce identical tarball SHA-256 digests");
+  }
   const artifact = inspectReleaseArtifactFile(artifactPath, {
     expectedName: packageJson.name,
     expectedVersion: packageJson.version,
@@ -103,6 +117,7 @@ function main() {
     artifactSha256: artifact.sha256,
     artifactBytes: artifact.size,
     fileCount: artifact.inspection.fileCount,
+    reproducibility: "two-clean-builds-identical-sha256",
   };
   writeFileSync(path.join(outputDir, "artifact.json"), `${JSON.stringify(metadata, null, 2)}\n`);
 
@@ -122,6 +137,7 @@ function main() {
     `- SHA-256: \`${artifact.sha256}\``,
     `- Size: ${artifact.size} bytes`,
     `- Packed files inspected: ${artifact.inspection.fileCount}`,
+    "- Reproducibility check: two independent clean builds produced the same tarball SHA-256",
     "",
     "The artifact directory also contains runtime SPDX and build CycloneDX SBOMs plus checksums.",
   ]);
