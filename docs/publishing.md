@@ -1,118 +1,229 @@
 # Publishing and trusted publishing
 
-This repository is prepared for npm trusted publishing with GitHub Actions OIDC. Trusted publishing cannot be configured until the package exists on npm, so the first release requires a short manual bootstrap.
+This repository uses npm trusted publishing with GitHub Actions OIDC and npm staged publishing. Automation may build, verify, attest, and stage a release artifact, but it must not make that artifact publicly installable by itself. A maintainer explicitly approves the staged package with npm two-factor authentication before publication.
 
-## First release bootstrap
+Direct automated `npm publish` is intentionally prohibited. The trusted publisher should allow only `npm stage publish`.
 
-1. Ensure the npm account has two-factor authentication enabled.
-2. Log in locally:
+## Release model
+
+Every automated release must satisfy these rules:
+
+- release tags use the canonical form `vX.Y.Z` exactly; bare `X.Y.Z` tags are rejected;
+- the tag version exactly matches `package.json` and the root `package-lock.json` metadata;
+- `CHANGELOG.md` contains a dated heading in the form `## X.Y.Z — YYYY-MM-DD`;
+- the GitHub release prerelease flag matches the semver version;
+- stable releases use dist-tag `latest`;
+- prereleases use an approved channel derived from the first prerelease identifier: `alpha`, `beta`, `rc`, or `next`;
+- the tagged commit is an ancestor of `origin/main`;
+- the stable `verify-complete` CI check succeeded on the tagged commit;
+- the candidate version has not already been published and is greater than the current relevant npm dist-tag;
+- the exact tarball that was inspected and smoke-tested is the tarball staged with npm.
+
+Mainline automated releases are deliberately strict. A lower-version backport must not accidentally become `latest`; such releases are outside the automated workflow until a deliberate multi-release-line policy exists.
+
+## Preparing a release
+
+1. Update the package version without creating a git tag, for example:
 
    ```bash
-   npm login
+   npm version 0.2.0 --no-git-tag-version
    ```
 
-3. Verify the package:
+2. Update `CHANGELOG.md`, replacing any `Unreleased` marker for that version with the release date.
+3. Open a normal release-preparation PR and wait for human review and `verify-complete` to pass.
+4. Merge the PR through the normal human process.
+5. Create a GitHub release with tag `vX.Y.Z`. Set the GitHub prerelease flag only for semver prereleases.
+6. The publish workflow validates the release, runs verification, rebuilds a clean release runtime after tests, creates and inspects the tarball, generates SBOMs, smoke-tests that exact tarball, uploads it as a workflow artifact, and writes its digest to the job summary.
+7. A required reviewer approves the `npm-release` environment. This approval happens only after the artifact and summary exist.
+8. The minimal privileged job downloads the artifact, verifies its SHA-256 digest, revalidates live npm registry ordering immediately before release actions, creates a GitHub artifact attestation, and runs:
 
    ```bash
-   npm ci
+   npm stage publish ./<exact-tarball> --access public --tag <validated-dist-tag> --provenance --json
+   ```
+
+9. The maintainer inspects the staged package and approves it with npm 2FA, either on npmjs.com or with:
+
+   ```bash
+   npm stage view <stage-id>
+   npm stage download <stage-id>
+   npm stage approve <stage-id>
+   ```
+
+Before approval, compare the SHA-256 digest of the downloaded staged tarball with the artifact digest in the workflow summary. Do not approve a mismatch. Immediately before approval, also re-check live registry state:
+
+```bash
+npm view @tylersanderson/software-factory versions dist-tags --json
+```
+
+Confirm that the staged version is still unpublished, still greater than the relevant current dist-tag, and still the intended newest release. If another version or dist-tag movement has moved registry state ahead, reject the stage rather than approving an accidental rollback. The workflow job summary contains the stage ID, artifact digest, dist-tag, registry inspection command, and approval commands for the specific run.
+
+## Pipeline privilege boundaries
+
+The publish workflow is split into two jobs:
+
+- `build-release` has no `environment` and no `id-token: write`. It may check out source, install dependencies, build, test, cleanly rebuild, validate, pack, inspect, generate SBOMs, and upload the artifact.
+- `stage-release` uses the protected `npm-release` environment and has `id-token: write`. It does not check out project source, install project dependencies, build, or run tests. It downloads the fixed artifact, verifies its digest, revalidates live npm registry ordering, attests it, and stages it.
+
+This layout prevents dependency, build, and test code from executing while npm trusted-publishing OIDC authority is available. The artifact digest confirms that the privileged job stages the same bytes produced by the unprivileged build job. This is accident prevention and supply-chain risk reduction, not proof that reviewed source code is correct.
+
+## First-release bootstrap
+
+Trusted publishing cannot be configured until the package exists on npm. The package currently requires a one-time manual bootstrap. npm `11.15.0` or newer is required for `npm trust` and `npm stage` management commands; use npm `11.21.3` locally if the local Node version does not satisfy the newer workflow npm's engine range.
+
+1. Enable two-factor authentication on the npm account.
+2. Log in locally with `npm login`.
+3. Verify the release candidate locally:
+
+   ```bash
+   npm ci --ignore-scripts --no-audit --no-fund
    npm run verify
-   npm pack --dry-run
    ```
 
-4. Publish the initial version manually:
+4. Create and stage the initial tarball manually:
 
    ```bash
-   npm publish --access public
+   node scripts/create-release-artifact.mjs
+   node scripts/pack-smoke.mjs release-artifact-output/tylersanderson-software-factory-<version>.tgz
+   npm stage publish ./release-artifact-output/tylersanderson-software-factory-<version>.tgz --access public --tag latest
    ```
 
-5. Configure the GitHub `npm-release` environment before enabling workflow publication. Require manual reviewer approval or another suitable deployment protection rule for that environment, and limit it to the release workflow/ref policy appropriate for the repository.
+   When the first staged package creates a package that did not previously exist, npm creates a public `0.0.0-stage` placeholder while the real staged version remains private pending approval.
 
-6. Configure trusted publishing. npm `11.15.0` or newer is required for `npm trust` management commands. The workflow downloads the exact npm 11.15.0 distribution tarball and verifies a hardcoded SHA-512 digest before using it; do not replace that mechanism with floating `latest`, unauthenticated `npm install -g npm`, or unpinned `npx` invocations. For the manual bootstrap, using exact `npm@11.15.0` from an already authenticated npm client is acceptable:
+5. Configure the trusted publisher with stage-only permission:
 
    ```bash
-   npm install -g npm@11.15.0
    npm trust github @tylersanderson/software-factory \
      --repo tylersanderson/software-factory \
      --file publish.yml \
      --env npm-release \
-     --allow-publish
+     --allow-stage-publish
    ```
 
-   The npm trusted-publishing environment name must match the GitHub Actions `environment: npm-release` setting exactly.
+   Do not pass `--allow-publish` to the CI trusted publisher.
 
-7. Confirm the trust relationship:
+6. Confirm the relationship:
 
    ```bash
    npm trust list @tylersanderson/software-factory
    ```
 
-## Distribution and package identity exploration
-
-The pre-1.0 distribution decision is to remain a zero-runtime-dependency npm package named `@tylersanderson/software-factory` with a Node.js 22.14+ floor.
-
-Options considered:
-
-- **Keep the scoped npm package** — lowest-friction and supply-chain-compatible with exact pinning, package-lock review, npm provenance, and trusted publishing. This is the selected option for 0.x.
-- **Use the unscoped `software-factory` npm name** — attractive for usability, but the name is already occupied on npm and a transfer/namespace decision cannot be assumed. A future organization scope can be considered before 1.0 without changing the CLI contract.
-- **Lower the runtime floor below Node 22.14** — the compiled code uses no hard Node-22-only library dependency, but the generated hook runtime and doctor checks currently share one clearly tested runtime floor. Node 22 is also the practical maintained LTS baseline for this pre-1.0 release. Lowering the floor should be a deliberate compatibility project with a multi-version runtime CI matrix, not a cosmetic `engines` edit.
-- **Distribute a standalone binary** — would help non-Node adopters, but multi-platform binary packaging substantially expands release artifacts, signing/provenance requirements, support matrix, and audit surface. The package already supports non-Node projects through a small Node runtime requirement, so this is deferred rather than implemented hastily.
-- **Bundle a runtime into consumer repositories** — already happens for hook execution through `.factory/runtime/`; that is not a substitute for a standalone installer because the top-level CLI still runs under Node.
-
-Repository-side consequences already implemented:
-
-- exact-version install and fallback `npx --package` guidance;
-- npm trusted publishing with OIDC/provenance rather than long-lived tokens;
-- zero runtime dependencies and no consumer install lifecycle scripts;
-- generated hook runtime committed into consumers so hooks do not depend on consumer `npm install` timing;
-- doctor checks the `node` executable visible on PATH separately from the CLI process.
-
-Revisit organization-scoped naming, a lower Node floor, and signed standalone binaries before a stable 1.0 only if adoption evidence justifies the additional release complexity.
-
-## Subsequent releases
-
-1. Update `CHANGELOG.md` and package version using semver.
-2. Open and merge a release preparation PR through the normal human review process.
-3. Create a GitHub release/tag.
-4. The publish workflow runs in the protected `npm-release` environment, validates that the release tag matches `package.json` (with or without a leading `v`), runs verification, and publishes with provenance:
+7. If the manual stage was only a bootstrap, reject it after confirming that the package/placeholder still exists:
 
    ```bash
-   npm publish --access public --provenance
+   npm stage list @tylersanderson/software-factory
+   npm stage reject <bootstrap-stage-id>
+   npm view @tylersanderson/software-factory versions --json
+   ```
+
+   If rejecting the bootstrap stage removes the package entry or otherwise makes trusted-publisher configuration impossible, re-stage and approve the initial version manually as a one-time exception, then configure trusted publishing and use staged CI for every later release. Record which bootstrap path was used in the release notes.
+
+8. After trusted staging works, require interactive 2FA and disallow token publishing:
+
+   ```bash
+   npm access set mfa=publish @tylersanderson/software-factory
    ```
 
 No long-lived npm token should be stored in GitHub secrets.
 
-## Workflow supply-chain controls
+## Required external GitHub and npm settings
 
-The publish workflow intentionally:
+These controls cannot be proven or installed by repository files alone. The maintainer must configure and periodically review them.
 
-- runs only for published GitHub releases (there is no unrestricted manual publishing dispatch);
-- uses least-privilege `contents: read` plus OIDC `id-token: write` permissions;
-- pins GitHub Actions by commit SHA;
-- requires the protected `npm-release` environment;
-- validates the release tag against `package.json` before publishing;
-- downloads the exact npm CLI tarball with a hardcoded SHA-512 integrity check rather than installing a floating npm version;
-- uses OIDC provenance rather than a long-lived npm token.
+### GitHub branch protection for `main`
 
-These repository settings cannot be proven by code alone. The owner must configure and periodically review the GitHub environment, branch/tag protection, npm trusted publishing entry, and account-level two-factor authentication.
+- require pull requests;
+- require at least one approving review and code-owner review;
+- dismiss stale reviews when new commits are pushed;
+- require conversation resolution;
+- require the stable `verify-complete` status check;
+- require branches to be up to date when practical;
+- restrict direct pushes, block force pushes, and block branch deletion;
+- include administrators where the plan/repository policy allows;
+- prefer linear history.
 
-## Versioning policy while pre-1.0
+### GitHub tag protection
 
-- breaking CLI/config/generated-file behavior should use a new minor version and clear changelog entry;
+Create a ruleset for `refs/tags/v*` that:
+
+- restricts tag creation to maintainers/admins or another explicit release actor set;
+- prevents updates/force moves and deletion of release tags;
+- cannot be bypassed casually.
+
+### GitHub `npm-release` environment
+
+- require one or more reviewers;
+- enable prevention of self-review where practical;
+- restrict deployments to selected tags matching `v*`;
+- do not store long-lived npm tokens in environment secrets.
+
+### npm package settings
+
+- maintainer account 2FA enabled;
+- trusted publisher exactly matching repository `tylersanderson/software-factory`, workflow file `publish.yml`, and environment `npm-release`;
+- trusted publisher permission limited to stage publishing;
+- `npm access set mfa=publish @tylersanderson/software-factory` enabled after trusted staging is proven;
+- periodically review `npm trust list @tylersanderson/software-factory` and package collaborators.
+
+`.github/CODEOWNERS` covers workflows, release scripts, package metadata, and security documentation, but it is effective only when code-owner review is enabled in branch protection.
+
+## Failure recovery
+
+- **Failure before staging:** fix the cause on a reviewed branch, merge it, and create a new release or re-run the failed workflow when the same commit is still correct.
+- **Ambiguous failure during `npm stage publish`:** do not assume nothing was staged. Inspect `npm stage list @tylersanderson/software-factory` or the npmjs.com staged-packages page before retrying. Staged versions share the same version uniqueness namespace as published versions.
+- **Defective staged artifact:** reject the staged package. If it was never approved or published, the same version may be staged again after correcting the pipeline inputs. If it was approved/published, never reuse that version; publish a new patch or prerelease.
+- **Bad published version:** do not unpublish except in narrow npm-approved circumstances. Publish a fixed patch, deprecate the bad version with a clear message, and document migration steps.
+- **Checksum mismatch:** reject the run and investigate the artifact pipeline. Do not stage a tarball whose digest differs from the reviewed build output.
+
+## Versioning, cadence, and backports
+
+While the package is pre-1.0:
+
+- breaking CLI/config/generated-file behavior should use a new minor version and a clear changelog entry;
 - patch versions are for backwards-compatible fixes;
-- schema changes require explicit migration logic or a new `schemaVersion`.
+- there is no fixed release cadence; releases occur when reviewed changes justify them;
+- only the latest minor line is expected to receive fixes;
+- backports are exceptional manual maintainer operations and are not supported by the automated mainline release workflow.
 
-Breaking surfaces include:
+Breaking surfaces include CLI command names/options/output contracts, `.factory/config.json` semantics, generated file layout, hook behavior, and public programmatic exports. Revisit this policy before stable 1.0 or before maintaining multiple release lines.
 
-- CLI command names/options/output contracts;
-- `.factory/config.json` semantics;
-- generated file layout;
-- hook behavior;
-- public programmatic exports.
+## Release tooling and artifact transparency
 
-## Rollback and deprecation
+The workflow downloads an exact npm CLI tarball and verifies a hardcoded SHA-512 digest before use. The weekly extended compatibility workflow checks whether the supported npm 12.x pin is stale. A maintainer can update the pin in a reviewable PR with:
 
-Do not unpublish except in narrow npm-approved circumstances. Prefer:
+```bash
+node scripts/update-release-tooling.mjs
+```
 
-1. publish a fixed patch;
-2. deprecate bad versions with a clear message;
-3. document migration steps in the changelog/release notes.
+Major npm upgrades require deliberate compatibility review rather than automatic advancement.
+
+The release artifact upload contains the exact tarball, SHA-256 checksums, a runtime SPDX SBOM, and a build CycloneDX SBOM. The reviewer should inspect those files before approving the `npm-release` environment. The exact tarball also receives npm provenance/publish attestations through trusted publishing and a GitHub artifact attestation in the privileged job.
+
+## Consumer verification
+
+Consumers should install exact versions rather than mutable latest resolution when pinning is appropriate:
+
+```bash
+npm install --save-exact @tylersanderson/software-factory@X.Y.Z
+```
+
+After installing dependencies, verify registry signatures and available provenance attestations with a current npm CLI:
+
+```bash
+npm audit signatures
+npm audit signatures --json --include-attestations
+```
+
+To inspect the GitHub artifact attestation for the exact released tarball, download that tarball without executing package scripts and verify it against this repository:
+
+```bash
+npm pack @tylersanderson/software-factory@X.Y.Z --ignore-scripts
+gh attestation verify ./tylersanderson-software-factory-X.Y.Z.tgz --repo tylersanderson/software-factory --signer-workflow tylersanderson/software-factory/.github/workflows/publish.yml --source-ref refs/tags/vX.Y.Z
+```
+
+On npmjs.com, the package provenance check links to the source commit, workflow file, build environment, and public transparency ledger. Provenance and attestations prove where and how the tarball was produced; they do not prove that the code is correct or safe. Review the changelog and package contents as normal supply-chain diligence.
+
+## Distribution and package identity
+
+The pre-1.0 distribution decision remains a zero-runtime-dependency npm package named `@tylersanderson/software-factory` with a Node.js 22.14+ floor. Alternatives considered include the already-occupied unscoped `software-factory` name, a future organization scope, a lower Node floor, and signed standalone binaries. Those alternatives are deferred because they add namespace, compatibility, signing, or support complexity without enough adoption evidence.
+
+The package intentionally keeps zero runtime dependencies and no consumer install lifecycle scripts. `prepack` is package-build behavior for normal local packing; the release pipeline builds explicitly and packs with `--ignore-scripts`. It is not executed by consumers installing the published tarball.

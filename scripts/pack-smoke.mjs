@@ -35,6 +35,7 @@ function run(command, args, cwd, options = {}) {
 }
 
 try {
+  const requestedTarball = process.argv[2] ? path.resolve(process.argv[2]) : undefined;
   const packageJson = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
   if (packageJson.dependencies && Object.keys(packageJson.dependencies).length > 0) {
     throw new Error("package must not have runtime dependencies");
@@ -43,14 +44,25 @@ try {
     throw new Error("dist/cli.js is missing; run npm run build first");
   }
 
-  const packOutput = run("npm", ["pack", "--pack-destination", tmp], root);
-  const tarball = packOutput
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .at(-1);
-  if (!tarball || !tarball.endsWith(".tgz"))
-    throw new Error(`could not determine npm pack tarball from output: ${packOutput}`);
+  let tarball;
+  let tarballPath;
+  if (requestedTarball) {
+    if (!requestedTarball.endsWith(".tgz") || !existsSync(requestedTarball)) {
+      throw new Error(`requested pack smoke tarball does not exist: ${requestedTarball}`);
+    }
+    tarball = path.basename(requestedTarball);
+    tarballPath = requestedTarball;
+  } else {
+    const packOutput = run("npm", ["pack", "--pack-destination", tmp], root);
+    tarball = packOutput
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .at(-1);
+    if (!tarball || !tarball.endsWith(".tgz"))
+      throw new Error(`could not determine npm pack tarball from output: ${packOutput}`);
+    tarballPath = path.join(tmp, tarball);
+  }
 
   const consumer = path.join(tmp, "consumer");
   mkdirSync(consumer);
@@ -58,11 +70,7 @@ try {
     path.join(consumer, "package.json"),
     JSON.stringify({ name: "pack-smoke-consumer", private: true, type: "module" }, null, 2),
   );
-  run(
-    "npm",
-    ["install", "--ignore-scripts", "--no-audit", "--no-fund", path.join(tmp, tarball)],
-    consumer,
-  );
+  run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", tarballPath], consumer);
 
   const binName = process.platform === "win32" ? "software-factory.cmd" : "software-factory";
   const binPath = path.join(consumer, "node_modules", ".bin", binName);
@@ -127,7 +135,7 @@ try {
     }
   }
   const mapFiles = installedFiles
-    .filter((file) => file.relative.startsWith("dist/") && file.relative.endsWith(".map"))
+    .filter((file) => file.relative.endsWith(".map"))
     .map((file) => file.absolute);
   for (const mapFile of mapFiles) {
     const map = JSON.parse(readFileSync(mapFile, "utf8"));
