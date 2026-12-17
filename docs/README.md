@@ -1,0 +1,21 @@
+# Software Factory documentation
+
+Recommended reading order for a new adopter:
+
+1. [Project README](../README.md) — install and complete the first `spec:draft` to PR run.
+2. [Factory workflow](workflow.md) — labels, skills, worktrees, verification, review, and human merge.
+3. [Configuration reference](configuration.md) — every `.factory/config.json` field.
+4. The page for your adoption path:
+   - [Agent host setup](host-setup.md) for Devin or another coding-agent host;
+   - [Manual CLI operation](manual-operator.md) for humans and core-only use.
+5. [CLI reference](cli.md) when scripting or debugging commands.
+6. [Managed-file ownership](ownership.md) before editing generated files.
+7. [Upgrading](upgrading.md), [troubleshooting](troubleshooting.md), and [security guide](security.md) for operations and risk decisions.
+
+Additional references:
+
+- [Architecture](architecture.md) — design boundaries and trust model implementation.
+- [Migration](migration.md) — schema migration and adoption into an existing project.
+- [Publishing](publishing.md) — maintainer-only release process.
+- [Glossary](glossary.md) — workflow terminology.
+- [Examples](../examples/) — annotated project configurations.

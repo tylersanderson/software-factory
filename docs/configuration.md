@@ -12,7 +12,7 @@ Software Factory uses `.factory/config.json` as the thin project adapter. The fi
 }
 ```
 
-Missing optional fields use safe defaults. `verifyCommand` is required by `doctor` for a project to be considered ready.
+Missing optional fields use safe defaults. `verifyCommand` is required by `doctor` for a project to be considered ready; there is no useful universal default. Configure the real project gate during init or edit the config before expecting a green readiness result. See [troubleshooting.md](troubleshooting.md) if doctor reports an empty command.
 
 ## Fields
 

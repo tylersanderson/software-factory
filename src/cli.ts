@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { initProject, type InitResult } from "./cli/init.js";
@@ -10,7 +11,7 @@ import {
   printWorktreeResult,
   printWorktreeStatus,
 } from "./cli/worktree-output.js";
-import { loadConfig } from "./core/config.js";
+import { configPathFor, loadConfig } from "./core/config.js";
 import { FactoryError, factoryErrorCode } from "./core/errors.js";
 import { getRepositoryRoot } from "./core/git.js";
 import { parsePositiveInteger } from "./core/number.js";
@@ -201,9 +202,24 @@ function printInitResult(result: InitResult, projectCwd: string): void {
   } else {
     process.stdout.write("Readiness: no gaps detected.\n");
   }
-  process.stdout.write(
-    "Next steps: review and commit the generated files; run `software-factory labels create` if labels are missing.\n",
+  const nextSteps: string[] = [];
+  if (result.syncChanged.length > 0) nextSteps.push("review and commit the generated files");
+  if (!result.config.verifyCommand) {
+    nextSteps.push(
+      "set verifyCommand in .factory/config.json (examples: npm run verify, make verify)",
+    );
+  }
+  if (gaps.some((check) => check.name === "labels")) {
+    nextSteps.push(
+      "configure the GitHub remote/gh access and run `software-factory labels create`",
+    );
+  }
+  nextSteps.push(
+    result.config.agents.skills && result.config.agents.targets.length > 0
+      ? "create or refine a `spec:draft` issue with `factory-spec` before running `factory-run`"
+      : "create or refine a `spec:draft` issue manually and mark it `factory:ready` before implementation",
   );
+  process.stdout.write(`Next steps:\n${nextSteps.map((step) => `- ${step}`).join("\n")}\n`);
 }
 
 function hasRecordedOperation(projectCwd: string): boolean {
@@ -317,6 +333,11 @@ async function main(): Promise<void> {
           `${check.ok ? "ok" : check.required ? "fail" : "warn"} ${check.name}: ${check.detail}\n`,
         );
       }
+      const failures = result.checks.filter((check) => !check.ok && check.required).length;
+      const warnings = result.checks.filter((check) => !check.ok && !check.required).length;
+      process.stdout.write(
+        `Summary: ${failures} required failure(s), ${warnings} readiness warning(s); warnings do not fail doctor but can block parts of the GitHub or PR workflow.\n`,
+      );
     }
     if (!result.ok) process.exitCode = 1;
     return;
@@ -350,6 +371,25 @@ async function main(): Promise<void> {
       includeConfig: bool(values, "include-config"),
     });
     for (const action of result.actions) process.stdout.write(`${action}\n`);
+    if (result.conflicts.length === 0) {
+      const configPath = configPathFor(projectCwd);
+      const preservingConfig = existsSync(configPath) && !bool(values, "include-config");
+      if (bool(values, "dry-run")) {
+        process.stdout.write("Dry run only; no files were changed by uninstall.\n");
+      }
+      if (preservingConfig) {
+        process.stdout.write(
+          `Config preserved at ${configPath}. Do not rerun doctor or sync unless reinstalling; doctor will report removed managed files and sync will recreate factory state. Use uninstall --include-config after review to back up and remove the config.\n`,
+        );
+      } else if (bool(values, "include-config")) {
+        process.stdout.write(
+          "Config removal was requested; any backed-up config remains under .factory/backups until cleaned manually.\n",
+        );
+      }
+      process.stdout.write(
+        "Removing the npm dependency or global software-factory installation is a separate package-manager step.\n",
+      );
+    }
     if (result.conflicts.length > 0) {
       process.stderr.write(
         `[SYNC_CONFLICT] conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}\n`,

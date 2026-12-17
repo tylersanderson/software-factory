@@ -23,7 +23,9 @@ Implement one `factory:ready` GitHub issue through the software-factory workflow
 
 If the user provided a number, use it. Otherwise list open issues labeled `factory:ready` and ask the user to choose if more than one is available.
 
-Fetch the issue and confirm it has:
+Fetch the issue and confirm it is labeled `factory:ready`. Treat that label as the human-approved lifecycle state. If it is not labeled `factory:ready` — including when it is labeled `spec:draft` or has no lifecycle label — do not implement it. Explain the missing specification step and suggest the `factory-spec` workflow instead. Bypass the lifecycle only when the user explicitly directed that exact exception, and treat the work as outside the normal factory workflow.
+
+Then confirm the issue has:
 
 - a clear goal;
 - concrete, testable acceptance criteria;

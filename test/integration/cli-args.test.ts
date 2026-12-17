@@ -115,11 +115,13 @@ describe("init behavior", () => {
   function readConfig(repo: string): {
     verifyCommand: string;
     provider?: { remote: string; fetch: boolean };
+    projectDocs?: string[];
     worktree: { copyFiles: unknown[]; setupCommands: unknown[] };
   } {
     return JSON.parse(readFileSync(path.join(repo, ".factory", "config.json"), "utf8")) as {
       verifyCommand: string;
       provider?: { remote: string; fetch: boolean };
+      projectDocs?: string[];
       worktree: { copyFiles: unknown[]; setupCommands: unknown[] };
     };
   }
@@ -135,6 +137,7 @@ describe("init behavior", () => {
     expect(readConfig(repo).verifyCommand).toBe("");
     expect(result.stdout).toContain("Readiness gaps");
     expect(result.stdout).toContain("verify command");
+    expect(result.stdout).toContain("set verifyCommand in .factory/config.json");
     expect(result.stdout).toContain("remote origin is not configured; label state unknown");
   });
 
@@ -221,6 +224,7 @@ describe("init behavior", () => {
     expect(existsSync(path.join(repo, ".factory/context.md"))).toBe(true);
     expect(existsSync(path.join(repo, ".agents"))).toBe(false);
     expect(existsSync(path.join(repo, ".devin"))).toBe(false);
+    expect(readConfig(repo).projectDocs).toEqual([]);
   });
 
   test("forced init backs up an existing config before replacement", () => {

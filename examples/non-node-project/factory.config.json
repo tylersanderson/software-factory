@@ -1,11 +1,5 @@
 {
   "schemaVersion": 3,
-  "agents": {
-    "targets": ["devin"],
-    "hooks": true,
-    "skills": true,
-    "instructions": true
-  },
   "provider": {
     "type": "github",
     "remote": "origin",
@@ -23,11 +17,6 @@
     "modulo": 90
   },
   "baseBranch": "main",
-  "verifyCommand": "make verify",
-  "verificationGuidance": [
-    "Run targeted tests for changed modules before the full verification gate."
-  ],
-  "projectDocs": ["AGENTS.md"],
   "worktree": {
     "copyFiles": [],
     "setupCommands": [],
@@ -44,5 +33,17 @@
     "required": true,
     "skill": "factory-review"
   },
-  "maxRepairCycles": 3
+  "maxRepairCycles": 3,
+  "verificationGuidance": [
+    "Run targeted tests for changed modules before the full verification gate."
+  ],
+  "projectDocs": [],
+  "$schema": "https://raw.githubusercontent.com/tylersanderson/software-factory/v0.1.0/assets/schema/factory-config.schema.json",
+  "agents": {
+    "targets": [],
+    "hooks": false,
+    "skills": false,
+    "instructions": false
+  },
+  "verifyCommand": "make verify"
 }

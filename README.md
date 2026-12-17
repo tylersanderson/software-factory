@@ -37,22 +37,44 @@ Malformed guard input, missing shell-command payloads, and internal guard evalua
 ## Requirements
 
 - Node.js 22.14 or newer for the CLI and generated hook runtime;
+- npm/npx for package installation and exact-version invocation (normally bundled with Node);
 - git 2.36 or newer;
 - GitHub CLI (`gh`) for issue/PR metadata, labels, and PR worktree checkout;
 - a GitHub-hosted repository for the complete spec/run/review/triage workflow;
+- a project verification command such as `npm run verify`, `make verify`, or `./scripts/verify`;
 - `gh auth login` and a git remote matching `provider.remote` (default `origin`) for full readiness.
 
 Manual issue worktrees with an explicit slug/prefix can work without GitHub metadata, but labels, PR worktrees, issue metadata inference, and the packaged end-to-end workflow are GitHub-scoped.
 
 ## Quick start
 
-Use only the exact scoped package name `@tylersanderson/software-factory`. The unscoped `software-factory` npm package is unrelated and must not be substituted. If the scoped package is not yet visible on npm, the release has not been published; use a reviewed source checkout instead of falling back to the unscoped name.
+Use only the exact scoped package name `@tylersanderson/software-factory`. The unscoped `software-factory` npm package is unrelated and must not be substituted. If the scoped package is not yet visible on npm, the release has not been published. Do not fall back to the unscoped name. For a reviewed unreleased source checkout, build a tarball explicitly:
+
+```bash
+git clone https://github.com/tylersanderson/software-factory.git
+cd software-factory
+git checkout <reviewed-commit-or-tag>
+npm ci --ignore-scripts --no-audit --no-fund
+npm run verify
+npm pack --ignore-scripts
+# in the consumer project, either copy the tarball to a stable project-relative
+# location before installing it as a dependency:
+mkdir -p vendor/software-factory
+cp /path/to/software-factory/tylersanderson-software-factory-<version>.tgz vendor/software-factory/
+npm install --save-dev ./vendor/software-factory/tylersanderson-software-factory-<version>.tgz
+# or for a global/non-Node installation:
+npm install --global /path/to/software-factory/tylersanderson-software-factory-<version>.tgz
+```
+
+A raw source checkout does not contain `dist/`; installing it directly will not produce a working CLI unless it has been built first.
+
+Do not commit an npm `file:` dependency that points at a machine-specific absolute or temporary tarball path; it will not resolve on other machines or in CI. Committing a vendored pre-release tarball is an intentional temporary exception and should be replaced with the exact published npm version after release.
 
 In a Node project:
 
 ```bash
 npm install --save-dev --save-exact @tylersanderson/software-factory@0.1.0
-npx --package @tylersanderson/software-factory@0.1.0 software-factory init
+npx --package @tylersanderson/software-factory@0.1.0 software-factory init --yes --verify-command "npm run verify"
 npx --package @tylersanderson/software-factory@0.1.0 software-factory labels create
 npx --package @tylersanderson/software-factory@0.1.0 software-factory doctor
 ```
@@ -61,11 +83,11 @@ For a non-Node project, install globally or run through `npx --package` with an 
 
 ```bash
 npm install --global @tylersanderson/software-factory@0.1.0
-software-factory init
+software-factory init --yes --verify-command "make verify"
 software-factory doctor
 
 # or without a global install:
-npx --package @tylersanderson/software-factory@0.1.0 software-factory init
+npx --package @tylersanderson/software-factory@0.1.0 software-factory init --yes --verify-command "make verify"
 ```
 
 Interactive init asks which agent targets to install. Noninteractive init can select them explicitly:
@@ -115,28 +137,35 @@ Commit the files for the hosts your project intentionally supports. They are par
 
 Interactive `init` asks before adding detected `.env.example` copy rules or dependency install setup commands, defaulting to no. npm, pnpm, yarn, and bun lockfiles are detected. With `--yes`, those behaviors are not silently enabled; pass explicit `--copy-config` and/or `--setup-commands` only when you have decided they are safe. After installation, init prints remaining readiness gaps.
 
-## First successful run by host
+## First successful factory run
 
-Create or choose a GitHub issue first. The fastest path is:
+The first end-to-end run should exercise the specification gate, not bypass it:
 
 ```bash
-software-factory labels create   # once, after gh auth login
-gh issue create --title "Small test task" --body "Acceptance criteria: ..."
+software-factory labels create   # once, after gh auth login and remote setup
+gh issue create \
+  --title "Small test task" \
+  --label spec:draft \
+  --body "Rough idea: add a small, reversible improvement."
 ```
 
-Then invoke the workflow in the selected host:
+Then invoke `factory-spec` in the selected agent host. The agent inspects the repository, asks only necessary questions, shows a proposed testable issue body, and waits for confirmation. Only after confirmation does it replace `spec:draft` with `factory:ready`.
 
-| Host         | Implementation invocation                                | Triage invocation                                           |
-| ------------ | -------------------------------------------------------- | ----------------------------------------------------------- |
-| Devin        | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
-| Claude Code  | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
-| Codex        | `$factory-run <issue>` or mention the skill              | `$factory-triage <pr>` or mention the skill                 |
-| Cursor       | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
-| Windsurf     | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
-| Gemini CLI   | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
-| Manual/human | Read `.agents/skills/factory-run/SKILL.md` and follow it | Read `.agents/skills/factory-triage/SKILL.md` and follow it |
+After the issue is labeled `factory:ready`, invoke `factory-run <issue>` in the host. Use `factory-triage <pr>` only for PR verification/repair work; it is not the implementation entrypoint.
+
+| Host         | Specification invocation                                  | Implementation invocation                                | Triage invocation                                           |
+| ------------ | --------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------- |
+| Devin        | `/factory-spec`                                           | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
+| Claude Code  | `/factory-spec`                                           | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
+| Codex        | `$factory-spec` or mention the skill                      | `$factory-run <issue>` or mention the skill              | `$factory-triage <pr>` or mention the skill                 |
+| Cursor       | `/factory-spec`                                           | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
+| Windsurf     | `/factory-spec`                                           | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
+| Gemini CLI   | `/factory-spec`                                           | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
+| Manual/human | Read `.agents/skills/factory-spec/SKILL.md` and follow it | Read `.agents/skills/factory-run/SKILL.md` and follow it | Read `.agents/skills/factory-triage/SKILL.md` and follow it |
 
 These are agent skills/prompts, not shell commands. Do not type `/factory-run` into a terminal. The terminal commands that the workflows use are rendered in `.factory/context.md`.
+
+For a minimal manual validation, use a small reversible documentation or test issue. Verify that the agent creates a sibling worktree, runs the configured verification gate, runs independent review, opens a PR, and does not merge it.
 
 ## Typical workflow
 
@@ -195,6 +224,8 @@ To triage Dependabot PRs intentionally, add exact author forms after reviewing t
 Keep `prSetup` at `never` unless you understand that dependency installation in a PR checkout can execute PR-controlled code.
 
 ## CLI overview
+
+The complete flag, output, error-code, and JSON reference is in [docs/cli.md](docs/cli.md).
 
 ```text
 software-factory init [options]
@@ -293,8 +324,10 @@ Schema v2 files are accepted as legacy input and normalized in memory. New insta
 Managed files are versioned and hashed in `.factory/manifest.json`.
 
 ```bash
-software-factory sync          # update managed files after upgrading the package
-software-factory sync --check  # CI-friendly drift check
+npm install --save-dev --save-exact @tylersanderson/software-factory@<new-version>
+# update the versioned $schema URL in .factory/config.json after reviewing release notes
+software-factory sync --check  # preview drift; also useful in CI
+software-factory sync          # update managed files after review
 software-factory sync --force  # overwrite user-modified managed files intentionally
 ```
 
@@ -325,6 +358,23 @@ Issue and PR worktrees also record preparation provenance in `.factory/worktree-
 - `FACTORY_ALLOW_PRIMARY_CHECKOUT=1` is an escape hatch for primary-checkout protections; use it only intentionally.
 
 See [SECURITY.md](SECURITY.md) and [docs/security.md](docs/security.md).
+
+## Documentation
+
+Start here, then use the detailed references as needed:
+
+- [Documentation index](docs/README.md)
+- [Factory workflow](docs/workflow.md)
+- [Configuration reference](docs/configuration.md)
+- [CLI reference](docs/cli.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [Agent host setup](docs/host-setup.md)
+- [Manual CLI operation](docs/manual-operator.md)
+- [Managed-file ownership](docs/ownership.md)
+- [Upgrading](docs/upgrading.md)
+- [Security guide](docs/security.md)
+- [Glossary](docs/glossary.md)
+- [Examples](examples/)
 
 ## Development
 

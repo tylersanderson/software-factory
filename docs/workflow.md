@@ -6,6 +6,21 @@
 spec:draft → factory:ready → factory:in-progress → factory:in-review → human merge
 ```
 
+## Specification gate
+
+A normal implementation item must pass through the specification gate:
+
+1. create or select a `spec:draft` issue;
+2. invoke `factory-spec` in the configured host;
+3. inspect the actual code and resolve ambiguity;
+4. show the proposed specification to a human;
+5. only after confirmation replace `spec:draft` with `factory:ready`;
+6. invoke `factory-run` for that issue.
+
+`factory-run` should refuse issues without the `factory:ready` label, including `spec:draft` or unlabeled issues, and route them back through `factory-spec`. Because GitHub labels do not record which workflow applied them, `factory:ready` is the human-approved lifecycle state; `factory-run` must still validate that the issue body contains a clear goal, testable criteria, scope boundaries, and enough context. This prompt-level precondition is intentionally not a CLI worktree-creation restriction because humans and maintenance workflows can legitimately create local worktrees outside the agent lifecycle.
+
+Manual operators can perform the same lifecycle with `gh` plus the CLI; see [manual-operator.md](manual-operator.md).
+
 `factory:needs-human` is an escalation state for ambiguity, missing authority, design sign-off, or repeated verification failure. `risk:high` marks work touching configured high-risk paths.
 
 Lifecycle labels are deliberately fixed in the initial release. Consistency across projects is more valuable than per-project workflow renaming. Only the high-risk annotation label is configurable so projects can reuse an existing risk label.

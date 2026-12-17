@@ -30,24 +30,25 @@ Mainline automated releases are deliberately strict. A lower-version backport mu
    ```
 
 2. Update `CHANGELOG.md`, replacing any `Unreleased` marker for that version with the release date.
-3. Open a normal release-preparation PR and wait for human review and `verify-complete` to pass.
-4. Merge the PR through the normal human process.
-5. Create a GitHub release with tag `vX.Y.Z`. Set the GitHub prerelease flag only for semver prereleases.
-6. The publish workflow validates the release, runs verification, rebuilds a clean release runtime after tests, creates and inspects the tarball, generates SBOMs, smoke-tests that exact tarball, uploads it as a workflow artifact, and writes its digest to the job summary.
-7. A required reviewer approves the `npm-release` environment. This approval happens only after the artifact and summary exist.
-8. The minimal privileged job downloads the artifact, verifies its SHA-256 digest, revalidates live npm registry ordering immediately before release actions, creates a GitHub artifact attestation, and runs:
+3. Update every versioned consumer reference consistently: README package installation commands, `docs/migration.md`, and every `examples/*/factory.config.json` schema URL. Release validation fails if any scanned reference still points at another version.
+4. Open a normal release-preparation PR and wait for human review and `verify-complete` to pass.
+5. Merge the PR through the normal human process.
+6. Create a GitHub release with tag `vX.Y.Z`. Set the GitHub prerelease flag only for semver prereleases.
+7. The publish workflow validates the release, runs verification, rebuilds a clean release runtime after tests, creates and inspects the tarball, generates SBOMs, smoke-tests that exact tarball, uploads it as a workflow artifact, and writes its digest to the job summary.
+8. A required reviewer approves the `npm-release` environment. This approval happens only after the artifact and summary exist.
+9. The minimal privileged job downloads the artifact, verifies its SHA-256 digest, revalidates live npm registry ordering immediately before release actions, creates a GitHub artifact attestation, and runs:
 
    ```bash
    npm stage publish ./<exact-tarball> --access public --tag <validated-dist-tag> --provenance --json
    ```
 
-9. The maintainer inspects the staged package and approves it with npm 2FA, either on npmjs.com or with:
+10. The maintainer inspects the staged package and approves it with npm 2FA, either on npmjs.com or with:
 
-   ```bash
-   npm stage view <stage-id>
-   npm stage download <stage-id>
-   npm stage approve <stage-id>
-   ```
+```bash
+npm stage view <stage-id>
+npm stage download <stage-id>
+npm stage approve <stage-id>
+```
 
 Before approval, compare the SHA-256 digest of the downloaded staged tarball with the artifact digest in the workflow summary. Do not approve a mismatch. Immediately before approval, also re-check live registry state:
 
@@ -229,3 +230,14 @@ On npmjs.com, the package provenance check links to the source commit, workflow 
 The pre-1.0 distribution decision remains a zero-runtime-dependency npm package named `@tylersanderson/software-factory` with a Node.js 22.14+ floor. Alternatives considered include the already-occupied unscoped `software-factory` name, a future organization scope, a lower Node floor, and signed standalone binaries. Those alternatives are deferred because they add namespace, compatibility, signing, or support complexity without enough adoption evidence. Documentation and generated fallback commands must always use the exact scoped name; the unscoped package is unrelated and must never be treated as a fallback.
 
 The package intentionally keeps zero runtime dependencies and no lifecycle scripts, including `prepack`. Release artifact creation always performs two independent clean builds, packs each result with `--ignore-scripts`, requires identical tarball SHA-256 digests, and structurally inspects the final tarball. Because repository `.npmrc` also sets `ignore-scripts=true`, a lifecycle-based build hook would be skipped during local packing and could create a misleading artifact; explicit build steps are therefore intentional rather than redundant. Contributors and release automation should use `npm run verify` (or `npm run build` followed by the release-artifact scripts), not rely on bare `npm pack` to build output.
+
+## Post-release adoption verification
+
+After the staged release is approved and visible, perform a consumer verification pass before announcing adoption:
+
+1. `npm view @tylersanderson/software-factory@<version>` returns metadata.
+2. `npx --yes --package @tylersanderson/software-factory@<version> software-factory --version` prints the exact version.
+3. Installing the package in a clean Node fixture creates a runnable `node_modules/.bin/software-factory` with no lifecycle-script execution.
+4. `https://raw.githubusercontent.com/tylersanderson/software-factory/v<version>/assets/schema/factory-config.schema.json` returns HTTP 200.
+5. The npm package page renders README documentation links acceptably.
+6. A clean fixture can follow the README through init, doctor, labels, `factory-spec`, and `factory-run` without maintainer-only knowledge.

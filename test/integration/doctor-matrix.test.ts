@@ -101,6 +101,7 @@ describe("doctor readiness matrix", () => {
     const emptyReport = runDoctor(emptyTrusted);
     expect(check(emptyReport, "PR triage readiness").ok).toBe(false);
     expect(check(emptyReport, "PR triage readiness").detail).toContain("trustedPrAuthors is empty");
+    expect(check(emptyReport, "PR triage readiness").detail).not.toContain("docs/configuration.md");
 
     const anyAuthor = createGitRepo("repo-any-author");
     installManagedProject(anyAuthor, {
@@ -115,5 +116,44 @@ describe("doctor readiness matrix", () => {
     const anyReport = runDoctor(anyAuthor);
     expect(check(anyReport, "PR checkout trust").ok).toBe(false);
     expect(check(anyReport, "PR setup trust").ok).toBe(false);
+  });
+
+  test("missing project documentation is an optional warning", () => {
+    const repo = createGitRepo("repo-missing-docs");
+    installManagedProject(repo, { projectDocs: ["docs/missing.md"] });
+
+    const report = runDoctor(repo);
+    const docs = check(report, "project documentation");
+    expect(docs.ok).toBe(false);
+    expect(docs.required).toBe(false);
+    expect(docs.detail).toContain("docs/missing.md");
+    expect(report.ok).toBe(true);
+  });
+
+  test("stale factory editor schema is an optional warning", () => {
+    const repo = createGitRepo("repo-stale-schema");
+    installManagedProject(repo, {
+      $schema:
+        "https://raw.githubusercontent.com/tylersanderson/software-factory/v0.0.1/assets/schema/factory-config.schema.json",
+    });
+
+    const report = runDoctor(repo);
+    const schema = check(report, "editor schema");
+    expect(schema.ok).toBe(false);
+    expect(schema.required).toBe(false);
+    expect(schema.detail).toContain("installed package expects");
+    expect(report.ok).toBe(true);
+  });
+
+  test("missing editor schema is an optional warning", () => {
+    const repo = createGitRepo("repo-missing-schema");
+    installManagedProject(repo, { $schema: undefined });
+
+    const report = runDoctor(repo);
+    const schema = check(report, "editor schema");
+    expect(schema.ok).toBe(false);
+    expect(schema.required).toBe(false);
+    expect(schema.detail).toContain("config has no $schema");
+    expect(report.ok).toBe(true);
   });
 });

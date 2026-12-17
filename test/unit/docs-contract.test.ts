@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { FACTORY_CONFIG_SCHEMA_URL, validateConfig } from "../../src/core/config.js";
@@ -15,6 +15,38 @@ function canonicalUsage(value: string): string {
     .replaceAll("]", "")
     .replaceAll("<issue-number>", "<issue>")
     .replaceAll("<pr-number>", "<pr>");
+}
+
+function markdownFiles(directory: string): string[] {
+  const root = path.resolve(directory);
+  const files: string[] = [];
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const absolute = path.join(root, entry.name);
+    if (entry.isDirectory()) files.push(...markdownFiles(absolute));
+    else if (entry.isFile() && entry.name.endsWith(".md")) files.push(absolute);
+  }
+  return files.sort();
+}
+
+function expectRelativeMarkdownLinksExist(file: string): void {
+  const content = readFileSync(file, "utf8");
+  for (const match of content.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
+    const rawTarget = match[1]!.trim();
+    if (
+      rawTarget.startsWith("http://") ||
+      rawTarget.startsWith("https://") ||
+      rawTarget.startsWith("mailto:") ||
+      rawTarget.startsWith("#")
+    ) {
+      continue;
+    }
+    const target = rawTarget.split("#")[0]!;
+    if (!target) continue;
+    expect(
+      existsSync(path.resolve(path.dirname(file), target)),
+      `${file} has broken relative link ${rawTarget}`,
+    ).toBe(true);
+  }
 }
 
 function cliHelp(): string {
@@ -76,7 +108,76 @@ describe("documentation and example contracts", () => {
     expect(readme()).toContain("factory-config.schema.json");
   });
 
-  test.each(["node-project", "non-node-project"])(
+  test("documentation relative links resolve", () => {
+    const files = [
+      path.resolve("README.md"),
+      ...markdownFiles("docs"),
+      ...markdownFiles("examples"),
+    ];
+    for (const file of files) expectRelativeMarkdownLinksExist(file);
+  });
+
+  test("quick start teaches specification before implementation", () => {
+    const docs = readme();
+    const draft = docs.indexOf("--label spec:draft");
+    const spec = docs.indexOf("/factory-spec");
+    const run = docs.indexOf("/factory-run <issue>");
+    expect(draft).toBeGreaterThanOrEqual(0);
+    expect(spec).toBeGreaterThan(draft);
+    expect(run).toBeGreaterThan(spec);
+  });
+
+  test("onboarding remediation avoids non-force init reruns and documents portable tarballs", () => {
+    const troubleshooting = readFileSync(path.resolve("docs/troubleshooting.md"), "utf8");
+    expect(troubleshooting).not.toContain("rerun init with `--verify-command`");
+    expect(troubleshooting).toContain("init refuses to overwrite an existing config");
+    expect(readme()).toContain("vendor/software-factory");
+    expect(readme()).toContain("machine-specific absolute or temporary tarball path");
+  });
+
+  test("CLI reference covers the public command surface", () => {
+    const reference = readFileSync(path.resolve("docs/cli.md"), "utf8");
+    for (const command of [
+      "software-factory init",
+      "software-factory doctor",
+      "software-factory sync",
+      "software-factory uninstall",
+      "software-factory recover",
+      "worktree create",
+      "worktree clean",
+      "worktree create-pr",
+      "worktree clean-pr",
+      "worktree status",
+      "worktree status-pr",
+      "worktree repair",
+      "worktree repair-pr",
+      "worktree prune",
+      "labels create",
+      "port issue",
+      "port pr",
+      "guard-exec",
+      "session-start",
+    ]) {
+      expect(reference, `docs/cli.md missing ${command}`).toContain(command);
+    }
+  });
+
+  test("dedicated CLI and operational references exist", () => {
+    for (const file of [
+      "docs/cli.md",
+      "docs/troubleshooting.md",
+      "docs/host-setup.md",
+      "docs/manual-operator.md",
+      "docs/ownership.md",
+      "docs/upgrading.md",
+      "docs/glossary.md",
+    ]) {
+      expect(existsSync(path.resolve(file)), file).toBe(true);
+      expect(readme(), `README missing link to ${file}`).toContain(file);
+    }
+  });
+
+  test.each(["node-project", "non-node-project", "non-devin-agent-project"])(
     "%s example preserves safe PR defaults and complete workflow metadata",
     (example) => {
       const raw = JSON.parse(

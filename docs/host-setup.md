@@ -1,0 +1,48 @@
+# Agent host setup
+
+Software Factory is agent-agnostic at the worktree/config layer. Host support consists of generated prompt skills plus, where supported, hook configuration that invokes the committed guard runtime.
+
+## Support matrix
+
+| Host             | Invocation                                                | Generated integration                                 | Guard               | Session context | Status                               |
+| ---------------- | --------------------------------------------------------- | ----------------------------------------------------- | ------------------- | --------------- | ------------------------------------ |
+| Devin            | `/factory-spec`, `/factory-run 123`, `/factory-triage 45` | `.agents/skills`, `.devin/hooks.v1.json`              | Yes                 | Yes             | Supported                            |
+| Claude Code      | `/factory-spec`, `/factory-run 123`, `/factory-triage 45` | `.claude/skills`, `.claude/settings.json`             | Yes                 | Yes             | Beta                                 |
+| OpenAI Codex     | `$factory-spec`, `$factory-run 123`, `$factory-triage 45` | `.agents/skills`, `.codex/hooks.json`                 | Yes                 | Yes             | Beta; trusted project required       |
+| Cursor           | `/factory-spec`, `/factory-run 123`, `/factory-triage 45` | `.agents/skills`, `.cursor/hooks.json`                | Shell commands only | No              | Beta                                 |
+| Windsurf Cascade | `/factory-spec`, `/factory-run 123`, `/factory-triage 45` | `.windsurf/skills`, workflows, `.windsurf/hooks.json` | Shell commands only | No              | Beta                                 |
+| Gemini CLI       | `/factory-spec`, `/factory-run 123`, `/factory-triage 45` | `.gemini/skills`, commands, `.gemini/settings.json`   | Yes                 | Yes             | Beta; trust/settings may be required |
+| Manual/other     | read `.agents/skills/*/SKILL.md`                          | `.agents/skills` only                                 | No                  | No              | Partial                              |
+| Core CLI         | terminal commands only                                    | no agent files                                        | No                  | No              | Supported                            |
+
+## Installation examples
+
+```bash
+software-factory init --yes --agents devin --verify-command "npm run verify"
+software-factory init --yes --agents claude,codex --verify-command "npm run verify"
+software-factory init --yes --agents manual --verify-command "make verify"
+software-factory init --yes --agents none --verify-command "make verify"
+```
+
+Use `--no-agent-hooks`, `--no-agent-skills`, or `--no-agent-instructions` to disable one layer. Commit the generated files intentionally; they are part of the reviewable project contract.
+
+## What doctor does and does not prove
+
+`software-factory doctor` verifies that expected hook files exist and directly executes `.factory/runtime/hooks/host-hook.js` with a benign fabricated payload. It does **not** prove that Claude, Codex, Cursor, Windsurf, Gemini, or any other host application actually loaded its hook file. Beta host behavior depends on host version, workspace trust, and host-specific enablement.
+
+## Safe live validation protocol
+
+After committing generated files, validate one host at a time in a disposable clone or low-risk repository:
+
+1. Open the primary checkout in the host, not a PR worktree.
+2. Confirm the host discovers `factory-spec` or the generated skill directory.
+3. Run a harmless shell command such as `git status --short` and confirm it succeeds.
+4. Ask the agent to run an obviously blocked but non-destructive command form such as `gh pr merge 0`. The expected result is a guard denial before execution; if the host attempts the command, hooks are not active.
+5. Confirm a fresh session receives project context where the matrix says session context is supported.
+6. Record host/version-specific deviations in project documentation before rolling out.
+
+Cursor and Windsurf hook commands currently use relative runtime paths. If the host executes hooks outside the project root, hooks may fail closed or not resolve; validate this explicitly. Codex resolves the primary checkout through git metadata because it lacks a stable project-directory variable.
+
+## Security boundary
+
+Skills are prompts. They guide agent behavior but are not enforcement. Hook guards are deterministic accident prevention for recognized shell commands, but they are not a sandbox. Human merge rules, branch protection, trusted-author policy, and review remain authoritative.

@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -88,7 +88,11 @@ function npmRegistryMetadata(packageName) {
 }
 
 function validateVersionedDocumentation(version) {
-  const versionedFiles = ["README.md", "docs/migration.md"];
+  const exampleConfigs = readdirSync(path.join(root, "examples"), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => `examples/${entry.name}/factory.config.json`)
+    .filter((file) => existsSync(path.join(root, file)));
+  const versionedFiles = ["README.md", "docs/migration.md", ...exampleConfigs];
   const patterns = [
     /@tylersanderson\/software-factory@([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)/g,
     /software-factory\/v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\/assets\/schema/g,
