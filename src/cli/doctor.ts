@@ -1,7 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { AGENT_ADAPTERS } from "../agents/adapters.js";
-import { configPathFor, loadConfig, type FactoryConfig } from "../core/config.js";
+import {
+  configPathFor,
+  FACTORY_CONFIG_SCHEMA_URL,
+  loadConfig,
+  type FactoryConfig,
+} from "../core/config.js";
+import { isRecord } from "../core/json-util.js";
 import { isGitRepository, runCommand, runGit } from "../core/git.js";
 import { looksSensitiveEnvName } from "../core/process-env.js";
 import { hooksPathSafetyProblem } from "../core/git-hooks.js";
@@ -107,6 +113,39 @@ function probeHostGuard(cwd: string, target: string): { ok: boolean; detail: str
   return { ok: true, detail: "guard runtime accepted a benign shell command" };
 }
 
+function inspectEditorSchema(cwd: string): { ok: boolean; detail: string } | null {
+  const configPath = configPathFor(cwd);
+  if (!existsSync(configPath)) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(configPath, "utf8"));
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed)) return null;
+  const schema = parsed.$schema;
+  if (schema === undefined) {
+    return {
+      ok: false,
+      detail: `config has no $schema; add ${FACTORY_CONFIG_SCHEMA_URL} for editor validation`,
+    };
+  }
+  if (schema === FACTORY_CONFIG_SCHEMA_URL) {
+    return { ok: true, detail: "editor schema matches the installed package version" };
+  }
+  if (
+    typeof schema === "string" &&
+    schema.startsWith("https://raw.githubusercontent.com/tylersanderson/software-factory/v") &&
+    schema.endsWith("/assets/schema/factory-config.schema.json")
+  ) {
+    return {
+      ok: false,
+      detail: `editor schema points at ${schema}; installed package expects ${FACTORY_CONFIG_SCHEMA_URL}. Review release notes before updating it`,
+    };
+  }
+  return { ok: true, detail: "custom editor schema configured" };
+}
+
 export function runDoctor(cwd: string): { ok: boolean; checks: DoctorCheck[] } {
   const checks: DoctorCheck[] = [];
   const add = (name: string, ok: boolean, detail: string, required = true): void => {
@@ -164,7 +203,21 @@ export function runDoctor(cwd: string): { ok: boolean; checks: DoctorCheck[] } {
       add(
         "verify command",
         Boolean(config.verifyCommand),
-        config.verifyCommand || "verifyCommand is empty",
+        config.verifyCommand ||
+          "verifyCommand is empty; edit .factory/config.json and set verifyCommand (examples: npm run verify, make verify, ./scripts/verify)",
+      );
+      const missingProjectDocs = config.projectDocs.filter(
+        (document) => !existsSync(path.join(cwd, document)),
+      );
+      add(
+        "project documentation",
+        missingProjectDocs.length === 0,
+        config.projectDocs.length === 0
+          ? "no project docs configured"
+          : missingProjectDocs.length > 0
+            ? `configured project docs are missing: ${missingProjectDocs.join(", ")}`
+            : "configured project docs exist",
+        false,
       );
       const copyProblems: string[] = [];
       for (const entry of config.worktree.copyFiles) {
@@ -232,7 +285,7 @@ export function runDoctor(cwd: string): { ok: boolean; checks: DoctorCheck[] } {
             ? "any-author PR checkout is enabled"
             : config.worktree.trustedPrAuthors.length > 0
               ? `trusted PR authors: ${config.worktree.trustedPrAuthors.join(", ")}`
-              : "trustedPrAuthors is empty; PR worktree creation will refuse authors until explicit logins are configured",
+              : "trustedPrAuthors is empty; PR worktree creation will refuse authors until exact author login identities such as app/dependabot or dependabot[bot] are configured",
         false,
       );
       add(
@@ -247,6 +300,9 @@ export function runDoctor(cwd: string): { ok: boolean; checks: DoctorCheck[] } {
       add("config valid", false, error instanceof Error ? error.message : String(error));
     }
   }
+
+  const editorSchema = inspectEditorSchema(cwd);
+  if (editorSchema) add("editor schema", editorSchema.ok, editorSchema.detail, false);
 
   add(
     "operation lock",
@@ -330,7 +386,7 @@ export function runDoctor(cwd: string): { ok: boolean; checks: DoctorCheck[] } {
       add(
         "labels",
         false,
-        `remote ${projectConfig?.provider.remote ?? "origin"} is not configured; label state unknown`,
+        `remote ${projectConfig?.provider.remote ?? "origin"} is not configured; label state unknown. Core CLI worktrees may still be usable, but the GitHub issue lifecycle is unavailable`,
         false,
       );
     } else {
@@ -342,11 +398,18 @@ export function runDoctor(cwd: string): { ok: boolean; checks: DoctorCheck[] } {
         add(
           "labels",
           missing.length === 0,
-          missing.length > 0 ? `missing: ${missing.join(", ")}` : "factory labels exist",
+          missing.length > 0
+            ? `missing: ${missing.join(", ")}; core CLI worktrees remain usable, but the issue lifecycle is incomplete`
+            : "factory labels exist",
           false,
         );
       } else {
-        add("labels", false, "gh label list unavailable or unauthorized", false);
+        add(
+          "labels",
+          false,
+          "gh label list unavailable or unauthorized; core CLI worktrees may still be usable, but the GitHub issue lifecycle is unavailable",
+          false,
+        );
       }
     }
   }

@@ -31,7 +31,7 @@ export function renderProjectContext(
     `- Clean issue worktree: \`${commands.issueClean} <issue-number>\``,
     `- PR worktree: \`${commands.prCreate} <pr-number>\``,
     `- Clean PR worktree: \`${commands.prClean} <pr-number>\``,
-    `- If \`software-factory\` is not on PATH and no package-manager aliases exist, use \`npx --package @tylersanderson/software-factory@${packageVersion()} software-factory ...\` in place of the direct CLI invocation.`,
+    `- Package-manager aliases require the \`software-factory\` binary to resolve through a project dependency or PATH. If neither applies, use \`npx --package @tylersanderson/software-factory@${packageVersion()} software-factory ...\` in place of the direct CLI invocation.`,
     `- Verification gate: ${config.verifyCommand ? `\`${config.verifyCommand}\`` : "not configured"}`,
     githubRepo
       ? `- GitHub issue/PR/label operations target \`${githubRepo}\`; pass \`--repo ${githubRepo}\` to \`gh\` commands that support it rather than relying on remote-resolution heuristics.`
@@ -45,17 +45,21 @@ export function renderProjectContext(
   }
   for (const target of config.agents.targets) {
     const adapter = AGENT_ADAPTERS[target];
-    lines.push(
-      `- ${adapter.label}${adapter.beta ? " (beta)" : ""}: run implementation as \`${adapter.invocation("factory-run", "<issue-number>")}\`; triage as \`${adapter.invocation("factory-triage", "<pr-number>")}\`; review as \`${adapter.invocation(config.review.skill, "<issue-number>")}\`.`,
-    );
+    if (config.agents.skills) {
+      lines.push(
+        `- ${adapter.label}${adapter.beta ? " (beta)" : ""}: refine specifications as \`${adapter.invocation("factory-spec", "")}\`; run implementation as \`${adapter.invocation("factory-run", "<issue-number>")}\`; triage as \`${adapter.invocation("factory-triage", "<pr-number>")}\`; review as \`${adapter.invocation(config.review.skill, "<issue-number>")}\`.`,
+      );
+    } else {
+      lines.push(
+        `- ${adapter.label}${adapter.beta ? " (beta)" : ""}: factory skill installation is disabled; use the CLI commands above or project-owned instructions instead of a host skill invocation.`,
+      );
+    }
     for (const note of adapter.notes) lines.push(`  - ${note}`);
   }
   if (!config.agents.hooks)
     lines.push("- Agent hooks are disabled; no mechanical exec guard is installed.");
   if (!config.agents.skills)
-    lines.push(
-      "- Agent skills are disabled; invoke the CLI manually or install skills intentionally.",
-    );
+    lines.push("- Agent skills are disabled; no factory-* skill commands are installed.");
   lines.push("", "## Verification guidance", "");
   if (config.verificationGuidance.length === 0)
     lines.push("- No project-specific guidance configured.");

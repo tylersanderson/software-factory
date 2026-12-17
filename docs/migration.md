@@ -15,13 +15,13 @@ This guide migrates an existing repository to Software Factory or replaces a pre
 2. Initialize:
 
    ```bash
-   npx --package @tylersanderson/software-factory@0.1.0 software-factory init
+   npx --package @tylersanderson/software-factory@0.1.0 software-factory init --yes --verify-command "npm run verify"
    ```
 
 3. Review `.factory/config.json`. In particular configure:
 
    - `agents.targets` (`devin`, beta host adapters, `manual`, or none/core-only);
-   - `verifyCommand`;
+   - `verifyCommand` (required by doctor; use the real project command, not a placeholder);
    - project documents;
    - high-risk paths;
    - safe copy/setup behavior;
@@ -37,7 +37,9 @@ This guide migrates an existing repository to Software Factory or replaces a pre
 
 5. Review and commit all generated files.
 
-6. Add `software-factory sync --check` to CI if you want managed-drift detection.
+6. Validate the actual lifecycle with a small issue: create it with `--label spec:draft`, invoke `factory-spec`, confirm the specification, and invoke `factory-run` only after the issue is labeled `factory:ready`.
+
+7. Add `software-factory sync --check` to CI if you want managed-drift detection.
 
 ## Replacing a hand-copied implementation
 
@@ -154,3 +156,5 @@ The merge is conservative:
 - **PR setup did not install dependencies**: this is the safe default. Configure `prSetup` only intentionally.
 - **A skill was locally customized**: move project-specific knowledge into `AGENTS.md` or configured project docs rather than editing managed skill files.
 - **sync reports user modification**: either keep the file as unmanaged custom content outside managed paths or intentionally run `sync --force` after review.
+
+For operating procedures after migration, see [manual-operator.md](manual-operator.md), [host-setup.md](host-setup.md), [upgrading.md](upgrading.md), and [troubleshooting.md](troubleshooting.md).

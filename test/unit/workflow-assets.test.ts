@@ -33,6 +33,8 @@ describe("workflow asset safety contracts", () => {
 
   test("factory-run retains merge, base-branch, hook-bypass, and untrusted-input prohibitions", () => {
     expectSafetyClauses(asset("skills", "factory-run", "SKILL.md"), [
+      "labeled factory:ready",
+      "treat that label as the human-approved lifecycle state",
       "never run gh pr merge",
       "merge is human-only",
       "never commit or push directly to the configured base branch",
@@ -80,9 +82,16 @@ describe("workflow asset safety contracts", () => {
     ]);
   });
 
+  test("factory-run does not require unobservable factory-spec provenance", () => {
+    expect(normalized(asset("skills", "factory-run", "SKILL.md"))).not.toContain(
+      "has not been confirmed through factory-spec",
+    );
+  });
+
   test("generated project context retains core safety rules", () => {
     const context = renderProjectContext(validateConfig({ schemaVersion: 3 }));
     expectSafetyClauses(context, [
+      "refine specifications as /factory-spec",
       "human merge only",
       "do not commit or push directly to main",
       "do not use force-push or --no-verify",
@@ -91,5 +100,18 @@ describe("workflow asset safety contracts", () => {
       "never pass --allow-untrusted or --allow-control-plane-changes",
       "accident prevention, not a sandbox or security boundary",
     ]);
+  });
+
+  test("generated project context does not advertise missing skills", () => {
+    const context = renderProjectContext(
+      validateConfig({
+        schemaVersion: 3,
+        agents: { targets: ["devin"], hooks: true, skills: false, instructions: true },
+      }),
+    );
+    expect(context).not.toContain("refine specifications as `/factory-spec`");
+    expect(context).not.toContain("run implementation as `/factory-run");
+    expect(context).toContain("factory skill installation is disabled");
+    expect(context).toContain("no factory-* skill commands are installed");
   });
 });

@@ -1,0 +1,24 @@
+# Glossary
+
+- **Factory issue** — a GitHub issue participating in the `spec:draft` to human-merge lifecycle.
+- **`spec:draft`** — rough requirement awaiting grounded refinement and human confirmation.
+- **`factory:ready`** — confirmed, testable issue eligible for `factory-run`.
+- **`factory:in-progress`** — issue claimed by an implementation run.
+- **`factory:in-review`** — implementation PR awaits human review/merge.
+- **`factory:needs-human`** — escalation for ambiguity, missing authority, or repeated verification failure.
+- **Factory specification** — issue body with goal, testable acceptance criteria, affected areas, out-of-scope items, verification, and risk.
+- **`factory-spec`** — prompt workflow that turns `spec:draft` into `factory:ready`; it does not implement code.
+- **`factory-run`** — prompt workflow that implements a confirmed `factory:ready` issue.
+- **`factory-triage`** — prompt workflow for verifying/repairing PRs or bounded maintenance work.
+- **`factory-review`** — independent prompt review run before opening a factory PR.
+- **Primary checkout** — the trusted repository checkout where the operator initializes and orchestrates the factory.
+- **Issue worktree** — isolated sibling git worktree created for trusted issue implementation.
+- **PR worktree** — isolated detached checkout of PR content, treated as untrusted data.
+- **Trusted author** — exact GitHub `author.type`/`author.login` identity allowed by PR checkout policy.
+- **Verification gate** — project command stored in `verifyCommand`; implementation must run it before PR completion.
+- **Exec guard** — deterministic hook-time shell command accident prevention. It is not a sandbox.
+- **Control plane** — files that can control agents, hooks, factory behavior, CI, or repository automation.
+- **Managed file** — exact factory-generated content tracked by `.factory/manifest.json`; edit config/templates upstream, not the output.
+- **Project-owned file** — user-controlled file such as `.factory/config.json`, `package.json`, or merged host settings.
+- **Readiness warning** — non-failing doctor result indicating part of the workflow is unavailable or risky.
+- **Operation journal** — record of a mutating sync/init/uninstall operation used for interrupted-operation recovery.

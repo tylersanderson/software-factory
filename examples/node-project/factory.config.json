@@ -1,11 +1,5 @@
 {
   "schemaVersion": 3,
-  "agents": {
-    "targets": ["devin"],
-    "hooks": true,
-    "skills": true,
-    "instructions": true
-  },
   "provider": {
     "type": "github",
     "remote": "origin",
@@ -23,12 +17,6 @@
     "modulo": 90
   },
   "baseBranch": "main",
-  "verifyCommand": "npm run verify",
-  "verificationGuidance": [
-    "Run targeted unit or integration tests for changed behavior.",
-    "Run broader end-to-end verification when shared routing, layout, or data access changes."
-  ],
-  "projectDocs": ["AGENTS.md"],
   "worktree": {
     "copyFiles": [
       {
@@ -60,5 +48,18 @@
     "required": true,
     "skill": "factory-review"
   },
-  "maxRepairCycles": 3
+  "maxRepairCycles": 3,
+  "verificationGuidance": [
+    "Run targeted unit or integration tests for changed behavior.",
+    "Run broader end-to-end verification when shared routing, layout, or data access changes."
+  ],
+  "projectDocs": ["AGENTS.md"],
+  "$schema": "https://raw.githubusercontent.com/tylersanderson/software-factory/v0.1.0/assets/schema/factory-config.schema.json",
+  "agents": {
+    "targets": ["devin"],
+    "hooks": true,
+    "skills": true,
+    "instructions": true
+  },
+  "verifyCommand": "npm run verify"
 }

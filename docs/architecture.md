@@ -38,6 +38,8 @@ This nested package boundary is essential because consumers may be CommonJS, ESM
 
 ## Managed-file ownership
 
+For the operator-facing ownership matrix, see [ownership.md](ownership.md).
+
 `sync` treats `.factory/runtime/` and each installed `factory-*` skill directory as exact managed directories. Depending on `agents.targets`, skill roots can include `.agents/skills`, `.claude/skills`, `.windsurf/skills`, and `.gemini/skills`. Generated Windsurf workflows and Gemini command wrappers are managed files.
 
 Hashes are recorded in `.factory/manifest.json`. `.factory/.gitignore` is managed so local locks, operation journals, backups, and worktree preparation state do not become accidental project content. A file modified after installation conflicts rather than being silently overwritten. `--force` is an explicit override. When a target is removed from `agents.targets`, previously managed files for that target are removed when their hashes still match; user-modified or unrecognized content conflicts rather than being silently deleted.
@@ -49,6 +51,22 @@ Merged files are different:
 - `package.json` scripts are optional aliases. Because the file is user-owned, conflicting custom or legacy alias values are reported rather than overwritten.
 
 The core worktree engine returns structured next actions rather than host-specific slash commands. `src/agents/` decides how a selected host invokes the corresponding skill.
+
+## Enforcement and prompt boundaries
+
+```text
+trusted primary checkout
+  ├─ .factory/config.json          project-owned policy
+  ├─ .factory/context.md           generated operating contract
+  ├─ host hook file ──► guard runtime ──► deterministic accident prevention
+  └─ agent skill prompt ──► agent behavior guidance (not enforcement)
+
+issue worktree                     PR worktree
+trusted source state               untrusted PR-controlled content
+verification in isolated tree      evidence only; never a new agent root
+```
+
+The CLI and guard enforce a small set of deterministic invariants: worktree ownership, branch collisions, PR author/control-plane policy, recognized merge/base-branch command forms, locking, and recovery. The skills specify the broader development process, but prompts cannot enforce it. Human review, branch protection, required checks, and credential scope remain authoritative.
 
 ## Trust boundaries
 

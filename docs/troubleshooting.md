@@ -1,0 +1,102 @@
+# Troubleshooting
+
+## Installation and invocation
+
+### `E404` for `@tylersanderson/software-factory@<version>`
+
+The exact version is not published or not visible to your npm registry/account. Do not substitute the unscoped `software-factory` package; it is unrelated. Use a published exact version or a reviewed source checkout built with `npm ci`, `npm run verify`, and `npm pack` as shown in the README.
+
+### `software-factory: command not found` from `npm run factory:worktree`
+
+The package aliases invoke the `software-factory` bin. Install the package as a project dependency, install it globally, or remove the aliases and use the exact pinned invocation shown in `.factory/context.md`:
+
+```bash
+npx --package @tylersanderson/software-factory@<version> software-factory worktree create <issue>
+```
+
+Never use bare `npx software-factory`; it can resolve the unrelated unscoped package.
+
+## Initialization and readiness
+
+### `verifyCommand is empty`
+
+`init` can succeed while readiness is incomplete. Edit `.factory/config.json` and set `verifyCommand` to the real project gate, for example `"npm run verify"`, `"make verify"`, or `"./scripts/verify"`. Then run `software-factory doctor`.
+
+Do not rerun `init` merely to change this value: init refuses to overwrite an existing config unless `--force` is passed. Use `--force` only when intentionally reinitializing after reviewing the overwrite.
+
+### Labels are unknown or missing
+
+Confirm the git remote named by `provider.remote` (default `origin`) exists, `gh auth status` succeeds, and the remote points to the intended GitHub repository. Then run:
+
+```bash
+software-factory labels create --dry-run
+software-factory labels create
+```
+
+Missing labels are a warning for core CLI use but block the packaged issue lifecycle.
+
+### Doctor passes but PR triage is not ready
+
+Doctor warnings do not affect the exit code. Check `PR triage readiness`: with the default `trusted-authors` policy, `trustedPrAuthors` must contain exact GitHub `author.type`/`author.login` identities such as `app/dependabot`. See [configuration.md](configuration.md) and [security.md](security.md).
+
+### Editor schema 404 or stale schema warning
+
+The schema URL is immutable for a package version. A 404 usually means that version/tag is not published. After upgrading, review release notes and update `.factory/config.json` `$schema` to the new versioned URL shown in the README. Doctor reports this as `editor schema`; it is editor convenience, not runtime readiness.
+
+## Sync, recovery, and ownership
+
+### `SYNC_CONFLICT` or “modified after installation”
+
+A managed file or merged project-owned value differs from factory ownership metadata. Inspect the diff first. Edit `.factory/config.json` if the desired state is configuration-driven. If replacement is deliberate, run:
+
+```bash
+software-factory sync --force
+```
+
+Modified content is backed up under `.factory/backups/` before forced replacement.
+
+### `OPERATION_IN_PROGRESS`
+
+Another factory mutation may be running. Confirm no matching process is active. Stale locks are detected by a later mutation; do not delete lock files while an operation may still be live.
+
+### `RECOVERY_REQUIRED` or interrupted journal
+
+Run:
+
+```bash
+software-factory recover
+```
+
+Inspect the checkout and journal instructions. If repair is appropriate, run `software-factory recover --force`. Forced recovery preserves modified content in backups before replacing it.
+
+### Uninstall leftovers
+
+Uninstall preserves `.factory/config.json` by default and may preserve backups or structurally empty merged host hook files. This is intentional conservative ownership behavior. Review files first; use `uninstall --include-config` for config backup/removal, and remove the npm dependency/global installation separately. Do not rerun `sync` after uninstall unless reinstalling.
+
+## Worktrees
+
+### `WORKTREE_BRANCH_EXISTS`
+
+A canonical issue branch already exists. Inspect it. Continue deliberately with `--reuse-branch`, or clean/remove the branch intentionally before recreating.
+
+### Stale metadata or preparation incomplete
+
+Run `software-factory worktree status <issue>` or `status-pr <pr>`. Use `repair` when factory-owned git metadata or preparation state is stale. Use `prune` to remove orphaned registrations after manually deleting worktrees.
+
+### `PR_TRUST_REFUSED`
+
+The PR author is not in `trustedPrAuthors`, or PR checkout is disabled. This is fail-closed behavior. Use a trusted author policy or, after explicit human review, the per-command `--allow-untrusted` exception.
+
+### `CONTROL_PLANE_REFUSED`
+
+The PR changes agent instructions, hooks, factory configuration, CI control files, or related control-plane content. Review the diff as a human. Only use `--allow-control-plane-changes` when that exact PR exception was intentionally approved.
+
+## Agent hosts
+
+### Hook files exist but the host does not enforce them
+
+`doctor` validates generated files and directly probes `.factory/runtime/hooks/host-hook.js`; it cannot prove a host application loaded its hook configuration. Check workspace trust, host-specific enablement, and generated paths using [host-setup.md](host-setup.md). Beta hosts require live validation.
+
+### Guard blocks every shell command after a host change
+
+Malformed hook payloads fail closed intentionally. Re-run `software-factory sync`, inspect the host hook file, and run `software-factory doctor`. If necessary disable hooks with `--no-agent-hooks` or `agents.hooks: false` until the adapter is fixed.

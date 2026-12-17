@@ -272,7 +272,10 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
     const prompter = createPrompter();
     try {
       if (options.verifyCommand === undefined) {
-        verifyCommand = await prompter.ask("Verification command", verifyCommand);
+        verifyCommand = await prompter.ask(
+          "Verification command (examples: npm run verify, make verify, ./scripts/verify)",
+          verifyCommand,
+        );
       }
       if (!options.installGitHooks && !options.noInstallGitHooks) {
         installGitHooks = await prompter.askYesNo(
@@ -337,7 +340,8 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
     provider: { type: "github", remote, fetch: options.noFetch === true ? false : true },
     baseBranch,
     verifyCommand,
-    projectDocs: ["AGENTS.md"],
+    projectDocs:
+      agentTargets.length > 0 && options.noAgentInstructions !== true ? ["AGENTS.md"] : [],
     worktree: {
       copyFiles,
       setupCommands,

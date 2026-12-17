@@ -300,6 +300,8 @@ process.exit(1);`,
     expectCliSuccess(result);
     expect(existsSync(path.join(repo, ".factory/runtime"))).toBe(false);
     expect(existsSync(path.join(repo, ".factory/config.json"))).toBe(true);
+    expect(result.stdout).toContain("Config preserved");
+    expect(result.stdout).toContain("Removing the npm dependency");
   });
 
   test("recover reports requires-force and then recovers a dead interrupted operation", () => {

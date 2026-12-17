@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 3,
+  "provider": {
+    "type": "github",
+    "remote": "origin",
+    "fetch": true
+  },
+  "layout": {
+    "worktreeParent": "..",
+    "issueName": "{repo}-wt-{number}",
+    "prName": "{repo}-wt-pr-{number}"
+  },
+  "ports": {
+    "primary": 3100,
+    "issueBase": 3101,
+    "prBase": 3201,
+    "modulo": 90
+  },
+  "baseBranch": "main",
+  "worktree": {
+    "copyFiles": [],
+    "setupCommands": [],
+    "prSetup": "never",
+    "trustedPrAuthors": [],
+    "prCheckout": "trusted-authors"
+  },
+  "risk": {
+    "label": "risk:high",
+    "paths": []
+  },
+  "maintenance": {},
+  "review": {
+    "required": true,
+    "skill": "factory-review"
+  },
+  "maxRepairCycles": 3,
+  "verificationGuidance": [
+    "Validate Claude hook behavior in a live installation before relying on it."
+  ],
+  "projectDocs": ["AGENTS.md"],
+  "$schema": "https://raw.githubusercontent.com/tylersanderson/software-factory/v0.1.0/assets/schema/factory-config.schema.json",
+  "agents": {
+    "targets": ["claude"],
+    "hooks": true,
+    "skills": true,
+    "instructions": true
+  },
+  "verifyCommand": "make verify"
+}
