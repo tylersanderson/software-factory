@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
-  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -23,7 +22,32 @@ export function makeTempDir(prefix = "software-factory-test-"): string {
 }
 
 export function cleanupTempDirs(): void {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of dirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+}
+
+function removeDirBestEffort(dir: string): boolean {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+let sharedWindowsFakeGhBin: string | undefined;
+
+function windowsFakeGhBin(): string {
+  if (!sharedWindowsFakeGhBin) {
+    const bin = realpathSync.native(mkdtempSync(path.join(tmpdir(), "software-factory-fake-gh-")));
+    copyFileSync(process.execPath, path.join(bin, "gh.exe"));
+    sharedWindowsFakeGhBin = bin;
+    process.once("exit", () => {
+      removeDirBestEffort(bin);
+    });
+  }
+  return sharedWindowsFakeGhBin;
 }
 
 export function git(cwd: string, args: string[]): string {
@@ -73,16 +97,12 @@ function readFakeGhInvocations(logPath: string): FakeGhInvocation[] {
 }
 
 export function installFakeGh(repo: string, handlers: Record<string, string>): FakeGhRestore {
-  const bin = makeTempDir("software-factory-fake-bin-");
-  const executable = path.join(bin, process.platform === "win32" ? "gh.exe" : "gh");
+  let bin: string;
   if (process.platform === "win32") {
-    try {
-      linkSync(process.execPath, executable);
-    } catch {
-      copyFileSync(process.execPath, executable);
-    }
+    bin = windowsFakeGhBin();
   } else {
-    symlinkSync(process.execPath, executable);
+    bin = makeTempDir("software-factory-fake-bin-");
+    symlinkSync(process.execPath, path.join(bin, "gh"));
   }
 
   const endpoints = Object.keys(handlers);

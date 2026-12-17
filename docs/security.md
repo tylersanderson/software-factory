@@ -88,16 +88,20 @@ Setup commands do not inherit the full parent environment. Token-like variables,
 
 Command failure output is truncated and best-effort redacted for common token forms. Redaction is heuristic and not a substitute for environment filtering or credentialless isolation. Never print secret env vars intentionally.
 
-## Branch protection
+## Branch, tag, and release protection
 
 Configure GitHub branch protection for the base branch:
 
-- require pull requests;
-- require review where appropriate;
-- require status checks;
-- block force pushes;
-- restrict direct pushes;
-- optionally require linear history.
+- require pull requests and human review;
+- require code-owner review for workflow, package-metadata, release-script, and security-documentation changes;
+- dismiss stale reviews and require conversation resolution;
+- require the stable `verify-complete` status check;
+- block force pushes, deletion, and direct pushes;
+- include administrators where practical and prefer linear history.
+
+Protect `refs/tags/v*` with a ruleset that restricts creation to explicit release actors and prevents tag updates or deletion. Release tags are release inputs, not mutable convenience refs.
+
+Configure the `npm-release` environment with required reviewers, prevention of self-review where practical, and deployment restricted to selected tags matching `v*`. Do not store long-lived npm tokens in that environment or elsewhere in GitHub secrets.
 
 The package can block common local accidents, but GitHub enforcement is authoritative.
 
@@ -112,9 +116,9 @@ Software Factory itself has zero runtime dependencies and no install lifecycle s
 - run `software-factory sync --check` in CI;
 - publish/consume with npm provenance where available.
 
-The repository CI pins GitHub Actions by commit SHA and uses least-privilege token permissions. Publishing uses GitHub environment protection, OIDC trusted publishing, a release-tag/version check, and an integrity-verified npm CLI download.
+The repository CI pins GitHub Actions by commit SHA and uses least-privilege token permissions. Publishing uses a split pipeline: dependency installation, build, tests, clean rebuild, packing, artifact inspection, and SBOM generation run without OIDC authority; only the minimal staging job uses the protected environment and `id-token: write`. That job does not check out or execute project source, verifies the exact artifact digest, revalidates live npm registry ordering, attests the artifact, and uses `npm stage publish` rather than direct `npm publish`. A maintainer must still approve the staged package with npm 2FA before it becomes publicly installable, after re-checking that registry state has not moved ahead during the approval window. The npm trusted publisher should be configured with stage-only permission, and package publishing should require interactive 2FA with token publishing disallowed after the bootstrap is complete.
 
-`prepack` is intentional package-build behavior. npm may run it even for some local `npm pack --ignore-scripts` invocations because it happens while creating the tarball; registry consumers installing the packed tarball do not execute it.
+`prepack` is intentional package-build behavior for normal local packing. Release artifact creation first builds explicitly and then uses `npm pack --ignore-scripts`, so packing does not rerun lifecycle scripts; registry consumers installing the packed tarball never execute it.
 
 ## Escape hatches
 

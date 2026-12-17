@@ -12,7 +12,7 @@ Initial public release preparation.
 - managed sync, target disablement, drift detection, and uninstall support for runtime files, factory skills, host hooks, and the AGENTS block;
 - generalized `/factory-spec`, `/factory-run`, `/factory-triage`, and `/factory-review` skills;
 - schema v3 `.factory/config.json` project adapter with agent targets, provider remote/fetch controls, worktree layout, port ranges, and generated host-specific `.factory/context.md`;
-- security documentation and trusted-publishing release workflow.
+- security documentation and a staged trusted-publishing release workflow with exact-artifact validation.
 
 ### Security
 
@@ -24,7 +24,7 @@ Initial public release preparation.
 - doctor reports unsafe copy templates, sensitive `passEnv`, shell setup usage, permissive PR trust, and checkout-controlled hooks;
 - Windows drive-relative paths, symlinked copy/managed paths, ambiguous worktree reuse, and unsafe atomic-write temp handling are rejected or hardened;
 - the guard covers simple `env` wrappers, PR merge API endpoints, and obvious direct base-ref rewrites while remaining documented as accident prevention rather than a sandbox;
-- CI/publish workflows use least-privilege permissions, pinned actions, release environment protection, tag/version validation, and an integrity-verified npm CLI;
+- CI/publish workflows use least-privilege permissions, pinned actions, release environment protection, canonical tag/version/lockfile/changelog validation, an integrity-verified npm CLI, exact-artifact smoke testing, split build/staging privileges, npm staged publishing, SBOM generation, and artifact attestation;
 - package smoke tests now reject development artifacts and embedded source content in source maps.
 
 ### Changed

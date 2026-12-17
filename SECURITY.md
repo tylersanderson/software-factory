@@ -27,6 +27,6 @@ Software Factory coordinates coding agents and git operations. The most importan
 6. **secret leakage** through copied environment files, inherited child-process environments, or logged output;
 7. **supply-chain compromise** of this package, consumer project dependencies, CI actions, or the npm publish pipeline.
 
-The exec guard is accident prevention only. It parses shell text and can be bypassed by a determined or compromised agent. Use GitHub branch protection, required reviews/checks, least-privilege tokens, and human review as actual security controls.
+The exec guard is accident prevention only. It parses shell text and can be bypassed by a determined or compromised agent. Use GitHub branch protection, release-tag rulesets, required reviews/checks, least-privilege tokens, protected release environments, and human review as actual security controls. npm publication additionally uses staged publishing so a maintainer must approve the exact staged artifact with two-factor authentication before it becomes public.
 
 See `docs/security.md` for detailed guidance.
