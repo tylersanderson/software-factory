@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { validatePackagedRelativePath } from "./release-artifact-utils.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const tmp = mkdtempSync(path.join(tmpdir(), "software-factory-pack-smoke-"));
@@ -39,6 +40,20 @@ try {
   const packageJson = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
   if (packageJson.dependencies && Object.keys(packageJson.dependencies).length > 0) {
     throw new Error("package must not have runtime dependencies");
+  }
+  const lifecycleScripts = [
+    "preinstall",
+    "install",
+    "postinstall",
+    "prepublish",
+    "preprepare",
+    "prepare",
+    "postprepare",
+    "prepack",
+    "postpack",
+  ].filter((name) => packageJson.scripts?.[name]);
+  if (lifecycleScripts.length > 0) {
+    throw new Error(`package must not define lifecycle scripts: ${lifecycleScripts.join(", ")}`);
   }
   if (!existsSync(path.join(root, "dist", "cli.js"))) {
     throw new Error("dist/cli.js is missing; run npm run build first");
@@ -133,17 +148,8 @@ try {
         `packed artifact unexpectedly contains credential-like file ${file.relative}`,
       );
     }
+    validatePackagedRelativePath(file.relative);
   }
-  const mapFiles = installedFiles
-    .filter((file) => file.relative.endsWith(".map"))
-    .map((file) => file.absolute);
-  for (const mapFile of mapFiles) {
-    const map = JSON.parse(readFileSync(mapFile, "utf8"));
-    if ("sourcesContent" in map) {
-      throw new Error(`source map embeds source content: ${path.relative(installedRoot, mapFile)}`);
-    }
-  }
-
   writeFileSync(
     path.join(consumer, "api-smoke.mjs"),
     `import { validateConfig, evaluateExecCommand, AGENT_ADAPTERS } from "@tylersanderson/software-factory";

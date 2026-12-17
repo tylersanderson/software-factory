@@ -46,13 +46,15 @@ Manual issue worktrees with an explicit slug/prefix can work without GitHub meta
 
 ## Quick start
 
+Use only the exact scoped package name `@tylersanderson/software-factory`. The unscoped `software-factory` npm package is unrelated and must not be substituted. If the scoped package is not yet visible on npm, the release has not been published; use a reviewed source checkout instead of falling back to the unscoped name.
+
 In a Node project:
 
 ```bash
-npm install --save-dev --save-exact @tylersanderson/software-factory
-npx software-factory init
-npx software-factory labels create
-npx software-factory doctor
+npm install --save-dev --save-exact @tylersanderson/software-factory@0.1.0
+npx --package @tylersanderson/software-factory@0.1.0 software-factory init
+npx --package @tylersanderson/software-factory@0.1.0 software-factory labels create
+npx --package @tylersanderson/software-factory@0.1.0 software-factory doctor
 ```
 
 For a non-Node project, install globally or run through `npx --package` with an exact version:
@@ -222,7 +224,7 @@ software-factory port pr <number>
 
 When `package.json` is present, `init` adds `factory:worktree*` package script aliases unless `--skip-package-scripts` is used. `sync --package-scripts` performs the same conservative merge later. Existing aliases with different values are reported as conflicts rather than overwritten. If aliases are already correct, `package.json` is left byte-for-byte unchanged.
 
-Generated `.factory/context.md` renders aliases for the detected package manager where possible (`npm`, `pnpm`, `yarn`, or `bun`). If aliases are skipped, local-package consumers use `npx software-factory ...`; non-Node projects use the globally installed `software-factory` binary or an explicit exact-version `npx --package` invocation.
+Generated `.factory/context.md` renders aliases for the detected package manager where possible (`npm`, `pnpm`, `yarn`, or `bun`). If aliases are skipped, consumers use the globally installed `software-factory` binary or an explicit exact-version scoped `npx --package` invocation. Never use bare `npx software-factory`: without an installed local bin, npm may resolve the unrelated unscoped `software-factory` package.
 
 By default worktrees are siblings of the primary checkout:
 
@@ -244,7 +246,7 @@ The project adapter lives in `.factory/config.json`. A typical Node project usin
 
 ```json
 {
-  "$schema": "https://raw.githubusercontent.com/tylersanderson/software-factory/main/assets/schema/factory-config.schema.json",
+  "$schema": "https://raw.githubusercontent.com/tylersanderson/software-factory/v0.1.0/assets/schema/factory-config.schema.json",
   "schemaVersion": 3,
   "agents": {
     "targets": ["devin"],

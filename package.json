@@ -18,7 +18,18 @@
   },
   "types": "dist/index.d.ts",
   "files": [
-    "assets",
+    "assets/schema/factory-config.schema.json",
+    "assets/skills/factory-review/SKILL.md",
+    "assets/skills/factory-run/SKILL.md",
+    "assets/skills/factory-spec/SKILL.md",
+    "assets/skills/factory-triage/SKILL.md",
+    "assets/templates/AGENTS.factory.md",
+    "assets/templates/github/ISSUE_TEMPLATE/factory-bug.yml",
+    "assets/templates/github/ISSUE_TEMPLATE/factory-feature.yml",
+    "assets/templates/github/ISSUE_TEMPLATE/factory-maintenance.yml",
+    "assets/templates/github/PULL_REQUEST_TEMPLATE.md",
+    "assets/templates/hooks.v1.json",
+    "assets/templates/pre-push",
     "dist",
     "README.md",
     "LICENSE",
@@ -35,7 +46,6 @@
     "test:ci": "vitest run --testTimeout=20000",
     "test:pack": "npm run build && node scripts/pack-smoke.mjs",
     "verify": "npm run format:check && npm run lint && npm run typecheck && npm run build && npm run test:ci && npm run test:pack",
-    "prepack": "npm run build",
     "test:coverage": "vitest run --testTimeout=20000 --coverage"
   },
   "keywords": [

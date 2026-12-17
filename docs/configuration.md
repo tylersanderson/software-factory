@@ -266,4 +266,4 @@ The older negative flags `--no-copy-config` and `--no-setup-commands` remain exp
 
 ## Editor schema
 
-The package ships `assets/schema/factory-config.schema.json`. Init writes the raw GitHub schema URL into `$schema` so compatible editors can validate and complete the file once the repository is public.
+The package ships `assets/schema/factory-config.schema.json`. Init writes a versioned raw GitHub tag URL into `$schema` (for example `.../v0.1.0/...` for version 0.1.0) so compatible editors validate against the schema corresponding to the installed package rather than mutable `main`. The schema intentionally omits a separate mutable `$id`; the versioned retrieval URL is the editor-facing identity.

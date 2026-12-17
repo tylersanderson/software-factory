@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { isRecord } from "./json-util.js";
 import { FactoryError } from "./errors.js";
+import { packageVersion } from "./package-meta.js";
 
 export interface CopyFileConfig {
   from: string;
@@ -88,8 +89,11 @@ export interface FactoryConfig {
   maxRepairCycles: number;
 }
 
-export const FACTORY_CONFIG_SCHEMA_URL =
-  "https://raw.githubusercontent.com/tylersanderson/software-factory/main/assets/schema/factory-config.schema.json";
+export function factoryConfigSchemaUrl(version = packageVersion()): string {
+  return `https://raw.githubusercontent.com/tylersanderson/software-factory/v${version}/assets/schema/factory-config.schema.json`;
+}
+
+export const FACTORY_CONFIG_SCHEMA_URL = factoryConfigSchemaUrl();
 
 export const DEFAULT_PORTS: PortsConfig = {
   primary: 3100,

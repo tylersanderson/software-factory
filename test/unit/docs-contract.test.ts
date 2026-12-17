@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { FACTORY_CONFIG_SCHEMA_URL, validateConfig } from "../../src/core/config.js";
+import { packageVersion } from "../../src/core/package-meta.js";
 import { expectCliSuccess, runCli } from "../helpers/cli.js";
 
 function readme(): string {
@@ -63,11 +64,15 @@ describe("documentation and example contracts", () => {
     }
   });
 
-  test("generated config schema URL matches the published schema asset identity", () => {
+  test("generated config schema URL is version-immutable and the packaged schema has no mutable identity", () => {
     const schema = JSON.parse(
       readFileSync(path.resolve("assets/schema/factory-config.schema.json"), "utf8"),
     ) as { $id?: string };
-    expect(schema.$id).toBe(FACTORY_CONFIG_SCHEMA_URL);
+    expect(schema.$id).toBeUndefined();
+    expect(FACTORY_CONFIG_SCHEMA_URL).toBe(
+      `https://raw.githubusercontent.com/tylersanderson/software-factory/v${packageVersion()}/assets/schema/factory-config.schema.json`,
+    );
+    expect(FACTORY_CONFIG_SCHEMA_URL).not.toContain("/main/");
     expect(readme()).toContain("factory-config.schema.json");
   });
 

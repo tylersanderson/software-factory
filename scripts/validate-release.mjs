@@ -87,6 +87,28 @@ function npmRegistryMetadata(packageName) {
   }
 }
 
+function validateVersionedDocumentation(version) {
+  const versionedFiles = ["README.md", "docs/migration.md"];
+  const patterns = [
+    /@tylersanderson\/software-factory@([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)/g,
+    /software-factory\/v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\/assets\/schema/g,
+  ];
+  const stale = [];
+  for (const file of versionedFiles) {
+    const content = readFileSync(path.join(root, file), "utf8");
+    for (const pattern of patterns) {
+      for (const match of content.matchAll(pattern)) {
+        if (match[1] !== version) stale.push(`${file}: ${match[1]}`);
+      }
+    }
+  }
+  if (stale.length > 0) {
+    throw new Error(
+      `versioned package/schema documentation must use release version ${version}; stale entries: ${stale.join(", ")}`,
+    );
+  }
+}
+
 function writeGitHubOutputs(values) {
   if (!process.env.GITHUB_OUTPUT) return;
   const lines = Object.entries(values).map(([key, value]) => `${key}=${value}\n`);
@@ -105,6 +127,7 @@ async function main() {
     releasePrerelease: process.env.RELEASE_PRERELEASE,
   });
 
+  validateVersionedDocumentation(metadata.version);
   validateMainAncestry();
   const commit = gitOutput(["rev-parse", "HEAD"]);
   if (!process.env.GITHUB_REPOSITORY) {

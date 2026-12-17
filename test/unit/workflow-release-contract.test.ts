@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import { EXPECTED_ASSET_FILES } from "../../scripts/release-artifact-utils.mjs";
 
 function read(file: string): string {
   return readFileSync(file, "utf8");
@@ -12,6 +13,8 @@ const dependabot = read(".github/dependabot.yml");
 const publishingDocs = read("docs/publishing.md");
 const securityDocs = read("docs/security.md");
 const codeowners = read(".github/CODEOWNERS");
+const releaseArtifactScript = read("scripts/create-release-artifact.mjs");
+const buildTsconfig = read("tsconfig.build.json");
 
 function stageJob(): string {
   return publish.slice(publish.indexOf("  stage-release:"));
@@ -59,6 +62,7 @@ describe("publish workflow security contract", () => {
   test("revalidates live registry ordering in the isolated staging job", () => {
     expect(stageJob()).toContain("Revalidate npm registry ordering");
     expect(stageJob()).toContain("npm/node_modules/semver");
+    expect(stageJob()).toContain('text.includes("E404")');
     expect(stageJob().indexOf("Revalidate npm registry ordering")).toBeLessThan(
       stageJob().indexOf("Attest release artifact"),
     );
@@ -70,6 +74,7 @@ describe("publish workflow security contract", () => {
 
   test("uses canonical validation, non-cancelling concurrency, and no npm cache", () => {
     expect(publish).toContain("node scripts/validate-release.mjs");
+    expect(read("scripts/validate-release.mjs")).toContain("validateVersionedDocumentation");
     expect(publish).toContain("cancel-in-progress: false");
     expect(publish).toContain("package-manager-cache: false");
     expect(publish).toContain("path: release-artifact-output/");
@@ -80,6 +85,21 @@ describe("publish workflow security contract", () => {
     expect(publish).toContain('NPM_RELEASE_VERSION: "12.2.3"');
     expect(publish).toContain("NPM_RELEASE_SHA512:");
     expect(publish).toContain('test "$(npm --version)" = "$NPM_RELEASE_VERSION"');
+  });
+
+  test("requires reproducible clean builds and minimal published output", () => {
+    expect(releaseArtifactScript.match(/run\("npm", \["run", "build"\]\)/g)).toHaveLength(2);
+    expect(releaseArtifactScript).toContain("two clean release builds did not produce identical");
+    expect(buildTsconfig).toContain('"sourceMap": false');
+    expect(buildTsconfig).toContain('"declarationMap": false');
+  });
+
+  test("npm files metadata and release validation use the same explicit asset policy", () => {
+    const packageJson = JSON.parse(read("package.json")) as { files: string[] };
+    expect(packageJson.files.filter((file) => file.startsWith("assets/")).sort()).toEqual(
+      [...EXPECTED_ASSET_FILES].sort(),
+    );
+    expect(packageJson.files).not.toContain("assets");
   });
 });
 
