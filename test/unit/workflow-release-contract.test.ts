@@ -101,6 +101,15 @@ describe("publish workflow security contract", () => {
     );
     expect(packageJson.files).not.toContain("assets");
   });
+
+  test("npm files metadata includes CHANGELOG as explicit root transparency metadata", () => {
+    const packageJson = JSON.parse(read("package.json")) as { files: string[] };
+    for (const file of ["README.md", "LICENSE", "SECURITY.md", "CHANGELOG.md"]) {
+      expect(packageJson.files).toContain(file);
+    }
+    expect(packageJson.files).not.toContain("SUPPORT.md");
+    expect(packageJson.files).not.toContain("MAINTAINERS.md");
+  });
 });
 
 describe("CI workflow contract", () => {
@@ -192,8 +201,24 @@ describe("documentation and ownership contract", () => {
       "/scripts/validate-release.mjs",
       "/docs/publishing.md",
       "/docs/security.md",
+      "/AGENTS.md",
+      "/CONTRIBUTING.md",
+      "/CODE_OF_CONDUCT.md",
+      "/SUPPORT.md",
+      "/MAINTAINERS.md",
+      "/CHANGELOG.md",
+      "/.github/ISSUE_TEMPLATE/",
+      "/assets/skills/",
+      "/assets/templates/",
+      "/assets/schema/",
+      "/src/hooks/",
+      "/src/sync/",
+      "/src/core/guard.ts",
+      "/src/core/worktree.ts",
+      "/src/core/trust.ts",
     ]) {
       expect(codeowners).toContain(pattern);
     }
+    expect(codeowners).toContain("* @tylersanderson");
   });
 });

@@ -1,14 +1,46 @@
 name: Feature request
-description: Propose a software-factory improvement
+description: Propose a software-factory improvement for specification refinement
 title: "feat: "
+labels: ["spec:draft", "enhancement"]
 body:
   - type: textarea
-    id: goal
+    id: problem
     attributes:
-      label: Goal
+      label: Problem or user outcome
+      description: Who is affected, what workflow is difficult, and what outcome should improve?
     validations:
       required: true
   - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the desired CLI, configuration, generated-file, hook, documentation, or workflow behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Initial acceptance ideas
+      description: Rough ideas are fine; factory-spec can refine them into testable criteria.
+  - type: textarea
     id: constraints
     attributes:
-      label: Constraints or alternatives considered
+      label: Constraints and compatibility impact
+      description: Note pre-1.0 API/CLI compatibility concerns, platform support, offline-test impact, zero-runtime-dependency constraints, or migration needs.
+  - type: textarea
+    id: security
+    attributes:
+      label: Security or trust-boundary considerations
+      description: Does this affect privacy, untrusted PR content, control-plane files, agent authority, secrets, git mutations, hooks, setup commands, release automation, or branch protection assumptions?
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Existing workarounds, rejected approaches, or reasons this belongs in the core factory.
+  - type: checkboxes
+    id: implementation
+    attributes:
+      label: Implementation interest
+      options:
+        - label: I am willing to implement or help implement this after specification refinement.
+          required: false

@@ -6,6 +6,7 @@
 - **`factory:in-progress`** — issue claimed by an implementation run.
 - **`factory:in-review`** — implementation PR awaits human review/merge.
 - **`factory:needs-human`** — escalation for ambiguity, missing authority, or repeated verification failure.
+- **`maintenance`** — type label for bounded dependency, CI, documentation, cleanup, or housekeeping work; it is not a lifecycle state and normally uses the fallback `chore` branch prefix.
 - **Factory specification** — issue body with goal, testable acceptance criteria, affected areas, out-of-scope items, verification, and risk.
 - **`factory-spec`** — prompt workflow that turns `spec:draft` into `factory:ready`; it does not implement code.
 - **`factory-run`** — prompt workflow that implements a confirmed `factory:ready` issue.

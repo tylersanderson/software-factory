@@ -19,6 +19,7 @@ describe("factory naming", () => {
   test("maps labels to branch prefixes", () => {
     expect(branchTypeFromLabels(["bug"])).toBe("fix");
     expect(branchTypeFromLabels(["enhancement"])).toBe("feat");
+    expect(branchTypeFromLabels(["maintenance"])).toBe("chore");
     expect(branchTypeFromLabels([])).toBe("chore");
   });
 

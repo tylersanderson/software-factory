@@ -22,7 +22,7 @@ Triage Dependabot PRs and bounded maintenance work. You may verify and repair; y
 
 ### 1. Select the work item
 
-Use the PR or issue number supplied by the user. Otherwise list open Dependabot PRs or maintenance-labeled issues and ask the user to choose if ambiguous.
+Use the PR or issue number supplied by the user. Otherwise list open Dependabot PRs or `maintenance`-labeled issues and ask the user to choose if ambiguous.
 
 ### 2. Inspect the risk before touching it
 

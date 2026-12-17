@@ -78,6 +78,7 @@ function validPackageEntries(): TestTarEntry[] {
     { name: "package/README.md", content: "readme" },
     { name: "package/LICENSE", content: "license" },
     { name: "package/SECURITY.md", content: "security" },
+    { name: "package/CHANGELOG.md", content: "changelog" },
     { name: "package/dist/cli.js", content: "cli" },
     { name: "package/dist/index.js", content: "index" },
     { name: "package/dist/hooks/guard-exec.js", content: "guard" },
@@ -122,7 +123,7 @@ describe("release tarball parser and validator", () => {
       ]),
     );
     expect(parseTarEntries(gnu).some((entry) => entry.name === longName)).toBe(true);
-    expect(validateReleaseTarball(gnu, expected).fileCount).toBe(11);
+    expect(validateReleaseTarball(gnu, expected).fileCount).toBe(12);
 
     const pax = gzipSync(
       createTar([
@@ -132,7 +133,7 @@ describe("release tarball parser and validator", () => {
       ]),
     );
     expect(parseTarEntries(pax).some((entry) => entry.name === longName)).toBe(true);
-    expect(validateReleaseTarball(pax, expected).fileCount).toBe(11);
+    expect(validateReleaseTarball(pax, expected).fileCount).toBe(12);
 
     const unicodeName = `package/dist/é-${"unicode-path-segment-".repeat(5)}.js`;
     const unicodePax = gzipSync(
@@ -143,7 +144,7 @@ describe("release tarball parser and validator", () => {
       ]),
     );
     expect(parseTarEntries(unicodePax).some((entry) => entry.name === unicodeName)).toBe(true);
-    expect(validateReleaseTarball(unicodePax, expected).fileCount).toBe(11);
+    expect(validateReleaseTarball(unicodePax, expected).fileCount).toBe(12);
   });
 
   test("rejects malformed PAX records instead of falling back to basic names", () => {
@@ -215,7 +216,7 @@ describe("release tarball parser and validator", () => {
     ).toThrow(/explicit inclusion policy/);
     expect(() =>
       validateReleaseTarball(
-        validTarball([{ name: "package/CHANGELOG.md", content: "changelog" }]),
+        validTarball([{ name: "package/SUPPORT.md", content: "support" }]),
         expected,
       ),
     ).toThrow(/unexpected root file/);

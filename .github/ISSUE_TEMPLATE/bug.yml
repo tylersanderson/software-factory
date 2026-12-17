@@ -1,21 +1,88 @@
 name: Bug report
-description: Report a software-factory defect
+description: Report a software-factory defect for specification refinement
 title: "fix: "
+labels: ["spec:draft", "bug"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include tokens, private keys, passwords, proprietary code, or exploit details. Security vulnerabilities must use private vulnerability reporting instead of this public form.
+  - type: input
+    id: version
+    attributes:
+      label: software-factory version or commit
+      placeholder: "0.1.0 or commit SHA"
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include OS/architecture and Node, git, GitHub CLI, package manager, and agent-host versions where relevant.
+      placeholder: "macOS arm64; Node 22.x; git 2.x; gh 2.x; Devin/Claude Code/..."
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      multiple: true
+      options:
+        - init/sync/uninstall/recovery
+        - issue worktree lifecycle
+        - PR worktree trust or lifecycle
+        - exec guard or hooks
+        - agent host adapter or generated skills/context
+        - configuration or schema
+        - release/package artifact
+        - documentation mismatch
+        - other
+    validations:
+      required: true
   - type: textarea
     id: behavior
     attributes:
       label: Current behavior
+      description: What actually happened?
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
       label: Expected behavior
+      description: What should have happened instead?
     validations:
       required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Command or lifecycle context
+      description: Which command or lifecycle area was involved? Distinguish primary checkout, issue worktree, PR worktree, hook execution, sync/init/uninstall/recovery, or release/packaging where applicable.
   - type: textarea
     id: reproduction
     attributes:
       label: Reproduction
-      description: Commands, fixture shape, OS, Node/git/gh versions, logs.
+      description: Provide exact commands and a minimal repository/fixture shape when possible. Say whether the issue occurs in the primary checkout, an issue worktree, or a PR worktree.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Redacted doctor output
+      render: json
+      description: Optional output from `software-factory doctor --json`, with private paths or secrets removed.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted logs or output
+      render: shell
+      description: Include only relevant output with secrets and private data removed.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing open and closed issues.
+          required: true
+        - label: I removed secrets, private keys, tokens, and unnecessary proprietary data.
+          required: true

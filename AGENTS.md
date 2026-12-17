@@ -3,6 +3,7 @@
 ## Verification
 
 - Use npm, not another package manager.
+- Install with `npm ci --ignore-scripts --no-audit --no-fund` when dependencies change or a clean baseline is needed.
 - Run `npm run verify` before considering changes complete.
 - The package intentionally has zero runtime dependencies.
 - Do not add install lifecycle scripts.
@@ -29,3 +30,5 @@
 - TypeScript strict mode, ESM, Node built-ins where practical.
 - Use argument arrays for git/gh invocation; do not interpolate untrusted values into shell commands.
 - Keep tests offline and deterministic. Use temp git repositories and fake `gh` executables.
+- Update README/docs/examples/schema/skills/templates/tests/changelog together when public behavior changes.
+- Issue/PR/community templates, workflow labels, CODEOWNERS, package artifact contents, and documentation links are contract-tested metadata; keep them consistent.

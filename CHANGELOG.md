@@ -12,7 +12,11 @@ Initial public release preparation.
 - managed sync, target disablement, drift detection, and uninstall support for runtime files, factory skills, host hooks, and the AGENTS block;
 - generalized `/factory-spec`, `/factory-run`, `/factory-triage`, and `/factory-review` skills;
 - schema v3 `.factory/config.json` project adapter with agent targets, provider remote/fetch controls, worktree layout, port ranges, and generated host-specific `.factory/context.md`;
-- security documentation and a staged trusted-publishing release workflow with exact-artifact validation.
+- security documentation and a staged trusted-publishing release workflow with exact-artifact validation;
+- contributor, support, maintainer, conduct, and programmatic API documentation;
+- richer root and packaged issue/PR intake templates that dogfood the factory lifecycle;
+- a `maintenance` type label for bounded maintenance and dependency work;
+- `CHANGELOG.md` in the published npm artifact for downstream release reviewability.
 
 ### Security
 

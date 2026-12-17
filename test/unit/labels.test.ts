@@ -21,4 +21,14 @@ describe("factoryLabelsForProject", () => {
     expect(factoryLabelsForProject(dir).some((label) => label.name === "risk:security")).toBe(true);
     expect(factoryLabelsForProject(dir).some((label) => label.name === "risk:high")).toBe(false);
   });
+
+  test("bootstraps maintenance as a type label without changing lifecycle labels", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "factory-labels-test-"));
+    dirs.push(dir);
+    const labels = factoryLabelsForProject(dir);
+    expect(labels.some((label) => label.name === "maintenance")).toBe(true);
+    expect(labels.some((label) => label.name === "bug")).toBe(true);
+    expect(labels.some((label) => label.name === "enhancement")).toBe(true);
+    expect(labels.some((label) => label.name === "factory:ready")).toBe(true);
+  });
 });

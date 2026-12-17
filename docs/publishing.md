@@ -165,7 +165,7 @@ Create a ruleset for `refs/tags/v*` that:
 - `npm access set mfa=publish @tylersanderson/software-factory` enabled after trusted staging is proven;
 - periodically review `npm trust list @tylersanderson/software-factory` and package collaborators.
 
-`.github/CODEOWNERS` covers workflows, release scripts, package metadata, and security documentation, but it is effective only when code-owner review is enabled in branch protection.
+`.github/CODEOWNERS` covers repository automation, release scripts, package metadata, community intake/moderation files, packaged prompt/template/schema assets, security documentation, and high-risk guard/trust/worktree/hook/sync logic. It is effective only when code-owner review is enabled in branch protection.
 
 ## Failure recovery
 
@@ -199,7 +199,7 @@ Major npm upgrades require deliberate compatibility review rather than automatic
 
 The release artifact upload contains the exact tarball, SHA-256 checksums, a runtime SPDX SBOM, and a build CycloneDX SBOM. The reviewer should inspect those files before approving the `npm-release` environment. The exact tarball also receives npm provenance/publish attestations through trusted publishing and a GitHub artifact attestation in the privileged job.
 
-The package-artifact inclusion policy is intentionally narrow: root metadata is limited to `README.md`, `LICENSE`, `SECURITY.md`, and `package.json`; packaged assets must match the explicit reviewed asset list in `scripts/release-artifact-utils.mjs`; `dist` may contain only compiled `.js` runtime files and `.d.ts` type declarations. Source maps, declaration maps, TypeScript sources, tests, examples, docs, CI configuration, lockfiles, hidden files, and credential-like files are rejected even if npm file-selection behavior changes. The workflow artifact upload is temporary reviewer evidence; npm registry integrity plus persistent npm/GitHub attestations are the long-term consumer verification mechanism.
+The package-artifact inclusion policy is intentionally narrow: root metadata is limited to `README.md`, `LICENSE`, `SECURITY.md`, `CHANGELOG.md`, and `package.json`; packaged assets must match the explicit reviewed asset list in `scripts/release-artifact-utils.mjs`; `dist` may contain only compiled `.js` runtime files and `.d.ts` type declarations. Source maps, declaration maps, TypeScript sources, tests, examples, docs, CI configuration, lockfiles, hidden files, and credential-like files are rejected even if npm file-selection behavior changes. The workflow artifact upload is temporary reviewer evidence; npm registry integrity plus persistent npm/GitHub attestations are the long-term consumer verification mechanism.
 
 ## Consumer verification
 
