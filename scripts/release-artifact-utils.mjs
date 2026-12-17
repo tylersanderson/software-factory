@@ -128,7 +128,13 @@ function basename(relativePath) {
   return relativePath.split("/").at(-1) ?? relativePath;
 }
 
-const expectedRootFiles = new Set(["README.md", "LICENSE", "SECURITY.md", "package.json"]);
+const expectedRootFiles = new Set([
+  "README.md",
+  "LICENSE",
+  "SECURITY.md",
+  "CHANGELOG.md",
+  "package.json",
+]);
 export const EXPECTED_ASSET_FILES = new Set([
   "assets/schema/factory-config.schema.json",
   "assets/skills/factory-review/SKILL.md",
@@ -221,6 +227,7 @@ export function validateReleaseTarball(gzipBuffer, { expectedName, expectedVersi
     "package/README.md",
     "package/LICENSE",
     "package/SECURITY.md",
+    "package/CHANGELOG.md",
     "package/dist/cli.js",
     "package/dist/index.js",
     "package/dist/hooks/guard-exec.js",

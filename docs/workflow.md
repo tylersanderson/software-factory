@@ -66,7 +66,7 @@ Type inference from issue labels:
 - `enhancement` → `feat`
 - otherwise → `chore`
 
-`software-factory labels create` intentionally bootstraps `bug` and `enhancement` in addition to the factory lifecycle labels because the optional issue templates apply those type labels and this branch inference depends on them.
+`software-factory labels create` intentionally bootstraps the `bug`, `enhancement`, and `maintenance` type labels in addition to the factory lifecycle labels because the optional issue templates apply those type labels. `maintenance` remains part of the normal `spec:draft` refinement lifecycle; maintenance branches use the fallback `chore` prefix.
 
 The slug is lowercase alphanumeric plus dashes, limited to 40 characters.
 

@@ -14,6 +14,11 @@ export const FACTORY_LABELS = [
     description: "New feature or improvement request",
   },
   {
+    name: "maintenance",
+    color: "ededed",
+    description: "Bounded maintenance, dependency, CI, or documentation upkeep",
+  },
+  {
     name: "spec:draft",
     color: "c5def5",
     description: "Idea or draft issue that needs specification refinement",

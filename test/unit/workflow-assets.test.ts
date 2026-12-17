@@ -102,6 +102,38 @@ describe("workflow asset safety contracts", () => {
     ]);
   });
 
+  test("packaged intake templates retain lifecycle labels and actionable evidence prompts", () => {
+    expect(asset("templates/github/ISSUE_TEMPLATE/factory-bug.yml")).toContain(
+      'labels: ["spec:draft", "bug"]',
+    );
+    expect(asset("templates/github/ISSUE_TEMPLATE/factory-bug.yml")).toContain("id: reproduction");
+    expect(asset("templates/github/ISSUE_TEMPLATE/factory-feature.yml")).toContain(
+      'labels: ["spec:draft", "enhancement"]',
+    );
+    expect(asset("templates/github/ISSUE_TEMPLATE/factory-feature.yml")).toContain(
+      "id: acceptance",
+    );
+    expect(asset("templates/github/ISSUE_TEMPLATE/factory-maintenance.yml")).toContain(
+      'labels: ["spec:draft", "maintenance"]',
+    );
+    expect(asset("templates/github/ISSUE_TEMPLATE/factory-maintenance.yml")).toContain(
+      "id: evidence",
+    );
+
+    const pullRequest = asset("templates/github/PULL_REQUEST_TEMPLATE.md");
+    for (const expected of [
+      "## Acceptance criteria",
+      "## Verification",
+      "configured verification gate",
+      "Security and trust impact",
+      "## Risk",
+      "high-risk",
+      "## Notes for reviewer",
+    ]) {
+      expect(pullRequest).toContain(expected);
+    }
+  });
+
   test("generated project context does not advertise missing skills", () => {
     const context = renderProjectContext(
       validateConfig({

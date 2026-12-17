@@ -15,7 +15,16 @@ Recommended reading order for a new adopter:
 Additional references:
 
 - [Architecture](architecture.md) — design boundaries and trust model implementation.
+- [Programmatic API](api.md) — pre-1.0 unstable TypeScript export surface and usage hazards.
 - [Migration](migration.md) — schema migration and adoption into an existing project.
 - [Publishing](publishing.md) — maintainer-only release process.
 - [Glossary](glossary.md) — workflow terminology.
 - [Examples](../examples/) — annotated project configurations.
+
+Project community references:
+
+- [Contributing](../CONTRIBUTING.md) — setup, tests, PR, changelog, and review expectations.
+- [Support](../SUPPORT.md) — support channels and best-effort pre-1.0 expectations.
+- [Maintainers](../MAINTAINERS.md) — ownership and high-risk review responsibilities.
+- [Security policy](../SECURITY.md) — private vulnerability reporting and coordinated disclosure.
+- [Code of conduct](../CODE_OF_CONDUCT.md) — participation, reporting, and enforcement expectations.

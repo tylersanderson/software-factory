@@ -3,20 +3,45 @@ description: Report a bug for specification refinement and factory implementatio
 title: "fix: "
 labels: ["spec:draft", "bug"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include tokens, private keys, passwords, or exploit details. Follow the project's security reporting process for vulnerabilities.
   - type: textarea
     id: behavior
     attributes:
       label: Current behavior
+      description: What actually happened?
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
       label: Expected behavior
+      description: What should have happened instead?
     validations:
       required: true
   - type: textarea
     id: reproduction
     attributes:
       label: Reproduction steps
-      description: Include routes, inputs, commands, screenshots, or logs where useful.
+      description: Include routes, inputs, commands, screenshots, or logs where useful. Redact secrets and private data.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, browser/runtime versions, dependency versions, feature flags, or deployment context where relevant.
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact and frequency
+      description: Who is affected, how often it occurs, and whether there is a workaround.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing open and closed issues.
+          required: true

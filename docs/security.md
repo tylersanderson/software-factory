@@ -93,7 +93,7 @@ Command failure output is truncated and best-effort redacted for common token fo
 Configure GitHub branch protection for the base branch:
 
 - require pull requests and human review;
-- require code-owner review for workflow, package-metadata, release-script, and security-documentation changes;
+- require code-owner review for workflow, package-metadata, release-script, community-intake, packaged prompt/template/schema, security-documentation, and high-risk guard/trust/worktree/hook/sync changes;
 - dismiss stale reviews and require conversation resolution;
 - require the stable `verify-complete` status check;
 - block force pushes, deletion, and direct pushes;

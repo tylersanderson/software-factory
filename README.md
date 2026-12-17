@@ -368,6 +368,7 @@ Start here, then use the detailed references as needed:
 - [Configuration reference](docs/configuration.md)
 - [CLI reference](docs/cli.md)
 - [Troubleshooting](docs/troubleshooting.md)
+- [Programmatic API](docs/api.md)
 - [Agent host setup](docs/host-setup.md)
 - [Manual CLI operation](docs/manual-operator.md)
 - [Managed-file ownership](docs/ownership.md)
@@ -379,11 +380,11 @@ Start here, then use the detailed references as needed:
 ## Development
 
 ```bash
-npm ci
+npm ci --ignore-scripts --no-audit --no-fund
 npm run verify
 ```
 
-The verification gate runs formatting, lint, typecheck, build, tests, and a packed-tarball smoke test.
+The repository `.npmrc` also sets `ignore-scripts=true`; the explicit flags make that hardening visible. The verification gate runs formatting, lint, typecheck, build, tests, and a packed-tarball smoke test. See [CONTRIBUTING.md](CONTRIBUTING.md) for development expectations, [SECURITY.md](SECURITY.md) for private vulnerability reporting, [SUPPORT.md](SUPPORT.md) for support boundaries, [MAINTAINERS.md](MAINTAINERS.md) for maintainer responsibilities, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for participation expectations.
 
 ## License
 

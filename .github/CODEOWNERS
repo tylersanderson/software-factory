@@ -1,8 +1,15 @@
+# Default owner for repository maintenance and review routing.
+# CODEOWNERS supplements — but does not replace — required human branch protection.
+
+* @tylersanderson
+
+# Repository automation, release authority, and package metadata
 /.github/workflows/ @tylersanderson
 /.github/dependabot.yml @tylersanderson
 /.github/docker/actionlint/ @tylersanderson
 /package.json @tylersanderson
 /package-lock.json @tylersanderson
+/.npmrc @tylersanderson
 /scripts/pack-smoke.mjs @tylersanderson
 /scripts/coverage-summary.mjs @tylersanderson
 /scripts/validate-release.mjs @tylersanderson
@@ -15,6 +22,38 @@
 /scripts/release-tooling-utils.d.mts @tylersanderson
 /scripts/check-release-tooling.mjs @tylersanderson
 /scripts/update-release-tooling.mjs @tylersanderson
+
+# Community intake, moderation, support, and ownership metadata
+/.github/CODEOWNERS @tylersanderson
+/.github/ISSUE_TEMPLATE/ @tylersanderson
+/.github/PULL_REQUEST_TEMPLATE.md @tylersanderson
+/AGENTS.md @tylersanderson
+/CODE_OF_CONDUCT.md @tylersanderson
+/CONTRIBUTING.md @tylersanderson
+/MAINTAINERS.md @tylersanderson
+/SUPPORT.md @tylersanderson
+/SECURITY.md @tylersanderson
+/CHANGELOG.md @tylersanderson
+
+# Security and release documentation
 /docs/publishing.md @tylersanderson
 /docs/security.md @tylersanderson
-/SECURITY.md @tylersanderson
+
+# Packaged downstream prompt/control-plane inputs and schema
+/assets/skills/ @tylersanderson
+/assets/templates/ @tylersanderson
+/assets/schema/ @tylersanderson
+
+# Guard, trust, worktree, hook, sync, and mutation-sensitive runtime areas
+/src/hooks/ @tylersanderson
+/src/sync/ @tylersanderson
+/src/core/guard.ts @tylersanderson
+/src/core/trust.ts @tylersanderson
+/src/core/control-plane.ts @tylersanderson
+/src/core/worktree.ts @tylersanderson
+/src/core/git-hooks.ts @tylersanderson
+/src/core/process-env.ts @tylersanderson
+/src/core/setup-process.ts @tylersanderson
+/src/core/output-safety.ts @tylersanderson
+/src/core/fs-safety.ts @tylersanderson
+/src/core/session-context.ts @tylersanderson

@@ -1,0 +1,25 @@
+name: Security reporting unavailable
+description: Ask maintainers to restore private vulnerability reporting without disclosing details
+title: "chore: restore private vulnerability reporting"
+labels: ["spec:draft", "maintenance"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form only when the private vulnerability reporting link is unavailable. Do not include vulnerability details, exploit steps, proof-of-concept code, secrets, private keys, tokens, or personal data.
+  - type: input
+    id: context
+    attributes:
+      label: Non-sensitive context
+      description: Optional. For example, say whether the advisory link returns an error. Do not describe the vulnerability.
+    validations:
+      required: false
+  - type: checkboxes
+    id: acknowledgement
+    attributes:
+      label: Before submitting
+      options:
+        - label: I understand that this is a public issue and I have not included vulnerability or exploit details.
+          required: true
+        - label: I am only reporting that the private reporting channel is unavailable.
+          required: true

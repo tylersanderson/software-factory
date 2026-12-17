@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/tylersanderson/software-factory/security/advisories/new
+    about: Report vulnerabilities privately. Do not open a public issue with exploit details.
+  - name: Documentation index
+    url: https://github.com/tylersanderson/software-factory/blob/main/docs/README.md
+    about: Check installation, workflow, configuration, troubleshooting, and API documentation first.
+  - name: Support expectations
+    url: https://github.com/tylersanderson/software-factory/blob/main/SUPPORT.md
+    about: Read the support scope and information maintainers need before filing.

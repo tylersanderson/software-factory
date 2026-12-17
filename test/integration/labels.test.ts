@@ -76,6 +76,7 @@ process.exit(1);`,
       expect(actions).toContain("exists bug");
       expect(actions).toContain("exists factory:ready");
       expect(actions.some((action) => action.includes("create bug"))).toBe(false);
+      expect(actions).toContain("would create maintenance");
     } finally {
       restore();
     }
