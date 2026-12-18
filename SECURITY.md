@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-This package is pre-1.0. Only the latest published minor line is expected to receive security fixes. There is no backport or long-term-support commitment yet. Consumers should pin exact versions, review release notes, and upgrade deliberately.
+This package is pre-1.0. Only the latest published minor line is expected to receive security fixes. There is no backport or long-term-support commitment yet. Consumers should pin exact versions, review release notes, and upgrade deliberately according to [docs/compatibility.md](docs/compatibility.md).
 
 ## Reporting a vulnerability
 

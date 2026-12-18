@@ -96,6 +96,34 @@ describe("documentation and example contracts", () => {
     }
   });
 
+  test("README and release docs expose the canonical compatibility policy", () => {
+    const docs = readme();
+    expect(docs).toContain("docs/compatibility.md");
+    expect(docs).toContain("Pre-1.0 compatibility");
+    expect(docs).toContain("exact-version pinning");
+    const compatibility = readFileSync(path.resolve("docs/compatibility.md"), "utf8");
+    for (const text of [
+      "Minor versions may contain intentional breaking changes",
+      "machine JSON",
+      "Skills/prompt workflow semantics",
+      "byte-for-byte generated output is not a stability promise",
+      "not schema-versioned",
+      "retained for at least one minor release when feasible",
+    ]) {
+      expect(compatibility.toLowerCase()).toContain(text.toLowerCase());
+    }
+    const publishing = readFileSync(path.resolve("docs/publishing.md"), "utf8");
+    expect(publishing).toContain("machine-readable JSON envelopes");
+    expect(publishing).toContain("skill/prompt workflow semantics");
+    expect(publishing).toContain("compatibility.md");
+    const pullRequestTemplate = readFileSync(
+      path.resolve(".github/pull_request_template.md"),
+      "utf8",
+    );
+    expect(pullRequestTemplate).toContain("Breaking-change impact explicitly considered");
+    expect(pullRequestTemplate).toContain("Skill/prompt workflow impact explicitly considered");
+  });
+
   test("generated config schema URL is version-immutable and the packaged schema has no mutable identity", () => {
     const schema = JSON.parse(
       readFileSync(path.resolve("assets/schema/factory-config.schema.json"), "utf8"),

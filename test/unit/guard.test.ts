@@ -115,7 +115,7 @@ describe("evaluateExecCommand", () => {
   });
 
   test("blocks direct commits on configured base branch", () => {
-    const config = validateConfig({ schemaVersion: 2, baseBranch: "trunk" });
+    const config = validateConfig({ baseBranch: "trunk" });
     expect(
       evaluateExecCommand("git commit -m x", { ...staticGuard("trunk", false), config }).allowed,
     ).toBe(false);
@@ -336,7 +336,7 @@ describe("evaluateExecCommand", () => {
   });
 
   test("the primary-checkout escape hatch cannot be enabled through project config", () => {
-    const config = validateConfig({ schemaVersion: 2 });
+    const config = validateConfig({});
     expect(
       evaluateExecCommand("git checkout -b feat/issue-42-example", {
         ...primaryFeature,

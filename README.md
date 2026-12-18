@@ -103,6 +103,8 @@ Do not commit an npm `file:` dependency that points at a machine-specific absolu
 
 In a Node project:
 
+> **Pre-1.0 compatibility:** minor releases may contain intentional breaking changes. Pin exact versions and review [docs/compatibility.md](docs/compatibility.md) before upgrading.
+
 ```bash
 npm install --save-dev --save-exact @tylersanderson/software-factory@0.1.0
 npx --package @tylersanderson/software-factory@0.1.0 software-factory init --yes --verify-command "npm run verify"
@@ -296,7 +298,7 @@ repo-wt-123/       # issue 123
 repo-wt-pr-456/    # PR 456
 ```
 
-This layout, the templates, the remote name, fetching, and port ranges are configurable in schema version 3. Default local port suggestions are:
+This layout, the templates, the remote name, fetching, and port ranges are configurable. Default local port suggestions are:
 
 - primary checkout: `3100`
 - issue `n`: `3101 + (n % 90)`
@@ -304,12 +306,11 @@ This layout, the templates, the remote name, fetching, and port ranges are confi
 
 ## Configuration
 
-The project adapter lives in `.factory/config.json`. A typical Node project using schema v3:
+The project adapter lives in `.factory/config.json`. A typical Node project:
 
 ```json
 {
   "$schema": "https://raw.githubusercontent.com/tylersanderson/software-factory/v0.1.0/assets/schema/factory-config.schema.json",
-  "schemaVersion": 3,
   "agents": {
     "targets": ["devin"],
     "hooks": true,
@@ -348,9 +349,11 @@ The project adapter lives in `.factory/config.json`. A typical Node project usin
 }
 ```
 
-Schema v2 files are accepted as legacy input and normalized in memory. New installations write schema v3. See [docs/configuration.md](docs/configuration.md), [docs/migration.md](docs/migration.md), and [examples/](examples/) for details.
+Project config is not schema-versioned. Unknown or obsolete fields are rejected rather than silently migrated. See [docs/configuration.md](docs/configuration.md), [docs/migration.md](docs/migration.md), and [examples/](examples/) for details.
 
 ## Upgrades, drift detection, disabling, and uninstall
+
+Pre-1.0 minor releases may intentionally break CLI, config, generated-file, hook, skill, machine-JSON, or programmatic API compatibility. Read [docs/compatibility.md](docs/compatibility.md) and the target release notes before upgrading; exact-version pinning is the supported posture.
 
 Managed files are versioned and hashed in `.factory/manifest.json`.
 

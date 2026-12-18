@@ -68,7 +68,6 @@ describe("doctor security checks", () => {
   test("probes generated host guard execution for configured targets", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
-      schemaVersion: 3,
       agents: { targets: ["claude"], hooks: true, skills: true, instructions: true },
     });
     const synced = syncProject(repo, { packageScripts: false });

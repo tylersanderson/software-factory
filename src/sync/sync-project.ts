@@ -11,7 +11,7 @@ import { loadConfig, type FactoryConfig, type AgentTarget } from "../core/config
 import { withFactoryLock } from "../core/lock.js";
 import { ensureNoSymlinkPath, normalizeRelative } from "../core/fs-safety.js";
 import { githubRepoArgs } from "../core/github.js";
-import { packageRoot, packageVersion } from "../core/package-meta.js";
+import { packageName, packageRoot, packageVersion } from "../core/package-meta.js";
 import { inferCliCommands } from "./cli-invocation.js";
 import { renderProjectContext } from "./context.js";
 import { loadManifest, writeManifest, type FactoryManifest } from "./manifest.js";
@@ -342,6 +342,14 @@ function syncProjectInternal(projectRoot: string, options: SyncOptions = {}): Sy
   const manifest = loadManifest(projectRoot);
   const oldFiles = manifest?.files ?? {};
   const newFiles: Record<string, string> = {};
+  const currentPackageVersion = packageVersion();
+  if (manifest && manifest.version !== currentPackageVersion) {
+    const metadataPath = ".factory/manifest.json";
+    if (!result.changed.includes(metadataPath)) result.changed.push(metadataPath);
+    result.actions.push(
+      `update managed install metadata ${manifest.version} -> ${currentPackageVersion}`,
+    );
+  }
 
   syncManagedGeneratedFile(
     projectRoot,
@@ -537,8 +545,8 @@ function syncProjectInternal(projectRoot: string, options: SyncOptions = {}): Sy
   if (!options.check && !options.dryRun) {
     mkdirSync(path.join(projectRoot, ".factory"), { recursive: true });
     const nextManifest: FactoryManifest = {
-      package: "@tylersanderson/software-factory",
-      version: packageVersion(),
+      package: packageName(),
+      version: currentPackageVersion,
       schemaVersion: 1,
       files: newFiles,
     };

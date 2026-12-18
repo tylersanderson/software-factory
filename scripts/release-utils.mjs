@@ -4,10 +4,6 @@ export const PACKAGE_NAME = "@tylersanderson/software-factory";
 export const REQUIRED_CHECK_NAME = "verify-complete";
 export const PRERELEASE_CHANNELS = new Set(["alpha", "beta", "rc", "next"]);
 
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 export function parseReleaseVersion(version) {
   const parsed = typeof version === "string" ? semver.parse(version) : null;
   if (!parsed) {
@@ -61,10 +57,266 @@ export function parseReleasePrereleaseFlag(value) {
   throw new Error(`release prerelease flag '${String(value)}' must be true or false`);
 }
 
+export const CHANGELOG_SECTIONS = [
+  "Breaking",
+  "Migration required",
+  "Security",
+  "Added",
+  "Changed",
+  "Deprecated",
+  "Fixed",
+  "Internal",
+];
+
+const changelogHeadingPattern = /^## (\S+) — (Unreleased|\d{4}-\d{2}-\d{2})\s*$/;
+
+export function parseChangelogEntries(changelog) {
+  const entries = [];
+  let entry = null;
+  let section = null;
+  const lines = String(changelog).split(/\r?\n/);
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line.startsWith("## ")) {
+      const match = line.match(changelogHeadingPattern);
+      const status = match?.[2] ?? "";
+      entry = {
+        version: match?.[1] ?? "",
+        date: status === "Unreleased" ? null : status,
+        unreleased: status === "Unreleased",
+        rawHeading: line,
+        line: index + 1,
+        body: "",
+        sections: [],
+        malformedHeading: !match,
+      };
+      entries.push(entry);
+      section = null;
+      continue;
+    }
+    if (!entry) continue;
+    if (line.startsWith("### ")) {
+      section = { name: line.slice(4).trim(), line: index + 1, body: "" };
+      entry.sections.push(section);
+      continue;
+    }
+    if (section) section.body += `${line}\n`;
+    else entry.body += `${line}\n`;
+  }
+  return entries;
+}
+
+function isRealCalendarDate(value) {
+  const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+}
+
+export function validateChangelogStructure(changelog) {
+  const entries = parseChangelogEntries(changelog);
+  const errors = [];
+  if (entries.length === 0) errors.push("CHANGELOG.md must contain at least one version entry");
+  const seen = new Set();
+  let previousDatedVersion = null;
+  const recognized = new Set(CHANGELOG_SECTIONS);
+  for (const [index, entry] of entries.entries()) {
+    const label = entry.rawHeading || `line ${entry.line}`;
+    if (entry.malformedHeading) {
+      errors.push(
+        `${label}: version headings must use exactly '## X.Y.Z — YYYY-MM-DD' or '## X.Y.Z — Unreleased'`,
+      );
+    }
+    let entryVersionIsCanonical = false;
+    if (!entry.malformedHeading) {
+      try {
+        parseReleaseVersion(entry.version);
+        entryVersionIsCanonical = true;
+      } catch (error) {
+        errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    if (seen.has(entry.version)) {
+      errors.push(`${label}: duplicate changelog version ${entry.version}`);
+    }
+    seen.add(entry.version);
+    if (entry.unreleased && index !== 0) {
+      errors.push(`${label}: an Unreleased entry may appear only as the first changelog entry`);
+    }
+    if (!entry.unreleased) {
+      if (!isRealCalendarDate(entry.date)) {
+        errors.push(`${label}: '${entry.date}' is not a real calendar date`);
+      }
+      if (
+        entryVersionIsCanonical &&
+        previousDatedVersion &&
+        semver.gte(entry.version, previousDatedVersion)
+      ) {
+        errors.push(`${label}: dated entries must be in strictly descending semver order`);
+      }
+      if (entryVersionIsCanonical) previousDatedVersion = entry.version;
+    }
+    const entryContent =
+      `${entry.body}\n${entry.sections.map((item) => item.body).join("\n")}`.trim();
+    if (!entryContent) errors.push(`${label}: changelog entry is empty`);
+    const recognizedSections = entry.sections.filter((item) => recognized.has(item.name));
+    if (recognizedSections.length === 0) {
+      errors.push(
+        `${label}: entry must contain at least one recognized ### section (${CHANGELOG_SECTIONS.join(", ")})`,
+      );
+    }
+    let previousSectionOrder = -1;
+    const seenSections = new Set();
+    for (const section of entry.sections) {
+      if (!recognized.has(section.name)) {
+        errors.push(`${label}: unrecognized changelog section '${section.name}'`);
+        continue;
+      }
+      const order = CHANGELOG_SECTIONS.indexOf(section.name);
+      if (seenSections.has(section.name)) {
+        errors.push(`${label}: duplicate changelog section '${section.name}'`);
+      }
+      if (order < previousSectionOrder) {
+        errors.push(
+          `${label}: sections must use the canonical order ${CHANGELOG_SECTIONS.join(", ")}`,
+        );
+      }
+      previousSectionOrder = Math.max(previousSectionOrder, order);
+      seenSections.add(section.name);
+      if (!section.body.trim()) {
+        errors.push(`${label}: section '${section.name}' is empty`);
+      }
+    }
+    if (
+      entry.sections.some((section) => section.name === "Breaking") &&
+      !entry.sections.some((section) => section.name === "Migration required")
+    ) {
+      errors.push(`${label}: a Breaking section requires a Migration required section`);
+    }
+  }
+  if (errors.length > 0) {
+    throw new Error(`changelog structure is invalid:\n- ${errors.join("\n- ")}`);
+  }
+  return entries;
+}
+
+function findChangelogEntry(changelog, version) {
+  const entries = validateChangelogStructure(changelog);
+  const canonical = parseReleaseVersion(version);
+  return entries.find((entry) => entry.version === canonical);
+}
+
+export function validateChangelogForRelease(changelog, version) {
+  const canonical = parseReleaseVersion(version);
+  const entries = validateChangelogStructure(changelog);
+  const entry = entries.find((item) => item.version === canonical);
+  if (!entry) throw new Error(`CHANGELOG.md must contain an entry for ${canonical}`);
+  if (entry.unreleased) {
+    throw new Error(`CHANGELOG.md entry for ${canonical} must be dated before release`);
+  }
+  if (entries.some((item) => item.unreleased)) {
+    throw new Error("CHANGELOG.md must not contain an Unreleased entry during release validation");
+  }
+  return entry;
+}
+
+export function validateChangelogForPreflight(changelog, version) {
+  const canonical = parseReleaseVersion(version);
+  const entry = findChangelogEntry(changelog, canonical);
+  if (!entry) {
+    throw new Error(`CHANGELOG.md must contain an entry for package version ${canonical}`);
+  }
+  return entry;
+}
+
+function markdownHeadings(markdown) {
+  const headings = new Set();
+  for (const line of String(markdown).split(/\r?\n/)) {
+    const match = line.match(/^#{2,3}\s+(.+?)\s*#*\s*$/);
+    if (match) headings.add(match[1].trim().toLowerCase());
+  }
+  return headings;
+}
+
+export function validateReleaseNotesConsistency({ version, changelog, releaseBody }) {
+  const canonical = parseReleaseVersion(version);
+  if (!String(releaseBody ?? "").trim()) {
+    throw new Error(`GitHub release notes for ${canonical} must be non-empty`);
+  }
+  const escapedVersion = canonical.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const versionMention = new RegExp(`(^|[^0-9A-Za-z.+-])v?${escapedVersion}($|[^0-9A-Za-z.+-])`);
+  if (!versionMention.test(releaseBody)) {
+    throw new Error(`GitHub release notes must mention ${canonical} or v${canonical}`);
+  }
+  const entry = validateChangelogForRelease(changelog, canonical);
+  const headings = markdownHeadings(releaseBody);
+  const missing = entry.sections
+    .map((section) => section.name)
+    .filter((name) => !headings.has(name.toLowerCase()));
+  if (missing.length > 0) {
+    throw new Error(
+      `GitHub release notes must contain headings matching the changelog sections: ${missing.join(", ")}`,
+    );
+  }
+  return true;
+}
+
+export function validateVersionedDocumentationContent({ version, files }) {
+  const canonical = parseReleaseVersion(version);
+  const packageReference = `${PACKAGE_NAME}@${canonical}`;
+  const schemaReference = `https://raw.githubusercontent.com/tylersanderson/software-factory/v${canonical}/assets/schema/factory-config.schema.json`;
+  const missing = [];
+  const readme = files?.["README.md"] ?? "";
+  if (!readme.includes(packageReference)) {
+    missing.push(`README.md must contain exact package reference ${packageReference}`);
+  }
+  if (!readme.includes(schemaReference)) {
+    missing.push(`README.md must contain exact schema reference ${schemaReference}`);
+  }
+  const migration = files?.["docs/migration.md"] ?? "";
+  if (!migration.includes(packageReference)) {
+    missing.push(`docs/migration.md must contain exact package reference ${packageReference}`);
+  }
+  for (const [file, content] of Object.entries(files ?? {})) {
+    if (
+      file.startsWith("examples/") &&
+      file.endsWith("/factory.config.json") &&
+      !content.includes(schemaReference)
+    ) {
+      missing.push(`${file} must contain exact schema reference ${schemaReference}`);
+    }
+  }
+  const patterns = [
+    /@tylersanderson\/software-factory@([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)/g,
+    /software-factory\/v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\/assets\/schema/g,
+  ];
+  const stale = [];
+  for (const [file, content] of Object.entries(files ?? {})) {
+    for (const pattern of patterns) {
+      for (const match of content.matchAll(pattern)) {
+        if (match[1] !== canonical) stale.push(`${file}: ${match[1]}`);
+      }
+    }
+  }
+  const problems = [...missing, ...stale.map((item) => `stale version reference ${item}`)];
+  if (problems.length > 0) {
+    throw new Error(`versioned documentation is inconsistent:\n- ${problems.join("\n- ")}`);
+  }
+  return true;
+}
+
 export function hasDatedChangelogEntry(changelog, version) {
-  const parsed = parseReleaseVersion(version);
-  const pattern = new RegExp(`^## ${escapeRegExp(parsed)} — \\d{4}-\\d{2}-\\d{2}\\s*$`, "m");
-  return pattern.test(changelog);
+  try {
+    validateChangelogForRelease(changelog, version);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function validatePackageLockVersion(packageJson, packageLock) {
@@ -87,6 +339,7 @@ export function validateReleaseMetadata({
   changelog,
   tagName,
   releasePrerelease,
+  releaseBody,
 }) {
   if (packageJson.name !== PACKAGE_NAME) {
     throw new Error(`package.json name must be ${PACKAGE_NAME}`);
@@ -101,10 +354,9 @@ export function validateReleaseMetadata({
     );
   }
   validatePackageLockVersion(packageJson, packageLock);
-  if (!hasDatedChangelogEntry(changelog, version)) {
-    throw new Error(
-      `CHANGELOG.md must contain a dated heading exactly like '## ${version} — YYYY-MM-DD'`,
-    );
+  validateChangelogForRelease(changelog, version);
+  if (releaseBody !== undefined) {
+    validateReleaseNotesConsistency({ version, changelog, releaseBody });
   }
   return { version, tag, distTag };
 }

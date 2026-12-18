@@ -103,13 +103,60 @@ describe("managed installation upgrade and stale-tree behavior", () => {
     expect(existsSync(path.join(repo, ".agents/skills/factory-run/SKILL.md"))).toBe(true);
   });
 
-  test("an older manifest version is accepted and rewritten to the installing package version", () => {
+  test("an older manifest version produces explicit provenance drift and is rewritten by sync", () => {
     const repo = createGitRepo();
     installManagedProject(repo);
     setManifestVersion(repo, "0.0.0");
 
+    const check = syncProject(repo, { check: true });
+    expect(check.conflicts).toEqual([]);
+    expect(check.changed).toContain(".factory/manifest.json");
+    expect(
+      check.actions.some((action) =>
+        action.includes(`update managed install metadata 0.0.0 -> ${packageVersion()}`),
+      ),
+    ).toBe(true);
+    expect(readManagedManifest(repo).version).toBe("0.0.0");
+
     const result = syncProject(repo);
     expect(result.conflicts).toEqual([]);
+    expect(result.changed).toContain(".factory/manifest.json");
+    expect(
+      result.actions.some((action) =>
+        action.includes(`update managed install metadata 0.0.0 -> ${packageVersion()}`),
+      ),
+    ).toBe(true);
     expect(readManagedManifest(repo).version).toBe(packageVersion());
+  });
+
+  test("a matching manifest version produces no provenance drift", () => {
+    const repo = createGitRepo();
+    installManagedProject(repo);
+
+    const check = syncProject(repo, { check: true });
+    expect(check.conflicts).toEqual([]);
+    expect(check.changed).not.toContain(".factory/manifest.json");
+    expect(check.actions.some((action) => action.includes("managed install metadata"))).toBe(false);
+  });
+
+  test("wrong package identity and malformed manifest versions fail closed", () => {
+    for (const mutate of [
+      { package: "@tylersanderson/forked-software-factory", version: packageVersion() },
+      { package: "@tylersanderson/software-factory", version: "0.1.0+build.1" },
+      { package: "@tylersanderson/software-factory", version: "0.1.0-alpha.01" },
+      { package: "@tylersanderson/software-factory", version: "not-semver" },
+    ]) {
+      const repo = createGitRepo(mutate.version.replaceAll(/[^A-Za-z0-9]/g, "-"));
+      installManagedProject(repo);
+      const manifest = readManagedManifest(repo);
+      manifest.package = mutate.package;
+      manifest.version = mutate.version;
+      writeFileSync(
+        path.join(repo, ".factory", "manifest.json"),
+        `${JSON.stringify(manifest, null, 2)}\n`,
+      );
+
+      expect(() => syncProject(repo, { check: true })).toThrow(/factory manifest is invalid/);
+    }
   });
 });

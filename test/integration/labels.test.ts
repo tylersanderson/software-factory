@@ -40,7 +40,6 @@ process.exit(0);`,
   test("passes the configured provider remote repository to gh", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
-      schemaVersion: 3,
       provider: { type: "github", remote: "upstream", fetch: true },
     });
     git(repo, ["remote", "add", "upstream", "https://github.com/acme/widgets.git"]);

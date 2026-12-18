@@ -46,7 +46,6 @@ describe("syncProject", () => {
   test("installs beta adapter files for multiple non-Devin agent targets", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
-      schemaVersion: 3,
       agents: {
         targets: ["claude", "codex", "cursor", "windsurf", "gemini"],
         hooks: true,
@@ -124,7 +123,6 @@ describe("syncProject", () => {
   test("renders the configured GitHub repository selector into project context", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
-      schemaVersion: 3,
       provider: { type: "github", remote: "upstream", fetch: true },
     });
     git(repo, ["remote", "add", "upstream", "git@github.com:acme/widgets.git"]);
@@ -150,7 +148,6 @@ describe("syncProject", () => {
     expect(existsSync(path.join(repo, ".agents/skills/factory-run/SKILL.md"))).toBe(true);
 
     writeFactoryConfig(repo, {
-      schemaVersion: 3,
       agents: { targets: [], hooks: true, skills: true, instructions: true },
     });
     const coreOnly = syncProject(repo, { packageScripts: false });
@@ -173,7 +170,6 @@ describe("syncProject", () => {
     writeFactoryConfig(repo);
     expect(syncProject(repo, { packageScripts: false }).conflicts).toEqual([]);
     writeFactoryConfig(repo, {
-      schemaVersion: 3,
       agents: { targets: ["devin"], hooks: false, skills: true, instructions: true },
     });
     const result = syncProject(repo, { packageScripts: false });

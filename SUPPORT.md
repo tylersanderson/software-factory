@@ -19,7 +19,7 @@ Before opening an issue, check:
 
 Software Factory is a small pre-1.0 open-source project. Support is best-effort and there is no guaranteed response time or service-level agreement. Clear reproduction steps, environment details, redacted doctor output, and focused issue scope make triage much more likely.
 
-Only the latest published minor line is expected to receive fixes. There is currently no backport, long-term-support, or commercial-support commitment. Downstream consumers should pin exact versions, review the changelog before upgrading, and treat beta agent-host adapters as requiring live validation in their own environment.
+Only the latest published minor line is expected to receive fixes. There is currently no backport, long-term-support, or commercial-support commitment. The canonical compatibility, deprecation, and versioning rules are in [docs/compatibility.md](docs/compatibility.md). Downstream consumers should pin exact versions, review the changelog before upgrading, and treat beta agent-host adapters as requiring live validation in their own environment.
 
 ## What maintainers need for actionable reports
 

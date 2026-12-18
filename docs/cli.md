@@ -31,7 +31,7 @@ Interactive input that ends early fails with instructions to pass `--yes` plus e
 
 ### `software-factory doctor [--json]`
 
-Checks runtime prerequisites, config validity, verification configuration, managed-file drift, hook files/runtime probes, copy/setup safety, PR trust, git hook trust, labels, operation locks, journals, project documentation, editor schema version, and Windows UNC/long-path advisories where applicable.
+Checks runtime prerequisites, config validity, verification configuration, managed-file drift, hook files/runtime probes, copy/setup safety, PR trust, git hook trust, labels, operation locks, journals, project documentation, editor schema alignment, and Windows UNC/long-path advisories where applicable.
 
 Required failures make the exit status `1`. Warnings do not fail doctor, but they can mean part of the GitHub or PR workflow is unavailable. JSON type: `software-factory.doctor-report`.
 

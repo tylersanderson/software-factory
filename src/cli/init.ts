@@ -330,7 +330,6 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
       : [];
 
   const config: FactoryConfig = validateConfig({
-    schemaVersion: 3,
     agents: {
       targets: agentTargets,
       hooks: options.noAgentHooks === true ? false : true,

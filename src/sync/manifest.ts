@@ -3,6 +3,12 @@ import path from "node:path";
 import { isRecord } from "../core/json-util.js";
 import { writeFileAtomic } from "./write-files.js";
 import { FactoryError } from "../core/errors.js";
+import { packageName } from "../core/package-meta.js";
+
+const PRERELEASE_IDENTIFIER = "(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)";
+const CANONICAL_PACKAGE_VERSION = new RegExp(
+  `^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-${PRERELEASE_IDENTIFIER}(?:\\.${PRERELEASE_IDENTIFIER})*)?$`,
+);
 
 export interface FactoryManifest {
   package: string;
@@ -22,12 +28,19 @@ function validateManifest(parsed: unknown, filePath: string): FactoryManifest {
       `factory manifest is invalid: ${filePath} is not a JSON object; restore it from version control or rerun the last successful installer after review`,
     );
   }
-  if (
-    typeof parsed.package !== "string" ||
-    typeof parsed.version !== "string" ||
-    parsed.schemaVersion !== 1 ||
-    !isRecord(parsed.files)
-  ) {
+  if (parsed.package !== packageName()) {
+    throw new FactoryError(
+      "MANIFEST_CORRUPT",
+      `factory manifest is invalid: ${filePath} belongs to package ${String(parsed.package)} rather than ${packageName()}; restore it from version control or rerun the last successful installer after review`,
+    );
+  }
+  if (typeof parsed.version !== "string" || !CANONICAL_PACKAGE_VERSION.test(parsed.version)) {
+    throw new FactoryError(
+      "MANIFEST_CORRUPT",
+      `factory manifest is invalid: ${filePath} records non-canonical package version ${String(parsed.version)}; restore it from version control or rerun the last successful installer after review`,
+    );
+  }
+  if (parsed.schemaVersion !== 1 || !isRecord(parsed.files)) {
     throw new FactoryError(
       "MANIFEST_CORRUPT",
       `factory manifest is invalid: ${filePath} does not match schemaVersion 1; restore it from version control or rerun the last successful installer after review`,

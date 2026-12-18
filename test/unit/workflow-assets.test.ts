@@ -89,7 +89,7 @@ describe("workflow asset safety contracts", () => {
   });
 
   test("generated project context retains core safety rules", () => {
-    const context = renderProjectContext(validateConfig({ schemaVersion: 3 }));
+    const context = renderProjectContext(validateConfig({}));
     expectSafetyClauses(context, [
       "refine specifications as /factory-spec",
       "human merge only",
@@ -137,7 +137,6 @@ describe("workflow asset safety contracts", () => {
   test("generated project context does not advertise missing skills", () => {
     const context = renderProjectContext(
       validateConfig({
-        schemaVersion: 3,
         agents: { targets: ["devin"], hooks: true, skills: false, instructions: true },
       }),
     );

@@ -70,6 +70,7 @@ describe("publish workflow security contract", () => {
       stageJob().indexOf("Stage exact artifact with npm trusted publishing"),
     );
     expect(publish).toContain("npm view ${staged.name");
+    expect(stageJob().match(/const distTags = /g)).toHaveLength(1);
   });
 
   test("uses canonical validation, non-cancelling concurrency, and no npm cache", () => {
@@ -126,6 +127,48 @@ describe("publish workflow security contract", () => {
     expect(packageJson.files).not.toContain("SUPPORT.md");
     expect(packageJson.files).not.toContain("MAINTAINERS.md");
   });
+
+  test("supports manual validation rehearsal without any staging authority", () => {
+    expect(publish).toContain("workflow_dispatch:");
+    expect(publish).toContain("tag_name:");
+    expect(publish).toContain("prerelease:");
+    expect(publish).toContain("release_notes:");
+    expect(publish).toContain("Mark manual validation rehearsal");
+    expect(stageJob()).toContain("if: ${{ github.event_name == 'release' }}");
+    expect(stageJob()).toContain("environment: npm-release");
+    expect(stageJob()).toContain("id-token: write");
+    expect(buildJob()).not.toContain("id-token: write");
+  });
+
+  test("release validation reads event payloads and never interpolates notes into shell", () => {
+    const script = read("scripts/validate-release.mjs");
+    expect(script).toContain("eventPayload.release");
+    expect(script).toContain("release.body");
+    expect(script).toContain("inputs.release_notes");
+    expect(script).toContain("inputs.tag_name");
+    expect(script).toContain("inputs.prerelease");
+    expect(publish).not.toContain("github.event.release.body");
+    expect(publish).not.toContain("github.event.release.tag_name");
+    expect(publish).not.toContain("github.event.release.prerelease");
+    expect(publish).not.toContain("RELEASE_NOTES:");
+    expect(publish).not.toContain("TAG_NAME:");
+    expect(publish).not.toContain("RELEASE_PRERELEASE:");
+  });
+
+  test("manual rehearsal cannot reach download, attestation, OIDC, or npm staging", () => {
+    const dispatchOnlyStage = stageJob();
+    expect(dispatchOnlyStage).toContain("if: ${{ github.event_name == 'release' }}");
+    expect(dispatchOnlyStage).not.toContain("actions/checkout@");
+    expect(dispatchOnlyStage).not.toContain("npm ci");
+    expect(dispatchOnlyStage).not.toContain("npm run build");
+    expect(dispatchOnlyStage).not.toContain("npm run test");
+    expect(dispatchOnlyStage.indexOf("Verify exact artifact digest")).toBeLessThan(
+      dispatchOnlyStage.indexOf("Revalidate npm registry ordering"),
+    );
+    expect(dispatchOnlyStage.indexOf("Revalidate npm registry ordering")).toBeLessThan(
+      dispatchOnlyStage.indexOf("Stage exact artifact with npm trusted publishing"),
+    );
+  });
 });
 
 describe("CI workflow contract", () => {
@@ -152,6 +195,7 @@ describe("CI workflow contract", () => {
 
   test("splits verification into observable named steps", () => {
     for (const step of [
+      "Release preflight",
       "Check formatting",
       "Lint source",
       "Typecheck",

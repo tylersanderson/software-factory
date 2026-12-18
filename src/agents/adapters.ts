@@ -135,6 +135,99 @@ function runtimeCommand(target: AgentTarget, kind: "guard" | "session-start"): s
   return `${relativeRuntime} ${target} ${kind}`;
 }
 
+type NestedHookTarget = "devin" | "claude" | "codex" | "gemini";
+type DirectHookTarget = "cursor" | "windsurf";
+type NestedHookEvent = "guard" | "sessionStart";
+type DirectHookEvent = "guard";
+
+const LEGACY_NESTED_HOOK_GROUPS: Record<NestedHookTarget, Record<NestedHookEvent, unknown[]>> = {
+  devin: {
+    guard: [
+      {
+        matcher: "^exec$",
+        hooks: [
+          {
+            type: "command",
+            command: 'node "$DEVIN_PROJECT_DIR/.factory/runtime/hooks/guard-exec.js"',
+          },
+        ],
+      },
+      {
+        matcher: "^exec$",
+        hooks: [
+          {
+            type: "command",
+            command: `${legacyDevinRuntime} devin guard`,
+            timeout: 5,
+          },
+        ],
+      },
+    ],
+    sessionStart: [
+      {
+        hooks: [
+          {
+            type: "command",
+            command: 'node "$DEVIN_PROJECT_DIR/.factory/runtime/hooks/session-start.js"',
+          },
+        ],
+      },
+      {
+        hooks: [
+          {
+            type: "command",
+            command: `${legacyDevinRuntime} devin session-start`,
+            timeout: 5,
+          },
+        ],
+      },
+    ],
+  },
+  claude: { guard: [], sessionStart: [] },
+  codex: { guard: [], sessionStart: [] },
+  gemini: {
+    guard: [
+      {
+        matcher: "run_shell_command",
+        hooks: [
+          {
+            name: "software-factory-guard",
+            type: "command",
+            command: `${legacyGeminiRuntime} gemini guard`,
+            timeout: 5000,
+          },
+        ],
+      },
+    ],
+    sessionStart: [
+      {
+        hooks: [
+          {
+            name: "software-factory-session-context",
+            type: "command",
+            command: `${legacyGeminiRuntime} gemini session-start`,
+            timeout: 5000,
+          },
+        ],
+      },
+    ],
+  },
+};
+
+const windsurfLegacyGuardCommand = runtimeCommand("windsurf", "guard");
+const LEGACY_DIRECT_HOOK_ENTRIES: Record<DirectHookTarget, Record<DirectHookEvent, unknown[]>> = {
+  cursor: { guard: [] },
+  windsurf: {
+    guard: [
+      {
+        command: windsurfLegacyGuardCommand,
+        powershell: windsurfLegacyGuardCommand,
+        show_output: false,
+      },
+    ],
+  },
+};
+
 const FACTORY_HOOK_MARKER = ".factory/runtime/hooks/";
 
 function isFactoryHookCommand(value: unknown): boolean {
@@ -160,7 +253,7 @@ function stableJson(value: unknown): string {
 
 function modifiedFactoryHookError(relativePath: string): Error {
   return new Error(
-    `${relativePath} contains a modified factory hook entry; refusing to overwrite it silently. Review the customization, remove the factory-marked entry, or rerun sync/uninstall with --force to replace it.`,
+    `${relativePath} contains a modified factory hook entry: it is neither the current generated shape nor a registered legacy generated shape. It may be a user customization or an unrecognized older generated shape; refusing to overwrite it silently. Review the entry, remove the factory-marked entry, or rerun sync/uninstall with --force to replace it.`,
   );
 }
 
@@ -337,103 +430,22 @@ function renderNestedHookFile(
               : {},
           );
 
-  const legacyDevinGuardGroups =
-    target === "devin"
-      ? [
-          {
-            matcher: "^exec$",
-            hooks: [
-              {
-                type: "command",
-                command: 'node "$DEVIN_PROJECT_DIR/.factory/runtime/hooks/guard-exec.js"',
-              },
-            ],
-          },
-        ]
-      : [];
-  const legacyDevinSessionGroups =
-    target === "devin"
-      ? [
-          {
-            hooks: [
-              {
-                type: "command",
-                command: 'node "$DEVIN_PROJECT_DIR/.factory/runtime/hooks/session-start.js"',
-              },
-            ],
-          },
-        ]
-      : [];
-  const legacyVariableGuardGroups =
-    target === "devin"
-      ? [
-          {
-            matcher: "^exec$",
-            hooks: [
-              {
-                type: "command",
-                command: `${legacyDevinRuntime} devin guard`,
-                timeout: 5,
-              },
-            ],
-          },
-        ]
-      : target === "gemini"
-        ? [
-            {
-              matcher: "run_shell_command",
-              hooks: [
-                {
-                  name: "software-factory-guard",
-                  type: "command",
-                  command: `${legacyGeminiRuntime} gemini guard`,
-                  timeout: 5000,
-                },
-              ],
-            },
-          ]
-        : [];
-  const legacyVariableSessionGroups =
-    target === "devin"
-      ? [
-          {
-            hooks: [
-              {
-                type: "command",
-                command: `${legacyDevinRuntime} devin session-start`,
-                timeout: 5,
-              },
-            ],
-          },
-        ]
-      : target === "gemini"
-        ? [
-            {
-              hooks: [
-                {
-                  name: "software-factory-session-context",
-                  type: "command",
-                  command: `${legacyGeminiRuntime} gemini session-start`,
-                  timeout: 5000,
-                },
-              ],
-            },
-          ]
-        : [];
+  const legacyGuardGroups = LEGACY_NESTED_HOOK_GROUPS[target].guard;
+  const legacySessionGroups = LEGACY_NESTED_HOOK_GROUPS[target].sessionStart;
   const preToolEvent = target === "gemini" ? "BeforeTool" : "PreToolUse";
   container[preToolEvent] = upsertNested(
     container[preToolEvent],
     includeFactory ? [guardFactory] : [],
     adapter.hookPath,
     force,
-    [guardFactory, ...legacyDevinGuardGroups, ...legacyVariableGuardGroups],
+    [guardFactory, ...legacyGuardGroups],
   );
   container.SessionStart = upsertNested(
     container.SessionStart,
     includeFactory && adapter.supportsSessionContext ? [sessionFactory] : [],
     adapter.hookPath,
     force,
-    [sessionFactory, ...legacyDevinSessionGroups, ...legacyVariableSessionGroups],
+    [sessionFactory, ...legacySessionGroups],
   );
   if (
     stripFactoryNestedGroups(container.SessionStart, [], adapter.hookPath, true).length === 0 &&
@@ -471,7 +483,7 @@ function renderCursorHookFile(
     includeFactory ? [factoryEntry] : [],
     relativePath,
     force,
-    [factoryEntry],
+    [factoryEntry, ...LEGACY_DIRECT_HOOK_ENTRIES.cursor.guard],
   );
   if (
     !includeFactory &&
@@ -500,17 +512,12 @@ function renderWindsurfHookFile(
     powershell: `${guardCommand}; if ($null -eq $LASTEXITCODE) { exit 1 } else { exit $LASTEXITCODE }`,
     show_output: false,
   };
-  const legacyFactoryEntry = {
-    command: guardCommand,
-    powershell: guardCommand,
-    show_output: false,
-  };
   hooks.pre_run_command = upsertDirect(
     hooks.pre_run_command,
     includeFactory ? [factoryEntry] : [],
     relativePath,
     force,
-    [factoryEntry, legacyFactoryEntry],
+    [factoryEntry, ...LEGACY_DIRECT_HOOK_ENTRIES.windsurf.guard],
   );
   if (
     !includeFactory &&

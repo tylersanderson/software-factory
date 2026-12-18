@@ -1,18 +1,23 @@
 # Programmatic API
 
-The root package export is intentionally small, but it is **pre-1.0 and unstable**. The CLI is the primary supported integration surface. Programmatic consumers should pin exact versions, review the changelog before upgrading, and expect breaking signature or behavior changes between minor versions.
+The root package export is a narrow CLI-support surface for consumers that need to drive the same lifecycle operations exposed by the `software-factory` CLI. It is **pre-1.0 and experimental**. The CLI and its documented machine-readable JSON contracts are the primary integration surface.
 
 ```ts
 import { validateConfig } from "@tylersanderson/software-factory";
 ```
 
-Only imports from the package root are part of this surface. Deep imports into `dist/` internals are private.
+Only imports from the package root are part of this surface. Deep imports into `dist/` internals are private and may change in any release.
+
+## Stability tiers
+
+1. **Primary:** the CLI commands, documented machine-readable JSON envelopes, structured error codes, and generated project behavior.
+2. **Experimental:** the root programmatic exports documented here. Pin exact versions, review the changelog before upgrading, and expect breaking signature or behavior changes between pre-1.0 minor versions.
+3. **Private:** deep imports, generated hook implementation details, host payload normalization, file layout inside `dist/`, and undocumented helper functions.
 
 ## Configuration
 
 Exports:
 
-- `DEFAULT_CONFIG` — default schema v3 configuration after normalization;
 - `validateConfig(input)` — validate unknown input and return a normalized `FactoryConfig`;
 - `loadConfig(projectRoot)` — load and validate `.factory/config.json` from a project root;
 - configuration types including `FactoryConfig`, `AgentsConfig`, `ProviderConfig`, `LayoutConfig`, `PortsConfig`, `CopyFileConfig`, `SetupCommandConfig`, and `AgentTarget`.
@@ -23,12 +28,11 @@ Example:
 import { validateConfig } from "@tylersanderson/software-factory";
 
 const config = validateConfig({
-  schemaVersion: 3,
   verifyCommand: "npm run verify",
 });
 ```
 
-Invalid input throws an error. Treat the returned object as read-only policy input; do not mutate it and assume dependent defaults will be recomputed.
+Project config has one current shape and no `schemaVersion` field. Unknown or obsolete fields are rejected. Treat the returned object as read-only policy input; do not mutate it and assume dependent defaults will be recomputed.
 
 ## Errors
 
@@ -78,23 +82,9 @@ These functions perform real filesystem and git mutations. They resolve reposito
 
 PR-specific exception options such as `allowUntrusted` and `allowControlPlaneChanges` mirror the CLI's explicit operator-intent gates. They do not make untrusted code safe.
 
-## Naming and ports
+## Ports
 
-Exports:
-
-- `slugify`, `branchTypeFromLabels`, `issueBranchName`, `issueWorktreeName`, `prWorktreeName`, `renderWorktreeName`;
-- `resolveFactoryPort`.
-
-These helpers are deterministic and are primarily useful for adapters that need to mirror factory naming or port behavior.
-
-## Agent adapters
-
-Exports:
-
-- `AGENT_ADAPTERS`;
-- `AgentAdapter` type.
-
-Adapter metadata describes skill roots, hook support, session-context support, invocation rendering, and beta status. Non-Devin host adapters remain beta until validated in live host versions. Hook wire formats and payload normalization details are implementation details unless separately documented.
+`resolveFactoryPort` exposes the deterministic port calculation used by the CLI's `port` commands.
 
 ## Managed installation lifecycle
 
@@ -118,4 +108,4 @@ These functions may write managed files, edit merged host hook files, write back
 
 ## Versioning expectations
 
-Breaking surfaces while pre-1.0 include exported names, argument shapes, result shapes, error behavior, generated files, CLI output contracts, configuration semantics, and hook behavior. Pin exact versions and validate upgrades in an isolated fixture before production use.
+Breaking surfaces while pre-1.0 include exported names, argument shapes, result shapes, error behavior, generated files, CLI output contracts, configuration semantics, skills/prompt workflow semantics, and hook behavior. Pin exact versions and validate upgrades in an isolated fixture before production use. The canonical cross-surface rules are in [compatibility.md](compatibility.md).

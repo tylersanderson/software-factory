@@ -235,7 +235,7 @@ describe("init behavior", () => {
     const configPath = path.join(repo, ".factory", "config.json");
     writeFileSync(
       configPath,
-      `${JSON.stringify({ schemaVersion: 3, baseBranch: "main", verifyCommand: "custom verify" }, null, 2)}\n`,
+      `${JSON.stringify({ baseBranch: "main", verifyCommand: "custom verify" }, null, 2)}\n`,
     );
     const result = runCli(
       ["init", ...noninteractiveFlags, "--force", "--verify-command", "npm run verify"],
@@ -335,7 +335,9 @@ describe("init behavior", () => {
     expect(result.status).toBe(0);
     const config = JSON.parse(readFileSync(path.join(repo, ".factory/config.json"), "utf8")) as {
       $schema?: string;
+      schemaVersion?: unknown;
     };
+    expect(config.schemaVersion).toBeUndefined();
     expect(config.$schema).toBe(
       `https://raw.githubusercontent.com/tylersanderson/software-factory/v${packageVersion()}/assets/schema/factory-config.schema.json`,
     );

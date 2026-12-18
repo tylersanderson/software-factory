@@ -21,6 +21,22 @@ Every automated release must satisfy these rules:
 
 Mainline automated releases are deliberately strict. A lower-version backport must not accidentally become `latest`; such releases are outside the automated workflow until a deliberate multi-release-line policy exists.
 
+## Consolidated release checklist
+
+- [ ] Classify every merged change against [compatibility.md](compatibility.md), including CLI, machine JSON, config, generated files/manifests, hooks, skills/prompts, programmatic exports, and beta host adapters; choose the patch/minor version accordingly.
+- [ ] Update `CHANGELOG.md` using the canonical section order and action-oriented migration notes.
+- [ ] Update versioned documentation: README package references, `docs/migration.md`, example `$schema` URLs, upgrade/migration notes, and release-process docs affected by the change.
+- [ ] Run `npm run release:preflight` and the full `npm run verify` locally.
+- [ ] Open the release-preparation PR, receive human review, and wait for `verify-complete`.
+- [ ] Merge through the normal human process.
+- [ ] Optionally manually dispatch the publish workflow rehearsal with the canonical candidate tag, matching prerelease flag, and candidate notes; confirm artifact validation succeeds and staging is skipped.
+- [ ] Create the GitHub release with canonical tag `vX.Y.Z`, the matching prerelease flag, and notes that mention the version and contain headings matching the changelog sections.
+- [ ] Inspect workflow validation, artifact contents, SBOMs, digest, and pack-smoke evidence.
+- [ ] Approve the protected `npm-release` environment only after that inspection.
+- [ ] Compare the downloaded staged tarball digest with the workflow digest and re-check live registry state immediately before approval.
+- [ ] Approve the staged package with npm interactive 2FA.
+- [ ] Perform post-release consumer smoke validation and an upgrade-fixture validation before announcing adoption.
+
 ## Preparing a release
 
 1. Update the package version without creating a git tag, for example:
@@ -29,20 +45,21 @@ Mainline automated releases are deliberately strict. A lower-version backport mu
    npm version 0.2.0 --no-git-tag-version
    ```
 
-2. Update `CHANGELOG.md`, replacing any `Unreleased` marker for that version with the release date.
+2. Update `CHANGELOG.md`, replacing any `Unreleased` marker for that version with the release date. Entries use `## X.Y.Z — YYYY-MM-DD` and these sections in order where applicable: `Breaking`, `Migration required`, `Security`, `Added`, `Changed`, `Deprecated`, `Fixed`, `Internal`. Sections must be non-empty; `Breaking` requires `Migration required`.
 3. Update every versioned consumer reference consistently: README package installation commands, `docs/migration.md`, and every `examples/*/factory.config.json` schema URL. Release validation fails if any scanned reference still points at another version.
-4. Open a normal release-preparation PR and wait for human review and `verify-complete` to pass.
+4. Open a normal release-preparation PR and wait for human review and `verify-complete` to pass. CI also runs `npm run release:preflight`, which checks package/lock agreement, changelog development structure, and positive versioned documentation references without requiring a tag, network access, registry state, or GitHub release object.
 5. Merge the PR through the normal human process.
-6. Create a GitHub release with tag `vX.Y.Z`. Set the GitHub prerelease flag only for semver prereleases.
-7. The publish workflow validates the release, runs verification, rebuilds a clean release runtime after tests, creates and inspects the tarball, generates SBOMs, smoke-tests that exact tarball, uploads it as a workflow artifact, and writes its digest to the job summary.
-8. A required reviewer approves the `npm-release` environment. This approval happens only after the artifact and summary exist.
-9. The minimal privileged job downloads the artifact, verifies its SHA-256 digest, revalidates live npm registry ordering immediately before release actions, creates a GitHub artifact attestation, and runs:
+6. Rehearse the publish workflow before creating the real release: manually dispatch `Publish` on the merged commit with the canonical candidate `tag_name` (`vX.Y.Z`), the matching boolean `prerelease` value, and optionally the candidate release notes. The run is labeled as a validation rehearsal. It performs the same metadata, ancestry, required-check, registry-order, verification, reproducible-artifact, artifact-inspection, and pack-smoke validation, but the protected staging job is impossible for manual dispatch and no npm authority is granted or used.
+7. Create a GitHub release with tag `vX.Y.Z`. Set the GitHub prerelease flag only for semver prereleases. Use release notes that mention the version and contain headings matching the changelog entry sections.
+8. The publish workflow validates the release, runs verification, rebuilds a clean release runtime after tests, creates and inspects the tarball, generates SBOMs, smoke-tests that exact tarball, uploads it as a workflow artifact, and writes its digest to the job summary.
+9. A required reviewer approves the `npm-release` environment. This approval happens only after the artifact and summary exist.
+10. The minimal privileged job downloads the artifact, verifies its SHA-256 digest, revalidates live npm registry ordering immediately before release actions, creates a GitHub artifact attestation, and runs:
 
-   ```bash
-   npm stage publish ./<exact-tarball> --access public --tag <validated-dist-tag> --provenance --json
-   ```
+```bash
+npm stage publish ./<exact-tarball> --access public --tag <validated-dist-tag> --provenance --json
+```
 
-10. The maintainer inspects the staged package and approves it with npm 2FA, either on npmjs.com or with:
+11. The maintainer inspects the staged package and approves it with npm 2FA, either on npmjs.com or with:
 
 ```bash
 npm stage view <stage-id>
@@ -185,7 +202,7 @@ While the package is pre-1.0:
 - only the latest minor line is expected to receive fixes;
 - backports are exceptional manual maintainer operations and are not supported by the automated mainline release workflow.
 
-Breaking surfaces include CLI command names/options/output contracts, `.factory/config.json` semantics, generated file layout, hook behavior, and public programmatic exports. Revisit this policy before stable 1.0 or before maintaining multiple release lines.
+Breaking surfaces include CLI command names/options/human output contracts, machine-readable JSON envelopes and structured error behavior, `.factory/config.json` semantics, generated file layout/reconciliation and manifest provenance, hook wire behavior, skill/prompt workflow semantics and invocation names, and public programmatic root exports. The canonical surface definitions and deprecation rules are in [compatibility.md](compatibility.md). Revisit this policy before stable 1.0 or before maintaining multiple release lines.
 
 ## Release tooling and artifact transparency
 

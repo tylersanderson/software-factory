@@ -79,7 +79,7 @@ is the default.
 
 `trusted-authors` is appropriate only when you understand residual account/dependency compromise risk. `always` is dangerous in public repositories. For high-risk use cases, run setup in a disposable container or VM without credentials.
 
-Schema v2 setup commands use explicit `executable`/`args` or an explicit `shellCommand`. They run with timeouts, best-effort process-tree termination, and a filtered environment. Use `passEnv` sparingly for required compatibility variables; `doctor` warns for secret-like entries.
+Setup commands use explicit `executable`/`args` or an explicit `shellCommand`. They run with timeouts, best-effort process-tree termination, and a filtered environment. Use `passEnv` sparingly for required compatibility variables; `doctor` warns for secret-like entries.
 
 ## Secrets
 

@@ -3,6 +3,20 @@ name: Publish
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: Canonical candidate release tag, for example v0.1.0
+        required: true
+        type: string
+      prerelease:
+        description: Whether the candidate semver is a prerelease
+        required: true
+        type: boolean
+      release_notes:
+        description: Candidate GitHub release notes for validation rehearsal
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -31,6 +45,11 @@ jobs:
       artifactSha256: ${{ steps.artifact.outputs.artifactSha256 }}
       artifactBytes: ${{ steps.artifact.outputs.artifactBytes }}
     steps:
+      - name: Mark manual validation rehearsal
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        run: |
+          printf '%s\n' "## Release validation rehearsal" "" "This manual dispatch validates release metadata and artifact creation only. It cannot enter the protected npm staging environment or publish." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout v7.0.1
         with:
           persist-credentials: false
@@ -56,8 +75,6 @@ jobs:
       - name: Validate release consistency
         id: validate
         env:
-          TAG_NAME: ${{ github.event.release.tag_name }}
-          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/validate-release.mjs
       - name: Check formatting
@@ -102,6 +119,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: build-release
+    if: ${{ github.event_name == 'release' }}
     environment: npm-release
     permissions:
       contents: read

@@ -10,13 +10,14 @@ Recommended reading order for a new adopter:
    - [Manual CLI operation](manual-operator.md) for humans and core-only use.
 5. [CLI reference](cli.md) when scripting or debugging commands.
 6. [Managed-file ownership](ownership.md) before editing generated files.
-7. [Upgrading](upgrading.md), [troubleshooting](troubleshooting.md), and [security guide](security.md) for operations and risk decisions.
+7. [Compatibility and deprecation](compatibility.md), [upgrading](upgrading.md), [troubleshooting](troubleshooting.md), and [security guide](security.md) for operations and risk decisions.
 
 Additional references:
 
 - [Architecture](architecture.md) — design boundaries and trust model implementation.
 - [Programmatic API](api.md) — pre-1.0 unstable TypeScript export surface and usage hazards.
-- [Migration](migration.md) — schema migration and adoption into an existing project.
+- [Migration](migration.md) — migration and adoption into an existing project.
+- [Compatibility](compatibility.md) — canonical pre-1.0 compatibility, deprecation, and versioning policy.
 - [Publishing](publishing.md) — maintainer-only release process.
 - [Glossary](glossary.md) — workflow terminology.
 - [Examples](../examples/) — annotated project configurations.

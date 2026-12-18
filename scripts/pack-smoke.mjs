@@ -138,9 +138,33 @@ try {
   }
   writeFileSync(
     path.join(consumer, "api-smoke.mjs"),
-    `import { validateConfig, evaluateExecCommand, AGENT_ADAPTERS } from "@tylersanderson/software-factory";
-const config = validateConfig({ schemaVersion: 3 });
-if (config.schemaVersion !== 3 || !AGENT_ADAPTERS.claude || typeof evaluateExecCommand !== "function") {
+    `import * as api from "@tylersanderson/software-factory";
+const expected = [
+  "loadConfig",
+  "validateConfig",
+  "FactoryError",
+  "factoryErrorCode",
+  "evaluateExecCommand",
+  "createIssueWorktree",
+  "cleanIssueWorktree",
+  "createPrWorktree",
+  "cleanPrWorktree",
+  "worktreeStatus",
+  "repairWorktree",
+  "pruneFactoryWorktrees",
+  "resolveFactoryPort",
+  "syncProject",
+  "uninstallProject",
+  "recoverProject",
+];
+for (const name of expected) {
+  if (api[name] === undefined) throw new Error("packed programmatic API missing " + name);
+}
+for (const name of ["AGENT_ADAPTERS", "DEFAULT_CONFIG", "slugify", "branchTypeFromLabels", "renderWorktreeName"]) {
+  if (name in api) throw new Error("packed programmatic API unexpectedly exports " + name);
+}
+const config = api.validateConfig({});
+if (config.baseBranch !== "main" || typeof api.evaluateExecCommand !== "function") {
   throw new Error("packed programmatic API is incomplete");
 }
 `,
@@ -150,26 +174,18 @@ if (config.schemaVersion !== 3 || !AGENT_ADAPTERS.claude || typeof evaluateExecC
   writeFileSync(
     path.join(consumer, "api-smoke.ts"),
     `import {
-  AGENT_ADAPTERS,
-  DEFAULT_CONFIG,
   FactoryError,
-  branchTypeFromLabels,
   cleanIssueWorktree,
   cleanPrWorktree,
   createIssueWorktree,
   createPrWorktree,
   evaluateExecCommand,
   factoryErrorCode,
-  issueBranchName,
-  issueWorktreeName,
   loadConfig,
-  prWorktreeName,
   pruneFactoryWorktrees,
   recoverProject,
-  renderWorktreeName,
   repairWorktree,
   resolveFactoryPort,
-  slugify,
   syncProject,
   uninstallProject,
   validateConfig,
@@ -177,7 +193,6 @@ if (config.schemaVersion !== 3 || !AGENT_ADAPTERS.claude || typeof evaluateExecC
 } from "@tylersanderson/software-factory";
 import type {
   ActiveWorktreeResult,
-  AgentAdapter,
   AgentTarget,
   AgentsConfig,
   CopyFileConfig,
@@ -205,26 +220,18 @@ import type {
 } from "@tylersanderson/software-factory";
 
 const runtimeSurface = [
-  AGENT_ADAPTERS,
-  DEFAULT_CONFIG,
   FactoryError,
-  branchTypeFromLabels,
   cleanIssueWorktree,
   cleanPrWorktree,
   createIssueWorktree,
   createPrWorktree,
   evaluateExecCommand,
   factoryErrorCode,
-  issueBranchName,
-  issueWorktreeName,
   loadConfig,
-  prWorktreeName,
   pruneFactoryWorktrees,
   recoverProject,
-  renderWorktreeName,
   repairWorktree,
   resolveFactoryPort,
-  slugify,
   syncProject,
   uninstallProject,
   validateConfig,
@@ -234,7 +241,7 @@ if (runtimeSurface.some((value) => value === undefined)) {
   throw new Error("packed runtime export surface is incomplete");
 }
 
-const config: FactoryConfig = validateConfig({ schemaVersion: 3 });
+const config: FactoryConfig = validateConfig({});
 const copyFile: CopyFileConfig = { from: ".env.example", to: ".env.local" };
 const setupCommand: SetupCommandConfig = {
   executable: "npm",
@@ -247,7 +254,6 @@ const provider: ProviderConfig = config.provider;
 const layout: LayoutConfig = config.layout;
 const ports: PortsConfig = config.ports;
 const target: AgentTarget = "devin";
-const adapter: AgentAdapter = AGENT_ADAPTERS[target];
 const guardOptions: GuardOptions = { workdir: ".", config };
 const guardDecision: GuardDecision = evaluateExecCommand("git status", guardOptions);
 const issueOptions: CreateIssueWorktreeOptions = { noFetch: true };
@@ -263,7 +269,7 @@ void [
   provider,
   layout,
   ports,
-  adapter,
+  target,
   guardDecision,
   issueOptions,
   prOptions,

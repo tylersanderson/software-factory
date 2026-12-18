@@ -64,7 +64,6 @@ export interface PortsConfig {
 }
 
 export interface FactoryConfig {
-  schemaVersion: 3;
   agents: AgentsConfig;
   provider: ProviderConfig;
   layout: LayoutConfig;
@@ -108,7 +107,6 @@ export const DEFAULT_PORTS: PortsConfig = {
 };
 
 export const DEFAULT_CONFIG: FactoryConfig = {
-  schemaVersion: 3,
   agents: {
     targets: ["devin"],
     hooks: true,
@@ -235,7 +233,7 @@ function validateSetupCommands(worktreeInput: Record<string, unknown>): SetupCom
     if (!isRecord(entry)) throw new Error(`${field} must be an object`);
     if (entry.command !== undefined) {
       throw new Error(
-        `${field}.command was removed in schemaVersion 2; use executable plus args, or shellCommand when shell interpretation is intentional`,
+        `${field}.command is unsupported; use executable plus args, or shellCommand when shell interpretation is intentional`,
       );
     }
     assertAllowedKeys(
@@ -528,7 +526,6 @@ function validatePorts(input: Record<string, unknown>): PortsConfig {
 
 const ALLOWED_TOP_LEVEL = new Set([
   "$schema",
-  "schemaVersion",
   "agents",
   "provider",
   "layout",
@@ -552,13 +549,10 @@ function sectionObject(input: Record<string, unknown>, field: string): Record<st
 
 export function validateConfig(input: unknown): FactoryConfig {
   if (!isRecord(input)) throw new Error("factory config must be a JSON object");
-  if (input.schemaVersion === 1) {
+  if (input.schemaVersion !== undefined) {
     throw new Error(
-      "schemaVersion 1 is unsupported; migrate worktree.setupCommands entries to executable/args or explicit shellCommand objects, then use schemaVersion 3",
+      "schemaVersion is no longer part of factory config; remove it and validate the config against the current package schema",
     );
-  }
-  if (input.schemaVersion !== 2 && input.schemaVersion !== 3) {
-    throw new Error("schemaVersion must be 2 or 3; schemaVersion 2 is accepted as legacy input");
   }
   for (const key of Object.keys(input)) {
     if (!ALLOWED_TOP_LEVEL.has(key)) throw new Error(`unknown config field: ${key}`);
@@ -601,7 +595,6 @@ export function validateConfig(input: unknown): FactoryConfig {
   if (!reviewSkill.trim()) throw new Error("review.skill must not be empty");
 
   return {
-    schemaVersion: 3,
     agents: validateAgents(agentsInput),
     provider: validateProvider(providerInput),
     layout: validateLayout(layoutInput),

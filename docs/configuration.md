@@ -6,7 +6,6 @@ Software Factory uses `.factory/config.json` as the thin project adapter. The fi
 
 ```json
 {
-  "schemaVersion": 3,
   "baseBranch": "main",
   "verifyCommand": "npm run verify"
 }
@@ -16,9 +15,9 @@ Missing optional fields use safe defaults. `verifyCommand` is required by `docto
 
 ## Fields
 
-### `schemaVersion` — required
+### Config versioning
 
-Use `3` for new configurations. Version `2` is accepted as legacy input and normalized in memory; version 1 is rejected because setup command semantics changed intentionally. See [migration.md](migration.md).
+`.factory/config.json` is not schema-versioned. The package supports one current config shape. Unknown or obsolete fields, including `schemaVersion`, are rejected rather than silently migrated. The optional `$schema` URL is editor/version provenance and should match the installed package release; it is not a config-format version field.
 
 ### `agents.targets`, `agents.hooks`, `agents.skills`, and `agents.instructions`
 
@@ -135,7 +134,7 @@ Rules:
 
 Default: `[]`
 
-Commands run inside newly created issue worktrees when their conditions match. Schema version 2 requires exactly one of two explicit forms.
+Commands run inside newly created issue worktrees when their conditions match. Each command requires exactly one of two explicit forms.
 
 Preferred structured form, launched without shell interpretation:
 
