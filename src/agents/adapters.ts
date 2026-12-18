@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { FactoryError } from "../core/errors.js";
 import path from "node:path";
 import type { AgentTarget } from "../core/config.js";
 import { isRecord } from "../core/json-util.js";
@@ -345,12 +346,14 @@ function readExistingJson(projectRoot: string, relativePath: string): Record<str
   try {
     parsed = JSON.parse(readFileSync(absolute, "utf8"));
   } catch (error) {
-    throw new Error(
+    throw new FactoryError(
+      "INVALID_INPUT",
       `cannot parse existing ${absolute}: ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
     );
   }
-  if (!isRecord(parsed)) throw new Error(`existing ${absolute} is not a JSON object`);
+  if (!isRecord(parsed))
+    throw new FactoryError("INVALID_INPUT", `existing ${absolute} is not a JSON object`);
   return parsed;
 }
 

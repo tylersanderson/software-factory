@@ -21,6 +21,8 @@ export function printWorktreeResult(result: WorktreeResult, json: boolean): void
     return;
   }
   if (result.status !== "created" && result.status !== "reused") {
+    // Deliberate programmer invariant: WorktreeResult status is a closed union already
+    // handled above, so this is unreachable unless the type contract is violated.
     throw new Error("unsupported worktree result status");
   }
   const heading = result.kind === "pr" ? "PR worktree ready" : "Worktree ready";

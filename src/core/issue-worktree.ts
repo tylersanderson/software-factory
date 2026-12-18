@@ -1,6 +1,8 @@
 import { existsSync, rmSync } from "node:fs";
+import { planIssueBranchSelection } from "./issue-branch-plan.js";
+import { gh } from "./github-cli.js";
 import { FactoryError } from "./errors.js";
-import { getCurrentBranch, runCommand, runGit } from "./git.js";
+import { getCurrentBranch, runGit } from "./git.js";
 import { githubRepoArgs } from "./github.js";
 import { assertIssueImplementationAllowed, loadIssueLifecycleInspection } from "./lifecycle.js";
 import { withFactoryLock } from "./lock.js";
@@ -31,8 +33,7 @@ function getIssueMetadata(
   issueNumber: number,
   remote: string,
 ): { metadata: IssueMetadata; warnings: string[] } {
-  const result = runCommand(
-    "gh",
+  const result = gh(
     [
       "issue",
       "view",
@@ -151,7 +152,8 @@ function createIssueWorktreeInternal(
     assertReusableWorktree(worktreeDir, primaryRoot);
     const currentBranch = getCurrentBranch(worktreeDir);
     if (currentBranch !== branch) {
-      throw new Error(
+      throw new FactoryError(
+        "WORKTREE_STALE_METADATA",
         `existing worktree for issue #${target.number} is on branch '${currentBranch || "unknown"}', expected '${branch}'. Clean it and recreate the worktree instead of reusing ambiguous state.`,
       );
     }
@@ -182,7 +184,8 @@ function createIssueWorktreeInternal(
 
   const canonicalCheckedOut = findWorktreeForBranch(primaryRoot, branch);
   if (canonicalCheckedOut) {
-    throw new Error(
+    throw new FactoryError(
+      "WORKTREE_BRANCH_EXISTS",
       `branch '${branch}' is already checked out in worktree: ${canonicalCheckedOut}\nSwitch that checkout back to '${config.baseBranch}' or reuse/remove it first.`,
     );
   }
@@ -190,38 +193,22 @@ function createIssueWorktreeInternal(
   const canonicalBranchExists = refExists(primaryRoot, `refs/heads/${branch}`);
   const issueBranches = localIssueBranches(primaryRoot, target.number);
   const alternateBranches = issueBranches.filter((candidate) => candidate !== branch);
-  if (canonicalBranchExists && options.reuseBranch !== true) {
-    throw new FactoryError(
-      "WORKTREE_BRANCH_EXISTS",
-      `branch '${branch}' already exists but is not checked out at ${worktreeDir}; refusing to reuse it implicitly. ` +
-        `Inspect it with 'git log ${config.baseBranch}..${branch}', delete it with 'git branch -D ${branch}' if abandoned, or rerun with --reuse-branch to continue it intentionally.`,
-    );
-  }
-  if (!canonicalBranchExists && alternateBranches.length > 0) {
-    if (options.reuseBranch !== true) {
-      throw new FactoryError(
-        "WORKTREE_BRANCH_EXISTS",
-        `existing branch(es) for issue #${target.number} do not match the canonical branch '${branch}': ${alternateBranches.join(", ")}. ` +
-          `This usually means issue metadata was unavailable or changed when the branch was created. Delete/rename the stale branch or rerun with --reuse-branch to reuse it intentionally.`,
-      );
-    }
-    if (alternateBranches.length > 1) {
-      throw new FactoryError(
-        "WORKTREE_BRANCH_EXISTS",
-        `multiple existing branches match issue #${target.number}: ${alternateBranches.join(", ")}; refusing to choose one implicitly`,
-      );
-    }
-    branch = alternateBranches[0]!;
-    warnings.push(
-      `reusing existing non-canonical issue branch '${branch}' because --reuse-branch was explicit`,
-    );
-  } else if (canonicalBranchExists) {
-    warnings.push(`reusing existing issue branch '${branch}' because --reuse-branch was explicit`);
-  }
+  const selection = planIssueBranchSelection({
+    issueNumber: target.number,
+    canonicalBranch: branch,
+    canonicalBranchExists,
+    alternateBranches,
+    reuseBranch: options.reuseBranch === true,
+    baseBranch: config.baseBranch,
+    worktreeDir,
+  });
+  branch = selection.branch;
+  warnings.push(...selection.warnings);
 
   const existingWorktree = findWorktreeForBranch(primaryRoot, branch);
   if (existingWorktree) {
-    throw new Error(
+    throw new FactoryError(
+      "WORKTREE_BRANCH_EXISTS",
       `branch '${branch}' is already checked out in worktree: ${existingWorktree}\nSwitch that checkout back to '${config.baseBranch}' or reuse/remove it first.`,
     );
   }
@@ -229,7 +216,8 @@ function createIssueWorktreeInternal(
   const selectedBaseRef = baseRef(primaryRoot, config);
   warnings.push(...selectedBaseRef.warnings);
   if (!selectedBaseRef.exists) {
-    throw new Error(
+    throw new FactoryError(
+      "GIT_OPERATION_FAILED",
       `configured base branch '${config.baseBranch}' was not found locally or at '${config.provider.remote}/${config.baseBranch}'; fix baseBranch/provider.remote or fetch the repository before creating a worktree`,
     );
   }

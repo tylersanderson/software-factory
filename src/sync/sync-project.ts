@@ -1,4 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { FactoryError } from "../core/errors.js";
 import { isRuntimeDistFile } from "./runtime-manifest.js";
 import path from "node:path";
 import {
@@ -30,7 +31,7 @@ import {
   removeEmptyParents,
   writeFileAtomic,
 } from "./write-files.js";
-import { getSyncTestingHooks } from "./testing.js";
+import { getSyncTestingHooks } from "./test-hooks.js";
 
 export interface SyncOptions {
   check?: boolean;
@@ -155,7 +156,10 @@ function syncManagedDirectory(
   managed: ManagedDirectoryOptions = {},
 ): void {
   if (!existsSync(sourceDir))
-    throw new Error(`required package asset directory is missing: ${sourceDir}`);
+    throw new FactoryError(
+      "INVALID_INPUT",
+      `required package asset directory is missing: ${sourceDir}`,
+    );
   const destination = path.join(projectRoot, destinationRelative);
   ensureNoSymlinkPath(projectRoot, normalizeRelative(destinationRelative));
   const desired = listFilesRecursive(sourceDir).filter(

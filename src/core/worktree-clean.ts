@@ -80,7 +80,8 @@ function cleanWorktreeInternal(
       };
     }
     const label = kind === "pr" ? "PR worktree" : "worktree";
-    throw new Error(
+    throw new FactoryError(
+      "WORKTREE_INVALID",
       `${label} directory not found: ${target.worktreeDir}. Use --if-exists when missing worktrees are acceptable.`,
     );
   }

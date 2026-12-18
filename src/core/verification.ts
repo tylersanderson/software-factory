@@ -26,7 +26,8 @@ function resultToExecution(
   runner?: "docker" | "podman" | "custom",
 ): VerificationExecution {
   if (result.error && !result.timedOut) {
-    throw new Error(
+    throw new FactoryError(
+      "VERIFICATION_FAILED",
       `verification command could not start in ${cwd}: ${sanitizeProcessOutput(result.error.message)}`,
     );
   }

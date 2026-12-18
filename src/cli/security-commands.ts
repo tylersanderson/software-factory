@@ -1,9 +1,10 @@
 import readline from "node:readline/promises";
+import { ghApiMutation, ghUserLogin } from "../core/github-cli.js";
 import { stdin, stdout as output } from "node:process";
 import { loadConfig } from "../core/config.js";
 import { FactoryError } from "../core/errors.js";
-import { githubApiArgs, githubRepoTarget } from "../core/github.js";
-import { getPrimaryCheckoutRoot, runCommand } from "../core/git.js";
+import { githubRepoTarget } from "../core/github.js";
+import { runCommand, getPrimaryCheckoutRoot } from "../core/git.js";
 import {
   LIFECYCLE_LABELS,
   loadIssueLifecycleInspection,
@@ -58,7 +59,8 @@ export function inspectPrCli(cwd: string, input: string, json: boolean): void {
 
 function parsePositive(input: string, field: string): number {
   const value = Number(input);
-  if (!Number.isInteger(value) || value < 1) throw new Error(`${field} must be a positive integer`);
+  if (!Number.isInteger(value) || value < 1)
+    throw new FactoryError("CLI_USAGE", `${field} must be a positive integer`);
   return value;
 }
 
@@ -156,7 +158,10 @@ export function verifyIssueWorktreeCli(cwd: string, input: string, json: boolean
   const config = loadConfig(primaryRoot);
   const status = worktreeStatus(cwd, input, "issue");
   if (!status.exists || !status.registered) {
-    throw new Error(`issue worktree #${input} does not exist or is not registered`);
+    throw new FactoryError(
+      "WORKTREE_INVALID",
+      `issue worktree #${input} does not exist or is not registered`,
+    );
   }
   const execution = runVerificationCommand(config, status.path, config.verifyCommand, "host");
   printVerification(
@@ -172,17 +177,6 @@ export function verifyIssueWorktreeCli(cwd: string, input: string, json: boolean
     json,
   );
   assertVerificationPassed(execution, `issue worktree #${input} verification`);
-}
-
-function ghUserLogin(primaryRoot: string): string | undefined {
-  const result = runCommand("gh", ["api", "user"], primaryRoot, { allowFailure: true });
-  if (!result.ok) return undefined;
-  try {
-    const parsed = JSON.parse(result.stdout) as { login?: unknown };
-    return typeof parsed.login === "string" ? parsed.login : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 export async function approvePrCli(cwd: string, input: string): Promise<void> {
@@ -206,7 +200,7 @@ export async function approvePrCli(cwd: string, input: string): Promise<void> {
   const answer = (await rl.question("")).trim().toLowerCase();
   rl.close();
   if (answer === "abort" || answer === "a" || answer === "") {
-    throw new Error("PR approval aborted by operator");
+    throw new FactoryError("CLI_USAGE", "PR approval aborted by operator");
   }
   let selected: PrExceptionKind[];
   if (answer === "all") selected = choices;
@@ -219,11 +213,15 @@ export async function approvePrCli(cwd: string, input: string): Promise<void> {
       .map((index) => choices[index - 1])
       .filter((kind): kind is PrExceptionKind => Boolean(kind));
     if (selected.length !== indexes.length || selected.length === 0) {
-      throw new Error("invalid exception selection");
+      throw new FactoryError("CLI_USAGE", "invalid exception selection");
     }
   }
   const repository = githubRepoTarget(primaryRoot, config.provider.remote)?.spec;
-  if (!repository) throw new Error("unable to resolve safe repository identity for approval");
+  if (!repository)
+    throw new FactoryError(
+      "GITHUB_API_ERROR",
+      "unable to resolve safe repository identity for approval",
+    );
   const actor = ghUserLogin(primaryRoot);
   const written = writePrApprovalArtifact(primaryRoot, {
     repository,
@@ -271,7 +269,8 @@ export async function markIssueReadyCli(cwd: string, inputValue: string): Promis
   const issueNumber = parsePositive(inputValue, "issue number");
   const inspection = loadIssueLifecycleInspection(primaryRoot, issueNumber, config);
   if (inspection.lifecycleState !== "spec:draft") {
-    throw new Error(
+    throw new FactoryError(
+      "ISSUE_LIFECYCLE_REFUSED",
       `issue #${issueNumber} is in lifecycle state '${inspection.lifecycleState ?? "invalid/none"}', not spec:draft`,
     );
   }
@@ -283,7 +282,8 @@ export async function markIssueReadyCli(cwd: string, inputValue: string): Promis
       `--- issue body evidence (untrusted text, bounded display) ---\n${body}\n--- end issue body evidence ---\n`,
   );
   const answer = await askOperator("Type 'ready' after reviewing the complete specification: ");
-  if (answer.toLowerCase() !== "ready") throw new Error("operator did not confirm readiness");
+  if (answer.toLowerCase() !== "ready")
+    throw new FactoryError("CLI_USAGE", "operator did not confirm readiness");
   const result = transitionIssueLifecycle(primaryRoot, issueNumber, "factory:ready", config);
   process.stdout.write(
     `Issue #${issueNumber} marked factory:ready (removed: ${result.removed.join(", ") || "none"})\n`,
@@ -297,10 +297,11 @@ export function transitionIssueCli(
   json: boolean,
 ): void {
   if (!target || !(LIFECYCLE_LABELS as readonly string[]).includes(target)) {
-    throw new Error(`--to must be one of: ${LIFECYCLE_LABELS.join(", ")}`);
+    throw new FactoryError("CLI_USAGE", `--to must be one of: ${LIFECYCLE_LABELS.join(", ")}`);
   }
   if (target === "spec:draft" || target === "factory:ready") {
-    throw new Error(
+    throw new FactoryError(
+      "ISSUE_LIFECYCLE_REFUSED",
       "use the interactive specification lifecycle command for human readiness approval",
     );
   }
@@ -329,16 +330,14 @@ export function applyPrRiskLabelCli(cwd: string, inputValue: string, json: boole
   const inspection = inspectPr(primaryRoot, prNumber, config);
   let applied = false;
   if (inspection.risk.effectiveHighRisk) {
-    const args = githubApiArgs(primaryRoot, config.provider.remote, `issues/${prNumber}/labels`);
-    if (!args) throw new Error("unable to resolve safe GitHub repository target");
-    const result = runCommand(
-      "gh",
-      ["api", ...args, "--method", "POST", "--field", `labels[]=${config.risk.label}`],
+    ghApiMutation(
       primaryRoot,
-      { allowFailure: true },
+      config.provider.remote,
+      `issues/${prNumber}/labels`,
+      "POST",
+      [`labels[]=${config.risk.label}`],
+      `unable to apply risk label '${config.risk.label}' to PR #${prNumber}`,
     );
-    if (!result.ok)
-      throw new Error(`unable to apply risk label '${config.risk.label}' to PR #${prNumber}`);
     applied = true;
   }
   const payload = {

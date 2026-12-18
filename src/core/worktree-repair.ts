@@ -1,4 +1,5 @@
 import { existsSync, rmSync } from "node:fs";
+import { FactoryError } from "./errors.js";
 import path from "node:path";
 import { getCurrentBranch, runGit } from "./git.js";
 import { withFactoryLock } from "./lock.js";
@@ -41,7 +42,8 @@ function repairWorktreeInternal(
     runGit(target.primaryRoot, ["worktree", "repair", target.worktreeDir], { allowFailure: true });
     registered = findRegisteredWorktree(target.primaryRoot, target.worktreeDir);
     if (!registered || registered.prunable) {
-      throw new Error(
+      throw new FactoryError(
+        "WORKTREE_INVALID",
         `cannot repair stale git metadata for ${target.worktreeDir} automatically. The directory still exists and may contain user work; inspect it, then use worktree clean --force only if removing it is intentional.`,
       );
     }
@@ -52,14 +54,16 @@ function repairWorktreeInternal(
   if (!registered && exists) {
     const gitMarker = path.join(target.worktreeDir, ".git");
     if (!existsSync(gitMarker)) {
-      throw new Error(
+      throw new FactoryError(
+        "WORKTREE_INVALID",
         `cannot repair ${target.worktreeDir}: directory exists but is not a git worktree; refusing to adopt or remove unmanaged content`,
       );
     }
     runGit(target.primaryRoot, ["worktree", "repair", target.worktreeDir], { allowFailure: true });
     registered = findRegisteredWorktree(target.primaryRoot, target.worktreeDir);
     if (!registered) {
-      throw new Error(
+      throw new FactoryError(
+        "WORKTREE_INVALID",
         `cannot repair ${target.worktreeDir}: git did not recognize it as a worktree for this repository; inspect it manually or remove it before recreating`,
       );
     }

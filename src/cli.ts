@@ -144,9 +144,11 @@ function parseCliArgs(argv: string[]): { values: CliValues; positional: string[]
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const missing = message.match(/^Option '(--[^']+) <value>' argument missing/);
-    if (missing) throw new Error(`missing value for ${missing[1]}`, { cause: error });
+    if (missing)
+      throw new FactoryError("CLI_USAGE", `missing value for ${missing[1]}`, { cause: error });
     const unknown = message.match(/^Unknown option '([^']+)'/);
-    if (unknown) throw new Error(`unknown option: ${unknown[1]}`, { cause: error });
+    if (unknown)
+      throw new FactoryError("CLI_USAGE", `unknown option: ${unknown[1]}`, { cause: error });
     throw error;
   }
 }
@@ -167,7 +169,7 @@ function assertAllowedFlags(values: CliValues, command: string, allowed: string[
   for (const name of Object.keys(values)) {
     if (values[name] === undefined) continue;
     if (!permitted.has(name)) {
-      throw new Error(`unknown option for '${command}': --${name}`);
+      throw new FactoryError("CLI_USAGE", `unknown option for '${command}': --${name}`);
     }
   }
 }
@@ -175,7 +177,7 @@ function assertAllowedFlags(values: CliValues, command: string, allowed: string[
 function assertNoConflictingFlags(values: CliValues, pairs: [string, string][]): void {
   for (const [positive, negative] of pairs) {
     if (bool(values, positive) && bool(values, negative)) {
-      throw new Error(`conflicting options: --${positive} and --${negative}`);
+      throw new FactoryError("CLI_USAGE", `conflicting options: --${positive} and --${negative}`);
     }
   }
 }
@@ -460,15 +462,16 @@ async function main(): Promise<void> {
       subcommand !== "create-pr" &&
       (bool(values, "allow-untrusted") || bool(values, "allow-control-plane-changes"))
     ) {
-      throw new Error(
+      throw new FactoryError(
+        "CLI_USAGE",
         "--allow-untrusted and --allow-control-plane-changes apply only to create-pr",
       );
     }
     if (subcommand !== "create" && bool(values, "reuse-branch")) {
-      throw new Error("--reuse-branch applies only to worktree create");
+      throw new FactoryError("CLI_USAGE", "--reuse-branch applies only to worktree create");
     }
     if (subcommand !== "clean" && bool(values, "delete-branch")) {
-      throw new Error("--delete-branch applies only to worktree clean");
+      throw new FactoryError("CLI_USAGE", "--delete-branch applies only to worktree clean");
     }
     const json = bool(values, "json");
     if (subcommand === "create" && rest[0]) {
@@ -537,7 +540,7 @@ async function main(): Promise<void> {
       printWorktreePrune(pruneFactoryWorktrees(cwd), json);
       return;
     }
-    throw new Error("invalid worktree command; run software-factory --help");
+    throw new FactoryError("CLI_USAGE", "invalid worktree command; run software-factory --help");
   }
 
   if (command === "issue") {
@@ -548,7 +551,7 @@ async function main(): Promise<void> {
     }
     if (subcommand === "mark-ready" && rest[0]) {
       if (bool(values, "json"))
-        throw new Error("--json is not supported for interactive mark-ready");
+        throw new FactoryError("CLI_USAGE", "--json is not supported for interactive mark-ready");
       await markIssueReadyCli(cwd, rest[0]);
       return;
     }
@@ -556,7 +559,7 @@ async function main(): Promise<void> {
       transitionIssueCli(cwd, rest[0], stringFlag(values, "to"), bool(values, "json"));
       return;
     }
-    throw new Error("invalid issue command; run software-factory --help");
+    throw new FactoryError("CLI_USAGE", "invalid issue command; run software-factory --help");
   }
 
   if (command === "pr") {
@@ -566,7 +569,8 @@ async function main(): Promise<void> {
       return;
     }
     if (subcommand === "approve" && rest[0]) {
-      if (bool(values, "json")) throw new Error("--json is not supported for interactive approval");
+      if (bool(values, "json"))
+        throw new FactoryError("CLI_USAGE", "--json is not supported for interactive approval");
       await approvePrCli(cwd, rest[0]);
       return;
     }
@@ -576,7 +580,7 @@ async function main(): Promise<void> {
     }
     if (subcommand === "exec" && rest[0]) {
       const execCommand = stringFlag(values, "command");
-      if (!execCommand) throw new Error("pr exec requires --command <command>");
+      if (!execCommand) throw new FactoryError("CLI_USAGE", "pr exec requires --command <command>");
       verifyPrCli(cwd, rest[0], execCommand, bool(values, "json"));
       return;
     }
@@ -584,7 +588,7 @@ async function main(): Promise<void> {
       applyPrRiskLabelCli(cwd, rest[0], bool(values, "json"));
       return;
     }
-    throw new Error("invalid pr command; run software-factory --help");
+    throw new FactoryError("CLI_USAGE", "invalid pr command; run software-factory --help");
   }
 
   if (command === "labels" && subcommand === "create") {
@@ -613,7 +617,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  throw new Error(`unknown command: ${positional.join(" ")}\n\n${help()}`);
+  throw new FactoryError("CLI_USAGE", `unknown command: ${positional.join(" ")}\n\n${help()}`);
 }
 
 main().catch((error: unknown) => {

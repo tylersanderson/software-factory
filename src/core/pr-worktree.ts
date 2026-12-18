@@ -1,11 +1,12 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { gh } from "./github-cli.js";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type FactoryConfig } from "./config.js";
 import { findControlPlanePaths } from "./control-plane.js";
 import { FactoryError } from "./errors.js";
 import { assertSafeHooksPathForPr } from "./git-hooks.js";
-import { getCurrentBranch, runCommand, runGit, sanitizeGitEnvironment } from "./git.js";
+import { getCurrentBranch, runGit, sanitizeGitEnvironment } from "./git.js";
 import { githubRepoArgs, githubRepoTarget } from "./github.js";
 import { assertIsolationConfigured } from "./isolation.js";
 import { withFactoryLock } from "./lock.js";
@@ -246,7 +247,8 @@ export function createPrWorktreeInternal(
 
   const selectedBaseRef = baseRef(primaryRoot, config);
   if (!selectedBaseRef.exists) {
-    throw new Error(
+    throw new FactoryError(
+      "GIT_OPERATION_FAILED",
       `configured base branch '${config.baseBranch}' was not found locally or at '${config.provider.remote}/${config.baseBranch}'; fix baseBranch/provider.remote or fetch the repository before creating a PR worktree`,
     );
   }
@@ -260,8 +262,7 @@ export function createPrWorktreeInternal(
       });
       added = true;
       assertSafeHooksPathForPr(primaryRoot, worktreeDir, worktreeDir);
-      const checkout = runCommand(
-        "gh",
+      const checkout = gh(
         [
           "pr",
           "checkout",
@@ -276,7 +277,8 @@ export function createPrWorktreeInternal(
         },
       );
       if (!checkout.ok) {
-        throw new Error(
+        throw new FactoryError(
+          "GITHUB_API_ERROR",
           `gh pr checkout ${target.number} failed: ${sanitizeProcessOutput(checkout.stderr.trim() || checkout.stdout.trim())}`,
         );
       }

@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { FactoryError } from "./errors.js";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { type FactoryConfig, type SetupCommandConfig } from "./config.js";
@@ -121,7 +122,10 @@ function displaySetupCommand(setup: SetupCommandConfig): string {
 
 function assertNoWindowsLineBreaks(value: string, field: string): void {
   if (/[\r\n]/.test(value)) {
-    throw new Error(`${field} cannot contain line breaks when invoked through cmd.exe`);
+    throw new FactoryError(
+      "INVALID_INPUT",
+      `${field} cannot contain line breaks when invoked through cmd.exe`,
+    );
   }
 }
 
@@ -132,7 +136,10 @@ function escapeWindowsPercent(value: string): string {
 export function quoteWindowsBatchCommand(value: string): string {
   assertNoWindowsLineBreaks(value, "setup executable");
   if (value.includes('"') || /[.\s]+$/.test(value)) {
-    throw new Error(`setup executable is unsafe to invoke through cmd.exe: ${value}`);
+    throw new FactoryError(
+      "INVALID_INPUT",
+      `setup executable is unsafe to invoke through cmd.exe: ${value}`,
+    );
   }
   return `"${escapeWindowsPercent(value)}"`;
 }
@@ -185,6 +192,8 @@ function runOneSetupCommand(
   config?: FactoryConfig,
 ): void {
   if (execution === "isolated") {
+    // Deliberate programmer invariant, not user input: callers only select isolated
+    // execution when factory config is present, so this is unreachable in shipped paths.
     if (!config) throw new Error("isolated setup execution requires factory config");
     const isolated = executeIsolatedCommand(config, {
       command: setupCommandAsShellText(setup),
@@ -196,17 +205,20 @@ function runOneSetupCommand(
     const result = isolated.result;
     if (result.error) {
       if (result.timedOut || result.errorCode === "ETIMEDOUT") {
-        throw new Error(
+        throw new FactoryError(
+          "SETUP_FAILED",
           `isolated setup command timed out after ${setup.timeoutSeconds}s in ${worktreeDir}: ${display}; its runner was terminated`,
         );
       }
-      throw new Error(
+      throw new FactoryError(
+        "SETUP_FAILED",
         `isolated setup command could not start in ${worktreeDir}: ${display}
 ${sanitizeProcessOutput(result.error.message)}`,
       );
     }
     if (result.timedOut) {
-      throw new Error(
+      throw new FactoryError(
+        "SETUP_FAILED",
         `isolated setup command timed out after ${setup.timeoutSeconds}s in ${worktreeDir}: ${display}; its runner was terminated`,
       );
     }
@@ -214,7 +226,8 @@ ${sanitizeProcessOutput(result.error.message)}`,
       const output = sanitizeProcessOutput(result.stderr || result.stdout || "");
       const exit =
         result.status === null ? `signal ${result.signal ?? "unknown"}` : `exit ${result.status}`;
-      throw new Error(
+      throw new FactoryError(
+        "SETUP_FAILED",
         `isolated setup command failed in ${worktreeDir} (${exit}): ${display}
 ${output}`,
       );
@@ -249,13 +262,15 @@ ${output}`,
     ) {
       const resolution = resolveWindowsExecutable(setup.executable, worktreeDir, env);
       if (!resolution) {
-        throw new Error(
+        throw new FactoryError(
+          "SETUP_FAILED",
           `setup command could not start in ${worktreeDir}: ${displaySetupCommand(setup)}
 No executable matching ${setup.executable} was found in the worktree or PATH using PATHEXT.`,
         );
       }
       if (resolution.kind === "unsupported") {
-        throw new Error(
+        throw new FactoryError(
+          "SETUP_FAILED",
           `setup command could not start in ${worktreeDir}: ${displaySetupCommand(setup)}
 ${resolution.extension} scripts are not launched implicitly on Windows; invoke the intended interpreter explicitly or use intentional shellCommand configuration.`,
         );
@@ -277,16 +292,19 @@ ${resolution.extension} scripts are not launched implicitly on Windows; invoke t
   const display = sanitizeProcessOutput(displaySetupCommand(setup));
   if (result.error) {
     if (result.timedOut || result.errorCode === "ETIMEDOUT") {
-      throw new Error(
+      throw new FactoryError(
+        "SETUP_FAILED",
         `setup command timed out after ${setup.timeoutSeconds}s in ${worktreeDir}: ${display}; its process tree was terminated`,
       );
     }
-    throw new Error(
+    throw new FactoryError(
+      "SETUP_FAILED",
       `setup command could not start in ${worktreeDir}: ${display}\n${sanitizeProcessOutput(result.error.message)}`,
     );
   }
   if (result.timedOut) {
-    throw new Error(
+    throw new FactoryError(
+      "SETUP_FAILED",
       `setup command timed out after ${setup.timeoutSeconds}s in ${worktreeDir}: ${display}; its process tree was terminated`,
     );
   }
@@ -294,7 +312,10 @@ ${resolution.extension} scripts are not launched implicitly on Windows; invoke t
     const output = sanitizeProcessOutput(result.stderr || result.stdout || "");
     const exit =
       result.status === null ? `signal ${result.signal ?? "unknown"}` : `exit ${result.status}`;
-    throw new Error(`setup command failed in ${worktreeDir} (${exit}): ${display}\n${output}`);
+    throw new FactoryError(
+      "SETUP_FAILED",
+      `setup command failed in ${worktreeDir} (${exit}): ${display}\n${output}`,
+    );
   }
 }
 

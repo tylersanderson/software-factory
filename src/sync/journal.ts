@@ -2,6 +2,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { writeFileAtomic } from "./write-files.js";
 import { FactoryError } from "../core/errors.js";
+import { processStartToken } from "../core/process-liveness.js";
 import { isRecord } from "../core/json-util.js";
 
 export interface OperationJournal {
@@ -9,6 +10,7 @@ export interface OperationJournal {
   operation: "sync" | "uninstall" | "init";
   startedAt: string;
   pid: number;
+  pidToken?: string;
   plannedActions: string[];
   operationOptions?: Record<string, unknown>;
 }
@@ -23,11 +25,13 @@ export function writeOperationJournal(
   plannedActions: string[],
   operationOptions?: Record<string, unknown>,
 ): void {
+  const pidToken = processStartToken(process.pid);
   const journal: OperationJournal = {
     schemaVersion: 1,
     operation,
     startedAt: new Date().toISOString(),
     pid: process.pid,
+    ...(pidToken ? { pidToken } : {}),
     plannedActions,
     ...(operationOptions ? { operationOptions } : {}),
   };
@@ -56,6 +60,7 @@ export function readOperationJournal(projectRoot: string): OperationJournal | nu
     !["sync", "uninstall", "init"].includes(parsed.operation) ||
     typeof parsed.startedAt !== "string" ||
     typeof parsed.pid !== "number" ||
+    (parsed.pidToken !== undefined && typeof parsed.pidToken !== "string") ||
     !Array.isArray(parsed.plannedActions) ||
     parsed.plannedActions.some((action) => typeof action !== "string") ||
     (parsed.operationOptions !== undefined && !isRecord(parsed.operationOptions))

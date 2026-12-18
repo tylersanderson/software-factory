@@ -4,6 +4,7 @@ import { uninstallProjectWithInternalOptions } from "./uninstall.js";
 import { readOperationJournal, type OperationJournal } from "./journal.js";
 import { FACTORY_CONFIG_SCHEMA_URL, configPathFor, validateConfig } from "../core/config.js";
 import { FactoryError } from "../core/errors.js";
+import { compareProcessIdentity } from "../core/process-liveness.js";
 import { clearOperationJournal } from "./journal.js";
 import { runGit } from "../core/git.js";
 import { isRecord } from "../core/json-util.js";
@@ -76,7 +77,10 @@ export function recoverProject(
   if (!journal) {
     return { status: "none", message: "no interrupted software-factory operation was recorded" };
   }
-  if (processAppearsAlive(journal.pid)) {
+  const pidReused =
+    processAppearsAlive(journal.pid) &&
+    compareProcessIdentity(journal.pid, journal.pidToken) === "different";
+  if (processAppearsAlive(journal.pid) && !pidReused) {
     throw new FactoryError(
       "OPERATION_IN_PROGRESS",
       `cannot recover while the recorded ${journal.operation} process is still running (pid ${journal.pid}); wait for it to finish or stop it explicitly`,

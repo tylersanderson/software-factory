@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { FactoryError } from "./errors.js";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { realPathSafe } from "./worktree-target.js";
@@ -20,7 +21,10 @@ export function writeFileAtomicBuffer(filePath: string, content: Buffer, mode?: 
       throw error;
     }
   }
-  throw new Error(`unable to create a unique temporary file for ${filePath}`);
+  throw new FactoryError(
+    "WORKTREE_INVALID",
+    `unable to create a unique temporary file for ${filePath}`,
+  );
 }
 
 export function worktreeStatePath(primaryRoot: string, worktreeDir: string): string {

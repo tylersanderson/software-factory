@@ -1036,7 +1036,10 @@ export function loadConfig(projectRoot: string): FactoryConfig {
   try {
     return validateConfig(parsed);
   } catch (error) {
-    const code = error instanceof FactoryError ? error.code : "CONFIG_INVALID";
+    const code =
+      error instanceof FactoryError && error.code === "CONFIG_SCHEMA_VERSION_UNSUPPORTED"
+        ? error.code
+        : "CONFIG_INVALID";
     throw new FactoryError(
       code,
       `Invalid ${configPath}: ${error instanceof Error ? error.message : String(error)}`,

@@ -1,5 +1,6 @@
 import { loadConfig } from "../core/config.js";
-import { runCommand } from "../core/git.js";
+import { gh } from "../core/github-cli.js";
+import { FactoryError } from "../core/errors.js";
 import { githubRepoArgs } from "../core/github.js";
 
 export const FACTORY_LABELS = [
@@ -73,12 +74,9 @@ function configuredRemote(cwd: string): string {
 
 export function listLabelNames(cwd: string): { ok: boolean; names: Set<string> } {
   const repoArgs = githubRepoArgs(cwd, configuredRemote(cwd));
-  const result = runCommand(
-    "gh",
-    ["label", "list", "--json", "name", "--limit", "1000", ...repoArgs],
-    cwd,
-    { allowFailure: true },
-  );
+  const result = gh(["label", "list", "--json", "name", "--limit", "1000", ...repoArgs], cwd, {
+    allowFailure: true,
+  });
   if (!result.ok) return { ok: false, names: new Set() };
   try {
     const names = new Set(
@@ -96,7 +94,8 @@ export function createLabels(cwd: string, dryRun = false): string[] {
   if (!existing.ok) {
     const detail =
       "remote label state unknown; check the git remote and `gh auth status`/`gh auth login` before creating labels";
-    if (!dryRun) throw new Error(`unable to list existing labels: ${detail}`);
+    if (!dryRun)
+      throw new FactoryError("GITHUB_API_ERROR", `unable to list existing labels: ${detail}`);
     actions.push(detail);
   }
   for (const label of factoryLabelsForProject(cwd)) {
@@ -110,8 +109,7 @@ export function createLabels(cwd: string, dryRun = false): string[] {
         : `would create if missing ${label.name}`,
     );
     if (!dryRun && existing.ok) {
-      runCommand(
-        "gh",
+      gh(
         [
           "label",
           "create",

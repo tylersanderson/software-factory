@@ -78,7 +78,11 @@ export function runCommand(
             ? error.message
             : `exit ${result.status}`);
       const detail = sanitizeProcessOutput(rawDetail);
-      throw new Error(`${command} ${args.join(" ")} failed in ${cwd}: ${detail}`, { cause: error });
+      throw new FactoryError(
+        "GIT_OPERATION_FAILED",
+        `${command} ${args.join(" ")} failed in ${cwd}: ${detail}`,
+        { cause: error },
+      );
     }
     return result;
   }
@@ -139,7 +143,7 @@ function checkoutSharesCommonDir(checkoutRoot: string, commonDir: string): boole
 export function getPrimaryCheckoutRoot(cwd: string): string {
   const currentRoot = getRepositoryRoot(cwd);
   if (!currentRoot) {
-    throw new Error(`not inside a git repository: ${cwd}`);
+    throw new FactoryError("GIT_OPERATION_FAILED", `not inside a git repository: ${cwd}`);
   }
   if (!isLinkedWorktree(cwd)) return currentRoot;
 
@@ -160,7 +164,8 @@ export function getPrimaryCheckoutRoot(cwd: string): string {
     const candidate = resolveGitPathOutput(commonDir, coreWorktree);
     if (checkoutSharesCommonDir(candidate, commonDir)) return candidate;
   }
-  throw new Error(
+  throw new FactoryError(
+    "GIT_OPERATION_FAILED",
     `unsupported git directory layout; unable to determine primary checkout root for linked worktree ${cwd}`,
   );
 }
@@ -216,7 +221,8 @@ function runGitWorktreeListPorcelainZ(cwd: string): string {
       throw unsupportedGitVersionError(cwd, result.stderr || result.stdout);
     }
     const detail = sanitizeProcessOutput(result.stderr.trim() || result.stdout.trim());
-    throw new Error(
+    throw new FactoryError(
+      "GIT_OPERATION_FAILED",
       `git ${args.join(" ")} failed in ${cwd}: ${detail || `exit ${result.status ?? "unknown"}`}`,
     );
   }
@@ -271,7 +277,7 @@ export function resolveInside(root: string, relativePath: string): string {
   const resolved = path.resolve(root, relativePath);
   const normalizedRoot = path.resolve(root);
   if (resolved !== normalizedRoot && !resolved.startsWith(normalizedRoot + path.sep)) {
-    throw new Error(`Path escapes project root: ${relativePath}`);
+    throw new FactoryError("INVALID_INPUT", `Path escapes project root: ${relativePath}`);
   }
   return resolved;
 }

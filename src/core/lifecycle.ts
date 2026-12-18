@@ -1,6 +1,5 @@
 import { isRecord } from "./json-util.js";
-import { runCommand } from "./git.js";
-import { githubApiArgs } from "./github.js";
+import { ghApiJson, ghApiMutation } from "./github-cli.js";
 import {
   FACTORY_LIFECYCLE_LABELS,
   type FactoryConfig,
@@ -38,31 +37,6 @@ export interface IssueLifecycleInspection {
   problems: string[];
 }
 
-function ghApiArgs(primaryRoot: string, remote: string, endpointSuffix: string): string[] {
-  const args = githubApiArgs(primaryRoot, remote, endpointSuffix);
-  if (!args) throw new Error("unable to resolve a safe GitHub repository target");
-  return ["api", ...args];
-}
-
-function ghApiJson(
-  primaryRoot: string,
-  remote: string,
-  endpointSuffix: string,
-  context: string,
-): unknown {
-  const result = runCommand("gh", ghApiArgs(primaryRoot, remote, endpointSuffix), primaryRoot, {
-    allowFailure: true,
-  });
-  if (!result.ok || !result.stdout.trim()) {
-    throw new Error(`unable to load ${context} through the GitHub API`);
-  }
-  try {
-    return JSON.parse(result.stdout) as unknown;
-  } catch (error) {
-    throw new Error(`unable to parse ${context} returned by the GitHub API`, { cause: error });
-  }
-}
-
 export function fetchIssueMetadata(
   primaryRoot: string,
   issueNumber: number,
@@ -74,7 +48,8 @@ export function fetchIssueMetadata(
     `issues/${issueNumber}`,
     `issue #${issueNumber} metadata`,
   );
-  if (!isRecord(raw)) throw new Error(`invalid issue #${issueNumber} metadata shape`);
+  if (!isRecord(raw))
+    throw new FactoryError("GITHUB_API_ERROR", `invalid issue #${issueNumber} metadata shape`);
   const labels = Array.isArray(raw.labels)
     ? raw.labels.flatMap((label) => {
         if (typeof label === "string") return [label];
@@ -104,7 +79,8 @@ export function fetchIssueLabelEvents(
       `issues/${issueNumber}/events?per_page=100&page=${page}`,
       `label events for issue #${issueNumber}`,
     );
-    if (!Array.isArray(raw)) throw new Error(`invalid event list for issue #${issueNumber}`);
+    if (!Array.isArray(raw))
+      throw new FactoryError("GITHUB_API_ERROR", `invalid event list for issue #${issueNumber}`);
     for (const item of raw) {
       if (!isRecord(item)) continue;
       const label =
@@ -228,41 +204,32 @@ export function transitionIssueLifecycle(
   config: FactoryConfig,
 ): { removed: string[]; added: string } {
   if (!LIFECYCLE_LABELS.includes(target))
-    throw new Error(`unsupported lifecycle target: ${target}`);
+    throw new FactoryError("INVALID_INPUT", `unsupported lifecycle target: ${target}`);
   const issue = fetchIssueMetadata(primaryRoot, issueNumber, config.provider.remote);
   const present = issue.labels.filter((label): label is LifecycleLabel =>
     (LIFECYCLE_LABELS as readonly string[]).includes(label),
   );
   if (!present.includes(target)) {
-    const result = runCommand(
-      "gh",
-      ghApiArgs(primaryRoot, config.provider.remote, `issues/${issueNumber}/labels`).concat([
-        "--method",
-        "POST",
-        "--field",
-        `labels[]=${target}`,
-      ]),
+    ghApiMutation(
       primaryRoot,
-      { allowFailure: true },
+      config.provider.remote,
+      `issues/${issueNumber}/labels`,
+      "POST",
+      [`labels[]=${target}`],
+      `unable to add lifecycle label '${target}' to issue #${issueNumber}`,
     );
-    if (!result.ok)
-      throw new Error(`unable to add lifecycle label '${target}' to issue #${issueNumber}`);
   }
   const removed: string[] = [];
   for (const label of present) {
     if (label === target) continue;
-    const result = runCommand(
-      "gh",
-      ghApiArgs(
-        primaryRoot,
-        config.provider.remote,
-        `issues/${issueNumber}/labels/${encodePathSegment(label)}`,
-      ).concat(["--method", "DELETE"]),
+    ghApiMutation(
       primaryRoot,
-      { allowFailure: true },
+      config.provider.remote,
+      `issues/${issueNumber}/labels/${encodePathSegment(label)}`,
+      "DELETE",
+      [],
+      `unable to remove lifecycle label '${label}' from issue #${issueNumber}`,
     );
-    if (!result.ok)
-      throw new Error(`unable to remove lifecycle label '${label}' from issue #${issueNumber}`);
     removed.push(label);
   }
   return { removed, added: target };

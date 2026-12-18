@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { FactoryError } from "./errors.js";
 import {
   existsSync,
   mkdirSync,
@@ -53,19 +54,24 @@ function validKind(value: unknown): value is PrExceptionKind {
 }
 
 export function parsePrApprovalArtifact(value: unknown): PrApprovalArtifact {
-  if (!isRecord(value)) throw new Error("approval artifact must be an object");
-  if (value.schemaVersion !== 1) throw new Error("approval artifact schemaVersion must be 1");
+  if (!isRecord(value))
+    throw new FactoryError("PR_APPROVAL_INVALID", "approval artifact must be an object");
+  if (value.schemaVersion !== 1)
+    throw new FactoryError("PR_APPROVAL_INVALID", "approval artifact schemaVersion must be 1");
   if (value.type !== "software-factory.pr-approval") {
-    throw new Error("approval artifact type is invalid");
+    throw new FactoryError("PR_APPROVAL_INVALID", "approval artifact type is invalid");
   }
   if (typeof value.repository !== "string" || !value.repository) {
-    throw new Error("approval artifact repository is invalid");
+    throw new FactoryError("PR_APPROVAL_INVALID", "approval artifact repository is invalid");
   }
   if (!Number.isInteger(value.prNumber) || Number(value.prNumber) < 1) {
-    throw new Error("approval artifact PR number is invalid");
+    throw new FactoryError("PR_APPROVAL_INVALID", "approval artifact PR number is invalid");
   }
   if (!validOid(value.headRefOid) || !validOid(value.baseRefOid)) {
-    throw new Error("approval artifact head/base commit IDs are invalid");
+    throw new FactoryError(
+      "PR_APPROVAL_INVALID",
+      "approval artifact head/base commit IDs are invalid",
+    );
   }
   if (
     !Array.isArray(value.exceptionKinds) ||
@@ -73,19 +79,25 @@ export function parsePrApprovalArtifact(value: unknown): PrApprovalArtifact {
     value.exceptionKinds.some((kind) => !validKind(kind)) ||
     new Set(value.exceptionKinds).size !== value.exceptionKinds.length
   ) {
-    throw new Error("approval artifact exceptionKinds are invalid");
+    throw new FactoryError("PR_APPROVAL_INVALID", "approval artifact exceptionKinds are invalid");
   }
   if (typeof value.approvedAt !== "string" || Number.isNaN(Date.parse(value.approvedAt))) {
-    throw new Error("approval artifact approvedAt timestamp is invalid");
+    throw new FactoryError(
+      "PR_APPROVAL_INVALID",
+      "approval artifact approvedAt timestamp is invalid",
+    );
   }
   if (Date.parse(value.approvedAt) > Date.now() + 5 * 60 * 1000) {
-    throw new Error("approval artifact approvedAt timestamp is in the future");
+    throw new FactoryError(
+      "PR_APPROVAL_INVALID",
+      "approval artifact approvedAt timestamp is in the future",
+    );
   }
   if (value.approvedBy !== undefined && typeof value.approvedBy !== "string") {
-    throw new Error("approval artifact approvedBy is invalid");
+    throw new FactoryError("PR_APPROVAL_INVALID", "approval artifact approvedBy is invalid");
   }
   if (typeof value.digest !== "string" || !/^[0-9a-f]{64}$/.test(value.digest)) {
-    throw new Error("approval artifact digest is invalid");
+    throw new FactoryError("PR_APPROVAL_INVALID", "approval artifact digest is invalid");
   }
   const artifact: PrApprovalArtifact = {
     schemaVersion: 1,
@@ -103,7 +115,10 @@ export function parsePrApprovalArtifact(value: unknown): PrApprovalArtifact {
   };
   const { digest, ...withoutDigest } = artifact;
   if (approvalDigest(withoutDigest) !== digest) {
-    throw new Error("approval artifact digest does not match its content");
+    throw new FactoryError(
+      "PR_APPROVAL_INVALID",
+      "approval artifact digest does not match its content",
+    );
   }
   return artifact;
 }
