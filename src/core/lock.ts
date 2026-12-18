@@ -118,9 +118,10 @@ export function withFactoryLock<T>(projectRoot: string, name: string, fn: () => 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       mkdirSync(lockDir);
+      const pidToken = processStartToken(process.pid);
       writeFileSync(
         path.join(lockDir, "lock.json"),
-        `${JSON.stringify({ pid: process.pid, ...(processStartToken(process.pid) ? { pidToken: processStartToken(process.pid) } : {}), startedAt: new Date().toISOString() }, null, 2)}\n`,
+        `${JSON.stringify({ pid: process.pid, ...(pidToken ? { pidToken } : {}), startedAt: new Date().toISOString() }, null, 2)}\n`,
       );
       activeLocks.add(activeKey);
       try {

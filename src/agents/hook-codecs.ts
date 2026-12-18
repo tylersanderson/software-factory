@@ -128,5 +128,5 @@ export const HOST_HOOK_CODECS: Record<HookHost, HostHookCodec> = {
 };
 
 export function isHookHost(value: unknown): value is HookHost {
-  return typeof value === "string" && value in HOST_HOOK_CODECS;
+  return typeof value === "string" && Object.hasOwn(HOST_HOOK_CODECS, value);
 }

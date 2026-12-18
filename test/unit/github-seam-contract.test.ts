@@ -18,7 +18,8 @@ describe("GitHub CLI seam", () => {
     for (const file of sourceFiles("src")) {
       if (file.endsWith("core/github-cli.ts")) continue;
       const text = readFileSync(file, "utf8");
-      if (/runCommand\(\s*"gh"/.test(text)) offenders.push(file);
+      if (/(?:runCommand|execFileSync|spawnSync|execSync|spawn|execFile)\(\s*["']gh["']/.test(text))
+        offenders.push(file);
     }
     expect(offenders).toEqual([]);
   });

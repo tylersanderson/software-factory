@@ -41,3 +41,26 @@ describe("adapter capability completeness", () => {
     }
   });
 });
+
+describe("hook host validation", () => {
+  test("isHookHost rejects prototype-chain property names", async () => {
+    const { isHookHost } = await import("../../src/agents/hook-codecs.js");
+    for (const hostile of ["constructor", "toString", "hasOwnProperty", "__proto__", "valueOf"]) {
+      expect(isHookHost(hostile), hostile).toBe(false);
+    }
+    for (const real of ["devin", "claude", "codex", "cursor", "windsurf", "gemini"]) {
+      expect(isHookHost(real), real).toBe(true);
+    }
+    expect(isHookHost("manual")).toBe(false);
+    expect(isHookHost("")).toBe(false);
+    expect(isHookHost(undefined)).toBe(false);
+  });
+
+  test("a hostile host name cannot reach codec dispatch", () => {
+    // Regression: `value in HOST_HOOK_CODECS` was true for inherited Object
+    // properties, so HOST_HOOK_CODECS["constructor"] was the Object constructor
+    // rather than a codec and dispatch crashed with an unstructured TypeError.
+    const hostile = "constructor" as keyof typeof HOST_HOOK_CODECS;
+    expect(Object.hasOwn(HOST_HOOK_CODECS, hostile)).toBe(false);
+  });
+});

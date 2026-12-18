@@ -78,10 +78,18 @@ export function runCommand(
             ? error.message
             : `exit ${result.status}`);
       const detail = sanitizeProcessOutput(rawDetail);
+      const failureCode =
+        command === "git"
+          ? "GIT_OPERATION_FAILED"
+          : command === "gh"
+            ? "GITHUB_API_ERROR"
+            : "COMMAND_FAILED";
       throw new FactoryError(
-        "GIT_OPERATION_FAILED",
+        failureCode,
         `${command} ${args.join(" ")} failed in ${cwd}: ${detail}`,
-        { cause: error },
+        {
+          cause: error,
+        },
       );
     }
     return result;

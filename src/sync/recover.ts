@@ -77,10 +77,10 @@ export function recoverProject(
   if (!journal) {
     return { status: "none", message: "no interrupted software-factory operation was recorded" };
   }
+  const ownerAlive = processAppearsAlive(journal.pid);
   const pidReused =
-    processAppearsAlive(journal.pid) &&
-    compareProcessIdentity(journal.pid, journal.pidToken) === "different";
-  if (processAppearsAlive(journal.pid) && !pidReused) {
+    ownerAlive && compareProcessIdentity(journal.pid, journal.pidToken) === "different";
+  if (ownerAlive && !pidReused) {
     throw new FactoryError(
       "OPERATION_IN_PROGRESS",
       `cannot recover while the recorded ${journal.operation} process is still running (pid ${journal.pid}); wait for it to finish or stop it explicitly`,
