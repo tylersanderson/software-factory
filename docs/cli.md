@@ -19,7 +19,7 @@ Creates `.factory/config.json` and installs managed files. Important options:
 - `--agents <targets>` — comma-separated `devin,claude,codex,cursor,windsurf,gemini,manual`, or `none` for core CLI only.
 - `--agent-hooks` / `--no-agent-hooks`, `--agent-skills` / `--no-agent-skills`, `--agent-instructions` / `--no-agent-instructions` — control integration layers.
 - `--skip-package-scripts` — do not add `factory:worktree*` package aliases.
-- `--install-git-hooks` / `--no-install-git-hooks` — opt in or out of `.githooks/pre-push` and `core.hooksPath`.
+- `--install-git-hooks` / `--no-install-git-hooks` — opt in or out of `.githooks/pre-push` and `core.hooksPath`. The hook is POSIX `sh`; on Windows it relies on the shell bundled with Git for Windows.
 - `--templates` / `--no-templates` — install or omit generic GitHub issue/PR templates.
 - `--copy-config` / `--no-copy-config` — opt in or out of the detected `.env.example` copy rule.
 - `--setup-commands` / `--no-setup-commands` — opt in or out of detected dependency-install setup.
@@ -31,7 +31,7 @@ Interactive input that ends early fails with instructions to pass `--yes` plus e
 
 ### `software-factory doctor [--json]`
 
-Checks runtime prerequisites, config validity, verification configuration, managed-file drift, hook files/runtime probes, copy/setup safety, PR trust, git hook trust, labels, operation locks, journals, project documentation, and editor schema version.
+Checks runtime prerequisites, config validity, verification configuration, managed-file drift, hook files/runtime probes, copy/setup safety, PR trust, git hook trust, labels, operation locks, journals, project documentation, editor schema version, and Windows UNC/long-path advisories where applicable.
 
 Required failures make the exit status `1`. Warnings do not fail doctor, but they can mean part of the GitHub or PR workflow is unavailable. JSON type: `software-factory.doctor-report`.
 
@@ -84,4 +84,4 @@ PR checkout is governed by trust policy. `--allow-untrusted` and `--allow-contro
 
 ## Structured errors
 
-Fatal errors may be prefixed with bracketed codes: `CONFIG_INVALID`, `MANIFEST_CORRUPT`, `JOURNAL_CORRUPT`, `SYNC_CONFLICT`, `WORKTREE_STALE_METADATA`, `WORKTREE_BRANCH_EXISTS`, `PR_TRUST_REFUSED`, `CONTROL_PLANE_REFUSED`, `EXTERNAL_TOOL_MISSING`, `OPERATION_IN_PROGRESS`, or `RECOVERY_REQUIRED`. Automation should treat any nonzero exit as failure even if no code is present.
+Fatal errors may be prefixed with bracketed codes: `CONFIG_INVALID`, `MANIFEST_CORRUPT`, `JOURNAL_CORRUPT`, `SYNC_CONFLICT`, `WORKTREE_STALE_METADATA`, `WORKTREE_BRANCH_EXISTS`, `PR_TRUST_REFUSED`, `CONTROL_PLANE_REFUSED`, `EXTERNAL_TOOL_MISSING`, `GIT_VERSION_UNSUPPORTED`, `OPERATION_IN_PROGRESS`, or `RECOVERY_REQUIRED`. Automation should treat any nonzero exit as failure even if no code is present.

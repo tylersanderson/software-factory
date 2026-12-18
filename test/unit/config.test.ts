@@ -202,6 +202,95 @@ describe("config validation", () => {
     ).toThrow(/file path/);
   });
 
+  test("rejects non-portable Windows path segments in concrete filesystem configuration", () => {
+    for (const badPath of [
+      "bad:name.txt",
+      "trailing.",
+      "trailing ",
+      "CON.txt",
+      "com1",
+      "bad\u0007name",
+    ]) {
+      expect(
+        () =>
+          validateConfig({
+            schemaVersion: 3,
+            worktree: { copyFiles: [{ from: ".env.example", to: badPath }] },
+          }),
+        badPath,
+      ).toThrow(/non-portable/);
+    }
+    expect(() =>
+      validateConfig({
+        schemaVersion: 3,
+        worktree: {
+          setupCommands: [{ executable: "node", ifFileExists: "scripts/bad|name.js" }],
+        },
+      }),
+    ).toThrow(/non-portable/);
+    expect(() => validateConfig({ schemaVersion: 3, projectDocs: ["docs/NUL.md"] })).toThrow(
+      /non-portable/,
+    );
+    expect(() =>
+      validateConfig({ schemaVersion: 3, maintenance: { notesPath: "notes/file?.md" } }),
+    ).toThrow(/non-portable/);
+  });
+
+  test("validates worktree parent segments while exempting required parent traversal", () => {
+    expect(
+      validateConfig({ schemaVersion: 3, layout: { worktreeParent: "../factory-worktrees" } })
+        .layout.worktreeParent,
+    ).toBe("../factory-worktrees");
+    expect(() =>
+      validateConfig({ schemaVersion: 3, layout: { worktreeParent: "../CON" } }),
+    ).toThrow(/reserved Windows device/);
+    expect(() =>
+      validateConfig({ schemaVersion: 3, layout: { worktreeParent: "../bad<parent" } }),
+    ).toThrow(/non-portable/);
+  });
+
+  test("rejects non-portable worktree name templates", () => {
+    for (const badTemplate of ["wt-{number}?", "{repo}-wt-{number}.", "CON-{number}:"]) {
+      expect(
+        () => validateConfig({ schemaVersion: 3, layout: { issueName: badTemplate } }),
+        badTemplate,
+      ).toThrow(/non-portable|safe directory name/);
+    }
+  });
+
+  test("rejects exact case Unicode-normalization and separator copy destination collisions", () => {
+    const collisions: Array<[string, string]> = [
+      [".env.local", ".env.local"],
+      [".env.local", ".ENV.LOCAL"],
+      ["dir/config.json", "dir\\config.json"],
+      ["dir/config.json", "dir/./config.json"],
+      ["cafe\u0301.txt", "caf\u00e9.txt"],
+    ];
+    for (const [first, second] of collisions) {
+      expect(
+        () =>
+          validateConfig({
+            schemaVersion: 3,
+            worktree: {
+              copyFiles: [
+                { from: ".env.example", to: first },
+                { from: ".env.example", to: second },
+              ],
+            },
+          }),
+        `${first} vs ${second}`,
+      ).toThrow(/collides/);
+    }
+  });
+
+  test("does not apply portable path validation to advisory risk path patterns", () => {
+    const config = validateConfig({
+      schemaVersion: 3,
+      risk: { label: "risk:high", paths: ["src/**/*.ts", "generated?<file>"] },
+    });
+    expect(config.risk.paths).toEqual(["src/**/*.ts", "generated?<file>"]);
+  });
+
   test("loads config from .factory/config.json and defaults when absent", () => {
     const dir = tempDir();
     expect(loadConfig(dir)).toEqual(DEFAULT_CONFIG);

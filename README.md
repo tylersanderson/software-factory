@@ -34,6 +34,29 @@ Beta adapters generate host hook configuration from documented hook shapes and h
 
 Malformed guard input, missing shell-command payloads, and internal guard evaluation errors fail closed: the host receives an explicit deny/block response with a visible “guard unavailable” reason rather than silently losing mechanical protection. This intentionally favors prevention over convenience for misconfigured beta adapters.
 
+## OS and shell compatibility
+
+This matrix is distinct from the agent-host matrix above. “Supported” means the implementation is designed and continuously tested for that combination; beta host applications still require the live validation procedure in [docs/host-setup.md](docs/host-setup.md).
+
+| Area                                 | macOS                                                          | Linux                                                          | Windows                                                                                                                                                                                                                           |
+| ------------------------------------ | -------------------------------------------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Core CLI on Node 22/24               | Supported (zsh/bash-compatible operator workflow)              | Supported (bash/zsh/sh-compatible operator workflow)           | Supported from PowerShell, cmd, or Git Bash for normal npm/git CLI invocation                                                                                                                                                     |
+| Structured setup `executable`/`args` | Direct executable lookup, no shell interpretation              | Direct executable lookup, no shell interpretation              | Direct executables plus PATHEXT-aware `.cmd`/`.bat` resolution through cmd.exe; `.ps1` is deliberately not launched implicitly                                                                                                    |
+| Explicit setup `shellCommand`        | Interpreted by `/bin/sh`                                       | Interpreted by `/bin/sh`                                       | Interpreted by cmd.exe; commands are inherently shell-dialect-specific                                                                                                                                                            |
+| Generated host hook commands         | POSIX-shell compatible; Claude uses structured executable/args | POSIX-shell compatible; Claude uses structured executable/args | Devin/Gemini/Cursor use shell-neutral relative commands valid in cmd, PowerShell, and Git Bash syntax; Windsurf adds a PowerShell-specific exact-exit variant; Codex Windows hooks are PowerShell-specific and cmd is unsupported |
+| Optional `.githooks/pre-push`        | Requires `/bin/sh` (normally present)                          | Requires `/bin/sh` (normally present)                          | Uses the POSIX shell bundled with Git for Windows                                                                                                                                                                                 |
+
+Shell-string host hooks other than Claude and Codex are relative by design and must be executed with the project root as the current working directory. This is part of the host contract validated by `doctor` fixtures, but it cannot be proven for a third-party host until checked live.
+
+Filesystem and tooling boundaries:
+
+- git 2.36 or newer is required because worktree enumeration uses `git worktree list --porcelain -z`; older git versions fail with an explicit `GIT_VERSION_UNSUPPORTED` diagnostic rather than a misleading layout error. Scheduled compatibility CI exercises the exact git 2.36.6 floor in a network-isolated, checksum-pinned test container.
+- Config-controlled concrete paths must use portable filenames: Windows-invalid characters, ASCII control characters, reserved device names, and trailing spaces/dots are rejected. Copy destinations must also be unique after separator, Unicode NFC, and case normalization.
+- UNC checkouts are warned against on Windows because cmd.exe and some external tools are unreliable with UNC current directories; use a local or mapped checkout. Long paths should use Windows long-path support plus `git config --global core.longpaths true` where appropriate.
+- Symlinked or junctioned checkout entry points are canonicalized for safety and have regression coverage, but repository contents that replace managed paths with symlinks are rejected.
+- Case-insensitive filesystems and Unicode-normalization aliases are tolerated where the OS provides them. Project-owned configuration must not depend on case-only or normalization-only filename distinctions.
+- npm is primarily an installation/bin-shim dependency for consumers. The compatibility target is the npm versions bundled with supported Node releases, with scheduled pack/build smoke coverage for exact npm 10.9.11, 11.21.3, and 12.2.3 on Linux, macOS, and Windows. Maintainer release tooling and pack smoke use Windows-aware `.cmd` execution when run on Windows.
+
 ## Requirements
 
 - Node.js 22.14 or newer for the CLI and generated hook runtime;
@@ -64,6 +87,14 @@ cp /path/to/software-factory/tylersanderson-software-factory-<version>.tgz vendo
 npm install --save-dev ./vendor/software-factory/tylersanderson-software-factory-<version>.tgz
 # or for a global/non-Node installation:
 npm install --global /path/to/software-factory/tylersanderson-software-factory-<version>.tgz
+```
+
+The source-build and vendoring example above is bash-oriented because of `mkdir -p` and `cp`; the npm/npx commands themselves are shell-neutral. In PowerShell, the equivalent vendoring commands are:
+
+```powershell
+New-Item -ItemType Directory -Force vendor\software-factory
+Copy-Item C:\path\to\software-factory\tylersanderson-software-factory-<version>.tgz vendor\software-factory\
+npm install --save-dev .\vendor\software-factory\tylersanderson-software-factory-<version>.tgz
 ```
 
 A raw source checkout does not contain `dist/`; installing it directly will not produce a working CLI unless it has been built first.
@@ -249,7 +280,7 @@ software-factory port pr <number>
 
 ### Machine-readable output
 
-`worktree --json` and `doctor --json` include `schemaVersion: 1` and a stable `type` discriminator alongside their payload fields (`software-factory.worktree-result`, `software-factory.worktree-status`, `software-factory.worktree-repair`, `software-factory.worktree-prune`, or `software-factory.doctor-report`). Worktree results expose structured `nextAction` data rather than host-specific slash-command text. Fatal CLI errors include structured bracketed codes for the primary failure classes (`CONFIG_INVALID`, `MANIFEST_CORRUPT`, `JOURNAL_CORRUPT`, `SYNC_CONFLICT`, `OPERATION_IN_PROGRESS`, `RECOVERY_REQUIRED`, `EXTERNAL_TOOL_MISSING`, `WORKTREE_STALE_METADATA`, `WORKTREE_BRANCH_EXISTS`, `PR_TRUST_REFUSED`, and `CONTROL_PLANE_REFUSED`); automation should still treat any nonzero exit as failure.
+`worktree --json` and `doctor --json` include `schemaVersion: 1` and a stable `type` discriminator alongside their payload fields (`software-factory.worktree-result`, `software-factory.worktree-status`, `software-factory.worktree-repair`, `software-factory.worktree-prune`, or `software-factory.doctor-report`). Worktree results expose structured `nextAction` data rather than host-specific slash-command text. Fatal CLI errors include structured bracketed codes for the primary failure classes (`CONFIG_INVALID`, `MANIFEST_CORRUPT`, `JOURNAL_CORRUPT`, `SYNC_CONFLICT`, `OPERATION_IN_PROGRESS`, `RECOVERY_REQUIRED`, `EXTERNAL_TOOL_MISSING`, `GIT_VERSION_UNSUPPORTED`, `WORKTREE_STALE_METADATA`, `WORKTREE_BRANCH_EXISTS`, `PR_TRUST_REFUSED`, and `CONTROL_PLANE_REFUSED`); automation should still treat any nonzero exit as failure.
 
 ### CLI invocation in Node projects
 

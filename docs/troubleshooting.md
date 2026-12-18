@@ -73,6 +73,34 @@ Inspect the checkout and journal instructions. If repair is appropriate, run `so
 
 Uninstall preserves `.factory/config.json` by default and may preserve backups or structurally empty merged host hook files. This is intentional conservative ownership behavior. Review files first; use `uninstall --include-config` for config backup/removal, and remove the npm dependency/global installation separately. Do not rerun `sync` after uninstall unless reinstalling.
 
+## Platform and shell compatibility
+
+### `GIT_VERSION_UNSUPPORTED` or worktree operations fail on old git
+
+Software Factory requires git 2.36 or newer because worktree enumeration uses NUL-delimited `git worktree list --porcelain -z` output. Upgrade git. On Windows, use a current Git for Windows installation and ensure the same git is first on `PATH` for the shell running the CLI.
+
+### Windows UNC path warning
+
+cmd.exe cannot reliably use a UNC path as a current directory, and some external tools inherit that limitation. Doctor reports this as an advisory rather than a hard failure because read-only or simple operations may still work. Move the checkout to a local drive or map the UNC share to a drive letter before relying on setup commands or host hooks.
+
+### Windows long-path warning
+
+If checkout or generated worktree paths approach the legacy 260-character `MAX_PATH` boundary, use a shorter checkout location, enable Windows long-path support, and run:
+
+```powershell
+git config --global core.longpaths true
+```
+
+Node 22+ handles many long paths, but git and external project tools can still have independent limits.
+
+### Setup executable works on POSIX but not Windows
+
+Use structured `executable`/`args` where possible. Windows resolves bare commands using `PATHEXT`; `.cmd` and `.bat` shims run through cmd.exe. `.ps1` scripts are intentionally not launched implicitly. Invoke PowerShell explicitly or use a deliberate `shellCommand` after reviewing shell-dialect differences.
+
+### A `shellCommand` behaves differently across platforms
+
+This is expected. `shellCommand` is interpreted by `/bin/sh` on macOS/Linux and cmd.exe on Windows. Quoting, environment expansion, path separators, and command separators differ. Prefer structured executable/argv setup commands for cross-platform configuration.
+
 ## Worktrees
 
 ### `WORKTREE_BRANCH_EXISTS`
@@ -100,3 +128,7 @@ The PR changes agent instructions, hooks, factory configuration, CI control file
 ### Guard blocks every shell command after a host change
 
 Malformed hook payloads fail closed intentionally. Re-run `software-factory sync`, inspect the host hook file, and run `software-factory doctor`. If necessary disable hooks with `--no-agent-hooks` or `agents.hooks: false` until the adapter is fixed.
+
+### Generated host hook runtime does not resolve
+
+Devin, Gemini, Cursor, and Windsurf hooks intentionally use the relative command `node .factory/runtime/hooks/host-hook.js ...`. The host must execute hooks from the project root and `node` must be on `PATH`. Open the project root rather than a parent/child directory, sync again, and validate the hook live. Codex uses git metadata instead; on Windows its generated command is PowerShell-specific and cmd execution is unsupported.

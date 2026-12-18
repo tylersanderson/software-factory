@@ -11,6 +11,8 @@ import {
 } from "../core/git.js";
 import { buildSessionContext, missingConfiguredFiles } from "../core/session-context.js";
 import { isDirectExecution } from "./entrypoint.js";
+import { writeFully } from "./stream-output.js";
+import { normalizeHostPathInput } from "../core/platform-path.js";
 
 export function buildSessionStartContext(invocationDir: string): string {
   const projectDir = getRepositoryRoot(invocationDir) ?? invocationDir;
@@ -35,12 +37,15 @@ export function buildSessionStartContext(invocationDir: string): string {
   }
 }
 
-export function runSessionStartCli(): void {
-  const invocationDir = process.env.DEVIN_PROJECT_DIR ?? process.cwd();
+export async function runSessionStartCli(): Promise<void> {
+  const invocationDir = path.resolve(
+    normalizeHostPathInput(process.env.DEVIN_PROJECT_DIR ?? process.cwd()),
+  );
   const additionalContext = buildSessionStartContext(invocationDir);
 
   if (additionalContext) {
-    process.stdout.write(
+    await writeFully(
+      process.stdout,
       JSON.stringify({
         hookSpecificOutput: {
           hookEventName: "SessionStart",
@@ -52,5 +57,8 @@ export function runSessionStartCli(): void {
 }
 
 if (isDirectExecution(import.meta.url)) {
-  runSessionStartCli();
+  void runSessionStartCli().catch((error: unknown) => {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exitCode = 1;
+  });
 }

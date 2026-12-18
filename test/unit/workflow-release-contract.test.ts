@@ -94,6 +94,22 @@ describe("publish workflow security contract", () => {
     expect(buildTsconfig).toContain('"declarationMap": false');
   });
 
+  test("release and pack scripts centralize Windows-aware npm execution", () => {
+    for (const file of [
+      "scripts/create-release-artifact.mjs",
+      "scripts/validate-release.mjs",
+      "scripts/pack-smoke.mjs",
+    ]) {
+      expect(read(file)).toContain("windows-process-utils.mjs");
+    }
+    expect(read("scripts/create-release-artifact.mjs")).toContain("runNpmProcess");
+    expect(read("scripts/validate-release.mjs")).toContain("runNpmProcess");
+    const packSmoke = read("scripts/pack-smoke.mjs");
+    expect(packSmoke).toContain("runCrossPlatformProcess");
+    expect(packSmoke).not.toContain("quoteShell");
+    expect(packSmoke).not.toContain("shell: true");
+  });
+
   test("npm files metadata and release validation use the same explicit asset policy", () => {
     const packageJson = JSON.parse(read("package.json")) as { files: string[] };
     expect(packageJson.files.filter((file) => file.startsWith("assets/")).sort()).toEqual(
@@ -113,9 +129,25 @@ describe("publish workflow security contract", () => {
 });
 
 describe("CI workflow contract", () => {
-  test("covers the exact Node floor and uses hardened installs", () => {
+  test("covers the exact Node floor, Node 24 platforms, and hardened installs", () => {
     expect(ci).toContain('node: "22.14.0"');
+    expect(ci).toContain('os: macos-latest\n            node: "24"');
+    expect(ci).toContain('os: windows-latest\n            node: "24"');
     expect(ci).toContain("npm ci --ignore-scripts --no-audit --no-fund");
+  });
+
+  test("emits compatibility version evidence in primary and extended CI", () => {
+    for (const workflow of [ci, extended]) {
+      expect(workflow).toContain("Record compatibility versions");
+      expect(workflow).toContain("node scripts/print-compat-versions.mjs");
+    }
+    const script = read("scripts/print-compat-versions.mjs");
+    expect(script).toContain("GITHUB_STEP_SUMMARY");
+    expect(script).toContain("process.arch");
+    expect(script).toContain("process.platform");
+    expect(script).toContain('firstLine("npm", ["--version"])');
+    expect(script).toContain('firstLine("git", ["--version"])');
+    expect(script).toContain('firstLine(shellExecutable, ["--version"])');
   });
 
   test("splits verification into observable named steps", () => {
@@ -172,10 +204,42 @@ describe("dependency and compatibility automation contract", () => {
     );
   });
 
-  test("runs scheduled extended compatibility and tooling checks", () => {
+  test("pins the minimum-git image, musl Node runtime, and checksum", () => {
+    const dockerfile = read(".github/docker/git-minimum/Dockerfile");
+    expect(dockerfile).toContain(
+      "FROM alpine:3.16@sha256:452e7292acee0ee16c332324d7de05fa2c99f9994ecc9f0779c602916a672ae4",
+    );
+    expect(dockerfile).toContain("git=2.36.6-r0");
+    expect(dockerfile).toContain("ARG NODE_VERSION=22.23.3");
+    expect(dockerfile).toContain(
+      "ARG NODE_SHA256=0564c678817e6b6fd7860689283185cecdf42e644135b45636094757b9a7922b",
+    );
+    expect(dockerfile).toContain("node-v${NODE_VERSION}-linux-x64-musl.tar.xz");
+    expect(dockerfile).toContain("sha256sum -c -");
+    expect(dockerfile).toContain("ARG LIBGCC_VERSION=13.2.1_git20231014-r0");
+    expect(dockerfile).toContain("ARG LIBSTDCXX_VERSION=13.2.1_git20231014-r0");
+    expect(dockerfile).toContain("libgcc=${LIBGCC_VERSION}");
+    expect(dockerfile).toContain("libstdc++=${LIBSTDCXX_VERSION}");
+    expect(read("scripts/minimum-git-smoke.mjs")).toContain("expected git 2.36.6");
+  });
+
+  test("runs scheduled extended compatibility, npm-version, minimum-git, and tooling checks", () => {
     expect(extended).toContain("workflow_dispatch:");
     expect(extended).toContain('node: "26"');
     expect(extended).toContain("node scripts/check-release-tooling.mjs");
+    expect(extended).toContain("npm_compatibility:");
+    expect(extended).toContain('npm: ["10.9.11", "11.21.3", "12.2.3"]');
+    expect(extended).toContain("os: [ubuntu-latest, macos-latest, windows-latest]");
+    expect(extended).toContain(
+      "npm install --global npm@${{ matrix.npm }} --ignore-scripts --no-audit --no-fund",
+    );
+    expect(extended).toContain("npm run test:pack");
+    expect(extended).toContain("minimum_git:");
+    expect(extended).toContain(
+      "docker build --platform linux/amd64 --tag software-factory-git-minimum",
+    );
+    expect(extended).toContain("--platform linux/amd64 --network none");
+    expect(extended).toContain('"$WORKSPACE:/repo:ro"');
   });
 });
 

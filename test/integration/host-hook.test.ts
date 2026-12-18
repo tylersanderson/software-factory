@@ -146,4 +146,24 @@ describe("host hook adapters", () => {
     expect(result.stdout).toContain('"additionalContext"');
     expect(result.stdout).toContain("hookSpecificOutput");
   });
+
+  test("host session-start fully flushes large non-TTY JSON output", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        copyFiles: Array.from({ length: 500 }, (_, index) => ({
+          from: `.env${index}.example`,
+          to: `.env${index}`,
+        })),
+      },
+    });
+    const result = runHostHook("devin", "session-start", { cwd: repo });
+    expect(result.status).toBe(0);
+    expect(result.stdout.length).toBeGreaterThan(65_536);
+    expect(result.stdout.endsWith("}\n")).toBe(true);
+    const payload = JSON.parse(result.stdout) as {
+      hookSpecificOutput: { additionalContext: string };
+    };
+    expect(payload.hookSpecificOutput.additionalContext).toContain("Missing .env499");
+  });
 });

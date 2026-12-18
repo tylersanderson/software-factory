@@ -1,6 +1,7 @@
 import path from "node:path";
 import { getCurrentBranch, isLinkedWorktree } from "./git.js";
 import { DEFAULT_CONFIG, type FactoryConfig } from "./config.js";
+import { normalizeMsysPath } from "./platform-path.js";
 
 export interface GuardDecision {
   allowed: boolean;
@@ -56,7 +57,12 @@ const COMMIT_LONG_VALUE_FLAGS = new Set([
   "--trailer",
 ]);
 
-export function tokenizeShellSegments(command: string): string[][] {
+export type ShellDialect = "posix" | "windows";
+
+export function tokenizeShellSegments(
+  command: string,
+  dialect: ShellDialect = "posix",
+): string[][] {
   const segments: string[][] = [];
   let tokens: string[] = [];
   let current = "";
@@ -82,16 +88,26 @@ export function tokenizeShellSegments(command: string): string[][] {
     const ch = command[i]!;
     const next = command[i + 1];
     if (quote) {
-      if (quote === "'" && ch === "'") quote = null;
-      else if (quote === '"' && ch === "\\" && next !== undefined) {
-        current += next;
+      if (quote === "'" && ch === "'") {
+        quote = null;
+      } else if (quote === '"' && ch === '"') {
+        quote = null;
+      } else if (
+        quote === '"' &&
+        dialect === "posix" &&
+        ch === "\\" &&
+        next !== undefined &&
+        (next === "$" || next === "`" || next === '"' || next === "\\" || next === "\n")
+      ) {
+        if (next !== "\n") current += next;
         i++;
-      } else if (quote === '"' && ch === '"') quote = null;
-      else current += ch;
+      } else {
+        current += ch;
+      }
       continue;
     }
-    if (ch === "\\" && next !== undefined) {
-      current += next;
+    if (dialect === "posix" && ch === "\\" && next !== undefined) {
+      if (next !== "\n") current += next;
       inToken = true;
       i++;
       continue;
@@ -105,13 +121,14 @@ export function tokenizeShellSegments(command: string): string[][] {
       pushSegment();
       continue;
     }
-    if ((ch === "&" && next === "&") || (ch === "|" && next === "|")) {
+    if (ch === "&") {
       pushSegment();
-      i++;
+      if (next === "&") i++;
       continue;
     }
     if (ch === "|") {
       pushSegment();
+      if (next === "|") i++;
       continue;
     }
     if (/\s/.test(ch)) {
@@ -304,6 +321,15 @@ function commitUsesNoVerify(args: string[]): boolean {
   return false;
 }
 
+function commandName(token: string): string {
+  const basename = token.split(/[\\/]/).pop() ?? token;
+  return basename.toLowerCase().replace(/\.(?:exe|cmd|bat|ps1)$/i, "");
+}
+
+function isCommand(token: string | undefined, expected: "git" | "gh"): boolean {
+  return token !== undefined && commandName(token) === expected;
+}
+
 function escapeHatchEnabled(env: Record<string, string>, options: GuardOptions): boolean {
   return (
     options.allowPrimaryCheckout === true ||
@@ -312,15 +338,25 @@ function escapeHatchEnabled(env: Record<string, string>, options: GuardOptions):
   );
 }
 
-export function evaluateExecCommand(command: string, options: GuardOptions = {}): GuardDecision {
-  if (!command || typeof command !== "string") return { allowed: true };
+function evaluateTokenizedSegments(
+  segments: string[][],
+  options: GuardOptions,
+  dialect: ShellDialect,
+): GuardDecision {
   const config = options.config ?? DEFAULT_CONFIG;
   const baseBranch = config.baseBranch;
   const resolveBranch = options.resolveBranch ?? getCurrentBranch;
   const resolveLinked = options.resolveIsLinkedWorktree ?? isLinkedWorktree;
+  const resolvePath =
+    dialect === "windows"
+      ? (base: string, target: string) => path.win32.resolve(base, normalizeMsysPath(target))
+      : (base: string, target: string) => path.resolve(base, target);
 
-  let segmentCwd = path.resolve(options.workdir ?? process.cwd());
-  for (const rawTokens of tokenizeShellSegments(command)) {
+  let segmentCwd =
+    dialect === "windows"
+      ? path.win32.resolve(normalizeMsysPath(options.workdir ?? process.cwd()))
+      : path.resolve(options.workdir ?? process.cwd());
+  for (const rawTokens of segments) {
     const { env: directEnv, tokens: initialTokens } = splitEnvAssignments(rawTokens);
     const unwrapped = unwrapEnvCommand(initialTokens);
     const env = { ...directEnv, ...unwrapped.env };
@@ -328,16 +364,18 @@ export function evaluateExecCommand(command: string, options: GuardOptions = {})
     if (tokens.length === 0) continue;
 
     if (tokens[0] === "cd") {
-      const target = tokens.slice(1).find((token) => !token.startsWith("-"));
+      const cdArgs = tokens.slice(1);
+      if (dialect === "windows" && cdArgs[0]?.toLowerCase() === "/d") cdArgs.shift();
+      const target = cdArgs.find((token) => !token.startsWith("-"));
       if (target) {
-        segmentCwd = path.resolve(segmentCwd, target);
+        segmentCwd = resolvePath(segmentCwd, target);
       }
       continue;
     }
 
     const allowPrimaryCheckout = escapeHatchEnabled(env, options);
 
-    if (tokens[0] === "gh") {
+    if (isCommand(tokens[0], "gh")) {
       const { subcommand, action } = parseGhCommand(tokens);
       if (
         subcommand === "api" &&
@@ -371,7 +409,7 @@ export function evaluateExecCommand(command: string, options: GuardOptions = {})
       continue;
     }
 
-    if (tokens[0] !== "git") continue;
+    if (!isCommand(tokens[0], "git")) continue;
     const { subcommand, args, cdDirs } = parseGitCommand(tokens);
     if (!subcommand) continue;
     let targetDir = segmentCwd;
@@ -380,7 +418,7 @@ export function evaluateExecCommand(command: string, options: GuardOptions = {})
       for (const cdDir of cdDirs) {
         // git treats `-C ""` as a no-op rather than an error.
         if (cdDir === "") continue;
-        resolved = path.resolve(resolved, cdDir);
+        resolved = resolvePath(resolved, cdDir);
       }
       targetDir = resolved;
     }
@@ -536,4 +574,17 @@ export function evaluateExecCommand(command: string, options: GuardOptions = {})
     }
   }
   return { allowed: true };
+}
+
+function sameTokenization(left: string[][], right: string[][]): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+export function evaluateExecCommand(command: string, options: GuardOptions = {}): GuardDecision {
+  if (!command || typeof command !== "string") return { allowed: true };
+  const posixSegments = tokenizeShellSegments(command, "posix");
+  const posixResult = evaluateTokenizedSegments(posixSegments, options, "posix");
+  const windowsSegments = tokenizeShellSegments(command, "windows");
+  if (!posixResult.allowed || sameTokenization(posixSegments, windowsSegments)) return posixResult;
+  return evaluateTokenizedSegments(windowsSegments, options, "windows");
 }

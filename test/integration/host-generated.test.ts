@@ -6,7 +6,9 @@ import { syncProject } from "../../src/sync/sync-project.js";
 import {
   executeGeneratedGuard,
   extractGeneratedGuardCommand,
+  shellIsAvailable,
   type HookTarget,
+  type HookTestShell,
 } from "../helpers/host-hooks.js";
 import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
 
@@ -60,42 +62,71 @@ describe("generated host hook command contracts", () => {
       const rendered = [extracted.command, ...(extracted.args ?? [])].join(" ");
       expect(rendered, target).toContain(".factory/runtime/hooks/host-hook.js");
       expect(rendered, target).toContain("guard");
+      if (target !== "claude" && target !== "codex") {
+        expect(extracted.command, target).toBe(
+          `node .factory/runtime/hooks/host-hook.js ${target} guard`,
+        );
+      }
+      if (target === "windsurf") {
+        expect(extracted.powershell, target).toBe(
+          `node .factory/runtime/hooks/host-hook.js windsurf guard; if ($null -eq $LASTEXITCODE) { exit 1 } else { exit $LASTEXITCODE }`,
+        );
+      }
     }
   });
 
-  test.skipIf(process.platform === "win32")(
-    "generated guard commands execute and enforce host-specific deny contracts",
-    () => {
-      const repo = createGitRepo();
-      installAllTargets(repo);
-      for (const target of hookTargets) {
-        const denied = executeGeneratedGuard(repo, target, "gh pr merge 1");
-        denyExpectation(target, `${denied.stdout}\n${denied.stderr}`, denied.status);
+  test("generated guard commands execute and enforce host-specific deny contracts", () => {
+    const repo = createGitRepo();
+    installAllTargets(repo);
+    for (const target of hookTargets) {
+      const denied = executeGeneratedGuard(repo, target, "gh pr merge 1");
+      denyExpectation(target, `${denied.stdout}\n${denied.stderr}`, denied.status);
 
-        const allowed = executeGeneratedGuard(repo, target, "git status --short");
-        expect(allowed.status, `${target} allow stderr: ${allowed.stderr}`).toBe(0);
-        expect(allowed.stdout, `${target} allow stdout`).toBe("");
-      }
-    },
-    20_000,
-  );
+      const allowed = executeGeneratedGuard(repo, target, "git status --short");
+      expect(allowed.status, `${target} allow stderr: ${allowed.stderr}`).toBe(0);
+      expect(allowed.stdout, `${target} allow stdout`).toBe("");
+    }
+  }, 20_000);
 
-  test.skipIf(process.platform === "win32")(
-    "generated shell commands tolerate repository paths containing spaces",
-    () => {
-      const repo = createGitRepo("repo with spaces");
-      writeFactoryConfig(repo, {
-        schemaVersion: 3,
-        agents: { targets: ["devin", "codex", "gemini"], hooks: true, skills: false },
-      });
-      const result = syncProject(repo, { packageScripts: false });
-      expect(result.conflicts).toEqual([]);
-      for (const target of ["devin", "codex", "gemini"] as const) {
-        const denied = executeGeneratedGuard(repo, target, "gh pr merge 1");
-        denyExpectation(target, `${denied.stdout}\n${denied.stderr}`, denied.status);
+  test("generated shell commands tolerate repository paths containing spaces", () => {
+    const repo = createGitRepo("repo with spaces");
+    writeFactoryConfig(repo, {
+      schemaVersion: 3,
+      agents: { targets: ["devin", "codex", "gemini"], hooks: true, skills: false },
+    });
+    const result = syncProject(repo, { packageScripts: false });
+    expect(result.conflicts).toEqual([]);
+    for (const target of ["devin", "codex", "gemini"] as const) {
+      const denied = executeGeneratedGuard(repo, target, "gh pr merge 1");
+      denyExpectation(target, `${denied.stdout}\n${denied.stderr}`, denied.status);
+    }
+  });
+
+  test("generated commands execute in documented shell dialects", () => {
+    const repo = createGitRepo();
+    installAllTargets(repo);
+    const shellsForTarget = (target: HookTarget): HookTestShell[] => {
+      if (target === "claude") return [];
+      if (process.platform === "win32") {
+        if (target === "codex") return ["powershell", "pwsh", "gitbash"];
+        if (target === "windsurf") return ["powershell", "pwsh"];
+        return ["cmd", "powershell", "pwsh", "gitbash"];
       }
-    },
-  );
+      return ["sh", "bash", "zsh"];
+    };
+    for (const target of hookTargets) {
+      for (const shell of shellsForTarget(target)) {
+        if (!shellIsAvailable(shell)) continue;
+        const denied = executeGeneratedGuard(repo, target, "gh pr merge 1", { shell });
+        denyExpectation(
+          target,
+          `${denied.stdout}
+${denied.stderr}`,
+          denied.status,
+        );
+      }
+    }
+  }, 30_000);
 
   test("generated commands resolve the trusted primary runtime from a linked worktree", () => {
     const repo = createGitRepo();
@@ -109,6 +140,135 @@ describe("generated host hook command contracts", () => {
     const codexCommand = extractGeneratedGuardCommand(repo, "codex").command;
     expect(codexCommand).toContain("git rev-parse --path-format=absolute --git-common-dir");
     expect(codexCommand).not.toContain(linked);
+  });
+});
+
+describe("host hook command upgrades", () => {
+  test("canonical variable-based Devin and Gemini factory hooks upgrade without a modification conflict", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      schemaVersion: 3,
+      agents: { targets: ["devin", "gemini"], hooks: true, skills: false },
+    });
+    mkdirSync(path.join(repo, ".devin"), { recursive: true });
+    writeFileSync(
+      path.join(repo, ".devin", "hooks.v1.json"),
+      `${JSON.stringify(
+        {
+          PreToolUse: [
+            {
+              matcher: "^exec$",
+              hooks: [
+                {
+                  type: "command",
+                  command:
+                    'node "$DEVIN_PROJECT_DIR/.factory/runtime/hooks/host-hook.js" devin guard',
+                  timeout: 5,
+                },
+              ],
+            },
+          ],
+          SessionStart: [
+            {
+              hooks: [
+                {
+                  type: "command",
+                  command:
+                    'node "$DEVIN_PROJECT_DIR/.factory/runtime/hooks/host-hook.js" devin session-start',
+                  timeout: 5,
+                },
+              ],
+            },
+          ],
+        },
+        null,
+        2,
+      )}
+`,
+    );
+    mkdirSync(path.join(repo, ".gemini"), { recursive: true });
+    writeFileSync(
+      path.join(repo, ".gemini", "settings.json"),
+      `${JSON.stringify(
+        {
+          hooks: {
+            BeforeTool: [
+              {
+                matcher: "run_shell_command",
+                hooks: [
+                  {
+                    name: "software-factory-guard",
+                    type: "command",
+                    command:
+                      'node "$GEMINI_PROJECT_DIR/.factory/runtime/hooks/host-hook.js" gemini guard',
+                    timeout: 5000,
+                  },
+                ],
+              },
+            ],
+            SessionStart: [
+              {
+                hooks: [
+                  {
+                    name: "software-factory-session-context",
+                    type: "command",
+                    command:
+                      'node "$GEMINI_PROJECT_DIR/.factory/runtime/hooks/host-hook.js" gemini session-start',
+                    timeout: 5000,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        null,
+        2,
+      )}
+`,
+    );
+
+    const result = syncProject(repo, { packageScripts: false });
+    expect(result.conflicts).toEqual([]);
+    const devinHooks = readFileSync(path.join(repo, ".devin", "hooks.v1.json"), "utf8");
+    const geminiHooks = readFileSync(path.join(repo, ".gemini", "settings.json"), "utf8");
+    for (const content of [devinHooks, geminiHooks]) {
+      expect(content).toContain("node .factory/runtime/hooks/host-hook.js");
+      expect(content).not.toContain("PROJECT_DIR/.factory/runtime/hooks/host-hook.js");
+    }
+  });
+
+  test("canonical pre-hardening Windsurf factory hooks upgrade without a modification conflict", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      schemaVersion: 3,
+      agents: { targets: ["windsurf"], hooks: true, skills: false },
+    });
+    mkdirSync(path.join(repo, ".windsurf"), { recursive: true });
+    writeFileSync(
+      path.join(repo, ".windsurf", "hooks.json"),
+      `${JSON.stringify(
+        {
+          hooks: {
+            pre_run_command: [
+              {
+                command: "node .factory/runtime/hooks/host-hook.js windsurf guard",
+                powershell: "node .factory/runtime/hooks/host-hook.js windsurf guard",
+                show_output: false,
+              },
+            ],
+          },
+        },
+        null,
+        2,
+      )}
+`,
+    );
+
+    const result = syncProject(repo, { packageScripts: false });
+    expect(result.conflicts).toEqual([]);
+    expect(extractGeneratedGuardCommand(repo, "windsurf").powershell).toBe(
+      "node .factory/runtime/hooks/host-hook.js windsurf guard; if ($null -eq $LASTEXITCODE) { exit 1 } else { exit $LASTEXITCODE }",
+    );
   });
 });
 

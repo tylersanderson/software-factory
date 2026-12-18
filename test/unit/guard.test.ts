@@ -19,9 +19,90 @@ describe("shell tokenizer", () => {
       tokenizeShellSegments("echo 'hello world' && git commit -m \"a b\"; echo x\\ y | cat"),
     ).toEqual([["echo", "hello world"], ["git", "commit", "-m", "a b"], ["echo", "x y"], ["cat"]]);
   });
+
+  test("splits single ampersands as command separators", () => {
+    expect(tokenizeShellSegments("echo ok & git push origin main")).toEqual([
+      ["echo", "ok"],
+      ["git", "push", "origin", "main"],
+    ]);
+    expect(tokenizeShellSegments("echo ok&git push origin main")).toEqual([
+      ["echo", "ok"],
+      ["git", "push", "origin", "main"],
+    ]);
+  });
+
+  test("does not split quoted ampersands", () => {
+    expect(tokenizeShellSegments("git commit -m 'a & b'")).toEqual([
+      ["git", "commit", "-m", "a & b"],
+    ]);
+    expect(tokenizeShellSegments('git commit -m "a & b"')).toEqual([
+      ["git", "commit", "-m", "a & b"],
+    ]);
+  });
+
+  test("follows POSIX double-quote backslash rules", () => {
+    expect(tokenizeShellSegments('echo "C:\\Users\\me"')).toEqual([["echo", "C:\\Users\\me"]]);
+    expect(tokenizeShellSegments('echo "cost \\$5"')).toEqual([["echo", "cost $5"]]);
+    expect(tokenizeShellSegments('echo "quote \\"')).toEqual([["echo", 'quote "']]);
+  });
+
+  test("keeps backslashes literal in the windows dialect", () => {
+    expect(tokenizeShellSegments('cd "C:\\Users\\me repo"', "windows")).toEqual([
+      ["cd", "C:\\Users\\me repo"],
+    ]);
+  });
+
+  test("documents that PowerShell backtick escapes are not shell-expanded", () => {
+    expect(tokenizeShellSegments('echo `"hi`"', "windows")).toEqual([["echo", "`hi`"]]);
+  });
 });
 
 describe("evaluateExecCommand", () => {
+  test("blocks dangerous commands after a single ampersand separator", () => {
+    expect(evaluateExecCommand("echo ok & git push origin main", feature).allowed).toBe(false);
+    expect(evaluateExecCommand("echo ok & gh pr merge 1", feature).allowed).toBe(false);
+    expect(evaluateExecCommand("echo ok&git push origin main", feature).allowed).toBe(false);
+  });
+
+  test("allows ampersands inside quoted commit messages", () => {
+    expect(evaluateExecCommand("git commit -m 'a & b'", feature).allowed).toBe(true);
+    expect(evaluateExecCommand('git commit -m "a & b"', feature).allowed).toBe(true);
+  });
+
+  test("evaluates windows-literal backslash paths when the POSIX interpretation differs", () => {
+    const result = evaluateExecCommand("git -C C:\\repo commit -m x", {
+      workdir: "C:\\base",
+      resolveBranch: (dir) => (dir === "C:\\repo" ? "main" : "feat/x"),
+      resolveIsLinkedWorktree: () => true,
+    });
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toContain("Direct commits");
+  });
+
+  test("recognizes cmd cd /d directory changes in the windows interpretation", () => {
+    const result = evaluateExecCommand("cd /d C:\\repo && git commit -m x", {
+      workdir: "C:\\base",
+      resolveBranch: (dir) => (dir === "C:\\repo" ? "main" : "feat/x"),
+      resolveIsLinkedWorktree: () => true,
+    });
+    expect(result.allowed).toBe(false);
+  });
+
+  test("recognizes git and gh invoked through explicit executable paths", () => {
+    for (const command of [
+      "/usr/bin/git push origin main",
+      "./git push origin main",
+      "git.exe push origin main",
+      '"C:\\Program Files\\Git\\cmd\\git.exe" push origin main',
+      '& "C:\\Program Files\\Git\\cmd\\git.exe" push origin main',
+    ]) {
+      const result = evaluateExecCommand(command, feature);
+      expect(result.allowed, command).toBe(false);
+      expect(result.reason, command).toContain("Direct pushes");
+    }
+    expect(evaluateExecCommand("/usr/local/bin/gh pr merge 1", feature).allowed).toBe(false);
+  });
+
   test("blocks gh pr merge everywhere", () => {
     const result = evaluateExecCommand("npm run verify && gh pr merge 42 --squash", feature);
     expect(result.allowed).toBe(false);

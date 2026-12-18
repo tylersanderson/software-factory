@@ -5,6 +5,7 @@ import {
   issueBranchName,
   issueWorktreeName,
   prWorktreeName,
+  renderWorktreeName,
   slugify,
 } from "../../src/core/slug.js";
 
@@ -27,6 +28,19 @@ describe("factory naming", () => {
     expect(issueBranchName(42, "Mobile drawer", "feat")).toBe("feat/issue-42-mobile-drawer");
     expect(issueWorktreeName("repo", 42)).toBe("repo-wt-42");
     expect(prWorktreeName("repo", 9)).toBe("repo-wt-pr-9");
+  });
+
+  test("rejects non-portable rendered worktree names from repository names", () => {
+    for (const repoName of ["repo?", "repo<name", "repo|name", "repo\\name"]) {
+      expect(() => issueWorktreeName(repoName, 42), repoName).toThrow(
+        /non-portable|safe directory name/,
+      );
+    }
+    for (const repoName of ["repo.", "repo ", "CON"]) {
+      expect(() => renderWorktreeName("{repo}", repoName, 42), repoName).toThrow(
+        /non-portable|safe directory name/,
+      );
+    }
   });
 });
 

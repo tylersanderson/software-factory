@@ -68,7 +68,9 @@ Defaults:
 }
 ```
 
-`worktreeParent` is a relative POSIX-style path resolved from the primary checkout and must point outside that checkout (normally `..` or a child of `..`). Name templates must contain `{number}`, may contain `{repo}`, and must render one safe directory name rather than a nested path.
+`worktreeParent` is a relative POSIX-style path resolved from the primary checkout and must point outside that checkout (normally `..` or a child of `..`). Its non-`..` segments must use portable filenames. Name templates must contain `{number}`, may contain `{repo}`, and must render one safe portable directory name rather than a nested path. The final rendered repository-specific name is validated again at creation time so unusual POSIX checkout names cannot silently create non-portable or ambiguous Windows paths.
+
+Portable filename validation is intentionally strict in this pre-1.0 release. Concrete filesystem paths controlled by config must not contain Windows-invalid `<>:"|?*` characters, ASCII control characters, trailing spaces/dots, or reserved Windows device basenames such as `CON`, `NUL`, `COM1`, or `LPT1` (including extension forms such as `CON.txt`). This applies to project docs, copy paths, setup predicates, maintenance notes paths, worktree parents, and worktree names. It does not apply to `risk.paths`, which are advisory patterns rather than concrete filesystem destinations.
 
 ### `ports.primary`, `ports.issueBase`, `ports.prBase`, and `ports.modulo`
 
@@ -118,7 +120,8 @@ Template files copied from the trusted primary checkout into new issue worktrees
 
 Rules:
 
-- paths must be relative, stay inside their respective checkout, and must not use drive-prefixed or parent-traversal forms;
+- paths must be relative, stay inside their respective checkout, use portable filenames, and must not use drive-prefixed or parent-traversal forms;
+- destinations must be unique after normalizing slash direction, `.` path segments, Unicode NFC, and letter case; exact, case-only, separator-only, and normalization-only duplicates are validation errors because their behavior would depend on the host filesystem;
 - symlinked destination path components are rejected; committed symlink or other non-regular-file sources are skipped with a warning;
 - `ifMissing: true` preserves an existing destination;
 - use only tracked, non-secret templates. The destination should be gitignored and must not be tracked;
@@ -167,15 +170,15 @@ Advanced explicit shell form:
 Rules:
 
 - `executable` may have an optional `args` string array;
-- `shellCommand` is intentionally explicit and cannot be combined with `args`;
+- `shellCommand` is intentionally explicit and cannot be combined with `args`. It is interpreted by `/bin/sh` on macOS/Linux and by cmd.exe on Windows, so a single shell command is not portable unless written for both dialects. Prefer structured `executable`/`args` for cross-platform projects;
 - `timeoutSeconds` is required to be an integer from 1 to 3600 and defaults to 600;
-- `passEnv` contains exact environment variable names copied from the parent process. Avoid token/secret-like names unless absolutely necessary;
+- `passEnv` contains exact environment variable names copied from the parent process. Matching is case-sensitive even on Windows because the filtered environment preserves both POSIX and Windows conventions; use canonical uppercase names such as `PATH`, `SYSTEMROOT`, or `NPM_CONFIG_CACHE` in shared cross-platform configs. Avoid token/secret-like names unless absolutely necessary;
 - setup commands receive a filtered environment rather than the full parent environment. Token-like variables, proxy variables, cloud credentials, and SSH agent state are omitted unless explicitly named in `passEnv`;
 - matching `ifFileExists`/`ifMissing` paths must be relative and stay inside the worktree;
 - setup failure output is truncated and best-effort redacted, but redaction is not a substitute for environment filtering;
 - timeouts terminate the spawned process tree where the platform supports process groups or task-tree termination. Setup completion is recorded in factory worktree metadata; `software-factory worktree repair` can explicitly resume interrupted preparation.
 
-These commands are project-trusted configuration and may execute arbitrary code. On Windows, `.cmd`/`.bat` shims are invoked through the command interpreter because Windows requires it; prefer direct executables where practical.
+These commands are project-trusted configuration and may execute arbitrary code. On Windows, executable lookup follows effective `PATHEXT` ordering; `.cmd`/`.bat` shims are invoked through cmd.exe because Windows requires it, while `.ps1` and other interpreter scripts are not launched implicitly. Invoke an intended interpreter explicitly or use a deliberate `shellCommand` instead. Prefer direct executables where practical.
 
 ### `worktree.prCheckout`
 
