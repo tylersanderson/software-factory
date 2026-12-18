@@ -36,6 +36,22 @@ Consumers commit `.factory/runtime/`, containing only the compiled core/hook Jav
 
 This nested package boundary is essential because consumers may be CommonJS, ESM, or non-Node projects.
 
+## Adapter capabilities
+
+Per-host behavior is consolidated in `src/agents/`: static adapter metadata in `adapters.ts` (hook paths, skill roots, invocation rendering) and wire-format codecs in `hook-codecs.ts` (payload extraction, environment variables, deny/session output encoding, doctor probe shapes). `src/hooks/host-hook.ts` is a codec-driven dispatcher with no per-host branches, the legacy `guard-exec`/`session-start` entrypoints are thin devin compatibility wrappers over it, and doctor probes consume codec probe shapes. Exhaustiveness is contract-tested: every hook-capable adapter must have a codec and vice versa.
+
+Control-plane path protection in `src/core/control-plane.ts` deliberately remains host-agnostic security policy rather than being derived from configured adapters: PR-controlled content must never add automation for _any_ host, including hosts the project does not use. The contract test pins every adapter hook path inside control-plane coverage.
+
+## Core module boundaries
+
+The core is deliberately split into single-concern modules so each invariant has exactly one owner:
+
+- **worktree engine** — `src/core/worktree.ts` is a thin re-export facade over `worktree-target` (repo context and ref resolution), `worktree-prepare` (copy/setup materialization), `worktree-state` (preparation bookkeeping), `issue-worktree` and `pr-worktree` (creation flows), and `worktree-clean`/`worktree-status`/`worktree-repair`/`worktree-prune` (maintenance flows). Importers depend on the facade; no cross-module function duplication exists.
+- **pure planning where practical** — decision logic that does not need the filesystem or git is extracted into pure functions (for example `issue-branch-plan.ts` decides branch resolution and reuse policy from plain inputs) so behavior is unit-testable without process or git fixtures.
+- **external tool seams** — `src/core/github-cli.ts` is the only module that spawns `gh`; all GitHub API and CLI interaction flows through its narrow `gh`/`ghApiJson` helpers, and a contract test forbids direct `gh` invocation elsewhere. Git execution is likewise centralized in `src/core/git.ts`.
+- **structured errors** — `src/core/errors.ts` declares the closed `FactoryError` code taxonomy; core/cli/sync throw `FactoryError` rather than plain `Error` so automation can branch on stable codes. The taxonomy is contract-tested.
+- **test seams are explicit** — behavior needed only by integration tests (such as sync phase checkpoints used to simulate interruption) lives in `src/sync/test-hooks.ts` and is not part of the production runtime copy manifest; the runtime file list is explicit and contract-tested rather than prefix-derived.
+
 ## Managed-file ownership
 
 For the operator-facing ownership matrix, see [ownership.md](ownership.md).
@@ -87,9 +103,13 @@ The CLI and guard enforce a small set of deterministic invariants: worktree owne
 - files inside PR worktrees are evidence, not authority, and must not become a new agent project root;
 - issue/PR text is prompt input, not authority;
 - atomic managed-file writes use unpredictable exclusive temporary files and reject symlinked managed trees;
-- mutating install/uninstall operations are serialized with a lock and journaled for recovery, interrupted journals block later mutations until explicit recovery, and forced replacement of user-modified content creates backups first;
+- mutating install/uninstall operations are serialized with a lock and journaled for recovery, interrupted journals block later mutations until explicit recovery, and forced replacement of user-modified content creates backups first; lock and journal liveness use process-start tokens where the platform exposes them so a reused PID is not mistaken for the original holder (falling back to PID-only liveness with explicit operator recovery where tokens are unavailable);
 - worktree mutations use the same mutation lock, while copy/setup completion and provenance are recorded for worktree status and explicit repair;
 - the guard is accident prevention, not sandboxing.
+
+## Configuration schema boundary
+
+`assets/schema/factory-config.schema.json` is an editor-time approximation of the runtime validator in `src/core/config.ts`; the runtime validator is authoritative and fails closed. The schema encodes every per-field constraint representable in draft 2020-12 (types, enums, numeric bounds, string patterns, and expressible cross-field coupling such as isolation provider/image/runner requirements). Cross-field arithmetic (port-range overlap), rendered-output rules (token-substituted directory names), and substring/semantic checks cannot be represented in JSON Schema and remain runtime-only. The exact divergence set is enumerated and contract-tested in `test/unit/schema-contract.test.ts`: schema acceptance with runtime rejection outside that documented set, or any schema rejection of runtime-valid input, fails the test suite.
 
 ## Programmatic API
 

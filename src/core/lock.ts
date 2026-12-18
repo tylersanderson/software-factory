@@ -11,13 +11,14 @@ import {
 import path from "node:path";
 import { isRecord } from "./json-util.js";
 import { FactoryError } from "./errors.js";
+import { compareProcessIdentity, processStartToken } from "./process-liveness.js";
 
 const activeLocks = new Set<string>();
 
 function sanitizeLockName(name: string): string {
   const sanitized = name.replace(/[^A-Za-z0-9._-]/g, "-");
   if (!sanitized || sanitized === "." || sanitized === "..") {
-    throw new Error(`invalid factory lock name: ${name}`);
+    throw new FactoryError("INVALID_INPUT", `invalid factory lock name: ${name}`);
   }
   return sanitized;
 }
@@ -32,12 +33,17 @@ function processAppearsAlive(pid: number): boolean {
   }
 }
 
-function readLockMetadata(lockDir: string): { pid?: number; startedAt?: string } {
+function readLockMetadata(lockDir: string): {
+  pid?: number;
+  pidToken?: string;
+  startedAt?: string;
+} {
   try {
     const parsed = JSON.parse(readFileSync(path.join(lockDir, "lock.json"), "utf8")) as unknown;
     if (!isRecord(parsed)) return {};
     return {
       ...(typeof parsed.pid === "number" ? { pid: parsed.pid } : {}),
+      ...(typeof parsed.pidToken === "string" ? { pidToken: parsed.pidToken } : {}),
       ...(typeof parsed.startedAt === "string" ? { startedAt: parsed.startedAt } : {}),
     };
   } catch {
@@ -48,7 +54,17 @@ function readLockMetadata(lockDir: string): { pid?: number; startedAt?: string }
 function clearIfStale(lockDir: string): boolean {
   const metadata = readLockMetadata(lockDir);
   if (metadata.pid !== undefined) {
-    if (processAppearsAlive(metadata.pid)) return false;
+    if (processAppearsAlive(metadata.pid)) {
+      // A live PID with a different start token is PID reuse: the recorded
+      // owner is gone and the lock is stale. When tokens are unavailable the
+      // PID-only fallback is deliberate, and lock error messages carry
+      // operator-verification instructions.
+      if (compareProcessIdentity(metadata.pid, metadata.pidToken) === "different") {
+        rmSync(lockDir, { recursive: true, force: true });
+        return true;
+      }
+      return false;
+    }
     rmSync(lockDir, { recursive: true, force: true });
     return true;
   }
@@ -102,9 +118,10 @@ export function withFactoryLock<T>(projectRoot: string, name: string, fn: () => 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       mkdirSync(lockDir);
+      const pidToken = processStartToken(process.pid);
       writeFileSync(
         path.join(lockDir, "lock.json"),
-        `${JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }, null, 2)}\n`,
+        `${JSON.stringify({ pid: process.pid, ...(pidToken ? { pidToken } : {}), startedAt: new Date().toISOString() }, null, 2)}\n`,
       );
       activeLocks.add(activeKey);
       try {
@@ -128,7 +145,7 @@ export function withFactoryLock<T>(projectRoot: string, name: string, fn: () => 
       );
     }
   }
-  throw new Error(`unable to acquire factory lock: ${lockDir}`);
+  throw new FactoryError("OPERATION_IN_PROGRESS", `unable to acquire factory lock: ${lockDir}`);
 }
 
 export function hasFactoryLock(projectRoot: string, name: string): boolean {

@@ -1,5 +1,6 @@
 export type FactoryErrorCode =
   | "CONFIG_INVALID"
+  | "CONFIG_SCHEMA_VERSION_UNSUPPORTED"
   | "MANIFEST_CORRUPT"
   | "JOURNAL_CORRUPT"
   | "SYNC_CONFLICT"
@@ -14,7 +15,15 @@ export type FactoryErrorCode =
   | "ISSUE_LIFECYCLE_REFUSED"
   | "PR_APPROVAL_REQUIRED"
   | "ISOLATION_UNAVAILABLE"
-  | "VERIFICATION_FAILED";
+  | "VERIFICATION_FAILED"
+  | "CLI_USAGE"
+  | "INVALID_INPUT"
+  | "GITHUB_API_ERROR"
+  | "GIT_OPERATION_FAILED"
+  | "COMMAND_FAILED"
+  | "WORKTREE_INVALID"
+  | "SETUP_FAILED"
+  | "PR_APPROVAL_INVALID";
 
 export class FactoryError extends Error {
   readonly code: FactoryErrorCode;

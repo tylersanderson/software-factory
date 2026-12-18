@@ -9,6 +9,8 @@ import {
   validatePortablePathSegments,
 } from "./portable-path.js";
 
+export const FACTORY_CONFIG_SCHEMA_VERSION = 4;
+
 export const FACTORY_LIFECYCLE_LABELS = [
   "spec:draft",
   "factory:ready",
@@ -96,6 +98,7 @@ export interface IsolationConfig {
 }
 
 export interface FactoryConfig {
+  schemaVersion: typeof FACTORY_CONFIG_SCHEMA_VERSION;
   agents: AgentsConfig;
   provider: ProviderConfig;
   layout: LayoutConfig;
@@ -141,6 +144,7 @@ export const DEFAULT_PORTS: PortsConfig = {
 };
 
 export const DEFAULT_CONFIG: FactoryConfig = {
+  schemaVersion: FACTORY_CONFIG_SCHEMA_VERSION,
   agents: {
     targets: ["devin"],
     hooks: true,
@@ -205,21 +209,22 @@ export const DEFAULT_CONFIG: FactoryConfig = {
 function readStringArray(value: unknown, field: string): string[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
-    throw new Error(`${field} must be an array of strings`);
+    throw new FactoryError("CONFIG_INVALID", `${field} must be an array of strings`);
   }
   return value as string[];
 }
 
 function optionalString(value: unknown, field: string, fallback: string): string {
   if (value === undefined) return fallback;
-  if (typeof value !== "string") throw new Error(`${field} must be a string`);
+  if (typeof value !== "string")
+    throw new FactoryError("CONFIG_INVALID", `${field} must be a string`);
   return value;
 }
 
 function assertNoControlCharacters(value: string, field: string): void {
   // eslint-disable-next-line no-control-regex -- prompt-rendered configuration intentionally rejects control characters.
   if (/[\u0000-\u001F\u007F]/.test(value)) {
-    throw new Error(`${field} must not contain control characters`);
+    throw new FactoryError("CONFIG_INVALID", `${field} must not contain control characters`);
   }
 }
 
@@ -242,7 +247,7 @@ function validateRelativePath(value: string, field: string): void {
     /^[A-Za-z]:/.test(normalized) ||
     normalized.split("/").includes("..")
   ) {
-    throw new Error(`${field} must be a relative path inside the project`);
+    throw new FactoryError("CONFIG_INVALID", `${field} must be a relative path inside the project`);
   }
   validatePortablePathSegments(value, field);
 }
@@ -250,7 +255,7 @@ function validateRelativePath(value: string, field: string): void {
 function validateFilePath(value: string, field: string): void {
   validateRelativePath(value, field);
   if (value === "." || value.endsWith("/") || value.endsWith("\\")) {
-    throw new Error(`${field} must be a file path inside the project`);
+    throw new FactoryError("CONFIG_INVALID", `${field} must be a file path inside the project`);
   }
 }
 
@@ -260,20 +265,28 @@ function assertAllowedKeys(
   objectName: string,
 ): void {
   for (const key of Object.keys(objectValue)) {
-    if (!allowed.includes(key)) throw new Error(`unknown config field: ${objectName}.${key}`);
+    if (!allowed.includes(key))
+      throw new FactoryError("CONFIG_INVALID", `unknown config field: ${objectName}.${key}`);
   }
 }
 
 function validateCopyFiles(worktreeInput: Record<string, unknown>): CopyFileConfig[] {
   const copyFilesRaw = worktreeInput.copyFiles ?? [];
-  if (!Array.isArray(copyFilesRaw)) throw new Error("worktree.copyFiles must be an array");
+  if (!Array.isArray(copyFilesRaw))
+    throw new FactoryError("CONFIG_INVALID", "worktree.copyFiles must be an array");
   const copyFiles = copyFilesRaw.map((entry, index) => {
     if (!isRecord(entry) || typeof entry.from !== "string" || typeof entry.to !== "string") {
-      throw new Error(`worktree.copyFiles[${index}] must contain string from and to fields`);
+      throw new FactoryError(
+        "CONFIG_INVALID",
+        `worktree.copyFiles[${index}] must contain string from and to fields`,
+      );
     }
     assertAllowedKeys(entry, ["from", "to", "ifMissing"], `worktree.copyFiles[${index}]`);
     if (entry.ifMissing !== undefined && typeof entry.ifMissing !== "boolean") {
-      throw new Error(`worktree.copyFiles[${index}].ifMissing must be a boolean`);
+      throw new FactoryError(
+        "CONFIG_INVALID",
+        `worktree.copyFiles[${index}].ifMissing must be a boolean`,
+      );
     }
     validateFilePath(entry.from, `worktree.copyFiles[${index}].from`);
     validateFilePath(entry.to, `worktree.copyFiles[${index}].to`);
@@ -288,7 +301,8 @@ function validateCopyFiles(worktreeInput: Record<string, unknown>): CopyFileConf
     const key = normalizedCollisionKey(entry.to);
     const existing = destinationOwners.get(key);
     if (existing !== undefined) {
-      throw new Error(
+      throw new FactoryError(
+        "CONFIG_INVALID",
         `worktree.copyFiles[${index}].to collides with worktree.copyFiles[${existing}].to after separator, Unicode-normalization, and case normalization`,
       );
     }
@@ -299,12 +313,14 @@ function validateCopyFiles(worktreeInput: Record<string, unknown>): CopyFileConf
 
 function validateSetupCommands(worktreeInput: Record<string, unknown>): SetupCommandConfig[] {
   const setupRaw = worktreeInput.setupCommands ?? [];
-  if (!Array.isArray(setupRaw)) throw new Error("worktree.setupCommands must be an array");
+  if (!Array.isArray(setupRaw))
+    throw new FactoryError("CONFIG_INVALID", "worktree.setupCommands must be an array");
   return setupRaw.map((entry, index) => {
     const field = `worktree.setupCommands[${index}]`;
-    if (!isRecord(entry)) throw new Error(`${field} must be an object`);
+    if (!isRecord(entry)) throw new FactoryError("CONFIG_INVALID", `${field} must be an object`);
     if (entry.command !== undefined) {
-      throw new Error(
+      throw new FactoryError(
+        "CONFIG_INVALID",
         `${field}.command is unsupported; use executable plus args, or shellCommand when shell interpretation is intentional`,
       );
     }
@@ -327,18 +343,21 @@ function validateSetupCommands(worktreeInput: Record<string, unknown>): SetupCom
     const hasExecutable = typeof executableValue === "string";
     const hasShellCommand = typeof shellCommandValue === "string";
     if (hasExecutable === hasShellCommand) {
-      throw new Error(`${field} must contain exactly one of executable or shellCommand`);
+      throw new FactoryError(
+        "CONFIG_INVALID",
+        `${field} must contain exactly one of executable or shellCommand`,
+      );
     }
     if (hasExecutable && !executableValue.trim()) {
-      throw new Error(`${field}.executable must not be empty`);
+      throw new FactoryError("CONFIG_INVALID", `${field}.executable must not be empty`);
     }
     if (hasShellCommand && !shellCommandValue.trim()) {
-      throw new Error(`${field}.shellCommand must not be empty`);
+      throw new FactoryError("CONFIG_INVALID", `${field}.shellCommand must not be empty`);
     }
 
     const args = entry.args === undefined ? [] : readStringArray(entry.args, `${field}.args`);
     if (hasShellCommand && entry.args !== undefined) {
-      throw new Error(`${field}.args is not allowed with shellCommand`);
+      throw new FactoryError("CONFIG_INVALID", `${field}.args is not allowed with shellCommand`);
     }
 
     const timeoutSeconds = entry.timeoutSeconds ?? 600;
@@ -347,13 +366,19 @@ function validateSetupCommands(worktreeInput: Record<string, unknown>): SetupCom
       Number(timeoutSeconds) < 1 ||
       Number(timeoutSeconds) > 3600
     ) {
-      throw new Error(`${field}.timeoutSeconds must be an integer between 1 and 3600`);
+      throw new FactoryError(
+        "CONFIG_INVALID",
+        `${field}.timeoutSeconds must be an integer between 1 and 3600`,
+      );
     }
 
     const passEnv = readStringArray(entry.passEnv, `${field}.passEnv`);
     for (const name of passEnv) {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
-        throw new Error(`${field}.passEnv contains invalid environment variable name: ${name}`);
+        throw new FactoryError(
+          "CONFIG_INVALID",
+          `${field}.passEnv contains invalid environment variable name: ${name}`,
+        );
       }
     }
 
@@ -368,14 +393,14 @@ function validateSetupCommands(worktreeInput: Record<string, unknown>): SetupCom
     };
     if (entry.ifFileExists !== undefined) {
       if (typeof entry.ifFileExists !== "string") {
-        throw new Error(`${field}.ifFileExists must be a string`);
+        throw new FactoryError("CONFIG_INVALID", `${field}.ifFileExists must be a string`);
       }
       validateRelativePath(entry.ifFileExists, `${field}.ifFileExists`);
       common.ifFileExists = entry.ifFileExists;
     }
     if (entry.ifMissing !== undefined) {
       if (typeof entry.ifMissing !== "string") {
-        throw new Error(`${field}.ifMissing must be a string`);
+        throw new FactoryError("CONFIG_INVALID", `${field}.ifMissing must be a string`);
       }
       validateRelativePath(entry.ifMissing, `${field}.ifMissing`);
       common.ifMissing = entry.ifMissing;
@@ -394,7 +419,10 @@ function validateSetupCommands(worktreeInput: Record<string, unknown>): SetupCom
         shellCommand: shellCommandValue,
       };
     }
-    throw new Error(`${field} must contain exactly one of executable or shellCommand`);
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      `${field} must contain exactly one of executable or shellCommand`,
+    );
   });
 }
 
@@ -406,7 +434,10 @@ function validatePrCheckout(
     typeof prCheckout !== "string" ||
     !["never", "trusted-authors", "any-author"].includes(prCheckout)
   ) {
-    throw new Error('worktree.prCheckout must be "never", "trusted-authors", or "any-author"');
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      'worktree.prCheckout must be "never", "trusted-authors", or "any-author"',
+    );
   }
   return prCheckout as FactoryConfig["worktree"]["prCheckout"];
 }
@@ -416,7 +447,10 @@ function validatePrSetup(
 ): FactoryConfig["worktree"]["prSetup"] {
   const prSetup = worktreeInput.prSetup ?? "never";
   if (typeof prSetup !== "string" || !["never", "trusted-authors", "always"].includes(prSetup)) {
-    throw new Error('worktree.prSetup must be "never", "trusted-authors", or "always"');
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      'worktree.prSetup must be "never", "trusted-authors", or "always"',
+    );
   }
   return prSetup as FactoryConfig["worktree"]["prSetup"];
 }
@@ -429,7 +463,7 @@ function validateEnum<T extends string>(
 ): T {
   if (value === undefined) return fallback;
   if (typeof value !== "string" || !allowed.includes(value as T)) {
-    throw new Error(`${field} must be one of: ${allowed.join(", ")}`);
+    throw new FactoryError("CONFIG_INVALID", `${field} must be one of: ${allowed.join(", ")}`);
   }
   return value as T;
 }
@@ -454,10 +488,16 @@ function validateSecurity(input: Record<string, unknown>): SecurityConfig {
       (login) => !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(login) || login.endsWith("-"),
     )
   ) {
-    throw new Error("security.readyApprovers must contain complete GitHub login names");
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      "security.readyApprovers must contain complete GitHub login names",
+    );
   }
   if (new Set(normalized.map((login) => login.toLowerCase())).size !== normalized.length) {
-    throw new Error("security.readyApprovers must not contain duplicate logins");
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      "security.readyApprovers must not contain duplicate logins",
+    );
   }
   return {
     lifecycleMode: validateEnum(
@@ -515,21 +555,27 @@ function validateIsolation(input: Record<string, unknown>): IsolationConfig {
     DEFAULT_CONFIG.isolation.image,
   ).trim();
   validatePromptString(image, "isolation.image");
-  if (/\s/.test(image)) throw new Error("isolation.image must not contain whitespace");
+  if (/\s/.test(image))
+    throw new FactoryError("CONFIG_INVALID", "isolation.image must not contain whitespace");
   if (image.startsWith("-") || image.includes("..")) {
-    throw new Error(
+    throw new FactoryError(
+      "CONFIG_INVALID",
       "isolation.image must be a normal container image reference, not an option-like or ambiguous value",
     );
   }
   if ((provider === "docker" || provider === "podman") && !image) {
-    throw new Error(
+    throw new FactoryError(
+      "CONFIG_INVALID",
       `isolation.image must name an explicit trusted image when provider is ${provider}`,
     );
   }
   if (provider === "none" || provider === "custom") {
     if (image) {
       // Harmless for custom runners that interpret it externally, but misleading for none/custom contract.
-      throw new Error("isolation.image is only valid with docker or podman provider");
+      throw new FactoryError(
+        "CONFIG_INVALID",
+        "isolation.image is only valid with docker or podman provider",
+      );
     }
   }
   const network = validateEnum(
@@ -546,11 +592,17 @@ function validateIsolation(input: Record<string, unknown>): IsolationConfig {
   );
   const memory = optionalString(input.memory, "isolation.memory", DEFAULT_CONFIG.isolation.memory);
   if (!/^\d+(?:\.\d+)?[kmgt]b?$/i.test(memory)) {
-    throw new Error("isolation.memory must use Docker-compatible memory syntax such as 512m or 2g");
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      "isolation.memory must use Docker-compatible memory syntax such as 512m or 2g",
+    );
   }
   const pidsLimit = input.pidsLimit ?? DEFAULT_CONFIG.isolation.pidsLimit;
   if (!Number.isInteger(pidsLimit) || Number(pidsLimit) < 16 || Number(pidsLimit) > 65536) {
-    throw new Error("isolation.pidsLimit must be an integer between 16 and 65536");
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      "isolation.pidsLimit must be an integer between 16 and 65536",
+    );
   }
   const timeoutSeconds = input.timeoutSeconds ?? DEFAULT_CONFIG.isolation.timeoutSeconds;
   if (
@@ -558,7 +610,10 @@ function validateIsolation(input: Record<string, unknown>): IsolationConfig {
     Number(timeoutSeconds) < 1 ||
     Number(timeoutSeconds) > 7200
   ) {
-    throw new Error("isolation.timeoutSeconds must be an integer between 1 and 7200");
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      "isolation.timeoutSeconds must be an integer between 1 and 7200",
+    );
   }
   const customInput = sectionObject(input, "customRunner");
   assertAllowedKeys(customInput, ["executable", "args"], "isolation.customRunner");
@@ -577,7 +632,8 @@ function validateIsolation(input: Record<string, unknown>): IsolationConfig {
       !path.win32.isAbsolute(executable)) ||
       driveRelative)
   ) {
-    throw new Error(
+    throw new FactoryError(
+      "CONFIG_INVALID",
       "isolation.customRunner.executable must be an absolute executable path or a bare command name resolved through PATH; relative executable paths are ambiguous",
     );
   }
@@ -585,13 +641,17 @@ function validateIsolation(input: Record<string, unknown>): IsolationConfig {
   validatePromptStrings(args, "isolation.customRunner.args");
   if (provider === "custom") {
     if (!executable) {
-      throw new Error("isolation.customRunner.executable is required when provider is custom");
+      throw new FactoryError(
+        "CONFIG_INVALID",
+        "isolation.customRunner.executable is required when provider is custom",
+      );
     }
     if (
       !args.some((arg) => arg.includes("{worktree}")) ||
       !args.some((arg) => arg.includes("{command}"))
     ) {
-      throw new Error(
+      throw new FactoryError(
+        "CONFIG_INVALID",
         "isolation.customRunner.args must include {worktree} and {command} placeholders when provider is custom",
       );
     }
@@ -616,7 +676,7 @@ function validateIsolation(input: Record<string, unknown>): IsolationConfig {
 function validateBaseBranch(input: Record<string, unknown>): string {
   const baseBranch = optionalString(input.baseBranch, "baseBranch", DEFAULT_CONFIG.baseBranch);
   if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(baseBranch) || baseBranch.includes("..")) {
-    throw new Error("baseBranch contains unsupported characters");
+    throw new FactoryError("CONFIG_INVALID", "baseBranch contains unsupported characters");
   }
   return baseBranch;
 }
@@ -635,21 +695,23 @@ function validateProjectDocs(input: Record<string, unknown>): string[] {
 function validateMaxRepairCycles(input: Record<string, unknown>): number {
   const maxRepairCycles = input.maxRepairCycles ?? DEFAULT_CONFIG.maxRepairCycles;
   if (!Number.isInteger(maxRepairCycles) || Number(maxRepairCycles) < 1) {
-    throw new Error("maxRepairCycles must be a positive integer");
+    throw new FactoryError("CONFIG_INVALID", "maxRepairCycles must be a positive integer");
   }
   return Number(maxRepairCycles);
 }
 
 function readBoolean(value: unknown, field: string, fallback: boolean): boolean {
   if (value === undefined) return fallback;
-  if (typeof value !== "boolean") throw new Error(`${field} must be a boolean`);
+  if (typeof value !== "boolean")
+    throw new FactoryError("CONFIG_INVALID", `${field} must be a boolean`);
   return value;
 }
 
 function validateAgents(input: Record<string, unknown>): AgentsConfig {
   assertAllowedKeys(input, ["targets", "hooks", "skills", "instructions"], "agents");
   const rawTargets = input.targets ?? DEFAULT_CONFIG.agents.targets;
-  if (!Array.isArray(rawTargets)) throw new Error("agents.targets must be an array");
+  if (!Array.isArray(rawTargets))
+    throw new FactoryError("CONFIG_INVALID", "agents.targets must be an array");
   const validTargets = new Set<AgentTarget>([
     "devin",
     "claude",
@@ -662,10 +724,16 @@ function validateAgents(input: Record<string, unknown>): AgentsConfig {
   const targets: AgentTarget[] = [];
   for (const target of rawTargets) {
     if (typeof target !== "string" || !validTargets.has(target as AgentTarget)) {
-      throw new Error(`agents.targets contains unsupported target: ${String(target)}`);
+      throw new FactoryError(
+        "CONFIG_INVALID",
+        `agents.targets contains unsupported target: ${String(target)}`,
+      );
     }
     if (targets.includes(target as AgentTarget)) {
-      throw new Error(`agents.targets contains duplicate target: ${target}`);
+      throw new FactoryError(
+        "CONFIG_INVALID",
+        `agents.targets contains duplicate target: ${target}`,
+      );
     }
     targets.push(target as AgentTarget);
   }
@@ -685,11 +753,14 @@ function validateProvider(input: Record<string, unknown>): ProviderConfig {
   assertAllowedKeys(input, ["type", "remote", "fetch"], "provider");
   const type = input.type ?? DEFAULT_CONFIG.provider.type;
   if (type !== "github") {
-    throw new Error('provider.type must be "github"; other hosting providers are not implemented');
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      'provider.type must be "github"; other hosting providers are not implemented',
+    );
   }
   const remote = optionalString(input.remote, "provider.remote", DEFAULT_CONFIG.provider.remote);
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(remote)) {
-    throw new Error("provider.remote must be a valid git remote name");
+    throw new FactoryError("CONFIG_INVALID", "provider.remote must be a valid git remote name");
   }
   return {
     type: "github",
@@ -708,7 +779,8 @@ function validateWorktreeParent(value: string): void {
     normalized.split("/").some((part) => part.length === 0) ||
     (normalized !== ".." && !normalized.startsWith("../"))
   ) {
-    throw new Error(
+    throw new FactoryError(
+      "CONFIG_INVALID",
       "layout.worktreeParent must be a relative POSIX-style path outside the primary checkout",
     );
   }
@@ -716,12 +788,16 @@ function validateWorktreeParent(value: string): void {
 }
 
 function validateNameTemplate(value: string, field: string): string {
-  if (!value.includes("{number}")) throw new Error(`${field} must contain {number}`);
+  if (!value.includes("{number}"))
+    throw new FactoryError("CONFIG_INVALID", `${field} must contain {number}`);
   const unknownTokens = value
     .match(/\{[^{}]+\}/g)
     ?.filter((token) => token !== "{number}" && token !== "{repo}");
   if (unknownTokens && unknownTokens.length > 0) {
-    throw new Error(`${field} contains unsupported token: ${unknownTokens[0]}`);
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      `${field} contains unsupported token: ${unknownTokens[0]}`,
+    );
   }
   const rendered = value.replaceAll("{repo}", "repo").replaceAll("{number}", "1");
   validatePortableDirectoryName(rendered, field);
@@ -745,14 +821,20 @@ function validateLayout(input: Record<string, unknown>): LayoutConfig {
     "layout.prName",
   );
   if (issueName === prName) {
-    throw new Error("layout.issueName and layout.prName must not render the same directory name");
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      "layout.issueName and layout.prName must not render the same directory name",
+    );
   }
   return { worktreeParent, issueName, prName };
 }
 
 function validatePort(value: unknown, field: string): number {
   if (!Number.isInteger(value) || Number(value) < 1 || Number(value) > 65535) {
-    throw new Error(`${field} must be an integer TCP port between 1 and 65535`);
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      `${field} must be an integer TCP port between 1 and 65535`,
+    );
   }
   return Number(value);
 }
@@ -765,31 +847,39 @@ function validatePorts(input: Record<string, unknown>): PortsConfig {
     prBase: validatePort(input.prBase ?? DEFAULT_CONFIG.ports.prBase, "ports.prBase"),
     modulo: validatePort(input.modulo ?? DEFAULT_CONFIG.ports.modulo, "ports.modulo"),
   };
-  if (ports.modulo > 1000) throw new Error("ports.modulo must be at most 1000");
+  if (ports.modulo > 1000)
+    throw new FactoryError("CONFIG_INVALID", "ports.modulo must be at most 1000");
   if (ports.issueBase + ports.modulo - 1 > 65535) {
-    throw new Error("ports.issueBase plus ports.modulo exceeds the TCP port range");
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      "ports.issueBase plus ports.modulo exceeds the TCP port range",
+    );
   }
   if (ports.prBase + ports.modulo - 1 > 65535) {
-    throw new Error("ports.prBase plus ports.modulo exceeds the TCP port range");
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      "ports.prBase plus ports.modulo exceeds the TCP port range",
+    );
   }
   const issueStart = ports.issueBase;
   const issueEnd = ports.issueBase + ports.modulo - 1;
   const prStart = ports.prBase;
   const prEnd = ports.prBase + ports.modulo - 1;
   if (issueStart <= prEnd && prStart <= issueEnd) {
-    throw new Error("ports issue and PR ranges must not overlap");
+    throw new FactoryError("CONFIG_INVALID", "ports issue and PR ranges must not overlap");
   }
   if (ports.primary >= issueStart && ports.primary <= issueEnd) {
-    throw new Error("ports.primary must not overlap the issue port range");
+    throw new FactoryError("CONFIG_INVALID", "ports.primary must not overlap the issue port range");
   }
   if (ports.primary >= prStart && ports.primary <= prEnd) {
-    throw new Error("ports.primary must not overlap the PR port range");
+    throw new FactoryError("CONFIG_INVALID", "ports.primary must not overlap the PR port range");
   }
   return ports;
 }
 
 const ALLOWED_TOP_LEVEL = new Set([
   "$schema",
+  "schemaVersion",
   "agents",
   "provider",
   "layout",
@@ -809,19 +899,29 @@ const ALLOWED_TOP_LEVEL = new Set([
 
 function sectionObject(input: Record<string, unknown>, field: string): Record<string, unknown> {
   const value = input[field];
-  if (value !== undefined && !isRecord(value)) throw new Error(`${field} must be an object`);
+  if (value !== undefined && !isRecord(value))
+    throw new FactoryError("CONFIG_INVALID", `${field} must be an object`);
   return isRecord(value) ? value : {};
 }
 
 export function validateConfig(input: unknown): FactoryConfig {
-  if (!isRecord(input)) throw new Error("factory config must be a JSON object");
-  if (input.schemaVersion !== undefined) {
-    throw new Error(
-      "schemaVersion is no longer part of factory config; remove it and validate the config against the current package schema",
+  if (!isRecord(input))
+    throw new FactoryError("CONFIG_INVALID", "factory config must be a JSON object");
+  if (input.schemaVersion === undefined) {
+    throw new FactoryError(
+      "CONFIG_SCHEMA_VERSION_UNSUPPORTED",
+      `factory config is missing schemaVersion; this package requires exactly schemaVersion: ${FACTORY_CONFIG_SCHEMA_VERSION}. Add "schemaVersion": ${FACTORY_CONFIG_SCHEMA_VERSION} after comparing the config with the current reference documentation; older unversioned shapes are not migrated automatically.`,
+    );
+  }
+  if (input.schemaVersion !== FACTORY_CONFIG_SCHEMA_VERSION) {
+    throw new FactoryError(
+      "CONFIG_SCHEMA_VERSION_UNSUPPORTED",
+      `unsupported factory config schemaVersion ${JSON.stringify(input.schemaVersion)}; this package requires exactly schemaVersion: ${FACTORY_CONFIG_SCHEMA_VERSION}. Historical v1-v3 and unversioned shapes are never migrated silently: compare the config with the current reference documentation, update it manually, and set "schemaVersion": ${FACTORY_CONFIG_SCHEMA_VERSION}.`,
     );
   }
   for (const key of Object.keys(input)) {
-    if (!ALLOWED_TOP_LEVEL.has(key)) throw new Error(`unknown config field: ${key}`);
+    if (!ALLOWED_TOP_LEVEL.has(key))
+      throw new FactoryError("CONFIG_INVALID", `unknown config field: ${key}`);
   }
 
   const agentsInput = sectionObject(input, "agents");
@@ -845,28 +945,29 @@ export function validateConfig(input: unknown): FactoryConfig {
 
   const notesPath = maintenanceInput.notesPath;
   if (notesPath !== undefined && typeof notesPath !== "string") {
-    throw new Error("maintenance.notesPath must be a string");
+    throw new FactoryError("CONFIG_INVALID", "maintenance.notesPath must be a string");
   }
   if (typeof notesPath === "string") validateRelativePath(notesPath, "maintenance.notesPath");
 
   if (reviewInput.required !== undefined && typeof reviewInput.required !== "boolean") {
-    throw new Error("review.required must be a boolean");
+    throw new FactoryError("CONFIG_INVALID", "review.required must be a boolean");
   }
 
   const riskLabel = optionalString(riskInput.label, "risk.label", DEFAULT_CONFIG.risk.label);
-  if (!riskLabel.trim()) throw new Error("risk.label must not be empty");
+  if (!riskLabel.trim()) throw new FactoryError("CONFIG_INVALID", "risk.label must not be empty");
   validatePromptString(riskLabel, "risk.label");
   if (
     FACTORY_LIFECYCLE_LABELS.some((label) => label.toLowerCase() === riskLabel.trim().toLowerCase())
   ) {
-    throw new Error("risk.label must not reuse a factory lifecycle label");
+    throw new FactoryError("CONFIG_INVALID", "risk.label must not reuse a factory lifecycle label");
   }
   const reviewSkill = optionalString(
     reviewInput.skill,
     "review.skill",
     DEFAULT_CONFIG.review.skill,
   );
-  if (!reviewSkill.trim()) throw new Error("review.skill must not be empty");
+  if (!reviewSkill.trim())
+    throw new FactoryError("CONFIG_INVALID", "review.skill must not be empty");
   validatePromptString(reviewSkill, "review.skill");
 
   const verifyCommand = optionalString(input.verifyCommand, "verifyCommand", "");
@@ -882,6 +983,7 @@ export function validateConfig(input: unknown): FactoryConfig {
   validatePromptStrings(trustedPrAuthors, "worktree.trustedPrAuthors");
 
   return {
+    schemaVersion: FACTORY_CONFIG_SCHEMA_VERSION,
     agents: validateAgents(agentsInput),
     provider: validateProvider(providerInput),
     layout: validateLayout(layoutInput),
@@ -934,8 +1036,12 @@ export function loadConfig(projectRoot: string): FactoryConfig {
   try {
     return validateConfig(parsed);
   } catch (error) {
+    const code =
+      error instanceof FactoryError && error.code === "CONFIG_SCHEMA_VERSION_UNSUPPORTED"
+        ? error.code
+        : "CONFIG_INVALID";
     throw new FactoryError(
-      "CONFIG_INVALID",
+      code,
       `Invalid ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
     );

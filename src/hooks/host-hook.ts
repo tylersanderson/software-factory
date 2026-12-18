@@ -9,22 +9,12 @@ import { writeFully } from "./stream-output.js";
 import { normalizeHostPathInput } from "../core/platform-path.js";
 import { isFactoryPrWorktreePath } from "../core/worktree-paths.js";
 import { buildSessionStartContext } from "./session-start.js";
-
-export type HookHost = "devin" | "claude" | "codex" | "cursor" | "windsurf" | "gemini";
-interface HookPayload {
-  cwd?: unknown;
-  command?: unknown;
-  tool_input?: {
-    command?: unknown;
-    workdir?: unknown;
-    cwd?: unknown;
-  };
-  tool_info?: {
-    command_line?: unknown;
-    cwd?: unknown;
-  };
-  workspace_roots?: unknown;
-}
+import {
+  HOST_HOOK_CODECS,
+  isHookHost,
+  type HookHost,
+  type HookPayload,
+} from "../agents/hook-codecs.js";
 
 function readStdin(): Promise<string> {
   return new Promise((resolve) => {
@@ -41,14 +31,6 @@ function readStdin(): Promise<string> {
 
 function writeJson(value: unknown): Promise<void> {
   return writeFully(process.stdout, `${JSON.stringify(value)}\n`);
-}
-
-function projectEnvVar(host: HookHost): string | undefined {
-  if (host === "devin") return "DEVIN_PROJECT_DIR";
-  if (host === "claude") return "CLAUDE_PROJECT_DIR";
-  if (host === "cursor") return "CURSOR_PROJECT_DIR";
-  if (host === "gemini") return "GEMINI_PROJECT_DIR";
-  return undefined;
 }
 
 function payloadCwd(payload: HookPayload): string | undefined {
@@ -69,46 +51,16 @@ function payloadCwd(payload: HookPayload): string | undefined {
 }
 
 function invocationDirectory(host: HookHost, payload: HookPayload): string {
-  const envVar = projectEnvVar(host);
+  const envVar = HOST_HOOK_CODECS[host].projectEnvVar;
   const envValue = envVar ? process.env[envVar] : undefined;
   return path.resolve(normalizeHostPathInput(payloadCwd(payload) ?? envValue ?? process.cwd()));
 }
 
-function normalizeCommand(host: HookHost, payload: HookPayload): string | undefined {
-  if (host === "cursor") return typeof payload.command === "string" ? payload.command : undefined;
-  if (host === "windsurf") {
-    return typeof payload.tool_info?.command_line === "string"
-      ? payload.tool_info.command_line
-      : undefined;
-  }
-  return typeof payload.tool_input?.command === "string" ? payload.tool_input.command : undefined;
-}
-
 async function emitGuardDeny(host: HookHost, reason: string): Promise<number> {
-  if (host === "claude" || host === "codex") {
-    await writeJson({
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse",
-        permissionDecision: "deny",
-        permissionDecisionReason: reason,
-      },
-    });
-    return 0;
-  }
-  if (host === "cursor") {
-    await writeJson({ permission: "deny", user_message: reason, agent_message: reason });
-    return 0;
-  }
-  if (host === "windsurf") {
-    await writeFully(process.stderr, `${reason}\n`);
-    return 2;
-  }
-  if (host === "gemini") {
-    await writeJson({ decision: "deny", reason });
-    return 0;
-  }
-  await writeJson({ decision: "block", reason });
-  return 2;
+  const encoded = HOST_HOOK_CODECS[host].encodeGuardDeny(reason);
+  if (encoded.json !== undefined) await writeJson(encoded.json);
+  if (encoded.stderrText !== undefined) await writeFully(process.stderr, `${encoded.stderrText}\n`);
+  return encoded.exitCode;
 }
 
 function emitGuardUnavailable(host: HookHost, reason: string): Promise<number> {
@@ -118,25 +70,9 @@ function emitGuardUnavailable(host: HookHost, reason: string): Promise<number> {
   return emitGuardDeny(host, `software-factory guard unavailable: ${reason}`);
 }
 
-async function emitSessionContext(host: HookHost, additionalContext: string): Promise<void> {
-  if (!additionalContext) return;
-  if (host === "gemini") {
-    await writeJson({
-      additionalContext,
-      hookSpecificOutput: { hookEventName: "SessionStart", additionalContext },
-    });
-    return;
-  }
-  await writeJson({
-    hookSpecificOutput: {
-      hookEventName: "SessionStart",
-      additionalContext,
-    },
-  });
-}
-
-async function runGuard(host: HookHost, payload: HookPayload): Promise<number> {
-  const command = normalizeCommand(host, payload);
+export async function runHostGuard(host: HookHost, payload: HookPayload): Promise<number> {
+  const codec = HOST_HOOK_CODECS[host];
+  const command = codec.extractCommand(payload);
   if (!command) {
     return emitGuardUnavailable(host, `${host} hook payload did not contain a shell command`);
   }
@@ -188,11 +124,24 @@ async function runGuard(host: HookHost, payload: HookPayload): Promise<number> {
   return 0;
 }
 
-function isHookHost(value: unknown): value is HookHost {
-  return (
-    typeof value === "string" &&
-    ["devin", "claude", "codex", "cursor", "windsurf", "gemini"].includes(value)
-  );
+export async function runHostSessionStart(host: HookHost, payload: HookPayload): Promise<number> {
+  const context = buildSessionStartContext(invocationDirectory(host, payload));
+  if (!context) return 0;
+  const encoded = HOST_HOOK_CODECS[host].encodeSessionContext(context);
+  if (encoded !== undefined) await writeJson(encoded);
+  return 0;
+}
+
+export function parseHookPayload(raw: string): { ok: true; payload: HookPayload } | { ok: false } {
+  try {
+    return { ok: true, payload: raw.trim() ? (JSON.parse(raw) as HookPayload) : {} };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function readHookStdin(): Promise<string> {
+  return readStdin();
 }
 
 export async function runHostHookCli(argv: string[]): Promise<number> {
@@ -204,20 +153,16 @@ export async function runHostHookCli(argv: string[]): Promise<number> {
   const host = hostArg;
   const kind = kindArg;
   const raw = await readStdin();
-  let payload: HookPayload;
-  try {
-    payload = raw.trim() ? (JSON.parse(raw) as HookPayload) : {};
-  } catch {
+  const parsed = parseHookPayload(raw);
+  if (!parsed.ok) {
     if (kind === "guard") return emitGuardUnavailable(host, "malformed hook JSON input");
     return 0;
   }
 
   if (kind === "guard") {
-    return runGuard(host, payload);
+    return runHostGuard(host, parsed.payload);
   }
-  const context = buildSessionStartContext(invocationDirectory(host, payload));
-  await emitSessionContext(host, context);
-  return 0;
+  return runHostSessionStart(host, parsed.payload);
 }
 
 if (isDirectExecution(import.meta.url)) {

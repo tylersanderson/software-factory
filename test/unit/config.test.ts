@@ -2,7 +2,18 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { DEFAULT_CONFIG, loadConfig, validateConfig } from "../../src/core/config.js";
+import {
+  DEFAULT_CONFIG,
+  loadConfig,
+  validateConfig as validateConfigRaw,
+} from "../../src/core/config.js";
+
+function validateConfig(input: unknown): ReturnType<typeof validateConfigRaw> {
+  if (typeof input === "object" && input !== null && !Array.isArray(input)) {
+    return validateConfigRaw({ schemaVersion: 4, ...(input as Record<string, unknown>) });
+  }
+  return validateConfigRaw(input);
+}
 
 const dirs: string[] = [];
 function tempDir(): string {
@@ -23,10 +34,15 @@ describe("config validation", () => {
     expect(config.maxRepairCycles).toBe(3);
   });
 
-  test("rejects obsolete schemaVersion fields", () => {
-    for (const schemaVersion of [1, 2, 3, 4]) {
-      expect(() => validateConfig({ schemaVersion })).toThrow(/no longer part of factory config/);
+  test("requires exactly schemaVersion 4 with migration-oriented errors", () => {
+    expect(validateConfig({ schemaVersion: 4 }).schemaVersion).toBe(4);
+    for (const schemaVersion of [1, 2, 3, 5, 4.5, "4"]) {
+      expect(() => validateConfig({ schemaVersion })).toThrow(
+        /unsupported factory config schemaVersion.*requires exactly schemaVersion: 4/,
+      );
     }
+    expect(() => validateConfigRaw({})).toThrow(/missing schemaVersion/);
+    expect(() => validateConfigRaw({ baseBranch: "main" })).toThrow(/schemaVersion/);
   });
 
   test("accepts current agent, provider, layout, and port configuration", () => {
@@ -88,7 +104,7 @@ describe("config validation", () => {
     const schema = JSON.parse(
       readFileSync(path.resolve("assets/schema/factory-config.schema.json"), "utf8"),
     ) as { properties?: Record<string, SchemaNode> };
-    expect(schema.properties?.schemaVersion).toBeUndefined();
+    expect(schema.properties?.schemaVersion?.const).toBe(4);
     expect(schema.properties?.agents?.properties?.targets?.items?.enum).toEqual([
       "devin",
       "claude",
@@ -290,13 +306,13 @@ describe("config validation", () => {
     mkdirSync(path.join(dir, ".factory"), { recursive: true });
     writeFileSync(
       path.join(dir, ".factory", "config.json"),
-      JSON.stringify({ baseBranch: "trunk" }),
+      JSON.stringify({ schemaVersion: 4, baseBranch: "trunk" }),
     );
     expect(loadConfig(dir).baseBranch).toBe("trunk");
   });
 
   test("emits migration-oriented errors for obsolete config fields and command strings", () => {
-    expect(() => validateConfig({ schemaVersion: 3 })).toThrow(/remove it/);
+    expect(() => validateConfig({ schemaVersion: 3 })).toThrow(/never migrated silently/);
     expect(() => validateConfig({ worktree: { setupCommands: [{ command: "npm ci" }] } })).toThrow(
       /command is unsupported/,
     );

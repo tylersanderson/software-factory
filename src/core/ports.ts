@@ -1,4 +1,5 @@
 import type { PortsConfig } from "./config.js";
+import { FactoryError } from "./errors.js";
 
 export type FactoryWorkspace = "primary" | "issue" | "pr";
 
@@ -15,7 +16,7 @@ export function resolveFactoryPort(
   ports: PortsConfig = DEFAULT_PORT_VALUES,
 ): number {
   if (!Number.isInteger(number) || number < 0)
-    throw new Error("number must be a non-negative integer");
+    throw new FactoryError("INVALID_INPUT", "number must be a non-negative integer");
   if (kind === "primary") return ports.primary;
   if (kind === "issue") return ports.issueBase + (number % ports.modulo);
   return ports.prBase + (number % ports.modulo);

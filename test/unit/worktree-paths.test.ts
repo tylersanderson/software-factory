@@ -2,7 +2,15 @@ import { describe, expect, test } from "vitest";
 import path from "node:path";
 import { mkdirSync } from "node:fs";
 import { createGitRepo, cleanupTempDirs } from "../helpers/git-fixture.js";
-import { validateConfig } from "../../src/core/config.js";
+import { validateConfig as validateConfigRaw } from "../../src/core/config.js";
+
+function validateConfig(input: unknown): ReturnType<typeof validateConfigRaw> {
+  if (typeof input === "object" && input !== null && !Array.isArray(input)) {
+    return validateConfigRaw({ schemaVersion: 4, ...(input as Record<string, unknown>) });
+  }
+  return validateConfigRaw(input);
+}
+
 import { isFactoryPrWorktreePath } from "../../src/core/worktree-paths.js";
 import { afterEach } from "vitest";
 

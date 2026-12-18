@@ -163,7 +163,7 @@ for (const name of expected) {
 for (const name of ["AGENT_ADAPTERS", "DEFAULT_CONFIG", "slugify", "branchTypeFromLabels", "renderWorktreeName"]) {
   if (name in api) throw new Error("packed programmatic API unexpectedly exports " + name);
 }
-const config = api.validateConfig({});
+const config = api.validateConfig({ schemaVersion: 4 });
 if (config.baseBranch !== "main" || typeof api.evaluateExecCommand !== "function") {
   throw new Error("packed programmatic API is incomplete");
 }
@@ -245,7 +245,7 @@ if (runtimeSurface.some((value) => value === undefined)) {
   throw new Error("packed runtime export surface is incomplete");
 }
 
-const config: FactoryConfig = validateConfig({});
+const config: FactoryConfig = validateConfig({ schemaVersion: 4 });
 const copyFile: CopyFileConfig = { from: ".env.example", to: ".env.local" };
 const setupCommand: SetupCommandConfig = {
   executable: "npm",

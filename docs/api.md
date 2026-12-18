@@ -32,7 +32,7 @@ const config = validateConfig({
 });
 ```
 
-Project config has one current shape and no `schemaVersion` field. Unknown or obsolete fields are rejected. Treat the returned object as read-only policy input; do not mutate it and assume dependent defaults will be recomputed.
+Project config requires exactly `"schemaVersion": 4`; missing, historical, and future versions are rejected with migration guidance. Unknown or obsolete fields are rejected. Treat the returned object as read-only policy input; do not mutate it and assume dependent defaults will be recomputed.
 
 ## Errors
 

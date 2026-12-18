@@ -1,4 +1,5 @@
 import { lstatSync } from "node:fs";
+import { FactoryError } from "./errors.js";
 import path from "node:path";
 
 export function normalizeRelative(filePath: string): string {
@@ -12,7 +13,8 @@ export function ensureNoSymlinkPath(root: string, relativePath: string): void {
     current = path.join(current, part);
     try {
       if (lstatSync(current).isSymbolicLink()) {
-        throw new Error(
+        throw new FactoryError(
+          "INVALID_INPUT",
           `refusing to write through symlink: ${normalizeRelative(path.relative(root, current))}`,
         );
       }

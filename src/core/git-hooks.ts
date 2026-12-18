@@ -1,4 +1,5 @@
 import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
+import { FactoryError } from "./errors.js";
 import path from "node:path";
 import { listWorktrees, runGit } from "./git.js";
 import { normalizeGitPathOutput } from "./platform-path.js";
@@ -159,7 +160,8 @@ export function assertSafeHooksPathForPr(
 ): void {
   const problem = hooksPathSafetyProblem(primaryRoot, worktreeDir, configCwd);
   if (problem) {
-    throw new Error(
+    throw new FactoryError(
+      "CONTROL_PLANE_REFUSED",
       `${problem}\nUse the default .git/hooks directory or an absolute hooks path outside repository-controlled content before creating PR worktrees.`,
     );
   }

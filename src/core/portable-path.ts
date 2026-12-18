@@ -1,4 +1,5 @@
 import path from "node:path";
+import { FactoryError } from "./errors.js";
 
 const WINDOWS_INVALID_SEGMENT_CHARS = /[<>:"|?*]/;
 const WINDOWS_RESERVED_DEVICE_BASENAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
@@ -34,7 +35,8 @@ export function validatePortablePathSegments(
     if (segment === ".." && options.allowParentTraversal) continue;
     const problem = portablePathSegmentProblem(segment);
     if (problem) {
-      throw new Error(
+      throw new FactoryError(
+        "INVALID_INPUT",
         `${field} contains non-portable path segment ${JSON.stringify(segment)}: ${problem}`,
       );
     }
@@ -51,11 +53,12 @@ export function validatePortableDirectoryName(value: string, field: string): voi
     value === ".." ||
     /^[A-Za-z]:/.test(value)
   ) {
-    throw new Error(`${field} must render a single safe directory name`);
+    throw new FactoryError("INVALID_INPUT", `${field} must render a single safe directory name`);
   }
   const problem = portablePathSegmentProblem(value);
   if (problem) {
-    throw new Error(
+    throw new FactoryError(
+      "INVALID_INPUT",
       `${field} contains non-portable directory name ${JSON.stringify(value)}: ${problem}`,
     );
   }

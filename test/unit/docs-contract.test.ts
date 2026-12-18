@@ -116,7 +116,8 @@ describe("documentation and example contracts", () => {
       "machine JSON",
       "Skills/prompt workflow semantics",
       "byte-for-byte generated output is not a stability promise",
-      "not schema-versioned",
+      "requires exactly",
+      "schemaVersion",
       "retained for at least one minor release when feasible",
     ]) {
       expect(compatibility.toLowerCase()).toContain(text.toLowerCase());

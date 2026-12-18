@@ -1,10 +1,12 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { FactoryError } from "../core/errors.js";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import {
   DEFAULT_CONFIG,
   FACTORY_CONFIG_SCHEMA_URL,
+  FACTORY_CONFIG_SCHEMA_VERSION,
   configPathFor,
   validateConfig,
   type FactoryConfig,
@@ -221,13 +223,17 @@ function parseAgentTargets(
     .map((part) => part.trim().toLowerCase())
     .filter(Boolean);
   if (rawParts.includes("none") && rawParts.length > 1) {
-    throw new Error("agents target 'none' cannot be combined with other targets");
+    throw new FactoryError(
+      "CLI_USAGE",
+      "agents target 'none' cannot be combined with other targets",
+    );
   }
   const targets: FactoryConfig["agents"]["targets"] = [];
   for (const target of rawParts) {
     if (target === "none") continue;
     if (!["devin", "claude", "codex", "cursor", "windsurf", "gemini", "manual"].includes(target)) {
-      throw new Error(
+      throw new FactoryError(
+        "CLI_USAGE",
         `unsupported agent target '${target}'; expected comma-separated values from devin,claude,codex,cursor,windsurf,gemini,manual or 'none'`,
       );
     }
@@ -251,7 +257,8 @@ function detectContainerProvider(cwd: string): "docker" | "podman" | undefined {
 
 export async function initProject(options: InitOptions): Promise<InitResult> {
   const cwd = path.resolve(options.cwd);
-  if (!isGitRepository(cwd)) throw new Error(`not inside a git repository: ${cwd}`);
+  if (!isGitRepository(cwd))
+    throw new FactoryError("GIT_OPERATION_FAILED", `not inside a git repository: ${cwd}`);
 
   const remote = options.remote ?? DEFAULT_CONFIG.provider.remote;
   const baseBranch = detectBaseBranch(cwd, remote);
@@ -261,10 +268,13 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
   let templates = options.templates === true;
   const envTemplateDetected = existsSync(path.join(cwd, ".env.example"));
   if (options.copyConfig && options.noCopyConfig) {
-    throw new Error("conflicting init options: copyConfig and noCopyConfig");
+    throw new FactoryError("CLI_USAGE", "conflicting init options: copyConfig and noCopyConfig");
   }
   if (options.setupCommands && options.noSetupCommands) {
-    throw new Error("conflicting init options: setupCommands and noSetupCommands");
+    throw new FactoryError(
+      "CLI_USAGE",
+      "conflicting init options: setupCommands and noSetupCommands",
+    );
   }
   let includeCopyConfig = envTemplateDetected && options.copyConfig === true;
   let includeSetupCommands = packageManagerSetup !== null && options.setupCommands === true;
@@ -274,13 +284,16 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
   let isolationImage = "";
   let readyApprovers: string[] = [];
   if (options.agentHooks && options.noAgentHooks) {
-    throw new Error("conflicting init options: agentHooks and noAgentHooks");
+    throw new FactoryError("CLI_USAGE", "conflicting init options: agentHooks and noAgentHooks");
   }
   if (options.agentSkills && options.noAgentSkills) {
-    throw new Error("conflicting init options: agentSkills and noAgentSkills");
+    throw new FactoryError("CLI_USAGE", "conflicting init options: agentSkills and noAgentSkills");
   }
   if (options.agentInstructions && options.noAgentInstructions) {
-    throw new Error("conflicting init options: agentInstructions and noAgentInstructions");
+    throw new FactoryError(
+      "CLI_USAGE",
+      "conflicting init options: agentInstructions and noAgentInstructions",
+    );
   }
 
   if (!options.yes) {
@@ -370,6 +383,7 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
       : [];
 
   const config: FactoryConfig = validateConfig({
+    schemaVersion: FACTORY_CONFIG_SCHEMA_VERSION,
     agents: {
       targets: agentTargets,
       hooks: options.noAgentHooks === true ? false : true,
@@ -408,7 +422,10 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
 
   const configPath = configPathFor(cwd);
   if (existsSync(configPath) && !options.force) {
-    throw new Error(`${configPath} already exists; use --force to overwrite it after review`);
+    throw new FactoryError(
+      "CLI_USAGE",
+      `${configPath} already exists; use --force to overwrite it after review`,
+    );
   }
   const sharedSyncOptions = {
     config,

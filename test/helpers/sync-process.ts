@@ -15,7 +15,7 @@ export function spawnSyncChild(
   const script = path.join(dir, "sync-child.mjs");
   const distRoot = path.resolve(process.cwd(), "dist");
   const syncUrl = pathToFileURL(path.join(distRoot, "sync/sync-project.js")).href;
-  const testingUrl = pathToFileURL(path.join(distRoot, "sync/testing.js")).href;
+  const testingUrl = pathToFileURL(path.join(distRoot, "sync/test-hooks.js")).href;
   writeFileSync(
     script,
     `import { existsSync, writeFileSync } from "node:fs";

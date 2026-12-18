@@ -1,4 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
+import { gh } from "../core/github-cli.js";
+import { HOST_HOOK_CODECS, isHookHost } from "../agents/hook-codecs.js";
 import path from "node:path";
 import { AGENT_ADAPTERS } from "../agents/adapters.js";
 import {
@@ -89,11 +91,7 @@ function contentLooksSecret(filePath: string): boolean {
 }
 
 function guardProbePayload(target: string, cwd: string): Record<string, unknown> {
-  if (target === "cursor") return { command: "git status --short", cwd };
-  if (target === "windsurf") {
-    return { tool_info: { command_line: "git status --short", cwd } };
-  }
-  return { cwd, tool_input: { command: "git status --short", workdir: cwd } };
+  return isHookHost(target) ? HOST_HOOK_CODECS[target].probePayload(cwd) : { cwd };
 }
 
 function probeHostGuard(cwd: string, target: string): { ok: boolean; detail: string } {
@@ -156,7 +154,7 @@ function inspectExternalMergeEnforcement(cwd: string, config: FactoryConfig): st
   const args = githubApiArgs(cwd, config.provider.remote, endpoint);
   if (!args)
     return "unknown: repository remote is not a parseable GitHub target; configure branch protection/rulesets, required human review, required checks, and separate human/agent credentials externally";
-  const result = runCommand("gh", ["api", ...args], cwd, { allowFailure: true, timeoutMs: 10_000 });
+  const result = gh(["api", ...args], cwd, { allowFailure: true, timeoutMs: 10_000 });
   if (!result.ok) {
     return "unknown/inaccessible: branch protection could not be inspected (it may be absent or the token may lack permission); configure branch protection/rulesets, required human review, required checks, and separate human/agent credentials externally";
   }

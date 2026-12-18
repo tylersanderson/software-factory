@@ -52,6 +52,10 @@
     "$schema": {
       "type": "string"
     },
+    "schemaVersion": {
+      "const": 4,
+      "description": "Exact config format version required by this package. Historical v1-v3 and unversioned configs are never migrated silently; update the config manually against the current reference and set this field to 4."
+    },
     "agents": {
       "type": "object",
       "properties": {
@@ -108,17 +112,20 @@
         "worktreeParent": {
           "type": "string",
           "default": "..",
-          "description": "Relative POSIX-style directory outside the primary checkout where managed worktrees are created; resolved from the primary checkout. Non-traversal segments must use portable filenames across Windows, macOS, and Linux."
+          "description": "Relative POSIX-style directory outside the primary checkout where managed worktrees are created; resolved from the primary checkout. Non-traversal segments must use portable filenames across Windows, macOS, and Linux. Must be '..' or a traversal path below it; absolute paths, drive letters, and empty segments are rejected.",
+          "pattern": "^\\.\\.(?:[/\\\\][^/\\\\]+)*$"
         },
         "issueName": {
           "type": "string",
           "default": "{repo}-wt-{number}",
-          "description": "Single-directory worktree name template; supports {repo} and {number}. The final rendered name must be a portable directory name across Windows, macOS, and Linux."
+          "description": "Single-directory worktree name template; supports {repo} and {number}. The final rendered name must be a portable directory name across Windows, macOS, and Linux.",
+          "pattern": "^(?=.*\\{number\\})(?!.*\\{(?!(?:number|repo)\\})[^{}]*\\}).+$"
         },
         "prName": {
           "type": "string",
           "default": "{repo}-wt-pr-{number}",
-          "description": "Single-directory worktree name template; supports {repo} and {number}. The final rendered name must be a portable directory name across Windows, macOS, and Linux."
+          "description": "Single-directory worktree name template; supports {repo} and {number}. The final rendered name must be a portable directory name across Windows, macOS, and Linux.",
+          "pattern": "^(?=.*\\{number\\})(?!.*\\{(?!(?:number|repo)\\})[^{}]*\\}).+$"
         }
       },
       "additionalProperties": false
@@ -451,8 +458,91 @@
           "description": "Custom sandbox runner command. Args must include {worktree} and {command} placeholders when provider is custom. The runner launches from a neutral filesystem-root working directory rather than the PR worktree."
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "provider": {
+                "enum": ["docker", "podman"]
+              }
+            },
+            "required": ["provider"]
+          },
+          "then": {
+            "properties": {
+              "image": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["image"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "provider": {
+                "enum": ["none", "custom"]
+              }
+            },
+            "required": ["provider"]
+          },
+          "then": {
+            "properties": {
+              "image": {
+                "const": "",
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "provider": {
+                "const": "custom"
+              }
+            },
+            "required": ["provider"]
+          },
+          "then": {
+            "required": ["customRunner"],
+            "properties": {
+              "customRunner": {
+                "required": ["executable", "args"],
+                "properties": {
+                  "executable": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "args": {
+                    "minItems": 1,
+                    "allOf": [
+                      {
+                        "contains": {
+                          "type": "string",
+                          "pattern": "\\{worktree\\}"
+                        }
+                      },
+                      {
+                        "contains": {
+                          "type": "string",
+                          "pattern": "\\{command\\}"
+                        }
+                      }
+                    ],
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        }
+      ]
     }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "required": ["schemaVersion"]
 }

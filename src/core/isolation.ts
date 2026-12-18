@@ -67,7 +67,8 @@ function ensureContainerImage(provider: "docker" | "podman", isolation: Isolatio
   });
   if (inspect.ok) return;
   if (isolation.pull === "never") {
-    throw new Error(
+    throw new FactoryError(
+      "ISOLATION_UNAVAILABLE",
       `configured isolation image '${isolation.image}' is not available locally and isolation.pull is never`,
     );
   }

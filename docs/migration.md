@@ -4,9 +4,9 @@ This guide migrates an existing repository to Software Factory or replaces a pre
 
 ## Current configuration model
 
-`.factory/config.json` has one current unversioned shape. It is not schema-versioned, and unknown or obsolete fields hard-fail rather than being silently interpreted. The versioned `$schema` URL is editor/validator metadata that should match the installed package release.
+`.factory/config.json` requires exactly `"schemaVersion": 4`. Unknown or obsolete fields hard-fail rather than being silently interpreted. The versioned `$schema` URL is editor/validator metadata that should match the installed package release.
 
-The schema v1/v2/v3 formats seen during unreleased development are not supported compatibility inputs. If an old development fixture still contains `schemaVersion`, remove that property manually, compare the remaining fields with [configuration.md](configuration.md), and run `software-factory sync --check` before syncing.
+The schema v1/v2/v3 formats and the unversioned shape seen during unreleased development are not supported compatibility inputs; there is no automatic migration. If an old development fixture is missing `schemaVersion` or contains an older value, compare its fields manually with [configuration.md](configuration.md), set `"schemaVersion": 4`, and run `software-factory sync --check` before syncing.
 
 ## Fresh migration
 
@@ -126,6 +126,6 @@ The merge is conservative:
 - **PR setup did not install dependencies**: this is the safe default. Configure `prSetup` only intentionally.
 - **A skill was locally customized**: move project-specific knowledge into `AGENTS.md` or configured project docs rather than editing managed skill files.
 - **sync reports user modification**: either keep the file as unmanaged custom content outside managed paths or intentionally run `sync --force` after review.
-- **config is rejected after upgrade**: remove obsolete fields such as `schemaVersion`, compare the current reference, and do not assume legacy development shapes are migrated.
+- **config is rejected after upgrade**: check that `schemaVersion` is exactly `4`, remove obsolete fields, compare the current reference, and do not assume legacy development shapes are migrated.
 
 For operating procedures after migration, see [manual-operator.md](manual-operator.md), [host-setup.md](host-setup.md), [upgrading.md](upgrading.md), and [troubleshooting.md](troubleshooting.md).

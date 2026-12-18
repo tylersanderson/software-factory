@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { FactoryError } from "../core/errors.js";
 import {
   existsSync,
   lstatSync,
@@ -37,7 +38,10 @@ export function writeFileAtomic(filePath: string, content: string | Buffer, mode
       throw error;
     }
   }
-  throw new Error(`unable to create a unique temporary file for ${filePath}`);
+  throw new FactoryError(
+    "INVALID_INPUT",
+    `unable to create a unique temporary file for ${filePath}`,
+  );
 }
 
 export interface FileEntry {
@@ -49,7 +53,7 @@ export interface FileEntry {
 export function listFilesRecursive(root: string): FileEntry[] {
   try {
     if (lstatSync(root).isSymbolicLink()) {
-      throw new Error(`refusing to scan symlinked managed tree: ${root}`);
+      throw new FactoryError("INVALID_INPUT", `refusing to scan symlinked managed tree: ${root}`);
     }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
@@ -61,7 +65,10 @@ export function listFilesRecursive(root: string): FileEntry[] {
       const absolutePath = path.join(dir, name);
       const stat = lstatSync(absolutePath);
       if (stat.isSymbolicLink()) {
-        throw new Error(`refusing to scan symlink inside managed tree: ${absolutePath}`);
+        throw new FactoryError(
+          "INVALID_INPUT",
+          `refusing to scan symlink inside managed tree: ${absolutePath}`,
+        );
       }
       if (stat.isDirectory()) walk(absolutePath);
       else if (stat.isFile()) {

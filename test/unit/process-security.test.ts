@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { sanitizeProcessOutput } from "../../src/core/output-safety.js";
 import { buildSetupEnvironment, looksSensitiveEnvName } from "../../src/core/process-env.js";
 import { runCommand, runGit, sanitizeGitEnvironment } from "../../src/core/git.js";
+import { factoryErrorCode } from "../../src/core/errors.js";
 import { cleanupTempDirs, createGitRepo, makeTempDir } from "../helpers/git-fixture.js";
 import { runManagedProcess } from "../../src/core/setup-process.js";
 import { quoteWindowsBatchArgument, quoteWindowsBatchCommand } from "../../src/core/worktree.js";
@@ -232,5 +233,28 @@ describe("git environment sanitization", () => {
       expect(result.ok).toBe(true);
       expect(result.stdout.trim()).toBe("");
     });
+  });
+});
+
+describe("runCommand failure error codes", () => {
+  test("git failures use GIT_OPERATION_FAILED", () => {
+    const repo = createGitRepo();
+    try {
+      runCommand("git", ["definitely-not-a-git-subcommand"], repo);
+      expect.unreachable();
+    } catch (error) {
+      expect(factoryErrorCode(error)).toBe("GIT_OPERATION_FAILED");
+    }
+  });
+
+  test("non-git executable failures use COMMAND_FAILED rather than a git code", () => {
+    // Regression: docker/podman/custom-runner failures were misattributed to
+    // GIT_OPERATION_FAILED because runCommand hardcoded the git code.
+    try {
+      runCommand(process.execPath, ["-e", "process.exit(3)"], process.cwd());
+      expect.unreachable();
+    } catch (error) {
+      expect(factoryErrorCode(error)).toBe("COMMAND_FAILED");
+    }
   });
 });
