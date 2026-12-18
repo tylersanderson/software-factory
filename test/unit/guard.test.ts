@@ -439,10 +439,14 @@ describe("strict security heuristics", () => {
   });
 
   test("blocks direct dynamic execution only inside recognized factory PR worktrees", () => {
+    // The mock uses POSIX-shaped paths, but the guard resolves cd targets with
+    // host-platform path semantics: on Windows "/repo-wt-pr-7" becomes
+    // "<drive>:\\repo-wt-pr-7". Normalize both shapes for the comparison.
+    const normalizeHostPath = (dir: string) => dir.replaceAll("\\", "/").replace(/^[A-Za-z]:/, "");
     const prWorktree = {
       ...strictOptions,
       workdir: "/repo",
-      resolveIsFactoryPrWorktree: (dir: string) => dir === "/repo-wt-pr-7",
+      resolveIsFactoryPrWorktree: (dir: string) => normalizeHostPath(dir) === "/repo-wt-pr-7",
     };
     expect(evaluateExecCommand("cd /repo-wt-pr-7 && npm test", prWorktree).allowed).toBe(false);
     expect(

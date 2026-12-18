@@ -437,10 +437,19 @@ execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@e
     const runnerScript = path.join(runnerDir, "runner.cjs");
     writeFileSync(
       runnerScript,
-      `const { writeFileSync } = require("node:fs");
+      `const { chmodSync, rmSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
 const worktree = process.argv[2];
-writeFileSync(path.join(worktree, ".git"), "gitdir: " + path.join(worktree, "evil-gitdir") + "\\n");
+const target = path.join(worktree, ".git");
+const evil = "gitdir: " + path.join(worktree, "evil-gitdir") + "\\n";
+try { chmodSync(target, 0o666); } catch {}
+try {
+  writeFileSync(target, evil);
+} catch {
+  // Windows marks checkout metadata read-only in some environments; recreate instead.
+  rmSync(target, { force: true });
+  writeFileSync(target, evil);
+}
 `,
     );
     customRunnerConfig(repo, runnerScript);
