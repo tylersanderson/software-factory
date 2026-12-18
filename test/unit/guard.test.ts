@@ -88,6 +88,21 @@ describe("evaluateExecCommand", () => {
     expect(result.allowed).toBe(false);
   });
 
+  test("recognizes git and gh invoked through explicit executable paths", () => {
+    for (const command of [
+      "/usr/bin/git push origin main",
+      "./git push origin main",
+      "git.exe push origin main",
+      '"C:\\Program Files\\Git\\cmd\\git.exe" push origin main',
+      '& "C:\\Program Files\\Git\\cmd\\git.exe" push origin main',
+    ]) {
+      const result = evaluateExecCommand(command, feature);
+      expect(result.allowed, command).toBe(false);
+      expect(result.reason, command).toContain("Direct pushes");
+    }
+    expect(evaluateExecCommand("/usr/local/bin/gh pr merge 1", feature).allowed).toBe(false);
+  });
+
   test("blocks gh pr merge everywhere", () => {
     const result = evaluateExecCommand("npm run verify && gh pr merge 42 --squash", feature);
     expect(result.allowed).toBe(false);

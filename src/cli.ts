@@ -530,7 +530,7 @@ async function main(): Promise<void> {
 
   if (command === "guard-exec") {
     assertAllowedFlags(values, "guard-exec", []);
-    await runGuardExecCli();
+    process.exitCode = await runGuardExecCli();
     return;
   }
   if (command === "session-start") {

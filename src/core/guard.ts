@@ -321,6 +321,15 @@ function commitUsesNoVerify(args: string[]): boolean {
   return false;
 }
 
+function commandName(token: string): string {
+  const basename = token.split(/[\\/]/).pop() ?? token;
+  return basename.toLowerCase().replace(/\.(?:exe|cmd|bat|ps1)$/i, "");
+}
+
+function isCommand(token: string | undefined, expected: "git" | "gh"): boolean {
+  return token !== undefined && commandName(token) === expected;
+}
+
 function escapeHatchEnabled(env: Record<string, string>, options: GuardOptions): boolean {
   return (
     options.allowPrimaryCheckout === true ||
@@ -366,7 +375,7 @@ function evaluateTokenizedSegments(
 
     const allowPrimaryCheckout = escapeHatchEnabled(env, options);
 
-    if (tokens[0] === "gh") {
+    if (isCommand(tokens[0], "gh")) {
       const { subcommand, action } = parseGhCommand(tokens);
       if (
         subcommand === "api" &&
@@ -400,7 +409,7 @@ function evaluateTokenizedSegments(
       continue;
     }
 
-    if (tokens[0] !== "git") continue;
+    if (!isCommand(tokens[0], "git")) continue;
     const { subcommand, args, cdDirs } = parseGitCommand(tokens);
     if (!subcommand) continue;
     let targetDir = segmentCwd;

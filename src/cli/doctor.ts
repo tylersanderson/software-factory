@@ -157,7 +157,9 @@ export interface DoctorEnvironment {
 }
 
 function defaultGitLongPaths(cwd: string): boolean | null {
-  const result = runGit(cwd, ["config", "--get", "core.longpaths"], { allowFailure: true });
+  const result = runGit(cwd, ["config", "--get", "--bool", "core.longpaths"], {
+    allowFailure: true,
+  });
   if (!result.ok) return null;
   const value = result.stdout.trim().toLowerCase();
   if (value === "true") return true;

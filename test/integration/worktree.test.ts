@@ -551,6 +551,26 @@ describe("issue worktrees", () => {
   );
 
   test.runIf(process.platform === "win32")(
+    "prefers a cmd shim over an extensionless POSIX setup shim",
+    () => {
+      const repo = createGitRepo();
+      writeFileSync(path.join(repo, "setup"), "#!/bin/sh\necho posix >setup-observed.txt\n");
+      writeFileSync(path.join(repo, "setup.cmd"), "@echo off\r\n>setup-observed.txt echo cmd\r\n");
+      git(repo, ["add", "setup", "setup.cmd"]);
+      git(repo, ["commit", "-qm", "add extensionless and cmd setup shims"]);
+      writeFactoryConfig(repo, {
+        worktree: {
+          copyFiles: [],
+          setupCommands: [{ executable: "setup" }],
+        },
+      });
+      const result = createIssueWorktree(repo, "23", "windows npm-style setup", "fix");
+      expect(result.setup?.status).toBe("ran");
+      expect(readFileSync(path.join(result.path, "setup-observed.txt"), "utf8").trim()).toBe("cmd");
+    },
+  );
+
+  test.runIf(process.platform === "win32")(
     "honors PATHEXT ordering when cmd and bat setup shims both exist",
     () => {
       const repo = createGitRepo();

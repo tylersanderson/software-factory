@@ -96,6 +96,18 @@ describe("doctor security checks", () => {
     expect(longPaths.detail).toContain("core.longpaths");
   });
 
+  test("parses git boolean forms for core.longpaths", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    git(repo, ["config", "core.longpaths", "yes"]);
+    const report = runDoctor(repo, {
+      platform: "win32",
+      checkoutPath: "C:\\src\\repo",
+      representativeWorktreePath: "C:\\src\\repo-wt-1",
+    });
+    expect(check(report, "windows long paths").ok).toBe(true);
+  });
+
   test("uses the injected git long-path query for Windows compatibility output", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);

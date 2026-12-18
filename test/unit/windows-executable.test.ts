@@ -10,6 +10,30 @@ function probe(files: string[]) {
 }
 
 describe("resolveWindowsExecutable", () => {
+  test("prefers PATHEXT executables over an extensionless POSIX shim", () => {
+    const result = resolveWindowsExecutable(
+      "npm",
+      "C:\\repo",
+      { PATH: "C:\\Program Files\\nodejs", PATHEXT: ".EXE;.CMD;.BAT" },
+      probe(["C:\\Program Files\\nodejs\\npm", "C:\\Program Files\\nodejs\\npm.cmd"]),
+    );
+    expect(result).toMatchObject({
+      executable: "C:\\Program Files\\nodejs\\npm.cmd",
+      kind: "batch",
+      extension: ".CMD",
+    });
+  });
+
+  test("does not resolve a bare extensionless command as a fallback candidate", () => {
+    const result = resolveWindowsExecutable(
+      "setup",
+      "C:\\repo",
+      { PATH: "", PATHEXT: ".CMD;.BAT" },
+      probe(["C:\\repo\\setup"]),
+    );
+    expect(result).toBeUndefined();
+  });
+
   test("falls back from a bare command to a .bat candidate", () => {
     const result = resolveWindowsExecutable(
       "setup",

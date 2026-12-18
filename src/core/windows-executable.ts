@@ -103,11 +103,11 @@ export function resolveWindowsExecutable(
       if (isFile(base)) return resolutionFor(base);
       continue;
     }
-    if (isFile(base)) return resolutionFor(base);
     for (const candidateExtension of extensions) {
       const candidate = `${base}${candidateExtension.toLowerCase()}`;
       if (isFile(candidate)) return resolutionFor(candidate);
     }
+    if (explicitPath && isFile(base)) return resolutionFor(base);
   }
   return undefined;
 }

@@ -18,6 +18,20 @@ function runHook(name: string, input: unknown, env: NodeJS.ProcessEnv = {}) {
 afterEach(() => cleanupTempDirs());
 
 describe("hook executables", () => {
+  test("CLI guard-exec propagates the block exit status", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const result = runCli(
+      ["guard-exec"],
+      repo,
+      JSON.stringify({ tool_input: { command: "gh pr merge 1", workdir: repo } }),
+    );
+    expect(result.status).toBe(2);
+    const payload = JSON.parse(result.stdout) as { decision: string; reason: string };
+    expect(payload.decision).toBe("block");
+    expect(payload.reason).toContain("human-only");
+  });
+
   test("guard-exec blocks merge with Devin hook JSON and exit 2", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
