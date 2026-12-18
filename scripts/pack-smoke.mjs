@@ -195,17 +195,21 @@ import type {
   ActiveWorktreeResult,
   AgentTarget,
   AgentsConfig,
+  CleanWorktreeOptions,
   CopyFileConfig,
   CreateIssueWorktreeOptions,
   CreatePrWorktreeOptions,
   FactoryConfig,
   FactoryErrorCode,
+  FactoryWorkspace,
   GuardDecision,
   GuardOptions,
   LayoutConfig,
   PortsConfig,
   ProviderConfig,
+  OperationJournal,
   PruneWorktreesResult,
+  RecoverProjectOptions,
   RecoveryResult,
   RemovedWorktreeResult,
   RepairWorktreeResult,
@@ -260,8 +264,20 @@ const issueOptions: CreateIssueWorktreeOptions = { noFetch: true };
 const prOptions: CreatePrWorktreeOptions = { noFetch: true };
 const syncOptions: SyncOptions = { check: true };
 const uninstallOptions: UninstallOptions = { dryRun: true };
+const cleanOptions: CleanWorktreeOptions = { ifExists: true };
+const workspace: FactoryWorkspace = "issue";
+const recoveryOptions: RecoverProjectOptions = { force: true };
+const operationJournal: OperationJournal | null = null;
 const errorCode: FactoryErrorCode = "CONFIG_INVALID";
 const kind: WorktreeKind = "issue";
+const invalidSyncOptions: SyncOptions = {
+  // @ts-expect-error journal recovery controls are internal and not part of the public API
+  journalOperation: "sync",
+};
+const invalidUninstallOptions: UninstallOptions = {
+  // @ts-expect-error journal recovery controls are internal and not part of the public API
+  journalOperation: "uninstall",
+};
 void [
   copyFile,
   setupCommand,
@@ -275,8 +291,14 @@ void [
   prOptions,
   syncOptions,
   uninstallOptions,
+  cleanOptions,
+  workspace,
+  recoveryOptions,
+  operationJournal,
   errorCode,
   kind,
+  invalidSyncOptions,
+  invalidUninstallOptions,
 ];
 type ResultTypes = [
   ActiveWorktreeResult,

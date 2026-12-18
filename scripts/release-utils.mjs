@@ -249,7 +249,9 @@ export function validateReleaseNotesConsistency({ version, changelog, releaseBod
     throw new Error(`GitHub release notes for ${canonical} must be non-empty`);
   }
   const escapedVersion = canonical.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const versionMention = new RegExp(`(^|[^0-9A-Za-z.+-])v?${escapedVersion}($|[^0-9A-Za-z.+-])`);
+  const versionMention = new RegExp(
+    `(^|[^0-9A-Za-z.+-])v?${escapedVersion}(?=$|[^0-9A-Za-z.+-]|\\.(?![0-9A-Za-z+-]))`,
+  );
   if (!versionMention.test(releaseBody)) {
     throw new Error(`GitHub release notes must mention ${canonical} or v${canonical}`);
   }
@@ -291,9 +293,11 @@ export function validateVersionedDocumentationContent({ version, files }) {
       missing.push(`${file} must contain exact schema reference ${schemaReference}`);
     }
   }
+  const versionReferencePattern =
+    "[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?";
   const patterns = [
-    /@tylersanderson\/software-factory@([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)/g,
-    /software-factory\/v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\/assets\/schema/g,
+    new RegExp(`@tylersanderson/software-factory@(${versionReferencePattern})`, "g"),
+    new RegExp(`software-factory/v(${versionReferencePattern})/assets/schema`, "g"),
   ];
   const stale = [];
   for (const [file, content] of Object.entries(files ?? {})) {

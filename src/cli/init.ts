@@ -11,7 +11,7 @@ import {
 } from "../core/config.js";
 import { getCurrentBranch, isGitRepository, runCommand, runGit } from "../core/git.js";
 import { withFactoryLock } from "../core/lock.js";
-import { syncProject } from "../sync/sync-project.js";
+import { syncProjectWithInternalOptions } from "../sync/sync-project.js";
 import {
   assertNoInterruptedOperation,
   clearOperationJournal,
@@ -374,7 +374,7 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
   const dryRun = options.dryRun === true;
   return withFactoryLock(cwd, "mutation", () => {
     if (!dryRun) assertNoInterruptedOperation(cwd);
-    const preflight = syncProject(cwd, { ...sharedSyncOptions, dryRun: true });
+    const preflight = syncProjectWithInternalOptions(cwd, { ...sharedSyncOptions, dryRun: true });
     if (preflight.conflicts.length > 0) {
       return {
         configPath,
@@ -410,7 +410,7 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
       );
     }
 
-    const syncResult = dryRun ? preflight : syncProject(cwd, sharedSyncOptions);
+    const syncResult = dryRun ? preflight : syncProjectWithInternalOptions(cwd, sharedSyncOptions);
 
     if (installGitHooks && !dryRun && syncResult.conflicts.length === 0) {
       runCommand("git", ["config", "core.hooksPath", ".githooks"], cwd);

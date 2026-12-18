@@ -24,6 +24,7 @@ export {
 } from "./core/worktree.js";
 export type {
   ActiveWorktreeResult,
+  CleanWorktreeOptions,
   CreateIssueWorktreeOptions,
   CreatePrWorktreeOptions,
   PruneWorktreesResult,
@@ -35,9 +36,11 @@ export type {
   WorktreeStatusResult,
 } from "./core/worktree.js";
 export { resolveFactoryPort } from "./core/ports.js";
+export type { FactoryWorkspace } from "./core/ports.js";
 export { syncProject } from "./sync/sync-project.js";
 export type { SyncOptions, SyncResult } from "./sync/sync-project.js";
 export { uninstallProject } from "./sync/uninstall.js";
 export type { UninstallOptions } from "./sync/uninstall.js";
 export { recoverProject } from "./sync/recover.js";
-export type { RecoveryResult } from "./sync/recover.js";
+export type { RecoverProjectOptions, RecoveryResult } from "./sync/recover.js";
+export type { OperationJournal } from "./sync/journal.js";

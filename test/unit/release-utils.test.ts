@@ -265,6 +265,13 @@ describe("release notes consistency", () => {
         releaseBody: releaseBody("1.2.3", ["Added"]).replace("## Added", "### Added"),
       }),
     ).toBe(true);
+    expect(
+      validateReleaseNotesConsistency({
+        version: "1.2.3",
+        changelog,
+        releaseBody: "Release v1.2.3.\n\n## Added\n\n- x\n",
+      }),
+    ).toBe(true);
   });
 
   test("rejects empty notes, missing version mentions, and missing changelog-section headings", () => {
@@ -284,6 +291,13 @@ describe("release notes consistency", () => {
         version: "1.2.3",
         changelog,
         releaseBody: "Release v1.2.30\n\n## Added\n\n- x",
+      }),
+    ).toThrow(/must mention/);
+    expect(() =>
+      validateReleaseNotesConsistency({
+        version: "1.2.3",
+        changelog,
+        releaseBody: "Release v1.2.3.4\n\n## Added\n\n- x",
       }),
     ).toThrow(/must mention/);
     expect(() =>
@@ -333,6 +347,23 @@ describe("versioned documentation content validation", () => {
     input["README.md"] += "\n@tylersanderson/software-factory@1.2.2\n";
     expect(() => validateVersionedDocumentationContent({ version: "1.2.3", files: input })).toThrow(
       /stale version reference README\.md: 1\.2\.2/,
+    );
+  });
+
+  test("accepts exact prerelease references before sentence punctuation", () => {
+    const version = "1.2.3-rc.1";
+    const input = files(version);
+    const packageReference = `@tylersanderson/software-factory@${version}`;
+    input["README.md"] = input["README.md"]!.replace(packageReference, `${packageReference}.`);
+    expect(validateVersionedDocumentationContent({ version, files: input })).toBe(true);
+  });
+
+  test("rejects build metadata and longer prerelease references instead of matching prefixes", () => {
+    const input = files();
+    input["README.md"] +=
+      "\n@tylersanderson/software-factory@1.2.3+build.1\n@tylersanderson/software-factory@1.2.3-rc.10\n";
+    expect(() => validateVersionedDocumentationContent({ version: "1.2.3", files: input })).toThrow(
+      /stale version reference README\.md: 1\.2\.3\+build\.1[\s\S]*stale version reference README\.md: 1\.2\.3-rc\.10/,
     );
   });
 });

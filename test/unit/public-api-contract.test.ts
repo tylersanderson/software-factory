@@ -1,5 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import type {
+  CleanWorktreeOptions,
+  FactoryWorkspace,
+  OperationJournal,
+  RecoverProjectOptions,
+} from "../../src/index.js";
 
 const source = readFileSync("src/index.ts", "utf8");
 
@@ -25,6 +31,16 @@ describe("programmatic root export contract", () => {
     ]) {
       expect(source, name).toContain(name);
     }
+  });
+
+  test("exports associated public input and nested result types", () => {
+    const typeSurface: {
+      cleanOptions?: CleanWorktreeOptions;
+      workspace?: FactoryWorkspace;
+      operationJournal?: OperationJournal;
+      recoveryOptions?: RecoverProjectOptions;
+    } = {};
+    expect(typeSurface).toEqual({});
   });
 
   test("does not re-export incidental implementation helpers", () => {

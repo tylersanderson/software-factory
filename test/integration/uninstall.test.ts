@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { uninstallProject } from "../../src/sync/uninstall.js";
 import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
-import { syncProject } from "../../src/sync/sync-project.js";
+import { syncProject, syncProjectWithInternalOptions } from "../../src/sync/sync-project.js";
 
 afterEach(() => cleanupTempDirs());
 
@@ -12,7 +12,10 @@ describe("uninstallProject", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
     writeFileSync(path.join(repo, "package.json"), JSON.stringify({ name: "consumer" }));
-    const installed = syncProject(repo, { installGitHook: true, packageScripts: true });
+    const installed = syncProjectWithInternalOptions(repo, {
+      installGitHook: true,
+      packageScripts: true,
+    });
     expect(installed.conflicts).toEqual([]);
     git(repo, ["config", "core.hooksPath", ".githooks"]);
     expect(existsSync(path.join(repo, ".factory/runtime"))).toBe(true);
@@ -63,7 +66,7 @@ describe("uninstallProject", () => {
   test("refuses to remove an unmanaged user pre-push hook", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
-    expect(syncProject(repo, { installGitHook: false }).conflicts).toEqual([]);
+    expect(syncProject(repo).conflicts).toEqual([]);
     mkdirSync(path.join(repo, ".githooks"), { recursive: true });
     writeFileSync(path.join(repo, ".githooks/pre-push"), "#!/bin/sh\necho user-hook\n", {
       mode: 0o755,
@@ -103,6 +106,24 @@ describe("uninstallProject", () => {
       true,
     );
     expect(existsSync(path.join(repo, ".factory", "backups"))).toBe(true);
+  });
+
+  test("public uninstall API rejects internal journal and installer controls", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+
+    expect(() =>
+      uninstallProject(repo, {
+        // @ts-expect-error journal controls are internal to recovery
+        journalOperation: "uninstall",
+      }),
+    ).toThrow(/does not support option\(s\): journalOperation/);
+    expect(() =>
+      uninstallProject(repo, {
+        // @ts-expect-error package script merging is a sync/init control, not an uninstall control
+        packageScripts: true,
+      }),
+    ).toThrow(/does not support option\(s\): packageScripts/);
   });
 
   test("removes config only with explicit include-config", () => {

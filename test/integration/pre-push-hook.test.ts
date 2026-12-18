@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { syncProject } from "../../src/sync/sync-project.js";
+import { syncProjectWithInternalOptions } from "../../src/sync/sync-project.js";
 import {
   cleanupTempDirs,
   createGitRepo,
@@ -34,7 +34,10 @@ function shellPath(value: string): string {
 
 function installHook(repo: string): string {
   writeFactoryConfig(repo);
-  const result = syncProject(repo, { installGitHook: true, packageScripts: false });
+  const result = syncProjectWithInternalOptions(repo, {
+    installGitHook: true,
+    packageScripts: false,
+  });
   expect(result.conflicts).toEqual([]);
   git(repo, ["config", "core.hooksPath", ".githooks"]);
   return path.join(repo, ".githooks", "pre-push");

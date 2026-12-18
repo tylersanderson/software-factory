@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
-import { syncProject, type SyncResult } from "./sync-project.js";
-import { uninstallProject } from "./uninstall.js";
+import { syncProjectWithInternalOptions, type SyncResult } from "./sync-project.js";
+import { uninstallProjectWithInternalOptions } from "./uninstall.js";
 import { readOperationJournal, type OperationJournal } from "./journal.js";
 import { FACTORY_CONFIG_SCHEMA_URL, configPathFor, validateConfig } from "../core/config.js";
 import { FactoryError } from "../core/errors.js";
@@ -9,6 +9,10 @@ import { runGit } from "../core/git.js";
 import { isRecord } from "../core/json-util.js";
 import { backupProjectFile } from "./backup.js";
 import { writeFileAtomic } from "./write-files.js";
+
+export interface RecoverProjectOptions {
+  force?: boolean;
+}
 
 export interface RecoveryResult {
   status: "none" | "recovered" | "requires-force";
@@ -66,7 +70,7 @@ function restoreInitConfigIfNeeded(
 
 export function recoverProject(
   projectRoot: string,
-  options: { force?: boolean } = {},
+  options: RecoverProjectOptions = {},
 ): RecoveryResult {
   const journal = readOperationJournal(projectRoot);
   if (!journal) {
@@ -89,12 +93,12 @@ export function recoverProject(
   if (journal.operation === "init") restoreInitConfigIfNeeded(projectRoot, recordedOptions);
   const result =
     journal.operation === "uninstall"
-      ? uninstallProject(projectRoot, {
+      ? uninstallProjectWithInternalOptions(projectRoot, {
           force: true,
           includeConfig: recordedOptions.includeConfig === true,
-          journalOperation: "uninstall",
+          skipInterruptedOperationCheck: true,
         })
-      : syncProject(projectRoot, {
+      : syncProjectWithInternalOptions(projectRoot, {
           force: true,
           packageScripts: recordedOptions.packageScripts === true,
           installGitHook: recordedOptions.installGitHook === true,

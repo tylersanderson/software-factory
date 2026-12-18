@@ -32,11 +32,14 @@ import {
 import { getSyncTestingHooks } from "./testing.js";
 
 export interface SyncOptions {
-  config?: FactoryConfig;
   check?: boolean;
   dryRun?: boolean;
   force?: boolean;
   packageScripts?: boolean;
+}
+
+export interface InternalSyncOptions extends SyncOptions {
+  config?: FactoryConfig;
   installGitHook?: boolean;
   templates?: boolean;
   journalOperation?: "sync" | "uninstall" | "init";
@@ -336,7 +339,7 @@ function runtimeIncludeFile(relativePath: string): boolean {
   );
 }
 
-function syncProjectInternal(projectRoot: string, options: SyncOptions = {}): SyncResult {
+function syncProjectInternal(projectRoot: string, options: InternalSyncOptions = {}): SyncResult {
   const result: SyncResult = { changed: [], conflicts: [], actions: [] };
   const config = options.config ?? loadConfig(projectRoot);
   const manifest = loadManifest(projectRoot);
@@ -556,7 +559,30 @@ function syncProjectInternal(projectRoot: string, options: SyncOptions = {}): Sy
   return result;
 }
 
+export function assertOnlyPublicOptions(
+  options: object,
+  allowedKeys: ReadonlySet<string>,
+  operation: string,
+): void {
+  const unsupported = Object.keys(options).filter((key) => !allowedKeys.has(key));
+  if (unsupported.length > 0) {
+    throw new TypeError(
+      `${operation} does not support option(s): ${unsupported.join(", ")}; public lifecycle options are limited to: ${[...allowedKeys].join(", ")}`,
+    );
+  }
+}
+
+const PUBLIC_SYNC_OPTION_KEYS = new Set(["check", "dryRun", "force", "packageScripts"]);
+
 export function syncProject(projectRoot: string, options: SyncOptions = {}): SyncResult {
+  assertOnlyPublicOptions(options, PUBLIC_SYNC_OPTION_KEYS, "syncProject");
+  return syncProjectWithInternalOptions(projectRoot, options);
+}
+
+export function syncProjectWithInternalOptions(
+  projectRoot: string,
+  options: InternalSyncOptions = {},
+): SyncResult {
   return withFactoryLock(projectRoot, "mutation", () => {
     getSyncTestingHooks()?.afterLockAcquired?.();
     if (!options.check && !options.dryRun && options.journalOperation === undefined) {

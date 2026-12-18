@@ -76,7 +76,7 @@ Exports include:
 - `worktreeStatus(cwd, input, kind)`;
 - `repairWorktree(cwd, input, kind)`;
 - `pruneFactoryWorktrees(cwd)`;
-- associated result and option types.
+- associated result and option types, including `CleanWorktreeOptions`.
 
 These functions perform real filesystem and git mutations. They resolve repository layout, invoke `git` and sometimes `gh`, acquire factory mutation locks, and may run configured copy/setup commands. Do not invoke them inside attacker-controlled checkouts or with attacker-controlled configuration without the same trust analysis documented in [security.md](security.md).
 
@@ -84,7 +84,7 @@ PR-specific exception options such as `allowUntrusted` and `allowControlPlaneCha
 
 ## Ports
 
-`resolveFactoryPort` exposes the deterministic port calculation used by the CLI's `port` commands.
+`resolveFactoryPort` exposes the deterministic port calculation used by the CLI's `port` commands. Its workspace-kind input type is exported as `FactoryWorkspace`.
 
 ## Managed installation lifecycle
 
@@ -93,7 +93,9 @@ Exports:
 - `syncProject(projectRoot, options?)`;
 - `uninstallProject(projectRoot, options?)`;
 - `recoverProject(projectRoot, options?)`;
-- associated `SyncOptions`, `SyncResult`, `UninstallOptions`, and `RecoveryResult` types.
+- associated `SyncOptions`, `SyncResult`, `UninstallOptions`, `RecoverProjectOptions`, `RecoveryResult`, and nested `OperationJournal` types.
+
+`SyncOptions` is limited to the public sync controls `check`, `dryRun`, `force`, and `packageScripts`. `UninstallOptions` is limited to `check`, `dryRun`, `force`, and `includeConfig`. Installer configuration injection and operation-journal recovery controls are private implementation details; the public functions reject them at runtime as well as omitting them from the exported types.
 
 Example dry-run inspection:
 

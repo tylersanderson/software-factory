@@ -158,6 +158,25 @@ describe("operation recovery and locking", () => {
     }
   });
 
+  test("public sync API rejects internal journal controls before touching recovery state", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    writeOperationJournal(repo, "sync", ["update .factory/context.md"], {
+      force: false,
+      packageScripts: false,
+    });
+
+    expect(() =>
+      syncProject(repo, {
+        // @ts-expect-error journal controls are internal to init/recovery
+        journalOperation: "uninstall",
+      }),
+    ).toThrow(/does not support option\(s\): journalOperation/);
+    expect(readFileSync(path.join(repo, ".factory", "operation-journal.json"), "utf8")).toContain(
+      '"operation": "sync"',
+    );
+  });
+
   test("an active mutation lock blocks concurrent sync", async () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);

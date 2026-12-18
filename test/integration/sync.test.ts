@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { syncProject } from "../../src/sync/sync-project.js";
+import { syncProject, syncProjectWithInternalOptions } from "../../src/sync/sync-project.js";
 import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
 
 afterEach(() => cleanupTempDirs());
@@ -185,7 +185,7 @@ describe("syncProject", () => {
   test("installs the optional git hook once and keeps it managed in later syncs", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
-    const first = syncProject(repo, { installGitHook: true });
+    const first = syncProjectWithInternalOptions(repo, { installGitHook: true });
     expect(first.conflicts).toEqual([]);
     const hookPath = path.join(repo, ".githooks/pre-push");
     expect(existsSync(hookPath)).toBe(true);
@@ -200,7 +200,7 @@ describe("syncProject", () => {
     writeFactoryConfig(repo);
     mkdirSync(path.join(repo, ".githooks"), { recursive: true });
     writeFileSync(path.join(repo, ".githooks/pre-push"), "#!/usr/bin/env bash\necho custom\n");
-    const result = syncProject(repo, { installGitHook: true });
+    const result = syncProjectWithInternalOptions(repo, { installGitHook: true });
     expect(result.conflicts.some((item) => item.includes(".githooks/pre-push"))).toBe(true);
     expect(readFileSync(path.join(repo, ".githooks/pre-push"), "utf8")).toContain("echo custom");
   });
