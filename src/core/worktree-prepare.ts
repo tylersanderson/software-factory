@@ -361,7 +361,7 @@ export function prepareWorktree(
   warnings: string[] = [],
   execution: "host" | "isolated" = "host",
 ): SetupResult {
-  const branch = getCurrentBranch(worktreeDir) ?? undefined;
+  const branch = getCurrentBranch(worktreeDir) || undefined;
   const branchOid = runGit(worktreeDir, ["rev-parse", "HEAD"], {
     allowFailure: true,
   }).stdout.trim();

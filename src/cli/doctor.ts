@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { gh } from "../core/github-cli.js";
 import { HOST_HOOK_CODECS, isHookHost } from "../agents/hook-codecs.js";
 import path from "node:path";
@@ -23,6 +23,7 @@ import { operationJournalPath, readOperationJournal } from "../sync/journal.js";
 import { factoryLabelsForProject, listLabelNames } from "./labels.js";
 import { renderWorktreeName } from "../core/slug.js";
 import { probeIsolationProvider } from "../core/isolation.js";
+import { parsePrApprovalArtifact, prApprovalDirectory } from "../core/pr-approvals.js";
 
 export interface DoctorCheck {
   name: string;
@@ -463,6 +464,58 @@ export function runDoctor(
         config.isolation.network === "none"
           ? "isolated PR execution has no network by default"
           : "bridge networking is enabled for isolated PR execution; PR-controlled code can reach the network",
+        false,
+      );
+      const approvalsDir = prApprovalDirectory(cwd);
+      const approvalProblems: string[] = [];
+      let approvalEntries: string[] = [];
+      let approvalsDirPresent = false;
+      if (existsSync(approvalsDir)) {
+        approvalsDirPresent = true;
+        try {
+          approvalEntries = readdirSync(approvalsDir).sort();
+        } catch (error) {
+          approvalProblems.push(
+            `approvals path is unreadable or is not a directory (${error instanceof Error ? error.message : String(error)})`,
+          );
+        }
+        for (const file of approvalEntries) {
+          if (!file.endsWith(".json")) {
+            approvalProblems.push(`${file}: unexpected non-artifact file in approvals directory`);
+            continue;
+          }
+          const artifactPath = path.join(approvalsDir, file);
+          try {
+            parsePrApprovalArtifact(JSON.parse(readFileSync(artifactPath, "utf8")));
+          } catch (error) {
+            approvalProblems.push(
+              `${file}: unreadable or invalid artifact (${error instanceof Error ? error.message : String(error)})`,
+            );
+          }
+          if (process.platform !== "win32") {
+            try {
+              const mode = statSync(artifactPath).mode & 0o777;
+              if (mode & 0o077) {
+                approvalProblems.push(
+                  `${file}: permissions ${mode.toString(8)} are broader than owner-only; approval artifacts are forgeable by any writer`,
+                );
+              }
+            } catch (error) {
+              approvalProblems.push(
+                `${file}: cannot inspect permissions (${error instanceof Error ? error.message : String(error)})`,
+              );
+            }
+          }
+        }
+      }
+      add(
+        "approval artifact hygiene",
+        approvalProblems.length === 0,
+        approvalsDirPresent
+          ? approvalProblems.length > 0
+            ? approvalProblems.join("; ")
+            : "approval artifacts are valid owner-only files; remember artifacts are forgeable proof-of-intent, so run pr approve yourself outside agent sessions"
+          : "no approval artifacts present",
         false,
       );
       add(

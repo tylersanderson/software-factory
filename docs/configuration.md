@@ -265,7 +265,7 @@ Selects the dynamic PR execution provider:
 
 Defaults: `network: "none"`, `pull: "missing"`, `readOnlyRootfs: true`, `memory: "2g"`, `pidsLimit: 256`, `timeoutSeconds: 1800`
 
-Docker/Podman invocations are constructed with no network by default, pull-if-missing behavior, a read-only root filesystem, all capabilities dropped, no-new-privileges, memory/PID limits, a bind-mounted PR worktree at `/workspace` (with mount CSV escaping so commas or quotes in host paths remain one bind source), and bounded noexec temporary `/tmp` and `/factory-tmp` filesystems. `network: "bridge"` exposes PR-controlled code to network access and may be necessary only for dependency downloads or integration behavior; treat it as explicit risk acceptance.
+Docker/Podman invocations are constructed with no network by default, pull-if-missing behavior, a read-only root filesystem, all capabilities dropped, no-new-privileges, memory/PID limits, a bind-mounted PR worktree at `/workspace` (with mount CSV escaping so commas or quotes in host paths remain one bind source), bounded noexec temporary `/tmp` and `/factory-tmp` filesystems with explicit world-writable sticky modes, and non-root POSIX host user/group mapping so bind-mounted worktree files stay host-owned (skipped for root and Windows executions). `network: "bridge"` exposes PR-controlled code to network access and may be necessary only for dependency downloads or integration behavior; treat it as explicit risk acceptance.
 
 These limits reduce exposure but are not a perfect sandbox. Container escape, kernel/shared-host exposure, daemon permissions, image supply chain, bind-mount contents, and network policy remain relevant. High-risk execution belongs in a credentialless VM/remote sandbox where practical.
 

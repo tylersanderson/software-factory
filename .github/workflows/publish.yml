@@ -56,8 +56,8 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node v7.2.0
         with:
-          node-version: "24"
-          check-latest: true
+          # Pinned patch version for reproducible release builds; update deliberately.
+          node-version: "24.24.0"
           package-manager-cache: false
       - name: Install integrity-pinned npm CLI
         shell: bash
@@ -132,8 +132,8 @@ jobs:
           path: release-artifact
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node v7.2.0
         with:
-          node-version: "24"
-          check-latest: true
+          # Pinned patch version for reproducible release builds; update deliberately.
+          node-version: "24.24.0"
           package-manager-cache: false
       - name: Install integrity-pinned npm CLI
         shell: bash

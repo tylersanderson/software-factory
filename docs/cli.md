@@ -64,6 +64,7 @@ Fetches issue labels and lifecycle events, then reports:
 - exactly-one lifecycle-label validity;
 - current lifecycle state;
 - whether implementation is allowed;
+- an advisory notice when the issue was edited or commented after the latest `factory:ready` event (non-blocking because comments and metadata edits also move the timestamp);
 - recorded `factory:ready` provenance and its actor;
 - configured approver enforcement or optional-actor mode;
 - structured diagnostics when lifecycle metadata is missing or inconsistent.

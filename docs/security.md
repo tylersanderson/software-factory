@@ -17,7 +17,7 @@ Use these as authoritative controls outside the package:
 
 ## The guard is not a sandbox
 
-The `PreToolUse` guard parses shell command text and blocks common mistakes. With `security.strictCommandPolicy` enabled it also recognizes common nested shell payloads, dangerous GraphQL mutation names, GitHub API mutation endpoints, lifecycle-label mutations, catastrophic recursive removal shapes, conservative credential-file access shapes, and direct dynamic build/test execution in recognized factory PR worktrees.
+The `PreToolUse` guard parses shell command text and blocks common mistakes. With `security.strictCommandPolicy` enabled it also recognizes common nested shell payloads, dangerous GraphQL mutation names, GitHub API mutation endpoints (including `git/refs` mutations that could rewrite or delete remote branches), repository lifecycle operations (`gh repo delete`/`archive`), lifecycle-label mutations, catastrophic recursive removal shapes (including trailing-slash home/root variants), base-branch deletion, renaming, copying over, and force-update forms, `core.hooksPath` redirection through persistent `git config` writes, `git -c`/`--config-env` injection, or `GIT_CONFIG_*` environment injection, forced `git clean` and `git reset --hard` work destruction, conservative credential-file access shapes, and direct dynamic build/test execution in recognized factory PR worktrees.
 
 It is still useful accident prevention, not a security boundary:
 
@@ -72,7 +72,7 @@ When `readyApprovers` is empty — the default — lifecycle state is still stri
 }
 ```
 
-GitHub label events are API evidence, not cryptographic proof. They do not immutably bind the issue body or title: later specification edits are not represented as reliable approval-invalidating events through the public API shape used here. Interactive `issue mark-ready` displays bounded body evidence, but operators must review the complete current issue in GitHub and treat later edits as requiring renewed human review. A compromised maintainer token, incorrect GitHub permission model, or API behavior outside this package's control can still affect lifecycle metadata. `doctor` warns while actor provenance is unconfigured.
+GitHub label events are API evidence, not cryptographic proof. They do not immutably bind the issue body or title: later specification edits are not represented as reliable approval-invalidating events through the public API shape used here. Interactive `issue mark-ready` displays bounded body evidence, but operators must review the complete current issue in GitHub and treat later edits as requiring renewed human review. `issue inspect` surfaces an advisory notice when the issue's `updated_at` timestamp is newer than the latest recorded ready-labeling event; the signal is intentionally non-blocking because comments and metadata edits also move that timestamp. A compromised maintainer token, incorrect GitHub permission model, or API behavior outside this package's control can still affect lifecycle metadata. `doctor` warns while actor provenance is unconfigured.
 
 Human readiness approval is performed through the interactive command. Terminal interactivity is an operator-workflow control, not cryptographic proof that a human typed the answer: a compromised local agent may be able to allocate a pseudo-terminal, use the same `gh` credentials, or edit local state. External account separation and GitHub enforcement remain authoritative.
 
@@ -118,6 +118,8 @@ A head or base change invalidates the approval. Malformed or tampered artifacts 
 
 Approval artifacts are **local machine records**, not portable cryptographic proof. Anyone with local write access can create, alter, or delete them; the digest detects accidental corruption and simple tampering but is not a signature and does not prove human approval across machines. Agents are instructed never to create or modify them. Use external review controls for audit-grade evidence.
 
+Operators should run `pr approve` personally, outside agent-driven sessions, rather than asking an agent to run it: the interactive terminal prompt is an operator-workflow control and loses its meaning when the operator never sees the displayed metadata. `doctor` reports approval artifacts that are invalid, unexpected, or readable/writable beyond the owner as part of the approval-hygiene check.
+
 The legacy direct flags `--allow-untrusted` and `--allow-control-plane-changes` remain only when `security.prExceptionMode` is explicitly set to `legacy-flags`. Doctor warns about that compatibility mode. Agents must not pass those flags even when it is enabled.
 
 ## PR worktree trust boundary
@@ -149,9 +151,12 @@ Docker and Podman use an explicitly configured trusted image and construct a har
 - all capabilities dropped and no-new-privileges;
 - memory and PID limits;
 - a CSV-escaped bind-mounted worktree at `/workspace` plus bounded noexec temporary `/tmp` and `/factory-tmp` filesystems;
+- non-root POSIX host user/group mapping (`--user`) so files written to the bind-mounted worktree stay owned by the invoking host user instead of root, with `HOME` pointed at the writable `/factory-tmp` unless the operator explicitly passes `HOME` (root and Windows executions skip the mapping because there is no unprivileged host identity to preserve, and podman uses its `keep-id` user namespace because rootless uid remapping would otherwise defeat the ownership preservation);
 - filtered environment variables only.
 
 Docker/Podman isolation reduces exposure but is not a perfect sandbox. Container escape, kernel/shared-host exposure, image supply chain, daemon permissions, bind-mount contents, and network policy remain important. Do not mount host credential directories into the image and do not enable bridge networking unless the PR workload truly requires it.
+
+Because the default pull policy fetches mutable tags when the image is missing locally, prefer digest-pinned image references (`image@sha256:…`) in `isolation.image` so the executed artifact cannot change beneath a fixed configuration; update the digest deliberately as part of dependency maintenance.
 
 Custom runners use explicit argv placeholders:
 
@@ -230,5 +235,7 @@ The package has no lifecycle scripts at all, including `prepack`. Because reposi
 `FACTORY_ALLOW_PRIMARY_CHECKOUT=1` disables primary-checkout protections for a process environment. It exists for unusual local recovery situations and should not be set globally. Inline command text such as `FACTORY_ALLOW_PRIMARY_CHECKOUT=1 git ...` is deliberately not honored by the guard because prompt-injected content could otherwise supply its own bypass.
 
 `FACTORY_ALLOW_BASE_PUSH=1` in the optional pre-push hook is a human emergency override. Document when and why it is used in your organization.
+
+`FACTORY_ALLOW_DESTRUCTIVE_LOCAL=1` re-enables forced `git clean` and `git reset --hard` in the guarded shell. Both permanently destroy uncommitted or untracked work, which is why they are blocked by default; set the variable only for a session that intentionally accepts that risk, never globally. Like `FACTORY_ALLOW_PRIMARY_CHECKOUT`, inline command-prefixed assignments are deliberately not honored so prompt-injected content cannot supply its own bypass.
 
 `security.prExecutionMode: "host"`, `security.prExceptionMode: "legacy-flags"`, `security.lifecycleMode: "advisory"`, `security.strictCommandPolicy: false`, and `isolation.network: "bridge"` are explicit risk-acceptance settings. Doctor reports them; none is a safe default.

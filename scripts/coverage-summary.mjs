@@ -20,4 +20,4 @@ for (const [label, value] of rows) {
   console.log(`| ${label} | ${value.covered} | ${value.total} | ${value.pct}% |`);
 }
 console.log("");
-console.log("Coverage is informational only; no threshold is enforced.");
+console.log("Coverage thresholds are enforced by vitest; see vitest.config.js for the ratchet.");

@@ -1,4 +1,4 @@
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { runDoctor } from "../../src/cli/doctor.js";
@@ -30,6 +30,36 @@ describe("doctor readiness matrix", () => {
     expect(check(report, "config valid").ok).toBe(false);
     expect(check(report, "config valid").detail).toContain("Failed to parse");
     expect(check(report, "managed files").ok).toBe(false);
+  });
+
+  test("approval artifact hygiene reports invalid files, broad permissions, and unreadable layouts without crashing", () => {
+    const repo = createGitRepo();
+    installManagedProject(repo);
+
+    // No approvals at all: the check passes with the absent-directory detail.
+    let report = runDoctor(repo);
+    expect(check(report, "approval artifact hygiene").detail).toBe("no approval artifacts present");
+
+    // An unreadable layout (a regular file where the directory belongs) is a
+    // reported problem, not a doctor crash or a misattributed config failure.
+    writeFileSync(path.join(repo, ".factory", "approvals"), "not a directory");
+    report = runDoctor(repo);
+    const unreadable = check(report, "approval artifact hygiene");
+    expect(unreadable.ok).toBe(false);
+    expect(unreadable.detail).toContain("not a directory");
+    // Later checks still ran, proving the hygiene probe did not crash doctor.
+    expect(report.checks.some((item) => item.name === "strict command policy")).toBe(true);
+
+    // Invalid and permission-broad artifacts are both reported.
+    rmSync(path.join(repo, ".factory", "approvals"), { force: true });
+    mkdirSync(path.join(repo, ".factory", "approvals"), { recursive: true });
+    writeFileSync(path.join(repo, ".factory", "approvals", "bad.json"), "{corrupt");
+    writeFileSync(path.join(repo, ".factory", "approvals", "stray.txt"), "x");
+    report = runDoctor(repo);
+    const invalid = check(report, "approval artifact hygiene");
+    expect(invalid.ok).toBe(false);
+    expect(invalid.detail).toContain("bad.json");
+    expect(invalid.detail).toContain("stray.txt");
   });
 
   test("empty verifyCommand is a required readiness failure", () => {

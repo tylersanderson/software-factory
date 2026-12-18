@@ -246,14 +246,31 @@ function parseGitCommand(tokens: string[]): {
   subcommand: string | null;
   args: string[];
   cdDirs: string[];
+  configEntries: string[];
 } {
   let idx = 1;
   const cdDirs: string[] = [];
+  const configEntries: string[] = [];
   while (idx < tokens.length) {
     const token = tokens[idx]!;
     if (token === "-C" && idx + 1 < tokens.length) {
       cdDirs.push(tokens[idx + 1]!);
       idx += 2;
+      continue;
+    }
+    if ((token === "-c" || token === "--config-env") && idx + 1 < tokens.length) {
+      configEntries.push(tokens[idx + 1]!);
+      idx += 2;
+      continue;
+    }
+    if (token.startsWith("--config-env=")) {
+      configEntries.push(token.slice("--config-env=".length));
+      idx++;
+      continue;
+    }
+    if (token.startsWith("-c") && token.length > 2 && !token.startsWith("--")) {
+      configEntries.push(token.slice(2));
+      idx++;
       continue;
     }
     if (GIT_FLAGS_WITH_VALUE.has(token) && idx + 1 < tokens.length) {
@@ -264,9 +281,25 @@ function parseGitCommand(tokens: string[]): {
       idx++;
       continue;
     }
-    return { subcommand: token, args: tokens.slice(idx + 1), cdDirs };
+    return { subcommand: token, args: tokens.slice(idx + 1), cdDirs, configEntries };
   }
-  return { subcommand: null, args: [], cdDirs };
+  return { subcommand: null, args: [], cdDirs, configEntries };
+}
+
+function configEntryTargetsHooksPath(entry: string): boolean {
+  const key = (entry.split("=")[0] ?? "").trim().toLowerCase();
+  return key === "core.hookspath";
+}
+
+function envTargetsHooksPath(env: Record<string, string>): boolean {
+  for (const [key, value] of Object.entries(env)) {
+    const upper = key.toUpperCase();
+    if (/^GIT_CONFIG_KEY_\d+$/.test(upper) && value.trim().toLowerCase() === "core.hookspath") {
+      return true;
+    }
+    if (upper === "GIT_CONFIG_PARAMETERS" && /core\.hookspath/i.test(value)) return true;
+  }
+  return false;
 }
 
 function parseGhCommand(tokens: string[]): { subcommand: string | null; action: string | null } {
@@ -335,6 +368,10 @@ function escapeHatchEnabled(options: GuardOptions): boolean {
   return (
     options.allowPrimaryCheckout === true || process.env.FACTORY_ALLOW_PRIMARY_CHECKOUT === "1"
   );
+}
+
+function destructiveLocalEnabled(): boolean {
+  return process.env.FACTORY_ALLOW_DESTRUCTIVE_LOCAL === "1";
 }
 
 const SHELL_INTERPRETERS = new Set([
@@ -463,6 +500,7 @@ function dangerousGhApiMutation(tokens: string[]): boolean {
   )
     return true;
   if (/^repos\/[^/]+\/[^/]+\/(?:collaborators|labels)(?:[/?#].*)?$/i.test(normalized)) return true;
+  if (/^repos\/[^/]+\/[^/]+\/git\/refs(?:[/?#].*)?$/i.test(normalized)) return true;
   if (/^repos\/[^/]+\/[^/]+\/?(?:[?#].*)?$/i.test(normalized) && method !== "GET") return true;
   return false;
 }
@@ -524,7 +562,17 @@ function catastrophicRm(
   });
   const root = path.parse(path.resolve(cwd)).root;
   const home = process.env.HOME ? path.resolve(process.env.HOME) : undefined;
-  return targets.some((target) => {
+  return targets.some((rawTarget) => {
+    // Strip trailing separators so that `~/`, `$HOME/`, `./`, and `//` are
+    // compared in the same canonical form as their exact catastrophic shapes.
+    let target = rawTarget;
+    while (
+      target.length > 1 &&
+      (target.endsWith("/") || target.endsWith("\\")) &&
+      target !== root
+    ) {
+      target = target.slice(0, -1);
+    }
     if (
       target === "." ||
       target === ".." ||
@@ -533,6 +581,21 @@ function catastrophicRm(
       target === "${HOME}"
     )
       return true;
+    // Expand leading home-directory forms the way a shell would before
+    // resolution. Without this, dot-suffix variants such as `rm -rf ~/.` or
+    // `rm -rf $HOME/.` evade both the exact-shape comparison above and the
+    // resolved-home comparison below, because resolve() does not perform
+    // shell expansion. Deliberately limited to the bare-user `~` form;
+    // `~user` expansion is platform-dependent and out of scope.
+    if (home !== undefined) {
+      if (target === "~" || target.startsWith("~/")) {
+        target = home + target.slice(1);
+      } else if (target === "$HOME" || target.startsWith("$HOME/")) {
+        target = home + target.slice("$HOME".length);
+      } else if (target === "${HOME}" || target.startsWith("${HOME}/")) {
+        target = home + target.slice("${HOME}".length);
+      }
+    }
     const resolved = resolvePath(cwd, target);
     return (
       resolved === root ||
@@ -570,9 +633,10 @@ function evaluateTokenizedSegments(
       ? path.win32.resolve(normalizeMsysPath(options.workdir ?? process.cwd()))
       : path.resolve(options.workdir ?? process.cwd());
   for (const rawTokens of segments) {
-    const initialTokens = splitEnvAssignments(rawTokens).tokens;
-    const unwrapped = unwrapEnvCommand(initialTokens);
+    const split = splitEnvAssignments(rawTokens);
+    const unwrapped = unwrapEnvCommand(split.tokens);
     const tokens = unwrapped.tokens;
+    const leadingEnv = { ...split.env, ...unwrapped.env };
     if (tokens.length === 0) continue;
 
     if (tokens[0] === "cd") {
@@ -679,6 +743,13 @@ function evaluateTokenizedSegments(
         };
       }
 
+      if (subcommand === "repo" && (action === "delete" || action === "archive")) {
+        return {
+          allowed: false,
+          reason: `Repository-level destructive operations ('gh repo ${action}') are blocked by project policy.`,
+        };
+      }
+
       if (subcommand === "pr" && action === "checkout") {
         if (!allowPrimaryCheckout && !resolveLinked(segmentCwd)) {
           const prArg = tokens.slice(3).find((token) => /^\d+$/.test(token)) ?? "<pr>";
@@ -692,7 +763,14 @@ function evaluateTokenizedSegments(
     }
 
     if (!isCommand(tokens[0], "git")) continue;
-    const { subcommand, args, cdDirs } = parseGitCommand(tokens);
+    const { subcommand, args, cdDirs, configEntries } = parseGitCommand(tokens);
+    if (configEntries.some(configEntryTargetsHooksPath) || envTargetsHooksPath(leadingEnv)) {
+      return {
+        allowed: false,
+        reason:
+          "Redirecting git hooks through injected core.hooksPath configuration is blocked by project policy, consistent with the --no-verify policy.",
+      };
+    }
     if (!subcommand) continue;
     let targetDir = segmentCwd;
     if (cdDirs.length > 0) {
@@ -733,21 +811,101 @@ function evaluateTokenizedSegments(
       }
     }
 
-    if (
-      subcommand === "branch" &&
-      args.some((arg) => arg === "--force" || hasShortFlag(arg, "f"))
-    ) {
-      const branchTarget = args.find((arg) => !arg.startsWith("-"));
-      if (branchTarget === baseBranch || branchTarget === `refs/heads/${baseBranch}`) {
+    if (subcommand === "config") {
+      // A persistent core.hooksPath write redirects hooks for every future git
+      // operation in the repository, which is strictly worse than the
+      // per-command `git -c` injection blocked above. Reads, unsets, and
+      // writes to unrelated keys stay allowed. Option values (--file, --blob,
+      // --type, --default) are excluded before positional analysis.
+      const configValueFlags = new Set(["--file", "--blob", "--type", "--default"]);
+      const configPositionals: string[] = [];
+      for (let i = 0; i < args.length; i++) {
+        const arg = args[i]!;
+        if (configValueFlags.has(arg)) {
+          i++;
+          continue;
+        }
+        if (!arg.startsWith("-")) configPositionals.push(arg);
+      }
+      const configKey = configPositionals[0]?.toLowerCase();
+      if (configKey === "core.hookspath" && configPositionals.length >= 2) {
         return {
           allowed: false,
-          reason: `Force-updating the base branch '${baseBranch}' is blocked by project policy.`,
+          reason:
+            "Persistently redirecting git hooks through core.hooksPath configuration is blocked by project policy, consistent with the --no-verify policy.",
         };
+      }
+    }
+
+    if (subcommand === "branch") {
+      const isDelete = args.some(
+        (arg) => arg === "--delete" || hasShortFlag(arg, "d") || hasShortFlag(arg, "D"),
+      );
+      const isMove = args.some(
+        (arg) => arg === "--move" || hasShortFlag(arg, "m") || hasShortFlag(arg, "M"),
+      );
+      const isCopy = args.some(
+        (arg) => arg === "--copy" || hasShortFlag(arg, "c") || hasShortFlag(arg, "C"),
+      );
+      const isForce = args.some((arg) => arg === "--force" || hasShortFlag(arg, "f"));
+      if (isDelete || isMove || isCopy || isForce) {
+        // Positional arguments play different roles per mutation mode, and
+        // scanning all of them would over-block benign operations such as
+        // `git branch -f feature main` (reset feature to main's commit) or
+        // `git branch -c main backup` (copy main). The base branch is only
+        // endangered when it is the mutation subject: a deletion target, a
+        // rename source or destination, a copy destination, or a force-update
+        // target. Single-argument rename/move forms rename the current branch,
+        // so a worktree sitting on the base branch needs the rename blocked
+        // even though the base name never appears in the arguments.
+        const positional = args.filter((arg) => !arg.startsWith("-"));
+        const matchesBase = (name: string | undefined): boolean =>
+          name === baseBranch || name === `refs/heads/${baseBranch}`;
+        let endangersBase: boolean;
+        if (isDelete) {
+          endangersBase = positional.some((name) => matchesBase(name));
+        } else if (isMove) {
+          const dest = positional.length >= 2 ? positional[1] : positional[0];
+          const source = positional.length >= 2 ? positional[0] : undefined;
+          endangersBase =
+            matchesBase(dest) ||
+            matchesBase(source) ||
+            (positional.length === 1 &&
+              !matchesBase(dest) &&
+              resolveBranch(targetDir) === baseBranch);
+        } else if (isCopy) {
+          const dest = positional.length >= 2 ? positional[1] : positional[0];
+          endangersBase = matchesBase(dest);
+        } else {
+          endangersBase = matchesBase(positional[0]);
+        }
+        if (endangersBase) {
+          return {
+            allowed: false,
+            reason: `Deleting, renaming, copying over, or force-updating the base branch '${baseBranch}' is blocked by project policy.`,
+          };
+        }
       }
     }
 
     if (subcommand === "checkout" || subcommand === "switch") {
       const targetBranch = extractTargetBranch(subcommand, args);
+      const forceCreatePrefix = subcommand === "switch" ? "-C" : "-B";
+      const usesForceCreate = args.some(
+        (arg) =>
+          arg === forceCreatePrefix ||
+          (!arg.startsWith("--") &&
+            arg.startsWith(forceCreatePrefix) &&
+            arg.length > forceCreatePrefix.length) ||
+          (subcommand === "switch" &&
+            (arg === "--force-create" || arg.startsWith("--force-create="))),
+      );
+      if (targetBranch === baseBranch && usesForceCreate) {
+        return {
+          allowed: false,
+          reason: `Force-creating or resetting the base branch '${baseBranch}' with git ${subcommand} is blocked by project policy.`,
+        };
+      }
       const issueMatch = targetBranch?.match(FACTORY_ISSUE_BRANCH_RE);
       if (issueMatch && !allowPrimaryCheckout && !resolveLinked(targetDir)) {
         return {
@@ -773,6 +931,27 @@ function evaluateTokenizedSegments(
         return {
           allowed: false,
           reason: `Committing to issue branch '${branch}' in the primary checkout is blocked so parallel sessions do not collide. Work in a linked worktree created by the configured factory issue-worktree command instead.`,
+        };
+      }
+    }
+
+    if (subcommand === "clean" && !destructiveLocalEnabled()) {
+      const forced = args.some((arg) => arg === "--force" || hasShortFlag(arg, "f"));
+      if (forced) {
+        return {
+          allowed: false,
+          reason:
+            "Destructive forced git clean is blocked by project policy because it permanently discards untracked and ignored files. Remove specific paths deliberately, or set FACTORY_ALLOW_DESTRUCTIVE_LOCAL=1 for a session that intentionally accepts this risk.",
+        };
+      }
+    }
+
+    if (subcommand === "reset" && !destructiveLocalEnabled()) {
+      if (args.includes("--hard")) {
+        return {
+          allowed: false,
+          reason:
+            "git reset --hard is blocked by project policy because it permanently discards uncommitted work. Stash or commit work first, or set FACTORY_ALLOW_DESTRUCTIVE_LOCAL=1 for a session that intentionally accepts this risk.",
         };
       }
     }

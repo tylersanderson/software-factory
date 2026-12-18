@@ -68,6 +68,18 @@ describe("process output sanitization", () => {
     expect(output.endsWith("TAIL")).toBe(true);
     expect(output.length).toBeLessThan(180);
   });
+
+  test("redacts slack, openai-style, jwt, and private-key token forms", () => {
+    const jwt = `eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJVadQssw5c`;
+    const output = sanitizeProcessOutput(
+      `xoxb-123456789012-abcdefghijkl sk-abcdefghijklmnop12345678 ${jwt} -----BEGIN OPENSSH PRIVATE KEY-----`,
+    );
+    expect(output).not.toContain("xoxb-123456789012-abcdefghijkl");
+    expect(output).not.toContain("sk-abcdefghijklmnop12345678");
+    expect(output).not.toContain("SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJVadQssw5c");
+    expect(output).not.toContain("PRIVATE KEY");
+    expect(output).toContain("[redacted]");
+  });
 });
 
 describe("Windows batch command quoting", () => {
