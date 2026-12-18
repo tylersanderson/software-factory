@@ -1,0 +1,113 @@
+import { statSync } from "node:fs";
+import path from "node:path";
+
+export type WindowsExecutableKind = "direct" | "batch" | "unsupported";
+
+export interface WindowsExecutableResolution {
+  executable: string;
+  kind: WindowsExecutableKind;
+  extension: string;
+}
+
+export interface WindowsExecutableProbe {
+  isFile?: (filePath: string) => boolean;
+}
+
+const DEFAULT_PATHEXT = [".EXE", ".CMD", ".BAT"];
+
+function defaultIsFile(filePath: string): boolean {
+  try {
+    return statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+export function environmentValueCaseInsensitive(
+  env: NodeJS.ProcessEnv,
+  name: string,
+): string | undefined {
+  const wanted = name.toLowerCase();
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toLowerCase() === wanted) return value;
+  }
+  return undefined;
+}
+
+function pathExtensions(env: NodeJS.ProcessEnv): string[] {
+  const raw = environmentValueCaseInsensitive(env, "PATHEXT");
+  if (!raw) return DEFAULT_PATHEXT;
+  const parsed = raw
+    .split(";")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => (entry.startsWith(".") ? entry : `.${entry}`).toUpperCase());
+  return parsed.length > 0 ? [...new Set(parsed)] : DEFAULT_PATHEXT;
+}
+
+function hasPathSeparator(executable: string): boolean {
+  return (
+    executable.includes("/") ||
+    executable.includes("\\") ||
+    /^[A-Za-z]:/.test(executable) ||
+    executable.startsWith("\\\\")
+  );
+}
+
+function extensionOf(executable: string): string {
+  const basename = executable.split(/[\\/]/).pop() ?? executable;
+  const dot = basename.lastIndexOf(".");
+  return dot > 0 ? basename.slice(dot).toUpperCase() : "";
+}
+
+function kindForExtension(extension: string): WindowsExecutableKind {
+  if (extension === ".CMD" || extension === ".BAT") return "batch";
+  if (extension === ".PS1") return "unsupported";
+  return "direct";
+}
+
+function resolutionFor(executable: string): WindowsExecutableResolution {
+  const extension = extensionOf(executable);
+  return {
+    executable: path.win32.normalize(executable),
+    kind: kindForExtension(extension),
+    extension,
+  };
+}
+
+export function resolveWindowsExecutable(
+  executable: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  probe: WindowsExecutableProbe = {},
+): WindowsExecutableResolution | undefined {
+  const isFile = probe.isFile ?? defaultIsFile;
+  const extensions = pathExtensions(env);
+  const explicitPath = hasPathSeparator(executable);
+  const extension = extensionOf(executable);
+
+  const candidateBases: string[] = [];
+  if (explicitPath) {
+    candidateBases.push(path.win32.resolve(cwd, executable));
+  } else {
+    candidateBases.push(path.win32.join(cwd, executable));
+    const pathValue = environmentValueCaseInsensitive(env, "PATH") ?? "";
+    for (const entry of pathValue.split(";")) {
+      const directory = entry === "" ? cwd : entry;
+      candidateBases.push(path.win32.join(directory, executable));
+    }
+  }
+
+  for (const base of candidateBases) {
+    if (extension) {
+      if (isFile(base)) return resolutionFor(base);
+      continue;
+    }
+    if (isFile(base)) return resolutionFor(base);
+    for (const candidateExtension of extensions) {
+      const candidate = `${base}${candidateExtension.toLowerCase()}`;
+      if (isFile(candidate)) return resolutionFor(candidate);
+    }
+  }
+  return undefined;
+}

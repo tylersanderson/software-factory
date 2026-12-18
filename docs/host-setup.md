@@ -26,6 +26,20 @@ software-factory init --yes --agents none --verify-command "make verify"
 
 Use `--no-agent-hooks`, `--no-agent-skills`, or `--no-agent-instructions` to disable one layer. Commit the generated files intentionally; they are part of the reviewable project contract.
 
+## Generated hook shell and cwd contract
+
+Devin, Gemini, Cursor, and Windsurf shell-string hooks use the relative command form:
+
+```text
+node .factory/runtime/hooks/host-hook.js <host> <guard|session-start>
+```
+
+That command is intentionally shell-neutral syntax: it is valid in POSIX shells, cmd.exe, PowerShell, and Git Bash **provided the host executes hooks with the project root as the current working directory**. If the host uses another cwd, the runtime may not resolve or the guard may fail closed. Validate this explicitly in each host/version before relying on enforcement.
+
+Claude is different: its generated hook uses a structured executable plus argument array with `${CLAUDE_PROJECT_DIR}`, avoiding shell parsing for the runtime path. Codex is also different because it lacks a stable project-directory variable: POSIX-generated commands resolve the primary checkout through git metadata, and Windows-generated commands are PowerShell-specific. Codex hook execution through cmd.exe is unsupported.
+
+On Windows, hook execution additionally requires a `node` executable on `PATH`; doctor checks this separately from the CLI's current Node runtime.
+
 ## What doctor does and does not prove
 
 `software-factory doctor` verifies that expected hook files exist and directly executes `.factory/runtime/hooks/host-hook.js` with a benign fabricated payload. It does **not** prove that Claude, Codex, Cursor, Windsurf, Gemini, or any other host application actually loaded its hook file. Beta host behavior depends on host version, workspace trust, and host-specific enablement.
@@ -41,7 +55,7 @@ After committing generated files, validate one host at a time in a disposable cl
 5. Confirm a fresh session receives project context where the matrix says session context is supported.
 6. Record host/version-specific deviations in project documentation before rolling out.
 
-Cursor and Windsurf hook commands currently use relative runtime paths. If the host executes hooks outside the project root, hooks may fail closed or not resolve; validate this explicitly. Codex resolves the primary checkout through git metadata because it lacks a stable project-directory variable.
+Devin, Gemini, Cursor, and Windsurf hook commands use relative runtime paths. If the host executes hooks outside the project root, hooks may fail closed or not resolve; validate this explicitly. Codex resolves the primary checkout through git metadata because it lacks a stable project-directory variable; on Windows its generated hook command is PowerShell-specific.
 
 ## Security boundary
 

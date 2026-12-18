@@ -8,6 +8,7 @@ import {
   validateRegistryVersionState,
   validateReleaseMetadata,
 } from "./release-utils.mjs";
+import { runNpmProcess } from "./windows-process-utils.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ciPollMs = 30_000;
@@ -18,6 +19,7 @@ function readJson(relativePath) {
 }
 
 function run(command, args, options = {}) {
+  if (command === "npm") return runNpmProcess(args, { cwd: root, ...options });
   return execFileSync(command, args, {
     cwd: root,
     encoding: "utf8",

@@ -11,10 +11,12 @@ import { isRecord } from "../core/json-util.js";
 import { isGitRepository, runCommand, runGit } from "../core/git.js";
 import { looksSensitiveEnvName } from "../core/process-env.js";
 import { hooksPathSafetyProblem } from "../core/git-hooks.js";
+import { evaluateWindowsFilesystemCompatibility } from "../core/platform-compatibility.js";
 import { hasFactoryLock } from "../core/lock.js";
 import { syncProject } from "../sync/sync-project.js";
 import { operationJournalPath, readOperationJournal } from "../sync/journal.js";
 import { factoryLabelsForProject, listLabelNames } from "./labels.js";
+import { renderWorktreeName } from "../core/slug.js";
 
 export interface DoctorCheck {
   name: string;
@@ -146,7 +148,37 @@ function inspectEditorSchema(cwd: string): { ok: boolean; detail: string } | nul
   return { ok: true, detail: "custom editor schema configured" };
 }
 
-export function runDoctor(cwd: string): { ok: boolean; checks: DoctorCheck[] } {
+export interface DoctorEnvironment {
+  platform?: NodeJS.Platform;
+  checkoutPath?: string;
+  representativeWorktreePath?: string;
+  gitLongPaths?: boolean | null;
+  readGitLongPaths?: (cwd: string) => boolean | null;
+}
+
+function defaultGitLongPaths(cwd: string): boolean | null {
+  const result = runGit(cwd, ["config", "--get", "core.longpaths"], { allowFailure: true });
+  if (!result.ok) return null;
+  const value = result.stdout.trim().toLowerCase();
+  if (value === "true") return true;
+  if (value === "false") return false;
+  return null;
+}
+
+function defaultRepresentativeWorktreePath(cwd: string, config: FactoryConfig | undefined): string {
+  if (!config) return cwd;
+  try {
+    const rendered = renderWorktreeName(config.layout.issueName, path.basename(cwd), 999999);
+    return path.resolve(cwd, config.layout.worktreeParent, rendered);
+  } catch {
+    return cwd;
+  }
+}
+
+export function runDoctor(
+  cwd: string,
+  environment: DoctorEnvironment = {},
+): { ok: boolean; checks: DoctorCheck[] } {
   const checks: DoctorCheck[] = [];
   const add = (name: string, ok: boolean, detail: string, required = true): void => {
     checks.push({ name, ok, detail, required });
@@ -298,6 +330,23 @@ export function runDoctor(cwd: string): { ok: boolean; checks: DoctorCheck[] } {
       );
     } catch (error) {
       add("config valid", false, error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  const platform = environment.platform ?? process.platform;
+  if (platform === "win32") {
+    const readGitLongPaths = environment.readGitLongPaths ?? defaultGitLongPaths;
+    const compatibility = evaluateWindowsFilesystemCompatibility({
+      platform,
+      checkoutPath: environment.checkoutPath ?? cwd,
+      representativeWorktreePath:
+        environment.representativeWorktreePath ??
+        defaultRepresentativeWorktreePath(environment.checkoutPath ?? cwd, projectConfig),
+      gitLongPaths:
+        environment.gitLongPaths !== undefined ? environment.gitLongPaths : readGitLongPaths(cwd),
+    });
+    for (const compatibilityCheck of compatibility) {
+      add(compatibilityCheck.name, compatibilityCheck.ok, compatibilityCheck.detail, false);
     }
   }
 

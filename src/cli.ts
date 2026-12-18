@@ -535,7 +535,7 @@ async function main(): Promise<void> {
   }
   if (command === "session-start") {
     assertAllowedFlags(values, "session-start", []);
-    runSessionStartCli();
+    await runSessionStartCli();
     return;
   }
 

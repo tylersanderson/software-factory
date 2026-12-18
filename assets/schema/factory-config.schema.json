@@ -7,7 +7,7 @@
     "relativePath": {
       "type": "string",
       "minLength": 1,
-      "description": "Relative path inside the project; absolute paths, drive-prefixed paths, and traversal segments are rejected by runtime validation.",
+      "description": "Relative path inside the project; absolute paths, drive-prefixed paths, traversal segments, Windows-invalid characters, ASCII control characters, trailing spaces/dots, and reserved Windows device basenames are rejected by runtime validation.",
       "not": {
         "anyOf": [
           {
@@ -114,17 +114,17 @@
         "worktreeParent": {
           "type": "string",
           "default": "..",
-          "description": "Relative POSIX-style directory outside the primary checkout where managed worktrees are created; resolved from the primary checkout."
+          "description": "Relative POSIX-style directory outside the primary checkout where managed worktrees are created; resolved from the primary checkout. Non-traversal segments must use portable filenames across Windows, macOS, and Linux."
         },
         "issueName": {
           "type": "string",
           "default": "{repo}-wt-{number}",
-          "description": "Single-directory worktree name template; supports {repo} and {number}."
+          "description": "Single-directory worktree name template; supports {repo} and {number}. The final rendered name must be a portable directory name across Windows, macOS, and Linux."
         },
         "prName": {
           "type": "string",
           "default": "{repo}-wt-pr-{number}",
-          "description": "Single-directory worktree name template; supports {repo} and {number}."
+          "description": "Single-directory worktree name template; supports {repo} and {number}. The final rendered name must be a portable directory name across Windows, macOS, and Linux."
         }
       },
       "additionalProperties": false
@@ -197,7 +197,7 @@
               },
               "to": {
                 "$ref": "#/$defs/relativePath",
-                "description": "Destination inside the worktree; it should be ignored by git."
+                "description": "Destination inside the worktree; it should be ignored by git. Destinations must be unique after separator, Unicode NFC, and case normalization."
               },
               "ifMissing": {
                 "type": "boolean",

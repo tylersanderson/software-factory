@@ -5,6 +5,7 @@
 The `PreToolUse` guard parses shell command text and blocks common mistakes. It is useful accident prevention, but it is not a security boundary:
 
 - shell indirection, aliases, command substitution, non-shell tools, and lesser-used git plumbing forms such as `git symbolic-ref` can hide or reshape commands;
+- POSIX, cmd, PowerShell, and Git Bash quoting/expansion are different languages. The guard conservatively evaluates common POSIX and Windows-literal interpretations, but it is not a complete parser for any of them and can err toward denial for ambiguous forms;
 - GitHub exposes operations outside the recognized CLI forms, including GraphQL mutations;
 - prompt-injected content can attempt social engineering rather than direct command execution;
 - a malicious or compromised agent can choose not to use the guarded shell at all.

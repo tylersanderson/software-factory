@@ -5,6 +5,8 @@ import { evaluateExecCommand } from "../core/guard.js";
 import { configPathFor, loadConfig } from "../core/config.js";
 import { getCurrentBranch, getPrimaryCheckoutRoot, isLinkedWorktree } from "../core/git.js";
 import { isDirectExecution } from "./entrypoint.js";
+import { writeFully } from "./stream-output.js";
+import { normalizeHostPathInput } from "../core/platform-path.js";
 import { buildSessionStartContext } from "./session-start.js";
 
 export type HookHost = "devin" | "claude" | "codex" | "cursor" | "windsurf" | "gemini";
@@ -36,8 +38,8 @@ function readStdin(): Promise<string> {
   });
 }
 
-function writeJson(value: unknown): void {
-  process.stdout.write(`${JSON.stringify(value)}\n`);
+function writeJson(value: unknown): Promise<void> {
+  return writeFully(process.stdout, `${JSON.stringify(value)}\n`);
 }
 
 function projectEnvVar(host: HookHost): string | undefined {
@@ -68,7 +70,7 @@ function payloadCwd(payload: HookPayload): string | undefined {
 function invocationDirectory(host: HookHost, payload: HookPayload): string {
   const envVar = projectEnvVar(host);
   const envValue = envVar ? process.env[envVar] : undefined;
-  return path.resolve(payloadCwd(payload) ?? envValue ?? process.cwd());
+  return path.resolve(normalizeHostPathInput(payloadCwd(payload) ?? envValue ?? process.cwd()));
 }
 
 function normalizeCommand(host: HookHost, payload: HookPayload): string | undefined {
@@ -81,50 +83,50 @@ function normalizeCommand(host: HookHost, payload: HookPayload): string | undefi
   return typeof payload.tool_input?.command === "string" ? payload.tool_input.command : undefined;
 }
 
-function emitGuardDeny(host: HookHost, reason: string): never {
+async function emitGuardDeny(host: HookHost, reason: string): Promise<number> {
   if (host === "claude" || host === "codex") {
-    writeJson({
+    await writeJson({
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
         permissionDecision: "deny",
         permissionDecisionReason: reason,
       },
     });
-    process.exit(0);
+    return 0;
   }
   if (host === "cursor") {
-    writeJson({ permission: "deny", user_message: reason, agent_message: reason });
-    process.exit(0);
+    await writeJson({ permission: "deny", user_message: reason, agent_message: reason });
+    return 0;
   }
   if (host === "windsurf") {
-    process.stderr.write(`${reason}\n`);
-    process.exit(2);
+    await writeFully(process.stderr, `${reason}\n`);
+    return 2;
   }
   if (host === "gemini") {
-    writeJson({ decision: "deny", reason });
-    process.exit(0);
+    await writeJson({ decision: "deny", reason });
+    return 0;
   }
-  writeJson({ decision: "block", reason });
-  process.exit(2);
+  await writeJson({ decision: "block", reason });
+  return 2;
 }
 
-function emitGuardUnavailable(host: HookHost, reason: string): never {
+function emitGuardUnavailable(host: HookHost, reason: string): Promise<number> {
   // A missing/malformed payload or an internal evaluation error means the guard
   // cannot establish that the command is safe. Fail closed rather than letting
   // an adapter or runtime incompatibility silently remove the mechanical guard.
-  emitGuardDeny(host, `software-factory guard unavailable: ${reason}`);
+  return emitGuardDeny(host, `software-factory guard unavailable: ${reason}`);
 }
 
-function emitSessionContext(host: HookHost, additionalContext: string): void {
+async function emitSessionContext(host: HookHost, additionalContext: string): Promise<void> {
   if (!additionalContext) return;
   if (host === "gemini") {
-    writeJson({
+    await writeJson({
       additionalContext,
       hookSpecificOutput: { hookEventName: "SessionStart", additionalContext },
     });
     return;
   }
-  writeJson({
+  await writeJson({
     hookSpecificOutput: {
       hookEventName: "SessionStart",
       additionalContext,
@@ -132,10 +134,10 @@ function emitSessionContext(host: HookHost, additionalContext: string): void {
   });
 }
 
-function runGuard(host: HookHost, payload: HookPayload): void {
+async function runGuard(host: HookHost, payload: HookPayload): Promise<number> {
   const command = normalizeCommand(host, payload);
   if (!command) {
-    emitGuardUnavailable(host, `${host} hook payload did not contain a shell command`);
+    return emitGuardUnavailable(host, `${host} hook payload did not contain a shell command`);
   }
   const workdir = invocationDirectory(host, payload);
   let config;
@@ -145,7 +147,7 @@ function runGuard(host: HookHost, payload: HookPayload): void {
       config = loadConfig(primaryRoot);
     } catch (error) {
       if (existsSync(configPathFor(primaryRoot))) {
-        emitGuardUnavailable(
+        return await emitGuardUnavailable(
           host,
           `${error instanceof Error ? error.message : String(error)}. Repair .factory/config.json or run software-factory doctor before executing shell commands.`,
         );
@@ -153,7 +155,7 @@ function runGuard(host: HookHost, payload: HookPayload): void {
       config = undefined;
     }
   } catch (error) {
-    emitGuardUnavailable(
+    return emitGuardUnavailable(
       host,
       `unable to resolve the trusted primary checkout: ${error instanceof Error ? error.message : String(error)}`,
     );
@@ -166,12 +168,16 @@ function runGuard(host: HookHost, payload: HookPayload): void {
       resolveBranch: (dir) => getCurrentBranch(dir),
       resolveIsLinkedWorktree: (dir) => isLinkedWorktree(dir),
     });
-    if (!result.allowed)
-      emitGuardDeny(host, result.reason ?? "software-factory guard denied this command");
+    if (!result.allowed) {
+      return await emitGuardDeny(
+        host,
+        result.reason ?? "software-factory guard denied this command",
+      );
+    }
   } catch (error) {
-    emitGuardUnavailable(host, error instanceof Error ? error.message : String(error));
+    return emitGuardUnavailable(host, error instanceof Error ? error.message : String(error));
   }
-  process.exit(0);
+  return 0;
 }
 
 function isHookHost(value: unknown): value is HookHost {
@@ -181,11 +187,11 @@ function isHookHost(value: unknown): value is HookHost {
   );
 }
 
-export async function runHostHookCli(argv: string[]): Promise<void> {
+export async function runHostHookCli(argv: string[]): Promise<number> {
   const [hostArg, kindArg] = argv;
   if (!isHookHost(hostArg) || (kindArg !== "guard" && kindArg !== "session-start")) {
-    process.stderr.write("usage: host-hook <host> <guard|session-start>\n");
-    process.exit(64);
+    await writeFully(process.stderr, "usage: host-hook <host> <guard|session-start>\n");
+    return 64;
   }
   const host = hostArg;
   const kind = kindArg;
@@ -194,18 +200,26 @@ export async function runHostHookCli(argv: string[]): Promise<void> {
   try {
     payload = raw.trim() ? (JSON.parse(raw) as HookPayload) : {};
   } catch {
-    if (kind === "guard") emitGuardUnavailable(host, "malformed hook JSON input");
-    process.exit(0);
+    if (kind === "guard") return emitGuardUnavailable(host, "malformed hook JSON input");
+    return 0;
   }
 
   if (kind === "guard") {
-    runGuard(host, payload);
-    return;
+    return runGuard(host, payload);
   }
   const context = buildSessionStartContext(invocationDirectory(host, payload));
-  emitSessionContext(host, context);
+  await emitSessionContext(host, context);
+  return 0;
 }
 
 if (isDirectExecution(import.meta.url)) {
-  void runHostHookCli(process.argv.slice(2));
+  void runHostHookCli(process.argv.slice(2)).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (error: unknown) => {
+      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+      process.exitCode = 1;
+    },
+  );
 }

@@ -532,6 +532,73 @@ describe("issue worktrees", () => {
   }, 15_000);
 
   test.runIf(process.platform === "win32")(
+    "runs a bare setup executable backed only by a .bat shim",
+    () => {
+      const repo = createGitRepo();
+      writeFileSync(path.join(repo, "setup.bat"), "@echo off\r\n>setup-observed.txt echo bat\r\n");
+      git(repo, ["add", "setup.bat"]);
+      git(repo, ["commit", "-qm", "add bat setup shim"]);
+      writeFactoryConfig(repo, {
+        worktree: {
+          copyFiles: [],
+          setupCommands: [{ executable: "setup" }],
+        },
+      });
+      const result = createIssueWorktree(repo, "20", "windows bat setup", "fix");
+      expect(result.setup?.status).toBe("ran");
+      expect(readFileSync(path.join(result.path, "setup-observed.txt"), "utf8").trim()).toBe("bat");
+    },
+  );
+
+  test.runIf(process.platform === "win32")(
+    "honors PATHEXT ordering when cmd and bat setup shims both exist",
+    () => {
+      const repo = createGitRepo();
+      writeFileSync(path.join(repo, "setup.cmd"), "@echo off\r\n>setup-observed.txt echo cmd\r\n");
+      writeFileSync(path.join(repo, "setup.bat"), "@echo off\r\n>setup-observed.txt echo bat\r\n");
+      git(repo, ["add", "setup.cmd", "setup.bat"]);
+      git(repo, ["commit", "-qm", "add setup shims"]);
+      writeFactoryConfig(repo, {
+        worktree: {
+          copyFiles: [],
+          setupCommands: [{ executable: "setup" }],
+        },
+      });
+      const originalPathExt = process.env.PATHEXT;
+      process.env.PATHEXT = ".BAT;.CMD";
+      try {
+        const result = createIssueWorktree(repo, "21", "windows pathext setup", "fix");
+        expect(result.setup?.status).toBe("ran");
+        expect(readFileSync(path.join(result.path, "setup-observed.txt"), "utf8").trim()).toBe(
+          "bat",
+        );
+      } finally {
+        if (originalPathExt === undefined) delete process.env.PATHEXT;
+        else process.env.PATHEXT = originalPathExt;
+      }
+    },
+  );
+
+  test.runIf(process.platform === "win32")(
+    "refuses implicit PowerShell setup scripts with a clear diagnostic",
+    () => {
+      const repo = createGitRepo();
+      writeFileSync(path.join(repo, "setup.ps1"), "Write-Output setup\r\n");
+      git(repo, ["add", "setup.ps1"]);
+      git(repo, ["commit", "-qm", "add powershell setup script"]);
+      writeFactoryConfig(repo, {
+        worktree: {
+          copyFiles: [],
+          setupCommands: [{ executable: "setup.ps1" }],
+        },
+      });
+      expect(() => createIssueWorktree(repo, "22", "windows ps1 setup", "fix")).toThrow(
+        /not launched implicitly|shellCommand/,
+      );
+    },
+  );
+
+  test.runIf(process.platform === "win32")(
     "runs batch shims through cmd.exe without reinterpreting argument metacharacters",
     () => {
       const repo = createGitRepo();

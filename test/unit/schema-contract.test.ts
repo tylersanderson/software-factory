@@ -72,6 +72,37 @@ describe("published JSON schema contract", () => {
     expect(() => validateConfig(input)).not.toThrow();
   });
 
+  test("schema descriptions document portable filename validation boundaries", () => {
+    const typedSchema = schema as {
+      $defs?: { relativePath?: { description?: string } };
+      properties?: {
+        layout?: {
+          properties?: {
+            worktreeParent?: { description?: string };
+            issueName?: { description?: string };
+          };
+        };
+        worktree?: {
+          properties?: {
+            copyFiles?: { items?: { properties?: { to?: { description?: string } } } };
+          };
+        };
+      };
+    };
+    expect(typedSchema.$defs?.relativePath?.description).toContain(
+      "reserved Windows device basenames",
+    );
+    expect(typedSchema.properties?.layout?.properties?.worktreeParent?.description).toContain(
+      "portable filenames",
+    );
+    expect(typedSchema.properties?.layout?.properties?.issueName?.description).toContain(
+      "final rendered name",
+    );
+    expect(
+      typedSchema.properties?.worktree?.properties?.copyFiles?.items?.properties?.to?.description,
+    ).toContain("Unicode NFC");
+  });
+
   test("rejects invalid trust, timeout, path, and topology scalar values", () => {
     for (const input of [
       { schemaVersion: 1 },

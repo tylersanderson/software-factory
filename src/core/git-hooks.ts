@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { listWorktrees, runGit } from "./git.js";
+import { normalizeGitPathOutput } from "./platform-path.js";
 
 function comparablePath(target: string): string {
   let resolved = path.resolve(target);
@@ -77,7 +78,7 @@ function gitAbsolutePath(cwd: string, gitPathArgs: string[]): string | null {
   });
   if (!result.ok) return null;
   const value = result.stdout.trim();
-  return value ? path.normalize(value) : null;
+  return value ? normalizeGitPathOutput(value) : null;
 }
 
 function repositoryCheckoutRoots(primaryRoot: string, worktreeDir: string): string[] | null {

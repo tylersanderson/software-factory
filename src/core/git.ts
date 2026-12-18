@@ -3,6 +3,7 @@ import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { sanitizeProcessOutput } from "./output-safety.js";
 import { FactoryError } from "./errors.js";
+import { normalizeGitPathOutput, resolveGitPathOutput } from "./platform-path.js";
 
 export interface CommandResult {
   ok: boolean;
@@ -83,7 +84,7 @@ export function getRepositoryRoot(cwd: string): string | null {
   const result = runGit(cwd, ["rev-parse", "--show-toplevel"], { allowFailure: true });
   if (!result.ok) return null;
   const root = result.stdout.trim();
-  return root ? path.normalize(root) : null;
+  return root ? normalizeGitPathOutput(root) : null;
 }
 
 export function getCurrentBranch(cwd: string): string {
@@ -96,7 +97,7 @@ export function getGitCommonDir(cwd: string): string {
     "--path-format=absolute",
     "--git-common-dir",
   ]).stdout.trim();
-  return path.isAbsolute(raw) ? path.normalize(raw) : path.resolve(cwd, raw);
+  return resolveGitPathOutput(cwd, raw);
 }
 
 function comparablePath(target: string): string {
@@ -115,7 +116,7 @@ function checkoutSharesCommonDir(checkoutRoot: string, commonDir: string): boole
   });
   if (!result.ok) return false;
   const raw = result.stdout.trim();
-  const resolved = path.isAbsolute(raw) ? path.normalize(raw) : path.resolve(checkoutRoot, raw);
+  const resolved = resolveGitPathOutput(checkoutRoot, raw);
   return comparablePath(resolved) === comparablePath(commonDir);
 }
 
@@ -126,9 +127,7 @@ export function getPrimaryCheckoutRoot(cwd: string): string {
   }
   if (!isLinkedWorktree(cwd)) return currentRoot;
 
-  const result = runGit(cwd, ["worktree", "list", "--porcelain", "-z"], { allowFailure: true });
-  const firstEntry = result.stdout.split("\0").find((line) => line.startsWith("worktree "));
-  const root = firstEntry?.slice("worktree ".length);
+  const root = listWorktrees(cwd)[0]?.path;
   const commonDir = getGitCommonDir(cwd);
   if (
     root &&
@@ -142,9 +141,7 @@ export function getPrimaryCheckoutRoot(cwd: string): string {
     allowFailure: true,
   }).stdout.trim();
   if (coreWorktree) {
-    const candidate = path.normalize(
-      path.isAbsolute(coreWorktree) ? coreWorktree : path.resolve(commonDir, coreWorktree),
-    );
+    const candidate = resolveGitPathOutput(commonDir, coreWorktree);
     if (checkoutSharesCommonDir(candidate, commonDir)) return candidate;
   }
   throw new Error(
@@ -157,9 +154,7 @@ export function isLinkedWorktree(cwd: string): boolean {
     allowFailure: true,
   });
   if (!gitDirResult.ok) return false;
-  const gitDir = path.isAbsolute(gitDirResult.stdout.trim())
-    ? path.normalize(gitDirResult.stdout.trim())
-    : path.resolve(cwd, gitDirResult.stdout.trim());
+  const gitDir = resolveGitPathOutput(cwd, gitDirResult.stdout.trim());
   return gitDir !== getGitCommonDir(cwd);
 }
 
@@ -174,14 +169,53 @@ export interface WorktreeInfo {
   prunableReason?: string;
 }
 
+export function isUnsupportedWorktreeListZFailure(result: CommandResult): boolean {
+  if (result.status !== 129) return false;
+  const output = `${result.stdout}\n${result.stderr}`;
+  return /unknown option [`']?z|usage: git worktree list/i.test(output);
+}
+
+function unsupportedGitVersionError(cwd: string, detail?: string): FactoryError {
+  const suffix = detail ? ` Git reported: ${sanitizeProcessOutput(detail)}` : "";
+  return new FactoryError(
+    "GIT_VERSION_UNSUPPORTED",
+    `git 2.36 or newer is required for 'git worktree list --porcelain -z' in ${cwd}. Upgrade git before using software-factory worktree operations.${suffix}`,
+  );
+}
+
+export function assertWorktreeListPorcelainZOutput(stdout: string, cwd: string): void {
+  // A newline-only porcelain stream means -z was ignored or emulated
+  // incorrectly. Treat that as the same minimum-version failure rather than
+  // silently parsing paths that contain newlines incorrectly.
+  if (!stdout.includes("\0")) {
+    throw unsupportedGitVersionError(cwd);
+  }
+}
+
+function runGitWorktreeListPorcelainZ(cwd: string): string {
+  const args = ["worktree", "list", "--porcelain", "-z"];
+  const result = runGit(cwd, args, { allowFailure: true });
+  if (!result.ok) {
+    if (isUnsupportedWorktreeListZFailure(result)) {
+      throw unsupportedGitVersionError(cwd, result.stderr || result.stdout);
+    }
+    const detail = sanitizeProcessOutput(result.stderr.trim() || result.stdout.trim());
+    throw new Error(
+      `git ${args.join(" ")} failed in ${cwd}: ${detail || `exit ${result.status ?? "unknown"}`}`,
+    );
+  }
+  assertWorktreeListPorcelainZOutput(result.stdout, cwd);
+  return result.stdout;
+}
+
 export function listWorktrees(cwd: string): WorktreeInfo[] {
-  const result = runGit(cwd, ["worktree", "list", "--porcelain", "-z"]);
+  const output = runGitWorktreeListPorcelainZ(cwd);
   const entries: WorktreeInfo[] = [];
   let current: Partial<WorktreeInfo> | null = null;
   const flush = (): void => {
     if (current?.path) {
       entries.push({
-        path: path.normalize(current.path),
+        path: normalizeGitPathOutput(current.path),
         ...(current.head ? { head: current.head } : {}),
         ...(current.branch ? { branch: current.branch } : {}),
         detached: current.detached ?? false,
@@ -193,7 +227,7 @@ export function listWorktrees(cwd: string): WorktreeInfo[] {
     }
     current = null;
   };
-  for (const line of result.stdout.split("\0")) {
+  for (const line of output.split("\0")) {
     if (line.startsWith("worktree ")) {
       flush();
       current = { path: line.slice("worktree ".length), detached: false };

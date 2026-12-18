@@ -1,3 +1,5 @@
+import { validatePortableDirectoryName } from "./portable-path.js";
+
 export function slugify(text: string): string {
   return text
     .toLowerCase()
@@ -25,7 +27,9 @@ export function issueBranchName(issueNumber: number, slug: string, prefix = "cho
 }
 
 export function renderWorktreeName(template: string, repoName: string, number: number): string {
-  return template.replaceAll("{repo}", repoName).replaceAll("{number}", String(number));
+  const rendered = template.replaceAll("{repo}", repoName).replaceAll("{number}", String(number));
+  validatePortableDirectoryName(rendered, "rendered worktree directory name");
+  return rendered;
 }
 
 export function issueWorktreeName(

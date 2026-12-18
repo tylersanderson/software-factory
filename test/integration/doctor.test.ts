@@ -77,6 +77,42 @@ describe("doctor security checks", () => {
     expect(check(report, "agent hook probe: claude").ok).toBe(true);
   });
 
+  test("reports injected Windows UNC and long-path advisories without failing doctor", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const report = runDoctor(repo, {
+      platform: "win32",
+      checkoutPath: "\\\\server\\share\\repo",
+      representativeWorktreePath: `C:\\${"very-long-directory-name\\".repeat(12)}repo`,
+      gitLongPaths: false,
+    });
+    const unc = check(report, "windows UNC path");
+    const longPaths = check(report, "windows long paths");
+    expect(unc.ok).toBe(false);
+    expect(unc.required).toBe(false);
+    expect(unc.detail).toContain("UNC path");
+    expect(longPaths.ok).toBe(false);
+    expect(longPaths.required).toBe(false);
+    expect(longPaths.detail).toContain("core.longpaths");
+  });
+
+  test("uses the injected git long-path query for Windows compatibility output", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    let queried = false;
+    const report = runDoctor(repo, {
+      platform: "win32",
+      checkoutPath: "C:\\src\\repo",
+      representativeWorktreePath: "C:\\src\\repo-wt-1",
+      readGitLongPaths: () => {
+        queried = true;
+        return true;
+      },
+    });
+    expect(queried).toBe(true);
+    expect(check(report, "windows long paths").ok).toBe(true);
+  });
+
   test("warns when core.hooksPath is checkout-controlled", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);

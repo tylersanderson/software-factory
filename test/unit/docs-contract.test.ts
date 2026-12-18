@@ -122,6 +122,31 @@ describe("documentation and example contracts", () => {
     for (const file of files) expectRelativeMarkdownLinksExist(file);
   });
 
+  test("cross-platform support boundaries stay documented", () => {
+    const docs = readme();
+    for (const text of [
+      "OS and shell compatibility",
+      "PowerShell, cmd, or Git Bash",
+      "PATHEXT-aware `.cmd`/`.bat` resolution",
+      "cmd is unsupported",
+      "portable filenames",
+      "core.longpaths true",
+      "GIT_VERSION_UNSUPPORTED",
+    ]) {
+      expect(docs, `README missing ${text}`).toContain(text);
+    }
+    const hostSetup = readFileSync(path.resolve("docs/host-setup.md"), "utf8");
+    expect(hostSetup).toContain("project root as the current working directory");
+    expect(hostSetup).toContain("Codex hook execution through cmd.exe is unsupported");
+    const configuration = readFileSync(path.resolve("docs/configuration.md"), "utf8");
+    expect(configuration).toContain("Matching is case-sensitive even on Windows");
+    expect(configuration).toContain("Unicode NFC");
+    expect(configuration).toContain("reserved Windows device basenames");
+    const troubleshooting = readFileSync(path.resolve("docs/troubleshooting.md"), "utf8");
+    expect(troubleshooting).toContain("UNC path");
+    expect(troubleshooting).toContain("MAX_PATH");
+  });
+
   test("quick start teaches specification before implementation", () => {
     const docs = readme();
     const draft = docs.indexOf("--label spec:draft");

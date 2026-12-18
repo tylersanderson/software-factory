@@ -12,12 +12,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspectReleaseArtifactFile, sha256Hex } from "./release-artifact-utils.mjs";
+import { runNpmProcess } from "./windows-process-utils.mjs";
 import { PACKAGE_NAME } from "./release-utils.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const outputDir = path.join(root, "release-artifact-output");
 
 function run(command, args) {
+  if (command === "npm") return runNpmProcess(args, { cwd: root });
   return execFileSync(command, args, {
     cwd: root,
     encoding: "utf8",

@@ -5,6 +5,8 @@ import { evaluateExecCommand } from "../core/guard.js";
 import { configPathFor, loadConfig } from "../core/config.js";
 import { getCurrentBranch, getPrimaryCheckoutRoot, isLinkedWorktree } from "../core/git.js";
 import { isDirectExecution } from "./entrypoint.js";
+import { writeFully } from "./stream-output.js";
+import { normalizeHostPathInput } from "../core/platform-path.js";
 
 interface HookPayload {
   tool_input?: {
@@ -26,20 +28,24 @@ function readStdin(): Promise<string> {
   });
 }
 
-export async function runGuardExecCli(): Promise<void> {
+function writeBlock(reason: string): Promise<void> {
+  return writeFully(process.stdout, `${JSON.stringify({ decision: "block", reason })}\n`);
+}
+
+export async function runGuardExecCli(): Promise<number> {
   const raw = await readStdin();
   let payload: HookPayload;
   try {
     payload = raw.trim() ? (JSON.parse(raw) as HookPayload) : {};
   } catch {
-    process.stdout.write(
-      `${JSON.stringify({ decision: "block", reason: "software-factory guard unavailable: malformed hook JSON input" })}\n`,
-    );
-    process.exit(2);
+    await writeBlock("software-factory guard unavailable: malformed hook JSON input");
+    return 2;
   }
 
   const workdir = payload.tool_input?.workdir;
-  const invocationDir = path.resolve(workdir ?? process.env.DEVIN_PROJECT_DIR ?? process.cwd());
+  const invocationDir = path.resolve(
+    normalizeHostPathInput(workdir ?? process.env.DEVIN_PROJECT_DIR ?? process.cwd()),
+  );
   let config;
   try {
     const primaryRoot = getPrimaryCheckoutRoot(invocationDir);
@@ -47,31 +53,25 @@ export async function runGuardExecCli(): Promise<void> {
       config = loadConfig(primaryRoot);
     } catch (error) {
       if (existsSync(configPathFor(primaryRoot))) {
-        process.stdout.write(
-          `${JSON.stringify({
-            decision: "block",
-            reason: `software-factory guard unavailable: ${error instanceof Error ? error.message : String(error)}. Repair .factory/config.json or run software-factory doctor before executing shell commands.`,
-          })}\n`,
+        await writeBlock(
+          `software-factory guard unavailable: ${error instanceof Error ? error.message : String(error)}. Repair .factory/config.json or run software-factory doctor before executing shell commands.`,
         );
-        process.exit(2);
+        return 2;
       }
       config = undefined;
     }
   } catch (error) {
-    process.stdout.write(
-      `${JSON.stringify({
-        decision: "block",
-        reason: `software-factory guard unavailable: unable to resolve the trusted primary checkout: ${error instanceof Error ? error.message : String(error)}`,
-      })}\n`,
+    await writeBlock(
+      `software-factory guard unavailable: unable to resolve the trusted primary checkout: ${error instanceof Error ? error.message : String(error)}`,
     );
-    process.exit(2);
+    return 2;
   }
 
   if (typeof payload.tool_input?.command !== "string" || !payload.tool_input.command) {
-    process.stdout.write(
-      `${JSON.stringify({ decision: "block", reason: "software-factory guard unavailable: hook payload did not contain a shell command" })}\n`,
+    await writeBlock(
+      "software-factory guard unavailable: hook payload did not contain a shell command",
     );
-    process.exit(2);
+    return 2;
   }
 
   try {
@@ -82,21 +82,26 @@ export async function runGuardExecCli(): Promise<void> {
       resolveIsLinkedWorktree: (dir) => isLinkedWorktree(dir),
     });
     if (!result.allowed) {
-      process.stdout.write(JSON.stringify({ decision: "block", reason: result.reason }) + "\n");
-      process.exit(2);
+      await writeBlock(result.reason ?? "software-factory guard denied this command");
+      return 2;
     }
   } catch (error) {
-    process.stdout.write(
-      `${JSON.stringify({
-        decision: "block",
-        reason: `software-factory guard unavailable: ${error instanceof Error ? error.message : String(error)}`,
-      })}\n`,
+    await writeBlock(
+      `software-factory guard unavailable: ${error instanceof Error ? error.message : String(error)}`,
     );
-    process.exit(2);
+    return 2;
   }
-  process.exit(0);
+  return 0;
 }
 
 if (isDirectExecution(import.meta.url)) {
-  void runGuardExecCli();
+  void runGuardExecCli().then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (error: unknown) => {
+      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+      process.exitCode = 1;
+    },
+  );
 }

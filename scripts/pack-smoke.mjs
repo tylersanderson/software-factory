@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -12,27 +12,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { validatePackagedRelativePath } from "./release-artifact-utils.mjs";
+import { runCrossPlatformProcess } from "./windows-process-utils.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const tmp = mkdtempSync(path.join(tmpdir(), "software-factory-pack-smoke-"));
 
-function quoteShell(value) {
-  const text = String(value);
-  if (!/[\s"&|<>^()]/.test(text)) return text;
-  return `"${text.replaceAll('"', '""')}"`;
-}
-
 function run(command, args, cwd, options = {}) {
-  if (process.platform === "win32") {
-    const rendered = [command, ...args].map(quoteShell).join(" ");
-    const result = spawnSync(rendered, { cwd, encoding: "utf8", shell: true, ...options });
-    if (result.error) throw result.error;
-    if (result.status !== 0) {
-      throw new Error(`${rendered} failed in ${cwd}: ${result.stderr || result.stdout}`);
-    }
-    return result.stdout;
-  }
-  return execFileSync(command, args, { cwd, encoding: "utf8", ...options });
+  return runCrossPlatformProcess(command, args, { cwd, ...options });
 }
 
 try {

@@ -3,6 +3,11 @@ import path from "node:path";
 import { isRecord } from "./json-util.js";
 import { FactoryError } from "./errors.js";
 import { packageVersion } from "./package-meta.js";
+import {
+  normalizedCollisionKey,
+  validatePortableDirectoryName,
+  validatePortablePathSegments,
+} from "./portable-path.js";
 
 export interface CopyFileConfig {
   from: string;
@@ -169,6 +174,7 @@ function validateRelativePath(value: string, field: string): void {
   ) {
     throw new Error(`${field} must be a relative path inside the project`);
   }
+  validatePortablePathSegments(value, field);
 }
 
 function validateFilePath(value: string, field: string): void {
@@ -191,7 +197,7 @@ function assertAllowedKeys(
 function validateCopyFiles(worktreeInput: Record<string, unknown>): CopyFileConfig[] {
   const copyFilesRaw = worktreeInput.copyFiles ?? [];
   if (!Array.isArray(copyFilesRaw)) throw new Error("worktree.copyFiles must be an array");
-  return copyFilesRaw.map((entry, index) => {
+  const copyFiles = copyFilesRaw.map((entry, index) => {
     if (!isRecord(entry) || typeof entry.from !== "string" || typeof entry.to !== "string") {
       throw new Error(`worktree.copyFiles[${index}] must contain string from and to fields`);
     }
@@ -207,6 +213,18 @@ function validateCopyFiles(worktreeInput: Record<string, unknown>): CopyFileConf
       ifMissing: entry.ifMissing === undefined ? true : entry.ifMissing,
     };
   });
+  const destinationOwners = new Map<string, number>();
+  for (const [index, entry] of copyFiles.entries()) {
+    const key = normalizedCollisionKey(entry.to);
+    const existing = destinationOwners.get(key);
+    if (existing !== undefined) {
+      throw new Error(
+        `worktree.copyFiles[${index}].to collides with worktree.copyFiles[${existing}].to after separator, Unicode-normalization, and case normalization`,
+      );
+    }
+    destinationOwners.set(key, index);
+  }
+  return copyFiles;
 }
 
 function validateSetupCommands(worktreeInput: Record<string, unknown>): SetupCommandConfig[] {
@@ -432,6 +450,7 @@ function validateWorktreeParent(value: string): void {
       "layout.worktreeParent must be a relative POSIX-style path outside the primary checkout",
     );
   }
+  validatePortablePathSegments(value, "layout.worktreeParent", { allowParentTraversal: true });
 }
 
 function validateNameTemplate(value: string, field: string): string {
@@ -443,17 +462,7 @@ function validateNameTemplate(value: string, field: string): string {
     throw new Error(`${field} contains unsupported token: ${unknownTokens[0]}`);
   }
   const rendered = value.replaceAll("{repo}", "repo").replaceAll("{number}", "1");
-  if (
-    rendered.length === 0 ||
-    rendered.includes("\0") ||
-    rendered.includes("/") ||
-    rendered.includes("\\") ||
-    rendered === "." ||
-    rendered === ".." ||
-    /^[A-Za-z]:/.test(rendered)
-  ) {
-    throw new Error(`${field} must render a single safe directory name`);
-  }
+  validatePortableDirectoryName(rendered, field);
   return value;
 }
 

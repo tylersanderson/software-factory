@@ -15,9 +15,9 @@ export interface AgentAdapter {
   notes: string[];
 }
 
-const devinRuntime = 'node "$DEVIN_PROJECT_DIR/.factory/runtime/hooks/host-hook.js"';
+const legacyDevinRuntime = 'node "$DEVIN_PROJECT_DIR/.factory/runtime/hooks/host-hook.js"';
 const claudeRuntimePath = "${CLAUDE_PROJECT_DIR}/.factory/runtime/hooks/host-hook.js";
-const geminiRuntime = 'node "$GEMINI_PROJECT_DIR/.factory/runtime/hooks/host-hook.js"';
+const legacyGeminiRuntime = 'node "$GEMINI_PROJECT_DIR/.factory/runtime/hooks/host-hook.js"';
 const relativeRuntime = "node .factory/runtime/hooks/host-hook.js";
 
 function codexRuntimeCommand(kind: "guard" | "session-start"): string {
@@ -46,7 +46,9 @@ export const AGENT_ADAPTERS: Record<AgentTarget, AgentAdapter> = {
     supportsHooks: true,
     supportsSessionContext: true,
     invocation: (skill, args) => `/${skill} ${args}`.trim(),
-    notes: ["Devin project hooks use DEVIN_PROJECT_DIR to resolve the generated runtime."],
+    notes: [
+      "Devin project hooks use project-root-relative runtime paths and therefore depend on the host executing hooks from the project root.",
+    ],
   },
   claude: {
     target: "claude",
@@ -129,8 +131,6 @@ export const AGENT_ADAPTERS: Record<AgentTarget, AgentAdapter> = {
 };
 
 function runtimeCommand(target: AgentTarget, kind: "guard" | "session-start"): string {
-  if (target === "devin") return `${devinRuntime} devin ${kind}`;
-  if (target === "gemini") return `${geminiRuntime} gemini ${kind}`;
   if (target === "codex") return codexRuntimeCommand(kind);
   return `${relativeRuntime} ${target} ${kind}`;
 }
@@ -364,20 +364,76 @@ function renderNestedHookFile(
           },
         ]
       : [];
+  const legacyVariableGuardGroups =
+    target === "devin"
+      ? [
+          {
+            matcher: "^exec$",
+            hooks: [
+              {
+                type: "command",
+                command: `${legacyDevinRuntime} devin guard`,
+                timeout: 5,
+              },
+            ],
+          },
+        ]
+      : target === "gemini"
+        ? [
+            {
+              matcher: "run_shell_command",
+              hooks: [
+                {
+                  name: "software-factory-guard",
+                  type: "command",
+                  command: `${legacyGeminiRuntime} gemini guard`,
+                  timeout: 5000,
+                },
+              ],
+            },
+          ]
+        : [];
+  const legacyVariableSessionGroups =
+    target === "devin"
+      ? [
+          {
+            hooks: [
+              {
+                type: "command",
+                command: `${legacyDevinRuntime} devin session-start`,
+                timeout: 5,
+              },
+            ],
+          },
+        ]
+      : target === "gemini"
+        ? [
+            {
+              hooks: [
+                {
+                  name: "software-factory-session-context",
+                  type: "command",
+                  command: `${legacyGeminiRuntime} gemini session-start`,
+                  timeout: 5000,
+                },
+              ],
+            },
+          ]
+        : [];
   const preToolEvent = target === "gemini" ? "BeforeTool" : "PreToolUse";
   container[preToolEvent] = upsertNested(
     container[preToolEvent],
     includeFactory ? [guardFactory] : [],
     adapter.hookPath,
     force,
-    [guardFactory, ...legacyDevinGuardGroups],
+    [guardFactory, ...legacyDevinGuardGroups, ...legacyVariableGuardGroups],
   );
   container.SessionStart = upsertNested(
     container.SessionStart,
     includeFactory && adapter.supportsSessionContext ? [sessionFactory] : [],
     adapter.hookPath,
     force,
-    [sessionFactory, ...legacyDevinSessionGroups],
+    [sessionFactory, ...legacyDevinSessionGroups, ...legacyVariableSessionGroups],
   );
   if (
     stripFactoryNestedGroups(container.SessionStart, [], adapter.hookPath, true).length === 0 &&

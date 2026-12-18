@@ -15,11 +15,13 @@ import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { loadConfig, type FactoryConfig, type SetupCommandConfig } from "./config.js";
 import { sanitizeProcessOutput } from "./output-safety.js";
+import { resolveWindowsExecutable } from "./windows-executable.js";
 import { buildSetupEnvironment } from "./process-env.js";
 import { ensureNoSymlinkPath } from "./fs-safety.js";
 import {
   getCurrentBranch,
   getPrimaryCheckoutRoot,
+  getRepositoryRoot,
   isLinkedWorktree,
   listWorktrees,
   resolveInside,
@@ -131,7 +133,7 @@ function realPathSafe(target: string): string {
 function isManagedLinkedWorktree(dir: string, primaryRoot: string): boolean {
   if (!existsSync(dir)) return false;
   if (!isLinkedWorktree(dir)) return false;
-  const top = runGit(dir, ["rev-parse", "--show-toplevel"], { allowFailure: true }).stdout.trim();
+  const top = getRepositoryRoot(dir);
   if (!top) return false;
   return (
     realPathSafe(top) === realPathSafe(dir) &&
@@ -433,9 +435,7 @@ function spawnWindowsBatchCommand(
   worktreeDir: string,
   env: NodeJS.ProcessEnv,
 ) {
-  const executable = path.normalize(
-    /\.(?:cmd|bat)$/i.test(setup.executable) ? setup.executable : `${setup.executable}.cmd`,
-  );
+  const executable = path.normalize(setup.executable);
   const commandLine = [
     quoteWindowsBatchCommand(executable),
     ...setup.args.map(quoteWindowsBatchArgument),
@@ -477,7 +477,30 @@ function runOneSetupCommand(setup: SetupCommandConfig, worktreeDir: string): voi
       process.platform === "win32" &&
       (result.errorCode === "ENOENT" || result.errorCode === "EINVAL")
     ) {
-      result = spawnWindowsBatchCommand(setup, worktreeDir, env);
+      const resolution = resolveWindowsExecutable(setup.executable, worktreeDir, env);
+      if (!resolution) {
+        throw new Error(
+          `setup command could not start in ${worktreeDir}: ${displaySetupCommand(setup)}
+No executable matching ${setup.executable} was found in the worktree or PATH using PATHEXT.`,
+        );
+      }
+      if (resolution.kind === "unsupported") {
+        throw new Error(
+          `setup command could not start in ${worktreeDir}: ${displaySetupCommand(setup)}
+${resolution.extension} scripts are not launched implicitly on Windows; invoke the intended interpreter explicitly or use intentional shellCommand configuration.`,
+        );
+      }
+      const resolvedSetup = { ...setup, executable: resolution.executable };
+      result =
+        resolution.kind === "batch"
+          ? spawnWindowsBatchCommand(resolvedSetup, worktreeDir, env)
+          : runManagedProcess({
+              command: resolution.executable,
+              args: setup.args,
+              cwd: worktreeDir,
+              env,
+              timeoutMs,
+            });
     }
   }
 
