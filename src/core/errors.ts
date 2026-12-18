@@ -10,7 +10,11 @@ export type FactoryErrorCode =
   | "EXTERNAL_TOOL_MISSING"
   | "GIT_VERSION_UNSUPPORTED"
   | "OPERATION_IN_PROGRESS"
-  | "RECOVERY_REQUIRED";
+  | "RECOVERY_REQUIRED"
+  | "ISSUE_LIFECYCLE_REFUSED"
+  | "PR_APPROVAL_REQUIRED"
+  | "ISOLATION_UNAVAILABLE"
+  | "VERIFICATION_FAILED";
 
 export class FactoryError extends Error {
   readonly code: FactoryErrorCode;

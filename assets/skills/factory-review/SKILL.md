@@ -31,7 +31,7 @@ Evaluate:
 - architecture and data-boundary rules;
 - language/framework conventions;
 - naming, file placement, imports, typing, formatting;
-- security and secret-handling practices;
+- security and secret-handling practices, including approval-artifact and lifecycle-control integrity;
 - test placement and quality;
 - performance pitfalls relevant to the stack;
 - consistency with nearby patterns.
@@ -46,7 +46,8 @@ Evaluate:
 - behavior matches the requested edge cases;
 - explicit out-of-scope items were not implemented;
 - no unrelated behavioral changes were introduced;
-- verification evidence actually covers the claims.
+- verification evidence actually covers the claims;
+- dynamic PR verification evidence, when present, came from the factory isolated verification command rather than direct host execution inside a PR worktree.
 
 ### Baseline code smells
 

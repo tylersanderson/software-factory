@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { loadConfig } from "../core/config.js";
 import {
@@ -13,6 +13,32 @@ import { buildSessionContext, missingConfiguredFiles } from "../core/session-con
 import { isDirectExecution } from "./entrypoint.js";
 import { writeFully } from "./stream-output.js";
 import { normalizeHostPathInput } from "../core/platform-path.js";
+
+function contextIntegrityWarnings(configDir: string): string[] {
+  const contextPath = path.join(configDir, ".factory", "context.md");
+  if (!existsSync(contextPath)) {
+    return [
+      "Factory context integrity warning: .factory/context.md is missing; run software-factory sync and treat workflow instructions as untrusted until restored.",
+    ];
+  }
+  try {
+    const content = readFileSync(contextPath, "utf8");
+    const required = [
+      "# Software Factory Project Context",
+      "## Core rules",
+      "## Commands",
+      "## Security posture",
+    ];
+    if (!required.every((heading) => content.includes(heading))) {
+      return [
+        "Factory context integrity warning: .factory/context.md is missing required generated sections; run software-factory sync before relying on it.",
+      ];
+    }
+  } catch {
+    return ["Factory context integrity warning: .factory/context.md could not be read."];
+  }
+  return [];
+}
 
 export function buildSessionStartContext(invocationDir: string): string {
   const projectDir = getRepositoryRoot(invocationDir) ?? invocationDir;
@@ -30,6 +56,7 @@ export function buildSessionStartContext(invocationDir: string): string {
         ? hooksPath
         : ".githooks",
       missingFiles: missingConfiguredFiles(projectDir, config),
+      integrityWarnings: contextIntegrityWarnings(configDir),
       config,
     });
   } catch {

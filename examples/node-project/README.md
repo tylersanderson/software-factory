@@ -10,7 +10,9 @@ Before use:
 2. confirm `.env.example` is a tracked non-secret template and `.env.local` is ignored;
 3. review high-risk paths and maintenance notes;
 4. configure trusted PR authors only if PR triage is desired;
-5. run `software-factory doctor`.
+5. configure a Docker/Podman image or custom isolation runner before dynamic PR verification — the explicit `provider: "none"` example intentionally fails closed;
+6. optionally configure exact `security.readyApprovers` logins; the empty example keeps strict lifecycle state but makes actor provenance optional;
+7. run `software-factory doctor`.
 
 The `$schema` URL is version-specific and must be updated with the package version.
 
@@ -34,7 +36,7 @@ software-factory labels create
 gh issue create --title "Small test task" --label spec:draft --body "Rough idea"
 ```
 
-Then invoke `factory-spec`, confirm the specification, and invoke `factory-run` only after the issue is `factory:ready`.
+Then invoke `factory-spec`, confirm the specification, run interactive `software-factory issue mark-ready <issue>`, and invoke `factory-run` only after the issue is actually `factory:ready`. Agents do not mutate lifecycle labels directly.
 
 ## Validate a fresh init instead
 

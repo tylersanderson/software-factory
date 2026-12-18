@@ -53,3 +53,39 @@ if (args[0] === "checkout") {
 console.error("unexpected gh pr invocation: " + args.join(" "));
 process.exit(1);`;
 }
+
+export function fakeGhApiHandler(branch: string, author: string, filesJson = "[]"): string {
+  return `const { execFileSync } = require("node:child_process");
+const args = process.argv.slice(2);
+const endpoint = args[0] ?? "";
+const oid = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+const prMatch = endpoint.match(/^repos\\/example\\/repo\\/pulls\\/(\\d+)$/);
+const filesMatch = endpoint.match(/^repos\\/example\\/repo\\/pulls\\/\\d+\\/files\\?per_page=100&page=(\\d+)$/);
+if (prMatch) {
+  console.log(JSON.stringify({
+    title: "fake pull request",
+    head: { ref: ${JSON.stringify(branch)}, sha: oid },
+    base: { ref: "main", sha: oid },
+    user: { login: ${JSON.stringify(author)} },
+  }));
+  process.exit(0);
+}
+if (filesMatch) {
+  const page = Number(filesMatch[1]);
+  const files = (${filesJson}).map((file) => typeof file === "string"
+    ? { filename: file }
+    : {
+        filename: file.filename ?? file.path,
+        ...(file.previousFilename || file.previous_filename ? { previous_filename: file.previousFilename ?? file.previous_filename } : {}),
+        ...(file.status ? { status: file.status } : {}),
+      });
+  console.log(JSON.stringify(page === 1 ? files : []));
+  process.exit(0);
+}
+if (endpoint === "user") {
+  console.log(JSON.stringify({ login: "human-operator" }));
+  process.exit(0);
+}
+console.error("unexpected gh api invocation: " + args.join(" "));
+process.exit(1);`;
+}

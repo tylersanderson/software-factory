@@ -59,7 +59,8 @@ Avoid huge epics. If the work has independent slices, propose splitting it.
 Show the user the proposed body and ask for confirmation. Only after confirmation:
 
 - create a new issue or update the confirmed `spec:draft` issue;
-- remove `spec:draft` and add `factory:ready`;
-- report the issue URL and suggest the `factory-run` workflow for the issue.
+- ask the human operator to run `software-factory issue mark-ready <issue-number>` in an interactive terminal after they have reviewed the specification;
+- never mutate lifecycle labels directly with `gh` or the GitHub API; the factory command preserves exactly-one lifecycle state and records operator intent;
+- report the issue URL, readiness status, and suggest the `factory-run` workflow for the issue only after it is actually `factory:ready`.
 
-If the spec cannot be made testable or safe yet, keep/apply `factory:needs-human` and explain the blocker.
+If the spec cannot be made testable or safe yet, keep it in `spec:draft` or ask the operator to use the factory lifecycle transition command for `factory:needs-human`; explain the blocker.

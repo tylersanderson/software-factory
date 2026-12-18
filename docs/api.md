@@ -20,7 +20,7 @@ Exports:
 
 - `validateConfig(input)` — validate unknown input and return a normalized `FactoryConfig`;
 - `loadConfig(projectRoot)` — load and validate `.factory/config.json` from a project root;
-- configuration types including `FactoryConfig`, `AgentsConfig`, `ProviderConfig`, `LayoutConfig`, `PortsConfig`, `CopyFileConfig`, `SetupCommandConfig`, and `AgentTarget`.
+- configuration types including `FactoryConfig`, `AgentsConfig`, `ProviderConfig`, `LayoutConfig`, `PortsConfig`, `SecurityConfig`, `IsolationConfig`, `CopyFileConfig`, `SetupCommandConfig`, and `AgentTarget`.
 
 Example:
 
@@ -80,7 +80,17 @@ Exports include:
 
 These functions perform real filesystem and git mutations. They resolve repository layout, invoke `git` and sometimes `gh`, acquire factory mutation locks, and may run configured copy/setup commands. Do not invoke them inside attacker-controlled checkouts or with attacker-controlled configuration without the same trust analysis documented in [security.md](security.md).
 
-PR-specific exception options such as `allowUntrusted` and `allowControlPlaneChanges` mirror the CLI's explicit operator-intent gates. They do not make untrusted code safe.
+In the default artifact exception mode, untrusted-author/control-plane exceptions require a valid local approval artifact created through the interactive CLI. Programmatically supplied legacy exception options matter only when the project explicitly configures `security.prExceptionMode: "legacy-flags"`. Neither mechanism makes untrusted code safe, and library callers must not treat artifact files as agent-writable authority.
+
+## PR inspection and verification primitives
+
+Exports include:
+
+- `inspectPr(projectRoot, prNumber, config)` and `PrInspection` — server-side PR metadata, trust/control-plane/risk classification, and approval state without executing PR-controlled code;
+- `runVerificationCommand(config, cwd, command, mode)` and `VerificationExecution` — execute a verification command in `host` or configured `isolated` mode;
+- `PrApprovalArtifact` and `PrExceptionKind` types for interpreting the approval contract.
+
+These are primitives, not a complete safe automation workflow. `runVerificationCommand` executes the caller-provided command; use `isolated` mode for PR-controlled content and ensure the worktree/config trust boundary is correct. In isolated mode, missing Docker/Podman/custom-runner configuration fails closed with `ISOLATION_UNAVAILABLE`. Host mode exposes the machine to the executed code.
 
 ## Ports
 

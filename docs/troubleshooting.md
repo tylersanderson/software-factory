@@ -37,7 +37,7 @@ Missing labels are a warning for core CLI use but block the packaged issue lifec
 
 ### Doctor passes but PR triage is not ready
 
-Doctor warnings do not affect the exit code. Check `PR triage readiness`: with the default `trusted-authors` policy, `trustedPrAuthors` must contain exact GitHub `author.type`/`author.login` identities such as `app/dependabot`. See [configuration.md](configuration.md) and [security.md](security.md).
+Doctor warnings do not affect the exit code. Check PR trust and security posture output. With the default `trusted-authors` policy, `trustedPrAuthors` must contain complete GitHub author login forms such as `app/dependabot` and, where surfaced that way, `dependabot[bot]`; casing differences are ignored because GitHub account identity is case-insensitive. Dynamic verification also requires an explicit isolation provider/image or custom runner. `isolation.provider: "none"` means dynamic PR execution is intentionally disabled, not that host execution is safe. See [configuration.md](configuration.md) and [security.md](security.md).
 
 ### Editor schema 404 or stale schema warning
 
@@ -113,11 +113,33 @@ Run `software-factory worktree status <issue>` or `status-pr <pr>`. Use `repair`
 
 ### `PR_TRUST_REFUSED`
 
-The PR author is not in `trustedPrAuthors`, or PR checkout is disabled. This is fail-closed behavior. Use a trusted author policy or, after explicit human review, the per-command `--allow-untrusted` exception.
+The PR author is not in `trustedPrAuthors`, or PR checkout is disabled. This is fail-closed behavior. Review `software-factory pr inspect <pr>` as a human. If the exception is intentional and artifact mode is enabled, run interactive `software-factory pr approve <pr>` and then retry checkout. Approval binds the exact current head/base commits. `prCheckout: "never"` cannot be overridden.
 
 ### `CONTROL_PLANE_REFUSED`
 
-The PR changes agent instructions, hooks, factory configuration, CI control files, or related control-plane content. Review the diff as a human. Only use `--allow-control-plane-changes` when that exact PR exception was intentionally approved.
+The PR changes agent instructions, hooks/rules/MCP settings, factory configuration, dependency/build control files, CI control files, or related control-plane content — possibly through a rename. Review `software-factory pr inspect <pr>` and the diff as a human. If the exact head/base revision is intentionally accepted, use interactive `software-factory pr approve <pr>` in artifact mode. Incomplete changed-file metadata also fails closed because control-plane changes cannot be ruled out.
+
+### `PR_APPROVAL_REQUIRED`
+
+No valid local approval artifact covers the required exception for the exact PR head/base commits, or PR metadata changed while checkout was being prepared. Re-run `pr inspect`; if the new revision is still intentional, run interactive `pr approve` again. Do not edit `.factory/approvals/` manually. Agents must never create or alter approval artifacts.
+
+### `ISSUE_LIFECYCLE_REFUSED`
+
+The issue does not have valid strict lifecycle metadata: it may have zero or multiple lifecycle labels, be in `spec:draft`/`factory:in-review`/`factory:needs-human`, lack a recorded `factory:ready` labeling event, or have a ready actor outside `security.readyApprovers`. Inspect with:
+
+```bash
+software-factory issue inspect <issue>
+```
+
+Refine underspecified work through `factory-spec`. Human readiness approval uses interactive `issue mark-ready`; deterministic escalation/claim/review transitions use `issue transition`. Do not repair lifecycle state by direct `gh` label mutation from an agent session.
+
+### `ISOLATION_UNAVAILABLE`
+
+Dynamic PR execution was requested while `isolation.provider` is `none`, incomplete, or its configured runner executable/image is unavailable. This is intentional fail-closed behavior. Configure Docker/Podman with an explicit trusted image or configure a custom runner. Do not bypass this by running dependency/build/test commands directly inside a PR worktree. `security.prExecutionMode: "host"` is an explicit unsafe compatibility setting, not a repair.
+
+### `VERIFICATION_FAILED`
+
+The configured command ran but exited nonzero, timed out, or terminated abnormally. Read the bounded stdout/stderr tails in the human or JSON output. For PR verification, confirm evidence came from the intended isolated runner (`mode`, `runner`, command, cwd). Fix the root cause; do not weaken tests or switch to host execution merely to obtain a pass.
 
 ## Agent hosts
 

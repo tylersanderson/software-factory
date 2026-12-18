@@ -14,7 +14,7 @@ The workflow combines structured specifications, isolated git worktrees, determi
 
 - **GitHub-only in this release.** Issue metadata, labels, PR metadata, and PR checkout use `gh` and GitHub. GitLab, Bitbucket, and local-only providers are not implemented.
 - **Human merge only.** Agents may open and update PRs but must never merge them.
-- **Accident prevention, not sandboxing.** The exec guard is not a security boundary and does not make malicious or prompt-injected code safe.
+- **Layered controls, not sandboxing.** Strict lifecycle metadata, approval artifacts, isolated PR execution, and the exec guard reduce common attack/accident paths, but they are not a complete security boundary and do not make malicious or prompt-injected code safe.
 - **Node-based CLI.** Node.js 22.14+ is required even when the target project is not a Node project.
 
 ## Compatibility matrix
@@ -182,7 +182,7 @@ gh issue create \
   --body "Rough idea: add a small, reversible improvement."
 ```
 
-Then invoke `factory-spec` in the selected agent host. The agent inspects the repository, asks only necessary questions, shows a proposed testable issue body, and waits for confirmation. Only after confirmation does it replace `spec:draft` with `factory:ready`.
+Then invoke `factory-spec` in the selected agent host. The agent inspects the repository, asks only necessary questions, shows a proposed testable issue body, and waits for confirmation. Only after confirmation does it publish the specification and ask the human operator to run `software-factory issue mark-ready <issue-number>` interactively. Agents never mutate lifecycle labels directly.
 
 After the issue is labeled `factory:ready`, invoke `factory-run <issue>` in the host. Use `factory-triage <pr>` only for PR verification/repair work; it is not the implementation entrypoint.
 
@@ -204,7 +204,7 @@ For a minimal manual validation, use a small reversible documentation or test is
 
 ### 1. Refine an idea
 
-Invoke `factory-spec` for your host. The agent inspects the actual project, resolves ambiguity, proposes testable acceptance criteria, and only after confirmation moves the issue to `factory:ready`.
+Invoke `factory-spec` for your host. The agent inspects the actual project, resolves ambiguity, proposes testable acceptance criteria, and waits for confirmation. The human operator then runs `software-factory issue mark-ready <issue>` interactively to apply `factory:ready`.
 
 ### 2. Implement the issue
 
@@ -232,7 +232,7 @@ Branches are not deleted implicitly. If a branch already exists when recreating 
 
 ## PR triage onboarding
 
-PR worktree creation is intentionally unavailable for a default installation until you configure trusted authors. The default is:
+PR worktree creation is intentionally unavailable for a default installation until you configure trusted authors. Dynamic PR verification is also fail-closed until you configure isolation. Relevant defaults are:
 
 ```json
 {
@@ -240,11 +240,20 @@ PR worktree creation is intentionally unavailable for a default installation unt
     "prCheckout": "trusted-authors",
     "prSetup": "never",
     "trustedPrAuthors": []
+  },
+  "security": {
+    "prExceptionMode": "artifact",
+    "prExecutionMode": "isolated"
+  },
+  "isolation": {
+    "provider": "none",
+    "image": "",
+    "network": "none"
   }
 }
 ```
 
-To triage Dependabot PRs intentionally, add exact author forms after reviewing the risk:
+To triage Dependabot PRs intentionally, add complete author login forms after reviewing the risk (matching is case-insensitive because GitHub account identity is case-insensitive):
 
 ```json
 {
@@ -254,7 +263,19 @@ To triage Dependabot PRs intentionally, add exact author forms after reviewing t
 }
 ```
 
-Keep `prSetup` at `never` unless you understand that dependency installation in a PR checkout can execute PR-controlled code.
+Then choose an isolation provider deliberately. For example, configure a trusted internal image and Docker or Podman:
+
+```json
+{
+  "isolation": {
+    "provider": "docker",
+    "image": "registry.example.com/factory-verifier:2025-01",
+    "network": "none"
+  }
+}
+```
+
+Use `software-factory pr inspect <pr>`, `software-factory pr approve <pr>` when exceptions require human approval, and `software-factory pr verify <pr>` for dynamic verification. Keep `prSetup` at `never` unless you understand that dependency installation in a PR checkout can execute PR-controlled code. Approval artifacts never override `prSetup: "never"`.
 
 ## CLI overview
 
@@ -268,13 +289,22 @@ software-factory uninstall [--dry-run] [--force] [--include-config]
 software-factory recover [--force]
 software-factory worktree create <issue> [slug] [prefix] [--json] [--no-fetch] [--reuse-branch]
 software-factory worktree clean <issue> [--force] [--if-exists] [--delete-branch]
-software-factory worktree create-pr <pr> [--json] [--no-fetch] [--allow-untrusted] [--allow-control-plane-changes]
+software-factory worktree create-pr <pr> [--json] [--no-fetch]
 software-factory worktree clean-pr <pr> [--force] [--if-exists]
 software-factory worktree status <issue> [--json]
 software-factory worktree status-pr <pr> [--json]
 software-factory worktree repair <issue> [--json]
 software-factory worktree repair-pr <pr> [--json]
+software-factory worktree verify <issue> [--json]
 software-factory worktree prune [--json]
+software-factory issue inspect <issue> [--json]
+software-factory issue mark-ready <issue>
+software-factory issue transition <issue> --to <lifecycle-label> [--json]
+software-factory pr inspect <pr> [--json]
+software-factory pr approve <pr>
+software-factory pr verify <pr> [--json]
+software-factory pr exec <pr> --command <command> [--json]
+software-factory pr apply-risk-label <pr> [--json]
 software-factory labels create [--dry-run]
 software-factory port issue <number>
 software-factory port pr <number>
@@ -282,7 +312,7 @@ software-factory port pr <number>
 
 ### Machine-readable output
 
-`worktree --json` and `doctor --json` include `schemaVersion: 1` and a stable `type` discriminator alongside their payload fields (`software-factory.worktree-result`, `software-factory.worktree-status`, `software-factory.worktree-repair`, `software-factory.worktree-prune`, or `software-factory.doctor-report`). Worktree results expose structured `nextAction` data rather than host-specific slash-command text. Fatal CLI errors include structured bracketed codes for the primary failure classes (`CONFIG_INVALID`, `MANIFEST_CORRUPT`, `JOURNAL_CORRUPT`, `SYNC_CONFLICT`, `OPERATION_IN_PROGRESS`, `RECOVERY_REQUIRED`, `EXTERNAL_TOOL_MISSING`, `GIT_VERSION_UNSUPPORTED`, `WORKTREE_STALE_METADATA`, `WORKTREE_BRANCH_EXISTS`, `PR_TRUST_REFUSED`, and `CONTROL_PLANE_REFUSED`); automation should still treat any nonzero exit as failure.
+`worktree --json`, lifecycle/PR inspection `--json`, PR execution `--json`, and `doctor --json` include `schemaVersion: 1` and a stable `type` discriminator alongside their payload fields. Worktree results expose structured `nextAction` data rather than host-specific slash-command text. Fatal CLI errors include structured bracketed codes for the primary failure classes (`CONFIG_INVALID`, `MANIFEST_CORRUPT`, `JOURNAL_CORRUPT`, `SYNC_CONFLICT`, `OPERATION_IN_PROGRESS`, `RECOVERY_REQUIRED`, `EXTERNAL_TOOL_MISSING`, `GIT_VERSION_UNSUPPORTED`, `WORKTREE_STALE_METADATA`, `WORKTREE_BRANCH_EXISTS`, `PR_TRUST_REFUSED`, `CONTROL_PLANE_REFUSED`, `ISSUE_LIFECYCLE_REFUSED`, `PR_APPROVAL_REQUIRED`, `ISOLATION_UNAVAILABLE`, and `VERIFICATION_FAILED`); automation should still treat any nonzero exit as failure.
 
 ### CLI invocation in Node projects
 
@@ -345,7 +375,25 @@ The project adapter lives in `.factory/config.json`. A typical Node project:
   "risk": { "label": "risk:high", "paths": [] },
   "maintenance": {},
   "review": { "required": true, "skill": "factory-review" },
-  "maxRepairCycles": 3
+  "maxRepairCycles": 3,
+  "security": {
+    "lifecycleMode": "strict",
+    "readyApprovers": [],
+    "prExceptionMode": "artifact",
+    "prExecutionMode": "isolated",
+    "strictCommandPolicy": true
+  },
+  "isolation": {
+    "provider": "none",
+    "image": "",
+    "network": "none",
+    "pull": "missing",
+    "readOnlyRootfs": true,
+    "memory": "2g",
+    "pidsLimit": 256,
+    "timeoutSeconds": 1800,
+    "customRunner": { "executable": "", "args": [] }
+  }
 }
 ```
 
@@ -383,11 +431,13 @@ Issue and PR worktrees also record preparation provenance in `.factory/worktree-
 ## Security notes
 
 - Keep `worktree.prSetup` at `never` unless you understand that dependency installation in a PR checkout can execute PR-controlled code.
-- PR checkout is limited to trusted authors by default. `--allow-untrusted` and `--allow-control-plane-changes` are explicit per-command operator exceptions, not sandboxing.
-- PRs that modify agent instructions, hooks, rules, `.factory`/`.devin`/`.agents`/`.claude` and similar control-plane files or CI control files are refused unless explicitly approved after human review.
+- Issue lifecycle enforcement is strict by default. `software-factory issue mark-ready` is the interactive human approval path; agents must not mutate lifecycle labels directly.
+- PR checkout is limited to trusted authors by default. Exceptions use local artifacts created by interactive `software-factory pr approve`; artifacts bind exact head/base commits but are local records, not portable cryptographic proof.
+- PRs that modify agent instructions, hooks, rules, `.factory`/`.devin`/`.agents`/`.claude` and similar control-plane files, dependency/build control files, or CI control files are refused unless explicitly approved after human review.
+- Dynamic dependency/build/test/verification execution in PR worktrees uses configured Docker/Podman/custom isolation by default. `isolation.provider: "none"` fails closed rather than executing on the host; `security.prExecutionMode: "host"` is an explicit unsafe compatibility setting.
 - Tracked/relative `core.hooksPath` configurations are incompatible with PR worktree creation and fail closed. Factory-controlled PR checkout also forces a temporary empty hooks path and uses a detached HEAD.
 - Use GitHub branch protection and required checks in addition to the local guard.
-- Treat public issue and PR text as prompt-injection input. Maintainers should review content before applying `factory:ready`.
+- Treat public issue and PR text as prompt-injection input. Maintainers should review content before approving readiness; `security.readyApprovers` can optionally enforce complete ready-label actor login identities using case-insensitive GitHub account matching.
 - Do not configure copying of real `.env` files, credentials, or key material into worktrees.
 - `FACTORY_ALLOW_PRIMARY_CHECKOUT=1` is an escape hatch for primary-checkout protections; use it only intentionally.
 

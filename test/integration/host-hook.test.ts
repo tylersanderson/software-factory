@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { writeFileSync } from "node:fs";
-import { cleanupTempDirs, createGitRepo, writeFactoryConfig } from "../helpers/git-fixture.js";
+import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
 
 afterEach(() => cleanupTempDirs());
 
@@ -112,6 +112,27 @@ describe("host hook adapters", () => {
     const result = runHostHook(host, "guard", { cwd: repo, ...payload });
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("");
+  });
+
+  test("host payload denies direct dynamic execution inside a real factory PR worktree path", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const prPath = path.join(path.dirname(repo), "repo-wt-pr-42");
+    git(repo, ["worktree", "add", "--detach", prPath, "HEAD"]);
+    const denied = runHostHook("claude", "guard", {
+      cwd: prPath,
+      tool_input: { command: "npm test" },
+    });
+    expect(denied.status).toBe(0);
+    expect(denied.stdout).toContain('"permissionDecision":"deny"');
+    expect(denied.stdout).toContain("isolated verification");
+
+    const readOnly = runHostHook("claude", "guard", {
+      cwd: prPath,
+      tool_input: { command: "git status --short" },
+    });
+    expect(readOnly.status).toBe(0);
+    expect(readOnly.stdout).toBe("");
   });
 
   test("devin session-start emits compatible additional context", () => {

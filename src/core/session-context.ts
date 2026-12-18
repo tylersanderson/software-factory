@@ -8,6 +8,7 @@ export interface SessionContextInput {
   projectDir?: string;
   hooksPath?: string;
   missingFiles?: string[];
+  integrityWarnings?: string[];
   config?: FactoryConfig;
 }
 
@@ -55,6 +56,36 @@ export function buildSessionContext(input: SessionContextInput): string {
     );
   }
 
+  if (config.security.prExecutionMode === "host") {
+    notes.push(
+      "Security warning: host execution is enabled for dynamic PR commands; use isolated mode unless the operator intentionally accepts host credential exposure.",
+    );
+  }
+  if (config.security.prExceptionMode === "legacy-flags") {
+    notes.push(
+      "Security warning: legacy direct PR exception flags are enabled; approval artifacts are the secure default.",
+    );
+  }
+  if (config.security.readyApprovers.length === 0) {
+    notes.push(
+      "Security note: factory:ready actor provenance is optional because security.readyApprovers is empty.",
+    );
+  }
+  if (config.isolation.network === "bridge" && config.security.prExecutionMode === "isolated") {
+    notes.push("Security warning: isolated PR execution has bridge networking enabled.");
+  }
+  if (config.security.prExecutionMode === "isolated" && config.isolation.provider === "none") {
+    notes.push(
+      "Security note: isolated PR execution is enabled but no isolation provider is configured, so dynamic PR verification fails closed.",
+    );
+  }
+  if (config.security.lifecycleMode !== "strict") {
+    notes.push("Security warning: issue lifecycle enforcement is advisory rather than strict.");
+  }
+  if (!config.security.strictCommandPolicy) {
+    notes.push("Security warning: strict command-policy guard heuristics are disabled.");
+  }
+  notes.push(...(input.integrityWarnings ?? []));
   return notes.join(" ");
 }
 

@@ -7,6 +7,8 @@ export type {
   LayoutConfig,
   PortsConfig,
   ProviderConfig,
+  SecurityConfig,
+  IsolationConfig,
   SetupCommandConfig,
 } from "./core/config.js";
 export { FactoryError, factoryErrorCode } from "./core/errors.js";
@@ -44,3 +46,8 @@ export type { UninstallOptions } from "./sync/uninstall.js";
 export { recoverProject } from "./sync/recover.js";
 export type { RecoverProjectOptions, RecoveryResult } from "./sync/recover.js";
 export type { OperationJournal } from "./sync/journal.js";
+export { inspectPr } from "./core/pr-inspection.js";
+export type { PrInspection } from "./core/pr-inspection.js";
+export { runVerificationCommand } from "./core/verification.js";
+export type { VerificationExecution } from "./core/verification.js";
+export type { PrApprovalArtifact, PrExceptionKind } from "./core/pr-approvals.js";

@@ -19,7 +19,7 @@ Creates `.factory/config.json` and installs managed files. Important options:
 - `--agents <targets>` — comma-separated `devin,claude,codex,cursor,windsurf,gemini,manual`, or `none` for core CLI only.
 - `--agent-hooks` / `--no-agent-hooks`, `--agent-skills` / `--no-agent-skills`, `--agent-instructions` / `--no-agent-instructions` — control integration layers.
 - `--skip-package-scripts` — do not add `factory:worktree*` package aliases.
-- `--install-git-hooks` / `--no-install-git-hooks` — opt in or out of `.githooks/pre-push` and `core.hooksPath`. The hook is POSIX `sh`; on Windows it relies on the shell bundled with Git for Windows.
+- `--install-git-hooks` / `--no-install-git-hooks` — opt in or out of `.githooks/pre-push` and `core.hooksPath`. The hook is POSIX `sh`; on Windows it relies on the shell bundled with Git for Windows. Enabling checkout-controlled hooks makes PR worktree creation unavailable.
 - `--templates` / `--no-templates` — install or omit generic GitHub issue/PR templates.
 - `--copy-config` / `--no-copy-config` — opt in or out of the detected `.env.example` copy rule.
 - `--setup-commands` / `--no-setup-commands` — opt in or out of detected dependency-install setup.
@@ -31,7 +31,9 @@ Interactive input that ends early fails with instructions to pass `--yes` plus e
 
 ### `software-factory doctor [--json]`
 
-Checks runtime prerequisites, config validity, verification configuration, managed-file drift, hook files/runtime probes, copy/setup safety, PR trust, git hook trust, labels, operation locks, journals, project documentation, editor schema alignment, and Windows UNC/long-path advisories where applicable.
+Checks runtime prerequisites, config validity, verification configuration, managed-file drift, hook files/runtime probes, copy/setup safety, lifecycle/approval/execution security posture, isolation provider availability, PR trust, git hook trust, labels, operation locks, journals, project documentation, editor schema alignment, and Windows UNC/long-path advisories where applicable.
+
+Security posture checks distinguish enforced defaults from explicit risk acceptance. They can report missing ready-actor provenance, legacy PR exception flags, host-mode PR execution, missing isolation configuration, permissive PR checkout/setup policy, bridge container networking, and secret-like `passEnv` names. Best-effort GitHub branch-protection visibility is reported as unknown when inaccessible; it is never treated as proof of external enforcement.
 
 Required failures make the exit status `1`. Warnings do not fail doctor, but they can mean part of the GitHub or PR workflow is unavailable. JSON type: `software-factory.doctor-report`.
 
@@ -46,11 +48,35 @@ Reconciles managed files with `.factory/config.json` and the installed package v
 
 ### `software-factory uninstall [--dry-run] [--force] [--include-config]`
 
-Removes generated integration while preserving project-owned content. `.factory/config.json` is preserved unless `--include-config` is passed; removed config content is backed up first. Merged host hook files may remain as structurally empty files because their pre-installation ownership cannot always be proven. Removing the npm dependency/global package is separate.
+Removes generated integration while preserving project-owned content. `.factory/config.json` is preserved unless `--include-config` is passed; removed config content is backed up first. Local approval artifacts under `.factory/approvals/` are local operator records and are not treated as generated skill/hook assets. Merged host hook files may remain as structurally empty files because their pre-installation ownership cannot always be proven. Removing the npm dependency/global package is separate.
 
 ### `software-factory recover [--force]`
 
 Inspects an interrupted mutation journal. Without `--force`, prints recovery guidance and exits nonzero when recovery is required. With `--force`, performs conservative repair using forced sync/uninstall semantics and backs up modified content first.
+
+## Issue lifecycle commands
+
+### `software-factory issue inspect <issue-number> [--json]`
+
+Fetches issue labels and lifecycle events, then reports:
+
+- title and, when returned by the API, body evidence (untrusted specification text in JSON form);
+- exactly-one lifecycle-label validity;
+- current lifecycle state;
+- whether implementation is allowed;
+- recorded `factory:ready` provenance and its actor;
+- configured approver enforcement or optional-actor mode;
+- structured diagnostics when lifecycle metadata is missing or inconsistent.
+
+JSON type: `software-factory.issue-inspection`.
+
+### `software-factory issue mark-ready <issue-number>`
+
+Interactive human-readiness approval. It requires an interactive terminal, requires current state `spec:draft`, displays the issue title, and requires the operator to type `ready` before coherently replacing lifecycle labels with `factory:ready`. Agents must not use `gh` or API label mutation as a substitute.
+
+### `software-factory issue transition <issue-number> --to <lifecycle-label> [--json]`
+
+Applies deterministic non-readiness lifecycle transitions. `--to` may be `factory:in-progress`, `factory:in-review`, or `factory:needs-human`; `spec:draft` and `factory:ready` are refused because they belong to the human specification/approval flow. The command adds the target before removing other lifecycle labels so a partial failure preferentially leaves visibly invalid multi-label state rather than silently unlabeled work. JSON type: `software-factory.issue-transition`.
 
 ## Worktree commands
 
@@ -60,19 +86,59 @@ Inspects an interrupted mutation journal. Without `--force`, prints recovery gui
 - `worktree clean <issue-number> [--force] [--if-exists] [--delete-branch]`
 - `worktree status <issue-number> [--json]`
 - `worktree repair <issue-number> [--json]`
+- `worktree verify <issue-number> [--json]`
 
-`create` uses GitHub issue metadata when available. Without metadata, an explicit or fallback slug/prefix can still create a local worktree with a warning. Existing canonical branches fail closed unless `--reuse-branch` is deliberate. Cleanup does not delete branches unless `--delete-branch` is passed.
+`create` uses GitHub issue metadata when available. In the default strict lifecycle mode it mechanically validates implementation eligibility before creation; explicit slug/prefix values control naming only and are not a lifecycle bypass. In advisory mode it remains a git-layout primitive and can create a local worktree from explicit/fallback slug data when metadata is unavailable. Existing canonical branches fail closed unless `--reuse-branch` is deliberate. Cleanup does not delete branches unless `--delete-branch` is passed.
+
+`worktree verify` runs the configured `verifyCommand` in the trusted issue worktree on the host. It is for issue worktrees, not PR-controlled code. JSON type: `software-factory.worktree-verification`; failed gates use `VERIFICATION_FAILED`.
 
 ### PR worktrees
 
-- `worktree create-pr <pr-number> [--json] [--no-fetch] [--allow-untrusted] [--allow-control-plane-changes]`
+- `worktree create-pr <pr-number> [--json] [--no-fetch]`
 - `worktree clean-pr <pr-number> [--force] [--if-exists]`
 - `worktree status-pr <pr-number> [--json]`
 - `worktree repair-pr <pr-number> [--json]`
 
-PR checkout is governed by trust policy. `--allow-untrusted` and `--allow-control-plane-changes` are explicit per-command operator exceptions, not sandboxing.
+PR checkout uses paginated GitHub REST metadata. It is governed by complete author-login trust matched case-insensitively, rename-aware control-plane detection, complete changed-file metadata, approval artifacts, safe hook-path validation, and exact head/base commit matching. If a PR head or base changes after approval, approval no longer applies. Existing worktrees whose checked-out commit no longer matches the PR head fail closed rather than being silently reused.
 
-### Maintenance commands
+The default `security.prExceptionMode` is `artifact`; create or refresh exceptions with `software-factory pr approve`. The direct flags `--allow-untrusted` and `--allow-control-plane-changes` remain parsed only when `legacy-flags` mode is explicitly configured and are not safe agent behavior.
+
+`worktree.prSetup` is separate. `never` is absolute; approval does not turn setup on. When setup is enabled, PR-controlled setup uses the configured isolation provider when `security.prExecutionMode` is `isolated`.
+
+## PR inspection, approval, and execution
+
+### `software-factory pr inspect <pr-number> [--json]`
+
+Reports server-side PR metadata and deterministic classification without executing PR-controlled code:
+
+- author and trust decision;
+- head/base refs and exact commit IDs;
+- changed file count, completeness, and rename-aware paths;
+- control-plane paths;
+- configured and deterministic high-risk/execution-sensitive classification;
+- required approval exceptions and whether the local artifact is satisfied.
+
+JSON type: `software-factory.pr-inspection`. Use this before `pr approve` or `worktree create-pr` when risk is uncertain.
+
+### `software-factory pr approve <pr-number>`
+
+Interactive operator command. It requires a terminal, displays the same inspection evidence, and asks the operator to select required exception kinds. It writes a local artifact under `.factory/approvals/` binding the repository, PR number, exact head/base commits, exception kinds, approval time, and best-effort local `gh` actor.
+
+Artifacts are local integrity-checked records, not cryptographic portable proof. Anyone with local write access can alter them; agents must never create or edit them. A head/base change invalidates them.
+
+### `software-factory pr verify <pr-number> [--json]`
+
+Creates or safely reuses the PR worktree and runs the configured `verifyCommand` for that PR. With the default `security.prExecutionMode: "isolated"`, execution requires configured Docker/Podman/custom isolation. `host` mode is explicit unsafe compatibility configuration. JSON includes exact PR head/base commit SHAs tied to the evidence plus `worktreeHeadBefore`, `worktreeHeadAfter` when readable, and boolean `stableHead`; nonzero/timeout results fail with `VERIFICATION_FAILED`, as does a command that changes the worktree HEAD. JSON type: `software-factory.pr-verification`.
+
+### `software-factory pr exec <pr-number> --command <command> [--json]`
+
+Creates or safely reuses the PR worktree and runs one operator-specified dynamic command through the same isolation policy. Use it for targeted diagnostics such as `npm test -- specific`. Do not use it to bypass review of the command being executed. JSON includes exact head/base commit SHAs and the same stable-head evidence as `pr verify`; a command that changes the worktree HEAD fails verification. JSON type: `software-factory.pr-command-result`.
+
+### `software-factory pr apply-risk-label <pr-number> [--json]`
+
+Recomputes PR risk from server-side file metadata and deterministic path/configured classifiers, then applies the configured `risk.label` through the GitHub API only when the PR is high risk. It does not remove a manually applied label and does not use PR comments or release notes as authority. JSON type: `software-factory.pr-risk-label`.
+
+## Maintenance commands
 
 - `worktree prune [--json]` — inspect/remove orphaned factory worktree registrations.
 - `labels create [--dry-run]` — create missing factory/type labels through `gh`.
@@ -84,4 +150,4 @@ PR checkout is governed by trust policy. `--allow-untrusted` and `--allow-contro
 
 ## Structured errors
 
-Fatal errors may be prefixed with bracketed codes: `CONFIG_INVALID`, `MANIFEST_CORRUPT`, `JOURNAL_CORRUPT`, `SYNC_CONFLICT`, `WORKTREE_STALE_METADATA`, `WORKTREE_BRANCH_EXISTS`, `PR_TRUST_REFUSED`, `CONTROL_PLANE_REFUSED`, `EXTERNAL_TOOL_MISSING`, `GIT_VERSION_UNSUPPORTED`, `OPERATION_IN_PROGRESS`, or `RECOVERY_REQUIRED`. Automation should treat any nonzero exit as failure even if no code is present.
+Fatal errors may be prefixed with bracketed codes: `CONFIG_INVALID`, `MANIFEST_CORRUPT`, `JOURNAL_CORRUPT`, `SYNC_CONFLICT`, `WORKTREE_STALE_METADATA`, `WORKTREE_BRANCH_EXISTS`, `PR_TRUST_REFUSED`, `CONTROL_PLANE_REFUSED`, `ISSUE_LIFECYCLE_REFUSED`, `PR_APPROVAL_REQUIRED`, `ISOLATION_UNAVAILABLE`, `VERIFICATION_FAILED`, `EXTERNAL_TOOL_MISSING`, `GIT_VERSION_UNSUPPORTED`, `OPERATION_IN_PROGRESS`, or `RECOVERY_REQUIRED`. Automation should treat any nonzero exit as failure even if no code is present.

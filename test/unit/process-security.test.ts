@@ -1,7 +1,8 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 import { sanitizeProcessOutput } from "../../src/core/output-safety.js";
 import { buildSetupEnvironment, looksSensitiveEnvName } from "../../src/core/process-env.js";
-import { runCommand } from "../../src/core/git.js";
+import { runCommand, runGit, sanitizeGitEnvironment } from "../../src/core/git.js";
+import { cleanupTempDirs, createGitRepo, makeTempDir } from "../helpers/git-fixture.js";
 import { runManagedProcess } from "../../src/core/setup-process.js";
 import { quoteWindowsBatchArgument, quoteWindowsBatchCommand } from "../../src/core/worktree.js";
 
@@ -50,9 +51,10 @@ describe("setup environment filtering", () => {
 describe("process output sanitization", () => {
   test("redacts common token forms and control sequences", () => {
     const output = sanitizeProcessOutput(
-      "\u001b[31mfail\u001b[0m token=abc12345678 Bearer abcdef123456789 ghp_abcdefghijklmnopqrstuvwxyz",
+      "\u001b[31mfail\u001b[0m\u202Etoken=abc12345678 Bearer abcdef123456789 ghp_abcdefghijklmnopqrstuvwxyz",
     );
     expect(output).not.toContain("\u001b");
+    expect(output).not.toContain("\u202e");
     expect(output).not.toContain("abc12345678");
     expect(output).not.toContain("abcdef123456789");
     expect(output).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz");
@@ -110,5 +112,125 @@ describe("external command failures", () => {
     } catch (error) {
       expect((error as { code?: string }).code).toBe("EXTERNAL_TOOL_MISSING");
     }
+  });
+});
+
+describe("git environment sanitization", () => {
+  afterEach(() => cleanupTempDirs());
+
+  function withEnv<T>(key: string, value: string | undefined, run: () => T): T {
+    const previous = process.env[key];
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
+    try {
+      return run();
+    } finally {
+      if (previous === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = previous;
+      }
+    }
+  }
+
+  test("strips GIT_* variables case-insensitively while keeping the rest", () => {
+    const env = sanitizeGitEnvironment({
+      PATH: "/usr/bin",
+      HOME: "/home/test",
+      GIT_DIR: "/evil/.git",
+      GIT_WORK_TREE: "/evil",
+      GIT_INDEX_FILE: "/evil/index",
+      GIT_OBJECT_DIRECTORY: "/evil/objects",
+      GIT_CONFIG_PARAMETERS: "'core.hooksPath'='/evil'",
+      GIT_CONFIG_COUNT: "1",
+      GIT_SSH_COMMAND: "/evil/ssh",
+      git_dir: "/evil-lowercase/.git",
+      LEGIT_GIT_MIRROR: "untouched",
+    });
+    expect(env.PATH).toBe("/usr/bin");
+    expect(env.HOME).toBe("/home/test");
+    expect(env.GIT_DIR).toBeUndefined();
+    expect(env.GIT_WORK_TREE).toBeUndefined();
+    expect(env.GIT_INDEX_FILE).toBeUndefined();
+    expect(env.GIT_OBJECT_DIRECTORY).toBeUndefined();
+    expect(env.GIT_CONFIG_PARAMETERS).toBeUndefined();
+    expect(env.GIT_CONFIG_COUNT).toBeUndefined();
+    expect(env.GIT_SSH_COMMAND).toBeUndefined();
+    expect(env.git_dir).toBeUndefined();
+    expect(env.LEGIT_GIT_MIRROR).toBe("untouched");
+  });
+
+  test("ambient GIT_DIR does not redirect factory git operations", () => {
+    const repo = createGitRepo("target");
+    const missing = `${makeTempDir()}/missing-git-dir`;
+    withEnv("GIT_DIR", missing, () => {
+      // Without sanitization this fails with 'not a git repository' because
+      // GIT_DIR overrides repository discovery even when cwd is a valid repo.
+      const result = runGit(repo, ["rev-parse", "--is-inside-work-tree"]);
+      expect(result.ok).toBe(true);
+      expect(result.stdout.trim()).toBe("true");
+    });
+  });
+
+  test("ambient GIT_CONFIG_PARAMETERS cannot inject git config", () => {
+    const repo = createGitRepo();
+    const injected = "'core.factorytestinjected'='evil'";
+    withEnv("GIT_CONFIG_PARAMETERS", injected, () => {
+      const result = runGit(repo, ["config", "--get", "core.factorytestinjected"], {
+        allowFailure: true,
+      });
+      expect(result.ok).toBe(false);
+      expect(result.stdout.trim()).toBe("");
+    });
+  });
+
+  test("ambient count-based git config injection is stripped", () => {
+    const repo = createGitRepo();
+    const keys = ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"];
+    const previous = keys.map((key) => process.env[key]);
+    process.env.GIT_CONFIG_COUNT = "1";
+    process.env.GIT_CONFIG_KEY_0 = "core.factorytestinjected";
+    process.env.GIT_CONFIG_VALUE_0 = "evil";
+    try {
+      const result = runGit(repo, ["config", "--get", "core.factorytestinjected"], {
+        allowFailure: true,
+      });
+      expect(result.ok).toBe(false);
+    } finally {
+      keys.forEach((key, index) => {
+        if (previous[index] === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = previous[index];
+        }
+      });
+    }
+  });
+
+  test("explicitly provided env still carries intentional git config overrides", () => {
+    const repo = createGitRepo();
+    const env = sanitizeGitEnvironment(process.env);
+    env.GIT_CONFIG_COUNT = "1";
+    env.GIT_CONFIG_KEY_0 = "core.factorytestinjected";
+    env.GIT_CONFIG_VALUE_0 = "intentional";
+    const result = runGit(repo, ["config", "--get", "core.factorytestinjected"], {
+      env,
+      allowFailure: true,
+    });
+    expect(result.ok).toBe(true);
+    expect(result.stdout.trim()).toBe("intentional");
+  });
+
+  test("ambient GIT_WORK_TREE does not corrupt status output in a clean repo", () => {
+    const repo = createGitRepo();
+    const evilTree = makeTempDir();
+    withEnv("GIT_WORK_TREE", evilTree, () => {
+      const result = runGit(repo, ["status", "--porcelain"], { allowFailure: true });
+      expect(result.ok).toBe(true);
+      expect(result.stdout.trim()).toBe("");
+    });
   });
 });

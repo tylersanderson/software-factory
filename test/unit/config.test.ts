@@ -256,6 +256,34 @@ describe("config validation", () => {
     expect(config.risk.paths).toEqual(["src/**/*.ts", "generated?<file>"]);
   });
 
+  test("keeps risk labels disjoint from lifecycle labels", () => {
+    for (const label of ["factory:ready", "Factory:In-Review", "spec:draft"]) {
+      expect(() => validateConfig({ risk: { label } }), label).toThrow(/lifecycle label/);
+    }
+  });
+
+  test("rejects ambiguous relative custom runner executable paths", () => {
+    for (const executable of ["scripts/runner", "./runner", "../runner", "C:runner"]) {
+      expect(
+        () =>
+          validateConfig({
+            isolation: {
+              provider: "custom",
+              customRunner: { executable, args: ["{worktree}", "{command}"] },
+            },
+          }),
+        executable,
+      ).toThrow(/absolute executable path or a bare command name/);
+    }
+    const config = validateConfig({
+      isolation: {
+        provider: "custom",
+        customRunner: { executable: "company-sandbox", args: ["{worktree}", "{command}"] },
+      },
+    });
+    expect(config.isolation.customRunner.executable).toBe("company-sandbox");
+  });
+
   test("loads config from .factory/config.json and defaults when absent", () => {
     const dir = tempDir();
     expect(loadConfig(dir)).toEqual(DEFAULT_CONFIG);

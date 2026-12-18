@@ -31,7 +31,9 @@ The schema v1/v2/v3 formats seen during unreleased development are not supported
    - project documents;
    - high-risk paths;
    - safe copy/setup behavior;
-   - PR setup trust policy.
+   - PR setup trust policy;
+   - exact `security.readyApprovers` logins when ready-label actor provenance should be enforced (empty keeps actor provenance optional while lifecycle state remains strict);
+   - Docker/Podman/custom isolation before dynamic PR verification.
 
 4. Run:
 
@@ -43,7 +45,7 @@ The schema v1/v2/v3 formats seen during unreleased development are not supported
 
 5. Review and commit all generated files together with the package/config changes.
 
-6. Validate the actual lifecycle with a small issue: create it with `--label spec:draft`, invoke `factory-spec`, confirm the specification, and invoke `factory-run` only after the issue is labeled `factory:ready`.
+6. Validate the actual lifecycle with a small issue: create it with `--label spec:draft`, invoke `factory-spec`, confirm the specification, run interactive `software-factory issue mark-ready <issue>`, and invoke `factory-run` only after the issue is actually labeled `factory:ready`.
 
 7. Add `software-factory sync --check` to CI if you want managed-drift detection.
 
@@ -81,11 +83,13 @@ If shell behavior is genuinely required, make that choice visible with `shellCom
 { "shellCommand": "npm ci --ignore-scripts" }
 ```
 
-`args` is not valid with `shellCommand`. Consider adding `timeoutSeconds` and an explicit minimal `passEnv` list. Setup commands do not receive the full ambient environment. Treat dependency installation in PR worktrees as untrusted-code execution; `prSetup` therefore defaults to `never`.
+`args` is not valid with `shellCommand`. Consider adding `timeoutSeconds` and an explicit minimal `passEnv` list. Setup commands do not receive the full ambient environment. Treat dependency installation in PR worktrees as untrusted-code execution; `prSetup` therefore defaults to `never`, which is an absolute no-setup policy even when an approval artifact exists. If setup is enabled intentionally, isolated PR execution mode runs it through the configured isolation provider.
 
 ## PR checkout and control-plane policy
 
-`worktree.prCheckout` defaults to `trusted-authors`. `trustedPrAuthors` controls checkout eligibility as well as setup eligibility. PRs that modify agent/control-plane files require explicit human review and `--allow-control-plane-changes`. Unknown authors require `--allow-untrusted` unless the project intentionally uses `any-author`. Do not put these flags in generated automation as a blanket bypass.
+`worktree.prCheckout` defaults to `trusted-authors`. `trustedPrAuthors` controls checkout eligibility as well as setup eligibility. PRs that modify agent/control-plane files — including dependency/build control files — require explicit human review. The default exception mechanism is an artifact written by interactive `software-factory pr approve <pr>` after reviewing `software-factory pr inspect <pr>`; artifacts bind exact head/base commits and are local operator records, not portable cryptographic proof. Direct `--allow-untrusted`/`--allow-control-plane-changes` flags exist only when `security.prExceptionMode: "legacy-flags"` is intentionally configured. Do not put either mechanism in generated automation as a blanket bypass; agents must never create artifacts or pass legacy flags.
+
+Dynamic dependency/build/test/verification commands in PR worktrees use `software-factory pr verify` or `software-factory pr exec` and require configured isolation by default. `isolation.provider: "none"` fails closed. Configure a trusted image for Docker/Podman or an external custom runner; treat `security.prExecutionMode: "host"` as unsafe compatibility posture rather than a migration convenience.
 
 A relative or checkout-controlled `core.hooksPath` (including tracked `.githooks`) causes PR worktree creation to fail closed. Keep tracked hooks for trusted issue workflows if desired, but move hooks outside repository-controlled content or remove the setting before using PR worktrees. Factory-controlled PR checkout also forces a temporary empty hooks path and uses a detached HEAD.
 

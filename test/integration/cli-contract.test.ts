@@ -182,12 +182,18 @@ describe("public CLI worktree lifecycle JSON contract", () => {
       expectVersionedType(removed, "software-factory.worktree-result");
       expect(removed.status).toBe("removed");
 
-      const invocations = restore.invocations().filter((entry) => entry.endpoint === "pr");
-      expect(invocations.some((entry) => entry.argv[0] === "view" && entry.argv[1] === "55")).toBe(
+      const prInvocations = restore.invocations().filter((entry) => entry.endpoint === "pr");
+      expect(
+        prInvocations.some((entry) => entry.argv[0] === "checkout" && entry.argv[1] === "55"),
+      ).toBe(true);
+      const apiInvocations = restore.invocations().filter((entry) => entry.endpoint === "api");
+      expect(apiInvocations.some((entry) => entry.argv[0] === "repos/example/repo/pulls/55")).toBe(
         true,
       );
       expect(
-        invocations.some((entry) => entry.argv[0] === "checkout" && entry.argv[1] === "55"),
+        apiInvocations.some(
+          (entry) => entry.argv[0] === "repos/example/repo/pulls/55/files?per_page=100&page=1",
+        ),
       ).toBe(true);
     } finally {
       restore();
@@ -206,7 +212,7 @@ if (args[0] === "list") {
   process.exit(0);
 }
 if (args[0] === "create") {
-  if (args.length !== 6 || args[2] !== "--color" || args[4] !== "--description") {
+  if (args.length !== 8 || args[2] !== "--color" || args[4] !== "--description" || args[6] !== "--repo" || args[7] !== "example/repo") {
     console.error("invalid label create invocation: " + args.join(" "));
     process.exit(1);
   }
@@ -230,6 +236,8 @@ process.exit(1);`,
           "a2eeef",
           "--description",
           "New feature or improvement request",
+          "--repo",
+          "example/repo",
         ],
         [
           "create",
@@ -238,6 +246,8 @@ process.exit(1);`,
           "ededed",
           "--description",
           "Bounded maintenance, dependency, CI, or documentation upkeep",
+          "--repo",
+          "example/repo",
         ],
         [
           "create",
@@ -246,6 +256,8 @@ process.exit(1);`,
           "c5def5",
           "--description",
           "Idea or draft issue that needs specification refinement",
+          "--repo",
+          "example/repo",
         ],
         [
           "create",
@@ -254,6 +266,8 @@ process.exit(1);`,
           "0e8a16",
           "--description",
           "Specification is ready for software-factory implementation",
+          "--repo",
+          "example/repo",
         ],
         [
           "create",
@@ -262,6 +276,8 @@ process.exit(1);`,
           "fbca04",
           "--description",
           "A software-factory implementation session is actively working on this issue",
+          "--repo",
+          "example/repo",
         ],
         [
           "create",
@@ -270,6 +286,8 @@ process.exit(1);`,
           "1d76db",
           "--description",
           "Implementation PR is open and waiting for human review",
+          "--repo",
+          "example/repo",
         ],
         [
           "create",
@@ -278,6 +296,8 @@ process.exit(1);`,
           "d93f0b",
           "--description",
           "Factory work is blocked and needs human input or decision",
+          "--repo",
+          "example/repo",
         ],
         [
           "create",
@@ -286,6 +306,8 @@ process.exit(1);`,
           "b60205",
           "--description",
           "Touches configured high-risk paths and requires explicit human review",
+          "--repo",
+          "example/repo",
         ],
       ]);
     } finally {

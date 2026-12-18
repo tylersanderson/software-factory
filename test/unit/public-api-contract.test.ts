@@ -28,12 +28,24 @@ describe("programmatic root export contract", () => {
       "syncProject",
       "uninstallProject",
       "recoverProject",
+      "inspectPr",
+      "runVerificationCommand",
     ]) {
       expect(source, name).toContain(name);
     }
   });
 
   test("exports associated public input and nested result types", () => {
+    for (const name of [
+      "SecurityConfig",
+      "IsolationConfig",
+      "PrInspection",
+      "VerificationExecution",
+      "PrApprovalArtifact",
+      "PrExceptionKind",
+    ]) {
+      expect(source, name).toContain(name);
+    }
     const typeSurface: {
       cleanOptions?: CleanWorktreeOptions;
       workspace?: FactoryWorkspace;

@@ -27,6 +27,7 @@ import {
   resolveInside,
   runCommand,
   runGit,
+  sanitizeGitEnvironment,
 } from "./git.js";
 import {
   branchTypeFromLabels,
@@ -37,13 +38,22 @@ import {
 } from "./slug.js";
 import { parsePositiveInteger } from "./number.js";
 import { resolveFactoryPort } from "./ports.js";
-import { githubRepoArgs } from "./github.js";
+import { githubRepoArgs, githubRepoTarget } from "./github.js";
+import { fetchPrMetadata, prMetadataPaths, type PrMetadata } from "./pr-metadata.js";
+import { findMatchingPrApproval, type PrExceptionKind } from "./pr-approvals.js";
 import { findControlPlanePaths } from "./control-plane.js";
 import { assertSafeHooksPathForPr } from "./git-hooks.js";
 import { evaluatePrCheckout, evaluatePrSetup, type PrSetupDecision } from "./trust.js";
+import { readWorktreeGitFile, worktreeGitFileMatches } from "./worktree-gitfile.js";
 import { withFactoryLock } from "./lock.js";
 import { runManagedProcess, type ManagedProcessResult } from "./setup-process.js";
 import { FactoryError } from "./errors.js";
+import {
+  executeIsolatedCommand,
+  setupCommandAsShellText,
+  assertIsolationConfigured,
+} from "./isolation.js";
+import { assertIssueImplementationAllowed, loadIssueLifecycleInspection } from "./lifecycle.js";
 
 export interface SetupResult {
   status: "ran" | "skipped";
@@ -142,10 +152,13 @@ function isManagedLinkedWorktree(dir: string, primaryRoot: string): boolean {
 }
 
 function assertReusableWorktree(worktreeDir: string, primaryRoot: string): void {
-  if (!isManagedLinkedWorktree(worktreeDir, primaryRoot)) {
+  if (
+    !isManagedLinkedWorktree(worktreeDir, primaryRoot) ||
+    !findRegisteredWorktree(primaryRoot, worktreeDir)
+  ) {
     throw new FactoryError(
       "WORKTREE_STALE_METADATA",
-      `directory already exists and is not a linked worktree for this repo: ${worktreeDir}`,
+      `directory already exists and is not a registered linked worktree for this repo: ${worktreeDir}`,
     );
   }
 }
@@ -301,6 +314,7 @@ function committedFileContent(primaryRoot: string, relativePath: string): Buffer
     return execFileSync("git", ["show", `HEAD:${gitPath}`], {
       cwd: primaryRoot,
       maxBuffer: 64 * 1024 * 1024,
+      env: sanitizeGitEnvironment(process.env),
     });
   } catch {
     return null;
@@ -452,7 +466,49 @@ function spawnWindowsBatchCommand(
   });
 }
 
-function runOneSetupCommand(setup: SetupCommandConfig, worktreeDir: string): void {
+function runOneSetupCommand(
+  setup: SetupCommandConfig,
+  worktreeDir: string,
+  execution: "host" | "isolated" = "host",
+  config?: FactoryConfig,
+): void {
+  if (execution === "isolated") {
+    if (!config) throw new Error("isolated setup execution requires factory config");
+    const isolated = executeIsolatedCommand(config, {
+      command: setupCommandAsShellText(setup),
+      worktreeDir,
+      passEnv: setup.passEnv,
+      timeoutSeconds: setup.timeoutSeconds,
+    });
+    const display = sanitizeProcessOutput(displaySetupCommand(setup));
+    const result = isolated.result;
+    if (result.error) {
+      if (result.timedOut || result.errorCode === "ETIMEDOUT") {
+        throw new Error(
+          `isolated setup command timed out after ${setup.timeoutSeconds}s in ${worktreeDir}: ${display}; its runner was terminated`,
+        );
+      }
+      throw new Error(
+        `isolated setup command could not start in ${worktreeDir}: ${display}
+${sanitizeProcessOutput(result.error.message)}`,
+      );
+    }
+    if (result.timedOut) {
+      throw new Error(
+        `isolated setup command timed out after ${setup.timeoutSeconds}s in ${worktreeDir}: ${display}; its runner was terminated`,
+      );
+    }
+    if (result.status !== 0) {
+      const output = sanitizeProcessOutput(result.stderr || result.stdout || "");
+      const exit =
+        result.status === null ? `signal ${result.signal ?? "unknown"}` : `exit ${result.status}`;
+      throw new Error(
+        `isolated setup command failed in ${worktreeDir} (${exit}): ${display}
+${output}`,
+      );
+    }
+    return;
+  }
   const env = buildSetupEnvironment(setup.passEnv);
   const timeoutMs = setup.timeoutSeconds * 1000;
   let result: ManagedProcessResult;
@@ -546,6 +602,7 @@ function runConfiguredSetup(
   config: FactoryConfig,
   policy: PrSetupDecision,
   progress?: SetupRunProgress,
+  execution: "host" | "isolated" = "host",
 ): SetupResult {
   if (!policy.enabled) return { status: "skipped", reason: policy.reason, commands: [] };
   const commands: string[] = [];
@@ -555,7 +612,7 @@ function runConfiguredSetup(
     if (!progress?.forceKeys.has(key) && !shouldRunSetupCommand(worktreeDir, setup)) continue;
     const display = displaySetupCommand(setup);
     progress?.onStart(key);
-    runOneSetupCommand(setup, worktreeDir);
+    runOneSetupCommand(setup, worktreeDir, execution, config);
     progress?.onComplete(key, display);
     commands.push(display);
   }
@@ -576,6 +633,7 @@ function prepareWorktree(
   config: FactoryConfig,
   setupPolicy: PrSetupDecision = { enabled: true },
   warnings: string[] = [],
+  execution: "host" | "isolated" = "host",
 ): SetupResult {
   const branch = getCurrentBranch(worktreeDir) ?? undefined;
   const branchOid = runGit(worktreeDir, ["rev-parse", "HEAD"], {
@@ -631,18 +689,24 @@ function prepareWorktree(
   const copiedFiles = copyConfiguredFiles(primaryRoot, worktreeDir, config, warnings);
   stateCopiedFiles.push(...copiedFiles.filter((copied) => !stateCopiedFiles.includes(copied)));
   writeState("setup", true, false);
-  const setup = runConfiguredSetup(worktreeDir, config, setupPolicy, {
-    completedKeys: completedSetupKeys,
-    forceKeys: forcedSetupKeys,
-    onStart: (key) => {
-      writeState("setup", true, false, key);
+  const setup = runConfiguredSetup(
+    worktreeDir,
+    config,
+    setupPolicy,
+    {
+      completedKeys: completedSetupKeys,
+      forceKeys: forcedSetupKeys,
+      onStart: (key) => {
+        writeState("setup", true, false, key);
+      },
+      onComplete: (key, display) => {
+        provenanceSetupKeys.add(key);
+        if (!stateSetupCommands.includes(display)) stateSetupCommands.push(display);
+        writeState("setup", true, false);
+      },
     },
-    onComplete: (key, display) => {
-      provenanceSetupKeys.add(key);
-      if (!stateSetupCommands.includes(display)) stateSetupCommands.push(display);
-      writeState("setup", true, false);
-    },
-  });
+    execution,
+  );
   writeWorktreeState(primaryRoot, worktreeDir, {
     phase: "prepared",
     copyComplete: true,
@@ -1058,7 +1122,7 @@ function escapeRegExp(value: string): string {
 
 function factoryNamePattern(template: string, repoName: string): RegExp {
   const escaped = escapeRegExp(template)
-    .replaceAll(escapeRegExp("{repo}"), escapeRegExp(repoName))
+    .replaceAll(escapeRegExp("{repo}"), () => escapeRegExp(repoName))
     .replaceAll(escapeRegExp("{number}"), "\\d+");
   return new RegExp(`^${escaped}$`);
 }
@@ -1148,7 +1212,14 @@ function createIssueWorktreeInternal(
 
   const warnings: string[] = [];
   let metadata: IssueMetadata = { labels: [] };
-  if (!slugInput || !prefixInput) {
+  if (config.security.lifecycleMode === "strict") {
+    const lifecycle = loadIssueLifecycleInspection(primaryRoot, target.number, config);
+    assertIssueImplementationAllowed(lifecycle);
+    metadata = {
+      ...(lifecycle.issue.title ? { title: lifecycle.issue.title } : {}),
+      labels: lifecycle.issue.labels,
+    };
+  } else if (!slugInput || !prefixInput) {
     const issueMetadata = getIssueMetadata(primaryRoot, target.number, config.provider.remote);
     metadata = issueMetadata.metadata;
     warnings.push(...issueMetadata.warnings);
@@ -1404,75 +1475,22 @@ export function cleanIssueWorktree(
   );
 }
 
-interface PrMetadata {
-  headRefName: string;
-  headRefOid: string;
-  authorLogin?: string;
-  files: string[];
-  filesIncomplete: boolean;
-}
-
 export interface CreatePrWorktreeOptions {
   allowUntrusted?: boolean;
   allowControlPlaneChanges?: boolean;
   noFetch?: boolean;
 }
 
-function getPrMetadata(primaryRoot: string, prNumber: number, remote: string): PrMetadata {
-  const result = runCommand(
-    "gh",
-    [
-      "pr",
-      "view",
-      String(prNumber),
-      "--json",
-      "headRefName,headRefOid,author,files,changedFiles",
-      ...githubRepoArgs(primaryRoot, remote),
-    ],
-    primaryRoot,
-    { allowFailure: true },
+function prApprovalFailure(
+  prNumber: number,
+  exceptionKinds: PrExceptionKind[],
+  problems: string[] = [],
+): FactoryError {
+  const detail = problems.length > 0 ? ` ${problems.join("; ")}.` : "";
+  return new FactoryError(
+    "PR_APPROVAL_REQUIRED",
+    `PR #${prNumber} requires explicit operator approval for ${exceptionKinds.join(" and ")} changes.${detail} A human operator must review the PR metadata and create approval through the factory approval command before checkout or execution.`,
   );
-  if (!result.ok || !result.stdout.trim()) {
-    throw new Error(
-      `unable to load required PR #${prNumber} metadata; refusing to create a PR worktree without trust information`,
-    );
-  }
-  try {
-    const parsed = JSON.parse(result.stdout) as {
-      headRefName?: unknown;
-      headRefOid?: unknown;
-      author?: { login?: unknown };
-      files?: unknown;
-      changedFiles?: unknown;
-    };
-    if (typeof parsed.headRefName !== "string" || typeof parsed.headRefOid !== "string") {
-      throw new Error("missing head branch or head commit");
-    }
-    if (!Array.isArray(parsed.files) || parsed.files.some((file) => typeof file !== "object")) {
-      throw new Error("missing or invalid changed-file list");
-    }
-    const files = parsed.files.map((file) => {
-      if (!file || typeof (file as { path?: unknown }).path !== "string") {
-        throw new Error("invalid changed-file path");
-      }
-      return (file as { path: string }).path;
-    });
-    if (typeof parsed.changedFiles !== "number" || !Number.isInteger(parsed.changedFiles)) {
-      throw new Error("missing changed-file count");
-    }
-    return {
-      headRefName: parsed.headRefName,
-      headRefOid: parsed.headRefOid,
-      ...(typeof parsed.author?.login === "string" ? { authorLogin: parsed.author.login } : {}),
-      files,
-      filesIncomplete: parsed.changedFiles !== files.length,
-    };
-  } catch (error) {
-    throw new Error(
-      `unable to parse required PR #${prNumber} metadata; refusing to create a PR worktree without trust information`,
-      { cause: error },
-    );
-  }
 }
 
 function assertPrCheckoutAllowed(
@@ -1480,63 +1498,104 @@ function assertPrCheckoutAllowed(
   metadata: PrMetadata,
   prNumber: number,
   options: CreatePrWorktreeOptions,
+  primaryRoot: string,
 ): void {
+  const artifactMode = config.security.prExceptionMode === "artifact";
+  if (
+    artifactMode &&
+    (options.allowUntrusted === true || options.allowControlPlaneChanges === true)
+  ) {
+    throw new FactoryError(
+      "PR_APPROVAL_REQUIRED",
+      "direct PR exception flags are disabled by secure configuration; a human operator must create a local approval artifact instead",
+    );
+  }
+
+  const legacyMode = config.security.prExceptionMode === "legacy-flags";
   const decision = evaluatePrCheckout(
     config,
     {
       ...(metadata.authorLogin ? { authorLogin: metadata.authorLogin } : {}),
     },
-    { allowUntrusted: options.allowUntrusted === true },
+    {
+      allowUntrusted: legacyMode && options.allowUntrusted === true,
+    },
   );
-  if (!decision.enabled) {
-    const remediation =
-      decision.reason === "prCheckout is never"
-        ? "Enable PR checkout intentionally in trusted project configuration if this repository supports PR worktrees."
-        : "Add the exact author login to worktree.trustedPrAuthors, or after explicit human review rerun with --allow-untrusted.";
+  if (!decision.enabled && decision.reason === "prCheckout is never") {
     throw new FactoryError(
       "PR_TRUST_REFUSED",
-      `PR #${prNumber} checkout refused: ${decision.reason}. ${remediation}`,
+      `PR #${prNumber} checkout refused: ${decision.reason}. Enable PR checkout intentionally in trusted project configuration if this repository supports PR worktrees.`,
     );
   }
 
-  if (metadata.filesIncomplete && options.allowControlPlaneChanges !== true) {
-    throw new FactoryError(
-      "CONTROL_PLANE_REFUSED",
-      `PR #${prNumber} checkout refused because the changed-file list is incomplete; control-plane changes cannot be ruled out. After explicit human review, rerun with --allow-control-plane-changes.`,
-    );
+  const requiredExceptions: PrExceptionKind[] = [];
+  if (!decision.enabled) requiredExceptions.push("untrusted");
+  const paths = prMetadataPaths(metadata);
+  const controlPlanePaths = findControlPlanePaths(paths);
+  if (metadata.filesIncomplete || controlPlanePaths.length > 0)
+    requiredExceptions.push("control-plane");
+
+  if (legacyMode) {
+    if (
+      requiredExceptions.includes("untrusted") &&
+      options.allowUntrusted !== true &&
+      !decision.enabled
+    ) {
+      throw new FactoryError(
+        "PR_TRUST_REFUSED",
+        `PR #${prNumber} checkout refused: ${decision.reason}. A human operator must intentionally trust this author or approve this exception.`,
+      );
+    }
+    if (requiredExceptions.includes("control-plane") && options.allowControlPlaneChanges !== true) {
+      const reason = metadata.filesIncomplete
+        ? "the changed-file list is incomplete; control-plane changes cannot be ruled out"
+        : `it modifies agent/control-plane files:\n${controlPlanePaths
+            .map((file) => `- ${sanitizeProcessOutput(file, 500)}`)
+            .join("\n")}`;
+      throw new FactoryError(
+        "CONTROL_PLANE_REFUSED",
+        `PR #${prNumber} checkout refused because ${reason}. Explicit operator approval is required.`,
+      );
+    }
+    return;
   }
 
-  const controlPlanePaths = findControlPlanePaths(metadata.files);
-  if (controlPlanePaths.length > 0 && options.allowControlPlaneChanges !== true) {
+  if (requiredExceptions.length === 0) return;
+  const repository = githubRepoTarget(primaryRoot, config.provider.remote)?.spec;
+  if (!repository) {
     throw new FactoryError(
-      "CONTROL_PLANE_REFUSED",
-      `PR #${prNumber} checkout refused because it modifies agent/control-plane files:\n${controlPlanePaths
-        .map((file) => `- ${sanitizeProcessOutput(file, 500)}`)
-        .join("\n")}\nAfter explicit human review, rerun with --allow-control-plane-changes.`,
+      "PR_APPROVAL_REQUIRED",
+      `PR #${prNumber} requires operator approval, but the repository remote could not be resolved safely`,
     );
+  }
+  const match = findMatchingPrApproval(primaryRoot, {
+    repository,
+    prNumber,
+    headRefOid: metadata.headRefOid,
+    baseRefOid: metadata.baseRefOid,
+    exceptionKinds: requiredExceptions,
+  });
+  if (!match.approved) {
+    throw prApprovalFailure(prNumber, requiredExceptions, match.problems);
   }
 }
-
 function quoteGitConfigParameter(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
 function gitConfigOverrideEnv(entries: Record<string, string>): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env };
-  const parsedCount = Number.parseInt(env.GIT_CONFIG_COUNT ?? "0", 10);
-  const offset = Number.isInteger(parsedCount) && parsedCount >= 0 ? parsedCount : 0;
+  // Start from a sanitized base so ambient GIT_* variables (including a hostile
+  // GIT_CONFIG_PARAMETERS) cannot redirect or inject config into worktree git operations.
+  const env: NodeJS.ProcessEnv = sanitizeGitEnvironment(process.env);
   const keys = Object.keys(entries);
-  env.GIT_CONFIG_COUNT = String(offset + keys.length);
+  env.GIT_CONFIG_COUNT = String(keys.length);
   keys.forEach((key, index) => {
-    env[`GIT_CONFIG_KEY_${offset + index}`] = key;
-    env[`GIT_CONFIG_VALUE_${offset + index}`] = entries[key];
+    env[`GIT_CONFIG_KEY_${index}`] = key;
+    env[`GIT_CONFIG_VALUE_${index}`] = entries[key];
   });
-  const parameters = keys
+  env.GIT_CONFIG_PARAMETERS = keys
     .map((key) => `${quoteGitConfigParameter(key)}=${quoteGitConfigParameter(entries[key]!)}`)
     .join(" ");
-  env.GIT_CONFIG_PARAMETERS = env.GIT_CONFIG_PARAMETERS
-    ? `${env.GIT_CONFIG_PARAMETERS} ${parameters}`
-    : parameters;
   return env;
 }
 
@@ -1550,6 +1609,15 @@ function createEmptyHooksIsolation(): { env: NodeJS.ProcessEnv; cleanup: () => v
   };
 }
 
+function assertPrGitFileStable(worktreeDir: string, expected: Buffer, prNumber: number): void {
+  if (!worktreeGitFileMatches(worktreeDir, expected)) {
+    throw new FactoryError(
+      "PR_APPROVAL_REQUIRED",
+      `PR-controlled preparation altered the .git metadata file in ${worktreeDir} for PR #${prNumber}; the worktree is unsafe. Clean it and report the behavior rather than reusing it.`,
+    );
+  }
+}
+
 function assertPrHeadMatches(
   worktreeDir: string,
   expectedOid: string,
@@ -1558,7 +1626,8 @@ function assertPrHeadMatches(
 ): void {
   const actualOid = runGit(worktreeDir, ["rev-parse", "HEAD"], { env }).stdout.trim();
   if (actualOid.toLowerCase() !== expectedOid.toLowerCase()) {
-    throw new Error(
+    throw new FactoryError(
+      "PR_APPROVAL_REQUIRED",
       `worktree HEAD ${actualOid} does not match PR #${prNumber} head ${expectedOid}; the worktree is stale or ambiguous. Clean and recreate it rather than reusing it.`,
     );
   }
@@ -1577,13 +1646,20 @@ function createPrWorktreeInternal(
     };
   }
   const { primaryRoot, config, worktreeDir } = target;
-  const metadata = getPrMetadata(primaryRoot, target.number, config.provider.remote);
-  assertPrCheckoutAllowed(config, metadata, target.number, options);
+  const metadata = fetchPrMetadata(primaryRoot, target.number, config.provider.remote);
+  assertPrCheckoutAllowed(config, metadata, target.number, options, primaryRoot);
+  const setupPolicy = evaluatePrSetup(config, {
+    ...(metadata.authorLogin ? { authorLogin: metadata.authorLogin } : {}),
+  });
+  const prExecution =
+    config.security.prExecutionMode === "isolated" ? ("isolated" as const) : ("host" as const);
+  if (setupPolicy.enabled && prExecution === "isolated") assertIsolationConfigured(config);
   assertSafeHooksPathForPr(primaryRoot, worktreeDir);
 
   if (existsSync(worktreeDir)) {
     assertReusableWorktree(worktreeDir, primaryRoot);
     assertSafeHooksPathForPr(primaryRoot, worktreeDir, worktreeDir);
+    const gitFileBeforePreparation = readWorktreeGitFile(worktreeDir);
     assertPrHeadMatches(worktreeDir, metadata.headRefOid, target.number);
     const reuseWarnings: string[] = [];
     const preparation = readWorktreeState(primaryRoot, worktreeDir);
@@ -1602,9 +1678,6 @@ function createPrWorktreeInternal(
       );
     }
 
-    const setupPolicy = evaluatePrSetup(config, {
-      ...(metadata.authorLogin ? { authorLogin: metadata.authorLogin } : {}),
-    });
     const prPrepareConfig = setupPolicy.enabled ? config : configWithoutCopyFiles(config);
     reuseWarnings.push(
       "existing PR worktree preparation is incomplete or unrecorded; resuming preparation",
@@ -1615,7 +1688,10 @@ function createPrWorktreeInternal(
       prPrepareConfig,
       setupPolicy,
       reuseWarnings,
+      prExecution,
     );
+    assertPrHeadMatches(worktreeDir, metadata.headRefOid, target.number);
+    assertPrGitFileStable(worktreeDir, gitFileBeforePreparation, target.number);
     return activeWorktreeResult(
       target,
       "reused",
@@ -1676,13 +1752,32 @@ function createPrWorktreeInternal(
     hooksIsolation.cleanup();
   }
 
-  const setupPolicy = evaluatePrSetup(config, {
-    ...(metadata.authorLogin ? { authorLogin: metadata.authorLogin } : {}),
-  });
+  const gitFileBeforePreparation = readWorktreeGitFile(worktreeDir);
+  const freshMetadata = fetchPrMetadata(primaryRoot, target.number, config.provider.remote);
+  if (
+    freshMetadata.headRefOid.toLowerCase() !== metadata.headRefOid.toLowerCase() ||
+    freshMetadata.baseRefOid.toLowerCase() !== metadata.baseRefOid.toLowerCase()
+  ) {
+    runGit(primaryRoot, ["worktree", "remove", "--force", worktreeDir], { allowFailure: true });
+    rmSync(worktreeStatePath(primaryRoot, worktreeDir), { force: true });
+    throw new FactoryError(
+      "PR_APPROVAL_REQUIRED",
+      `PR #${target.number} metadata changed while checkout was being prepared; the prior approval no longer applies and a human operator must re-review it`,
+    );
+  }
   const prPrepareConfig = setupPolicy.enabled ? config : configWithoutCopyFiles(config);
   let setup: SetupResult;
   try {
-    setup = prepareWorktree(primaryRoot, worktreeDir, prPrepareConfig, setupPolicy, prWarnings);
+    setup = prepareWorktree(
+      primaryRoot,
+      worktreeDir,
+      prPrepareConfig,
+      setupPolicy,
+      prWarnings,
+      prExecution,
+    );
+    assertPrHeadMatches(worktreeDir, metadata.headRefOid, target.number);
+    assertPrGitFileStable(worktreeDir, gitFileBeforePreparation, target.number);
   } catch (error) {
     runGit(primaryRoot, ["worktree", "remove", "--force", worktreeDir], { allowFailure: true });
     rmSync(worktreeStatePath(primaryRoot, worktreeDir), { force: true });

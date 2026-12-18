@@ -4,6 +4,8 @@ This example targets Claude Code. The same pattern can be adapted for Codex, Cur
 
 `factory.config.json` is an annotated reference configuration. `software-factory init` does **not** read this file; init always writes a new `.factory/config.json` from its flags and prompts.
 
+The security sections are explicit for reviewability: lifecycle enforcement is strict, PR exceptions use local interactive approval artifacts, dynamic PR execution requires isolation, and the example `isolation.provider` remains `none` so dynamic PR verification fails closed until a trusted Docker/Podman image or custom runner is configured. `security.readyApprovers` is empty, meaning actor provenance is optional even though lifecycle state remains strict.
+
 Non-Devin adapters are beta. Generated files and `software-factory doctor` prove that configuration and the hook runtime are present, not that the host application loaded them. Validate one live host installation before relying on mechanical guardrails.
 
 ## Validate this exact configuration

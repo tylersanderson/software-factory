@@ -186,12 +186,14 @@ Default: `trusted-authors`
 Controls which PRs may be checked out into PR worktrees:
 
 - `never` — disable PR worktree creation;
-- `trusted-authors` — only exact GitHub author logins in `trustedPrAuthors`;
+- `trusted-authors` — only complete GitHub author login forms in `trustedPrAuthors`, compared case-insensitively because GitHub account identity is case-insensitive;
 - `any-author` — allow any PR author, while still applying control-plane protections.
 
-A user can explicitly approve an exception with `software-factory worktree create-pr <n> --allow-untrusted`. This flag is an operator-intent control, not cryptographic proof that approval came from a human; agents must never use it unless the user explicitly requested that exact action. It cannot override `prCheckout: "never"`.
+In the default artifact exception mode, a user explicitly approves an exception by reviewing `software-factory pr inspect <n>` and running interactive `software-factory pr approve <n>`. The approval artifact binds the repository, PR number, exact head/base commits, and selected exception kinds. It is a local operator record, not portable cryptographic proof; agents must never create or modify files under `.factory/approvals/`. Approval cannot override `prCheckout: "never"`.
 
-PR checkout is also refused when the PR modifies control-plane files such as `.factory/**`, `.devin/**`, `.agents/**`, `.claude/**`, `.githooks/**`, nested `AGENTS.md`/`CLAUDE.md`, CI workflow files, or agent rule/settings files. After human review, `--allow-control-plane-changes` permits that specific checkout. If the changed-file metadata is incomplete, checkout fails closed for the same reason.
+PR checkout is also refused when the PR modifies control-plane files such as `.factory/**`, `.devin/**`, `.agents/**`, `.claude/**`, `.githooks/**`, nested `AGENTS.md`/`CLAUDE.md`/`GEMINI.md`, agent rule/settings/MCP files, CI workflow files, dependency manifests/lockfiles, or build/container entrypoints. Dependency/build metadata is intentionally treated as control plane because it can redirect execution. After human review, an artifact-granted control-plane exception permits that exact head/base revision. If changed-file metadata is incomplete, checkout fails closed because control-plane changes cannot be ruled out.
+
+The direct `--allow-untrusted` and `--allow-control-plane-changes` flags exist only for the explicitly configured `security.prExceptionMode: "legacy-flags"` compatibility mode. They are per-command operator intent, not proof of human approval, and agents must never pass them.
 
 Checkout-controlled git hooks are incompatible with safe PR worktree creation. If `core.hooksPath` is relative or inside repository-controlled content (including the optional tracked `.githooks` configuration), `create-pr` refuses before checkout. Hook paths or individual hook symlinks resolving into repository-controlled content are also refused; every linked worktree belonging to the repository counts as repository-controlled content. The effective hook configuration is evaluated in the new linked-worktree context as well as the primary checkout so `includeIf` `gitdir`-conditional configuration cannot bypass validation. During the factory-controlled checkout operations themselves, git uses a temporary empty hooks directory so even trusted external hooks do not execute midway through creation. A genuine default `.git/hooks` location and absolute hook paths outside repository-controlled content are accepted, but external hooks may still run during later user or agent git operations after creation.
 
@@ -205,23 +207,100 @@ Controls whether setup commands and configured copyFiles are applied in PR workt
 - `trusted-authors` — run only when the PR author login is listed in `trustedPrAuthors`;
 - `always` — run for every PR; dangerous for public repositories.
 
-Checkout trust and setup trust are deliberately separate. Even `trusted-authors` is not risk-free: a compromised dependency or account can still execute code through package lifecycle scripts. Containerized or VM isolation without credentials is preferable for high-risk public repositories.
+Checkout trust and setup trust are deliberately separate. Even `trusted-authors` is not risk-free: a compromised dependency or account can still execute code through package lifecycle scripts. Approval artifacts do not enable setup when this value is `never`; `never` is an absolute no-execution policy. When setup is enabled and `security.prExecutionMode` is `isolated`, setup commands are converted to shell text and run through the configured isolation provider rather than directly on the host. Containerized or VM isolation without credentials is preferable for high-risk public repositories.
 
 ### `worktree.trustedPrAuthors`
 
 Default: `[]`
 
-Exact GitHub author logins allowed by `trusted-authors` for checkout and, when configured, setup. GitHub surfaces some app identities differently depending on API context; for Dependabot, include both forms if you intentionally trust it:
+Complete GitHub author login forms allowed by `trusted-authors` for checkout and, when configured, setup. Comparison is case-insensitive because GitHub account identity is case-insensitive, but distinct app/user login forms are not treated as equivalent. GitHub surfaces some app identities differently depending on API context; for Dependabot, include both forms if you intentionally trust it:
 
 ```json
 { "trustedPrAuthors": ["app/dependabot", "dependabot[bot]"] }
 ```
 
+### `security.lifecycleMode` and `security.readyApprovers`
+
+Defaults: `lifecycleMode: "strict"`, `readyApprovers: []`
+
+Strict lifecycle mode mechanically validates issue state before implementation starts. Valid states are exactly one of `spec:draft`, `factory:ready`, `factory:in-progress`, `factory:in-review`, or `factory:needs-human`; implementation is allowed only for `factory:ready` or `factory:in-progress`, and there must be a recorded `factory:ready` labeling event.
+
+`readyApprovers` contains complete GitHub logins allowed to apply `factory:ready`; comparison is case-insensitive because GitHub account identity is case-insensitive. The default empty array deliberately means lifecycle state remains strict but actor provenance is optional: any actor recorded as applying the ready label is accepted. Configure exact human logins for stronger provenance. `doctor` warns while the list is empty. GitHub events are API evidence, not cryptographic proof, so external account and token controls still matter.
+
+Human approval uses interactive `software-factory issue mark-ready <n>`; other deterministic transitions use `software-factory issue transition <n> --to ...`. Agents must not mutate lifecycle labels directly through `gh` or the GitHub API. `advisory` mode is a local convenience/escape setting and is reported by doctor rather than being a secure default.
+
+### `security.prExceptionMode`
+
+Default: `artifact`
+
+Controls how untrusted-author and control-plane PR checkout exceptions are authorized:
+
+- `artifact` — require a local approval artifact created by interactive `software-factory pr approve <n>`;
+- `legacy-flags` — permit direct `--allow-untrusted` / `--allow-control-plane-changes` checkout flags for migration compatibility.
+
+Artifact approval binds the exact PR head/base commits and is invalidated when either changes. The artifact digest is integrity protection against accidental corruption/simple tampering, not a portable cryptographic signature or audit-grade proof of human approval. Legacy flag mode is explicitly insecure compatibility posture; doctor warns when it is enabled, and agents must not use either mechanism as authority.
+
+### `security.prExecutionMode` and `security.strictCommandPolicy`
+
+Defaults: `prExecutionMode: "isolated"`, `strictCommandPolicy: true`
+
+`isolated` requires dependency installation, build, test, and verification commands in PR worktrees to run through the configured isolation provider. Use `software-factory pr verify` or `software-factory pr exec`; do not execute those commands directly inside a PR worktree. `host` is explicit unsafe compatibility mode: PR-controlled code receives host filesystem, network, credential, and account exposure according to the local environment. Doctor and generated context warn prominently.
+
+`strictCommandPolicy` hardens the shell guard against common nested-shell payloads, dangerous GraphQL mutation names, GitHub API mutation endpoints, lifecycle-label mutation, catastrophic recursive removal shapes, conservative credential-file access shapes, and recognized dynamic execution inside factory PR worktrees. It remains accident prevention, not sandboxing. Disabling it is an explicit risk acceptance.
+
+### `isolation.provider` and `isolation.image`
+
+Defaults: `provider: "none"`, `image: ""`
+
+Selects the dynamic PR execution provider:
+
+- `none` — dynamic PR verification is intentionally unavailable; do not silently fall back to host execution;
+- `docker` / `podman` — use the installed container runtime and explicit trusted `image`;
+- `custom` — use `isolation.customRunner` for a company VM/remote sandbox or another operator-defined runner.
+
+`none` is a fail-closed default, not a working verification configuration. Configure a trusted image intentionally, for example an internal dependency-verification image. Interactive init requires an explicit image answer rather than choosing a mutable tag for you; prefer digest-pinned or otherwise controlled image references.
+
+### `isolation.network`, `isolation.pull`, `isolation.readOnlyRootfs`, `isolation.memory`, `isolation.pidsLimit`, and `isolation.timeoutSeconds`
+
+Defaults: `network: "none"`, `pull: "missing"`, `readOnlyRootfs: true`, `memory: "2g"`, `pidsLimit: 256`, `timeoutSeconds: 1800`
+
+Docker/Podman invocations are constructed with no network by default, pull-if-missing behavior, a read-only root filesystem, all capabilities dropped, no-new-privileges, memory/PID limits, a bind-mounted PR worktree at `/workspace` (with mount CSV escaping so commas or quotes in host paths remain one bind source), and bounded noexec temporary `/tmp` and `/factory-tmp` filesystems. `network: "bridge"` exposes PR-controlled code to network access and may be necessary only for dependency downloads or integration behavior; treat it as explicit risk acceptance.
+
+These limits reduce exposure but are not a perfect sandbox. Container escape, kernel/shared-host exposure, daemon permissions, image supply chain, bind-mount contents, and network policy remain relevant. High-risk execution belongs in a credentialless VM/remote sandbox where practical.
+
+### `isolation.customRunner`
+
+Default: empty executable and args
+
+For `provider: "custom"`, configure explicit argv with `{worktree}` and `{command}` placeholders:
+
+```json
+{
+  "isolation": {
+    "provider": "custom",
+    "customRunner": {
+      "executable": "company-sandbox",
+      "args": ["run", "--worktree", "{worktree}", "--", "{command}"]
+    }
+  }
+}
+```
+
+The executable is launched without shell interpretation from a neutral filesystem-root working directory, not from the PR worktree. It must be an absolute executable path or a bare command name resolved through `PATH`; relative executable paths are rejected because their meaning is ambiguous and could depend on controlled directories. Each `{worktree}` and `{command}` placeholder must occur within a single configured argument string; the command remains one argv value rather than being split by a shell. Software Factory filters the process environment and doctor probes runner executable availability, but cannot prove that a custom runner actually isolates anything; the external system owns that security boundary.
+
 ### `risk.label` and `risk.paths`
 
 Default label: `risk:high`; default paths: `[]`
 
-High-risk paths are rendered into project context and templates so agents know when explicit human review is required. Examples might include authentication, authorization, payment, database migration, security header, deployment, or cryptographic code.
+High-risk paths are rendered into project context and templates so agents know when explicit human review is required. `risk.label` must not reuse any factory lifecycle label, because lifecycle mutation is a separate approval control. Examples might include authentication, authorization, payment, database migration, security header, deployment, or cryptographic code.
+
+Pattern syntax is intentionally small and deterministic:
+
+- `src/auth.ts` matches exactly that normalized path;
+- `src/auth/` matches that directory prefix;
+- `*` matches within one path segment, `**` matches across path separators, and `?` matches one non-separator character.
+
+Matching uses normalized forward-slash paths and evaluates both current and rename-previous PR filenames. It is advisory classification input, not a complete proof that unclassified paths are safe. Independently of configured risk paths, `pr inspect` also reports deterministic execution-sensitive matches for dependency manifests/lockfiles, build/task entrypoints, CI, hooks, executable tool configuration, and similar paths. `pr apply-risk-label` applies the configured label when configured risk or execution-sensitive classification makes the PR high risk.
 
 ### `maintenance.notesPath`
 

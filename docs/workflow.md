@@ -6,7 +6,11 @@
 spec:draft → factory:ready → factory:in-progress → factory:in-review → human merge
 ```
 
-## Specification gate
+`factory:needs-human` is an escalation state for ambiguity, missing authority, design sign-off, or repeated verification failure. `risk:high` marks work touching configured high-risk paths.
+
+Lifecycle labels are deliberately fixed in the initial release. Consistency across projects is more valuable than per-project workflow renaming. Only the high-risk annotation label is configurable so projects can reuse an existing risk label.
+
+## Specification and readiness gate
 
 A normal implementation item must pass through the specification gate:
 
@@ -14,16 +18,32 @@ A normal implementation item must pass through the specification gate:
 2. invoke `factory-spec` in the configured host;
 3. inspect the actual code and resolve ambiguity;
 4. show the proposed specification to a human;
-5. only after confirmation replace `spec:draft` with `factory:ready`;
-6. invoke `factory-run` for that issue.
+5. after confirmation, publish the specification;
+6. have the human operator run `software-factory issue mark-ready <issue-number>` in an interactive terminal;
+7. invoke `factory-run` for that issue only after it is actually `factory:ready`.
 
-`factory-run` should refuse issues without the `factory:ready` label, including `spec:draft` or unlabeled issues, and route them back through `factory-spec`. Because GitHub labels do not record which workflow applied them, `factory:ready` is the human-approved lifecycle state; `factory-run` must still validate that the issue body contains a clear goal, testable criteria, scope boundaries, and enough context. This prompt-level precondition is intentionally not a CLI worktree-creation restriction because humans and maintenance workflows can legitimately create local worktrees outside the agent lifecycle.
+Agents never mutate lifecycle labels directly through `gh`, GraphQL, or the REST API. Human readiness approval uses `issue mark-ready`; deterministic non-readiness transitions use:
 
-Manual operators can perform the same lifecycle with `gh` plus the CLI; see [manual-operator.md](manual-operator.md).
+```bash
+software-factory issue transition <issue-number> --to factory:in-progress
+software-factory issue transition <issue-number> --to factory:in-review
+software-factory issue transition <issue-number> --to factory:needs-human
+```
 
-`factory:needs-human` is an escalation state for ambiguity, missing authority, design sign-off, or repeated verification failure. `risk:high` marks work touching configured high-risk paths.
+The transition command preserves exactly-one lifecycle state as a coherent operation. It adds the target before removing other lifecycle labels, so a partial failure preferentially leaves visibly invalid multi-label state rather than silently unlabeled work.
 
-Lifecycle labels are deliberately fixed in the initial release. Consistency across projects is more valuable than per-project workflow renaming. Only the high-risk annotation label is configurable so projects can reuse an existing risk label.
+Default `security.lifecycleMode: "strict"` mechanically validates issue lifecycle metadata before implementation starts. `factory-run` runs `software-factory issue inspect <issue-number>` and requires:
+
+- exactly one valid lifecycle label;
+- state `factory:ready` or `factory:in-progress` for implementation;
+- a recorded `factory:ready` labeling event;
+- when `security.readyApprovers` is nonempty, the latest ready-label actor matching a complete configured login; comparison is case-insensitive because GitHub account identity is case-insensitive.
+
+The default empty `readyApprovers` means lifecycle state remains strict but actor provenance is optional: any actor who applied the ready label is accepted. Configure complete human logins for stronger enforcement. GitHub label events and local interactive terminal checks are workflow evidence, not cryptographic proof that a human approved immutable specification content; later issue edits or a compromised local agent can still require renewed human review.
+
+`factory-run` must still validate that the issue body contains a clear goal, testable criteria, scope boundaries, and enough context. The lifecycle gate is not a substitute for specification quality. In strict mode, issue-worktree creation also enforces the same implementation eligibility so explicit slug arguments cannot become a lifecycle bypass; advisory mode preserves the raw git-layout primitive for local convenience.
+
+Manual operators can perform the same lifecycle with the CLI; see [manual-operator.md](manual-operator.md).
 
 ## Worktree topology
 
@@ -46,11 +66,35 @@ Benefits:
 
 The primary checkout is for human work and factory orchestration commands, not factory issue implementation.
 
-## PR worktree trust boundary
+## PR worktree trust and approval boundary
 
-PR worktrees are more dangerous than issue worktrees because branch content may be attacker-controlled. The default policy only checks out exact trusted author logins. PRs that modify agent/control-plane files fail closed even for trusted authors until a human explicitly approves the exception. Checkout-controlled git hooks also fail closed. PRs are checked out with a detached HEAD rather than a factory-created local branch, so cleanup does not need to delete or reuse contributor branch names.
+PR worktrees are more dangerous than issue worktrees because branch content may be attacker-controlled. The default policy only checks out complete trusted author login forms matched case-insensitively. PRs that modify agent/control-plane files fail closed even for trusted authors until a human explicitly approves the exception. Control-plane detection is rename-aware and includes agent instructions/hooks/rules/MCP settings, factory configuration, CI workflow definitions, dependency manifests/lockfiles, and build/container entrypoints because those files can redirect execution. Incomplete changed-file metadata also fails closed.
+
+Exceptions use local artifacts by default:
+
+```bash
+software-factory pr inspect <pr-number>
+software-factory pr approve <pr-number>
+```
+
+The interactive approval binds the repository, PR number, exact head/base commits, and selected exception kinds. Head or base changes invalidate approval. Approval artifacts are local integrity-checked operator records, not portable cryptographic proof; agents never create or modify them. Direct legacy exception flags exist only in explicitly configured `legacy-flags` compatibility mode.
+
+Checkout-controlled git hooks fail closed. PRs are checked out with a detached HEAD rather than a factory-created local branch, so cleanup does not need to delete or reuse contributor branch names. Existing PR worktrees whose head commit no longer matches server metadata fail closed rather than being silently reused.
 
 Agents should use a PR worktree only as a working directory in an already trusted session. They must not open it as a new agent project root, because hooks, rules, instruction files, or skills inside that directory are PR-controlled data rather than authority.
+
+## Isolated dynamic PR execution
+
+Dependency installation, build, test, and verification commands in PR worktrees can execute PR-controlled code. Default `security.prExecutionMode: "isolated"` requires them to run through configured isolation:
+
+```bash
+software-factory pr verify <pr-number>
+software-factory pr exec <pr-number> --command "npm test"
+```
+
+Use `software-factory pr inspect` for static metadata and risk classification before dynamic execution. `isolation.provider: "none"` is fail-closed: dynamic verification is unavailable rather than silently falling back to host execution. Docker/Podman use an explicitly configured trusted image with no network by default; custom runners delegate isolation strength to the external runner. `security.prExecutionMode: "host"` is explicit unsafe compatibility configuration.
+
+Issue worktrees are built from trusted project state and use `software-factory worktree verify <issue-number>` for host-side canonical verification. Do not use that host-side command for PR-controlled code.
 
 ## Branch naming
 
@@ -83,7 +127,7 @@ Before opening a factory PR, implementation work runs the `factory-review` workf
 1. **Standards** — does the diff follow repository rules and conventions?
 2. **Spec** — does it satisfy the originating issue and avoid scope creep?
 
-The axes are reported side by side so one cannot wash out the other.
+The axes are reported side by side so one cannot wash out the other. For PR triage, dynamic execution evidence is meaningful only when it came through the factory isolated PR verification path.
 
 ## Human merge boundary
 
@@ -94,6 +138,7 @@ Mechanical protections include:
 - blocking `gh pr merge` in configured host exec hook commands;
 - blocking direct commits/pushes to the configured base branch;
 - blocking force pushes and `--no-verify` bypasses;
+- blocking lifecycle-label mutation and recognized GitHub mutation API use when strict command policy is enabled;
 - optional `.githooks/pre-push` protection.
 
 These are accident prevention. Use GitHub branch protection and required status checks as authoritative controls.
