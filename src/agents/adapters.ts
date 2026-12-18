@@ -497,7 +497,7 @@ function renderWindsurfHookFile(
   const guardCommand = runtimeCommand("windsurf", "guard");
   const factoryEntry = {
     command: guardCommand,
-    powershell: `${guardCommand}; exit $LASTEXITCODE`,
+    powershell: `${guardCommand}; if ($null -eq $LASTEXITCODE) { exit 1 } else { exit $LASTEXITCODE }`,
     show_output: false,
   };
   const legacyFactoryEntry = {

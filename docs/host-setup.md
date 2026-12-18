@@ -36,6 +36,8 @@ node .factory/runtime/hooks/host-hook.js <host> <guard|session-start>
 
 That command is intentionally shell-neutral syntax: it is valid in POSIX shells, cmd.exe, PowerShell, and Git Bash **provided the host executes hooks with the project root as the current working directory**. If the host uses another cwd, the runtime may not resolve or the guard may fail closed. Validate this explicitly in each host/version before relying on enforcement.
 
+Windsurf's PowerShell-specific hook field explicitly exits with `$LASTEXITCODE` because PowerShell otherwise collapses a native command's nonzero exit status to `1`; preserving exit `2` is required for Cascade's blocking contract. If the native runtime never starts, the generated wrapper exits nonzero instead of allowing the guarded command.
+
 Claude is different: its generated hook uses a structured executable plus argument array with `${CLAUDE_PROJECT_DIR}`, avoiding shell parsing for the runtime path. Codex is also different because it lacks a stable project-directory variable: POSIX-generated commands resolve the primary checkout through git metadata, and Windows-generated commands are PowerShell-specific. Codex hook execution through cmd.exe is unsupported.
 
 On Windows, hook execution additionally requires a `node` executable on `PATH`; doctor checks this separately from the CLI's current Node runtime.

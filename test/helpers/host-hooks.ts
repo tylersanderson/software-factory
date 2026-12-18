@@ -136,7 +136,7 @@ function shellInvocation(
         "-ExecutionPolicy",
         "Bypass",
         "-Command",
-        `${command}; exit $LASTEXITCODE`,
+        `${command}; if ($null -eq $LASTEXITCODE) { exit 1 } else { exit $LASTEXITCODE }`,
       ],
     };
   }

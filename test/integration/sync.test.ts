@@ -113,7 +113,7 @@ describe("syncProject", () => {
       hooks: { pre_run_command: { powershell?: string }[] };
     };
     expect(windsurfHooks.hooks.pre_run_command[0]?.powershell).toBe(
-      "node .factory/runtime/hooks/host-hook.js windsurf guard; exit $LASTEXITCODE",
+      "node .factory/runtime/hooks/host-hook.js windsurf guard; if ($null -eq $LASTEXITCODE) { exit 1 } else { exit $LASTEXITCODE }",
     );
 
     const check = syncProject(repo, { check: true, packageScripts: false });

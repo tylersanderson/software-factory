@@ -69,7 +69,7 @@ describe("generated host hook command contracts", () => {
       }
       if (target === "windsurf") {
         expect(extracted.powershell, target).toBe(
-          `node .factory/runtime/hooks/host-hook.js windsurf guard; exit $LASTEXITCODE`,
+          `node .factory/runtime/hooks/host-hook.js windsurf guard; if ($null -eq $LASTEXITCODE) { exit 1 } else { exit $LASTEXITCODE }`,
         );
       }
     }
@@ -267,7 +267,7 @@ describe("host hook command upgrades", () => {
     const result = syncProject(repo, { packageScripts: false });
     expect(result.conflicts).toEqual([]);
     expect(extractGeneratedGuardCommand(repo, "windsurf").powershell).toBe(
-      "node .factory/runtime/hooks/host-hook.js windsurf guard; exit $LASTEXITCODE",
+      "node .factory/runtime/hooks/host-hook.js windsurf guard; if ($null -eq $LASTEXITCODE) { exit 1 } else { exit $LASTEXITCODE }",
     );
   });
 });
