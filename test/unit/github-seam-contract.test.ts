@@ -16,7 +16,7 @@ describe("GitHub CLI seam", () => {
   test("no module outside core/github-cli.ts shells out to gh directly", () => {
     const offenders: string[] = [];
     for (const file of sourceFiles("src")) {
-      if (file.endsWith("core/github-cli.ts")) continue;
+      if (file.replaceAll("\\", "/").endsWith("core/github-cli.ts")) continue;
       const text = readFileSync(file, "utf8");
       if (/(?:runCommand|execFileSync|spawnSync|execSync|spawn|execFile)\(\s*["']gh["']/.test(text))
         offenders.push(file);

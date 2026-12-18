@@ -12,6 +12,10 @@ function importsOf(file: string): string[] {
   return [...specs];
 }
 
+function normalizeSlashes(file: string): string {
+  return file.replaceAll("\\", "/");
+}
+
 function runtimeClosure(): string[] {
   const entrypoints = [
     "src/hooks/host-hook.ts",
@@ -21,16 +25,20 @@ function runtimeClosure(): string[] {
   const seen = new Set<string>();
   const queue = [...entrypoints];
   while (queue.length > 0) {
-    const file = queue.shift()!;
+    const file = normalizeSlashes(queue.shift()!);
     if (seen.has(file)) continue;
     seen.add(file);
     expect(existsSync(file), `runtime import ${file} must exist`).toBe(true);
     for (const spec of importsOf(file)) {
-      const resolved = path.normalize(path.join(path.dirname(file), spec)).replace(/\.js$/, ".ts");
+      const resolved = normalizeSlashes(
+        path.normalize(path.join(path.dirname(file), spec)),
+      ).replace(/\.js$/, ".ts");
       if (!seen.has(resolved)) queue.push(resolved);
     }
   }
-  return [...seen].map((file) => path.relative("src", file).replace(/\.ts$/, ".js")).sort();
+  return [...seen]
+    .map((file) => normalizeSlashes(path.relative("src", file)).replace(/\.ts$/, ".js"))
+    .sort();
 }
 
 describe("copied hook runtime manifest", () => {
