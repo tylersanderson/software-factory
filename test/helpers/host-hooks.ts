@@ -131,7 +131,13 @@ function shellInvocation(
   if (shell === "powershell" || shell === "pwsh") {
     return {
       command: shellExecutable(shell),
-      args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+      args: [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        `${command}; exit $LASTEXITCODE`,
+      ],
     };
   }
   return { command: shellExecutable(shell), args: ["-c", command] };

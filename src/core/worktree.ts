@@ -475,7 +475,9 @@ function runOneSetupCommand(setup: SetupCommandConfig, worktreeDir: string): voi
     });
     if (
       process.platform === "win32" &&
-      (result.errorCode === "ENOENT" || result.errorCode === "EINVAL")
+      (result.errorCode === "ENOENT" ||
+        result.errorCode === "EINVAL" ||
+        result.errorCode === "EFTYPE")
     ) {
       const resolution = resolveWindowsExecutable(setup.executable, worktreeDir, env);
       if (!resolution) {

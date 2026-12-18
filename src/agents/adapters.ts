@@ -494,9 +494,15 @@ function renderWindsurfHookFile(
   if (!hadExisting && !includeFactory) return null;
   const root = readExistingJson(projectRoot, relativePath);
   const hooks = isRecord(root.hooks) ? { ...root.hooks } : {};
+  const guardCommand = runtimeCommand("windsurf", "guard");
   const factoryEntry = {
-    command: runtimeCommand("windsurf", "guard"),
-    powershell: runtimeCommand("windsurf", "guard"),
+    command: guardCommand,
+    powershell: `${guardCommand}; exit $LASTEXITCODE`,
+    show_output: false,
+  };
+  const legacyFactoryEntry = {
+    command: guardCommand,
+    powershell: guardCommand,
     show_output: false,
   };
   hooks.pre_run_command = upsertDirect(
@@ -504,7 +510,7 @@ function renderWindsurfHookFile(
     includeFactory ? [factoryEntry] : [],
     relativePath,
     force,
-    [factoryEntry],
+    [factoryEntry, legacyFactoryEntry],
   );
   if (
     !includeFactory &&

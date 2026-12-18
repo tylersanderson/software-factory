@@ -112,7 +112,9 @@ describe("syncProject", () => {
     ) as {
       hooks: { pre_run_command: { powershell?: string }[] };
     };
-    expect(windsurfHooks.hooks.pre_run_command[0]?.powershell).toContain("host-hook.js");
+    expect(windsurfHooks.hooks.pre_run_command[0]?.powershell).toBe(
+      "node .factory/runtime/hooks/host-hook.js windsurf guard; exit $LASTEXITCODE",
+    );
 
     const check = syncProject(repo, { check: true, packageScripts: false });
     expect(check.conflicts).toEqual([]);

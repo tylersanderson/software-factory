@@ -67,6 +67,11 @@ describe("generated host hook command contracts", () => {
           `node .factory/runtime/hooks/host-hook.js ${target} guard`,
         );
       }
+      if (target === "windsurf") {
+        expect(extracted.powershell, target).toBe(
+          `node .factory/runtime/hooks/host-hook.js windsurf guard; exit $LASTEXITCODE`,
+        );
+      }
     }
   });
 
@@ -230,6 +235,40 @@ describe("host hook command upgrades", () => {
       expect(content).toContain("node .factory/runtime/hooks/host-hook.js");
       expect(content).not.toContain("PROJECT_DIR/.factory/runtime/hooks/host-hook.js");
     }
+  });
+
+  test("canonical pre-hardening Windsurf factory hooks upgrade without a modification conflict", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      schemaVersion: 3,
+      agents: { targets: ["windsurf"], hooks: true, skills: false },
+    });
+    mkdirSync(path.join(repo, ".windsurf"), { recursive: true });
+    writeFileSync(
+      path.join(repo, ".windsurf", "hooks.json"),
+      `${JSON.stringify(
+        {
+          hooks: {
+            pre_run_command: [
+              {
+                command: "node .factory/runtime/hooks/host-hook.js windsurf guard",
+                powershell: "node .factory/runtime/hooks/host-hook.js windsurf guard",
+                show_output: false,
+              },
+            ],
+          },
+        },
+        null,
+        2,
+      )}
+`,
+    );
+
+    const result = syncProject(repo, { packageScripts: false });
+    expect(result.conflicts).toEqual([]);
+    expect(extractGeneratedGuardCommand(repo, "windsurf").powershell).toBe(
+      "node .factory/runtime/hooks/host-hook.js windsurf guard; exit $LASTEXITCODE",
+    );
   });
 });
 

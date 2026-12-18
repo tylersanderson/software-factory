@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { sanitizeProcessOutput } from "../../src/core/output-safety.js";
 import { buildSetupEnvironment, looksSensitiveEnvName } from "../../src/core/process-env.js";
 import { runCommand } from "../../src/core/git.js";
+import { runManagedProcess } from "../../src/core/setup-process.js";
 import { quoteWindowsBatchArgument, quoteWindowsBatchCommand } from "../../src/core/worktree.js";
 
 describe("setup environment filtering", () => {
@@ -90,6 +91,18 @@ describe("Windows batch command quoting", () => {
 });
 
 describe("external command failures", () => {
+  test("synchronous spawn failures are returned as structured process errors", () => {
+    const result = runManagedProcess({
+      command: "bad\0command",
+      args: [],
+      cwd: process.cwd(),
+      env: {},
+      timeoutMs: 1000,
+    });
+    expect(result.errorCode).toBe("ERR_INVALID_ARG_VALUE");
+    expect(result.error?.message).not.toContain("setup process supervisor exited");
+  });
+
   test("missing executables use a structured factory error code", () => {
     try {
       runCommand("software-factory-definitely-missing-command", [], process.cwd());
