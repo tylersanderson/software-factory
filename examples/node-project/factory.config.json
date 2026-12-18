@@ -54,6 +54,7 @@
   ],
   "projectDocs": ["AGENTS.md"],
   "$schema": "https://raw.githubusercontent.com/tylersanderson/software-factory/v0.1.0/assets/schema/factory-config.schema.json",
+  "schemaVersion": 4,
   "agents": {
     "targets": ["devin"],
     "hooks": true,

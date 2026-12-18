@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { HOST_HOOK_CODECS, isHookHost } from "../agents/hook-codecs.js";
 import path from "node:path";
 import { AGENT_ADAPTERS } from "../agents/adapters.js";
 import {
@@ -89,11 +90,7 @@ function contentLooksSecret(filePath: string): boolean {
 }
 
 function guardProbePayload(target: string, cwd: string): Record<string, unknown> {
-  if (target === "cursor") return { command: "git status --short", cwd };
-  if (target === "windsurf") {
-    return { tool_info: { command_line: "git status --short", cwd } };
-  }
-  return { cwd, tool_input: { command: "git status --short", workdir: cwd } };
+  return isHookHost(target) ? HOST_HOOK_CODECS[target].probePayload(cwd) : { cwd };
 }
 
 function probeHostGuard(cwd: string, target: string): { ok: boolean; detail: string } {

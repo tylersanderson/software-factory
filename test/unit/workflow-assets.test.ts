@@ -1,7 +1,15 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
-import { validateConfig } from "../../src/core/config.js";
+import { validateConfig as validateConfigRaw } from "../../src/core/config.js";
+
+function validateConfig(input: unknown): ReturnType<typeof validateConfigRaw> {
+  if (typeof input === "object" && input !== null && !Array.isArray(input)) {
+    return validateConfigRaw({ schemaVersion: 4, ...(input as Record<string, unknown>) });
+  }
+  return validateConfigRaw(input);
+}
+
 import { renderProjectContext } from "../../src/sync/context.js";
 
 function asset(...parts: string[]): string {

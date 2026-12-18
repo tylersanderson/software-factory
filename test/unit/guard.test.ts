@@ -1,7 +1,14 @@
 import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { evaluateExecCommand, tokenizeShellSegments } from "../../src/core/guard.js";
-import { validateConfig } from "../../src/core/config.js";
+import { validateConfig as validateConfigRaw } from "../../src/core/config.js";
+
+function validateConfig(input: unknown): ReturnType<typeof validateConfigRaw> {
+  if (typeof input === "object" && input !== null && !Array.isArray(input)) {
+    return validateConfigRaw({ schemaVersion: 4, ...(input as Record<string, unknown>) });
+  }
+  return validateConfigRaw(input);
+}
 
 function staticGuard(branch: string, linkedWorktree: boolean) {
   return {

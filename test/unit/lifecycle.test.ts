@@ -4,7 +4,14 @@ import {
   type IssueMetadata,
   type LabelEvent,
 } from "../../src/core/lifecycle.js";
-import { validateConfig } from "../../src/core/config.js";
+import { validateConfig as validateConfigRaw } from "../../src/core/config.js";
+
+function validateConfig(input: unknown): ReturnType<typeof validateConfigRaw> {
+  if (typeof input === "object" && input !== null && !Array.isArray(input)) {
+    return validateConfigRaw({ schemaVersion: 4, ...(input as Record<string, unknown>) });
+  }
+  return validateConfigRaw(input);
+}
 
 const issue = (labels: string[]): IssueMetadata => ({ number: 42, title: "example", labels });
 const readyEvent = (actor = "human", createdAt = "2026-01-01T00:00:00Z"): LabelEvent => ({

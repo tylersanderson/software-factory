@@ -52,6 +52,10 @@
     "$schema": {
       "type": "string"
     },
+    "schemaVersion": {
+      "const": 4,
+      "description": "Exact config format version required by this package. Historical v1-v3 and unversioned configs are never migrated silently; update the config manually against the current reference and set this field to 4."
+    },
     "agents": {
       "type": "object",
       "properties": {
@@ -539,5 +543,6 @@
       ]
     }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "required": ["schemaVersion"]
 }

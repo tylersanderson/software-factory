@@ -1,6 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { buildSessionContext } from "../../src/core/session-context.js";
-import { validateConfig } from "../../src/core/config.js";
+import { validateConfig as validateConfigRaw } from "../../src/core/config.js";
+
+function validateConfig(input: unknown): ReturnType<typeof validateConfigRaw> {
+  if (typeof input === "object" && input !== null && !Array.isArray(input)) {
+    return validateConfigRaw({ schemaVersion: 4, ...(input as Record<string, unknown>) });
+  }
+  return validateConfigRaw(input);
+}
 
 describe("buildSessionContext", () => {
   test("warns in primary checkout on base branch", () => {

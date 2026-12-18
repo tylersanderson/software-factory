@@ -1,4 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { isRuntimeDistFile } from "./runtime-manifest.js";
 import path from "node:path";
 import {
   AGENT_ADAPTERS,
@@ -332,13 +333,6 @@ function renderPrePush(baseBranch: string): string {
   return readAsset("templates", "pre-push").replaceAll("{{baseBranch}}", baseBranch);
 }
 
-function runtimeIncludeFile(relativePath: string): boolean {
-  return (
-    relativePath.endsWith(".js") &&
-    (relativePath.startsWith("core/") || relativePath.startsWith("hooks/"))
-  );
-}
-
 function syncProjectInternal(projectRoot: string, options: InternalSyncOptions = {}): SyncResult {
   const result: SyncResult = { changed: [], conflicts: [], actions: [] };
   const config = options.config ?? loadConfig(projectRoot);
@@ -374,7 +368,7 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
       newFiles,
       result,
       options,
-      { includeFile: runtimeIncludeFile, extraUnmanagedFiles: ["package.json"] },
+      { includeFile: isRuntimeDistFile, extraUnmanagedFiles: ["package.json"] },
     );
   } else {
     removeManagedDirectory(projectRoot, ".factory/runtime", oldFiles, result, options);

@@ -5,6 +5,7 @@ import { stdin as input, stdout as output } from "node:process";
 import {
   DEFAULT_CONFIG,
   FACTORY_CONFIG_SCHEMA_URL,
+  FACTORY_CONFIG_SCHEMA_VERSION,
   configPathFor,
   validateConfig,
   type FactoryConfig,
@@ -370,6 +371,7 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
       : [];
 
   const config: FactoryConfig = validateConfig({
+    schemaVersion: FACTORY_CONFIG_SCHEMA_VERSION,
     agents: {
       targets: agentTargets,
       hooks: options.noAgentHooks === true ? false : true,

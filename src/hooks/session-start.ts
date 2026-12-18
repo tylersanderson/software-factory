@@ -11,8 +11,6 @@ import {
 } from "../core/git.js";
 import { buildSessionContext, missingConfiguredFiles } from "../core/session-context.js";
 import { isDirectExecution } from "./entrypoint.js";
-import { writeFully } from "./stream-output.js";
-import { normalizeHostPathInput } from "../core/platform-path.js";
 
 function contextIntegrityWarnings(configDir: string): string[] {
   const contextPath = path.join(configDir, ".factory", "context.md");
@@ -64,23 +62,11 @@ export function buildSessionStartContext(invocationDir: string): string {
   }
 }
 
+// Legacy Devin hook entrypoint retained for previously installed hook files;
+// delegates to the codec-driven generic session-start behavior for devin.
 export async function runSessionStartCli(): Promise<void> {
-  const invocationDir = path.resolve(
-    normalizeHostPathInput(process.env.DEVIN_PROJECT_DIR ?? process.cwd()),
-  );
-  const additionalContext = buildSessionStartContext(invocationDir);
-
-  if (additionalContext) {
-    await writeFully(
-      process.stdout,
-      JSON.stringify({
-        hookSpecificOutput: {
-          hookEventName: "SessionStart",
-          additionalContext,
-        },
-      }) + "\n",
-    );
-  }
+  const { runHostSessionStart } = await import("./host-hook.js");
+  await runHostSessionStart("devin", {});
 }
 
 if (isDirectExecution(import.meta.url)) {

@@ -1,5 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { validateConfig } from "../../src/core/config.js";
+import { validateConfig as validateConfigRaw } from "../../src/core/config.js";
+
+function validateConfig(input: unknown): ReturnType<typeof validateConfigRaw> {
+  if (typeof input === "object" && input !== null && !Array.isArray(input)) {
+    return validateConfigRaw({ schemaVersion: 4, ...(input as Record<string, unknown>) });
+  }
+  return validateConfigRaw(input);
+}
 
 describe("security and isolation configuration", () => {
   test("secure defaults are strict, artifact-based, isolated, and fail closed without a provider", () => {

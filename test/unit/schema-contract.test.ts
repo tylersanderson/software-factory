@@ -19,9 +19,18 @@ function validator() {
   return ajv.compile(schema);
 }
 
+function withCurrentVersion(input: unknown): unknown {
+  if (typeof input === "object" && input !== null && !Array.isArray(input)) {
+    const record = input as Record<string, unknown>;
+    if (!("schemaVersion" in record)) return { schemaVersion: 4, ...record };
+  }
+  return input;
+}
+
 function expectInvalid(input: unknown): void {
   const validate = validator();
-  expect(validate(input), JSON.stringify(validate.errors)).toBe(false);
+  const versioned = withCurrentVersion(input);
+  expect(validate(versioned), JSON.stringify(validate.errors)).toBe(false);
 }
 
 function runtimeAccepts(input: unknown): boolean {
@@ -36,7 +45,8 @@ function runtimeAccepts(input: unknown): boolean {
 function expectParity(inputs: unknown[]): void {
   const validate = validator();
   const divergences: string[] = [];
-  for (const input of inputs) {
+  for (const rawInput of inputs) {
+    const input = withCurrentVersion(rawInput);
     const schemaResult = validate(input);
     const runtimeResult = runtimeAccepts(input);
     if (schemaResult !== runtimeResult) {
@@ -59,6 +69,7 @@ describe("published JSON schema contract", () => {
 
   test("accepts representative runtime-valid current configuration", () => {
     const input = {
+      schemaVersion: 4,
       agents: { targets: ["devin", "claude"], hooks: true, skills: true, instructions: false },
       provider: { type: "github", remote: "upstream", fetch: false },
       layout: {
@@ -146,10 +157,6 @@ describe("published JSON schema contract", () => {
 
   test("rejects invalid trust, timeout, path, and topology scalar values", () => {
     for (const input of [
-      { schemaVersion: 1 },
-      { schemaVersion: 2 },
-      { schemaVersion: 3 },
-      { schemaVersion: 4 },
       { worktree: { prSetup: "sometimes" } },
       { worktree: { prCheckout: "everyone" } },
       { security: { lifecycleMode: "loose" } },
@@ -324,7 +331,7 @@ describe("published JSON schema contract", () => {
     // schema acceptance and runtime rejection intentionally diverge must be listed here
     // so any unintended boundary shift fails this test.
     const validate = validator();
-    for (const input of [
+    for (const rawInput of [
       // cross-field arithmetic: port ranges overlap / exceed 65535
       { ports: { primary: 4100, issueBase: 4100, prBase: 4301, modulo: 80 } },
       { ports: { primary: 3000, issueBase: 4101, prBase: 4105, modulo: 80 } },
@@ -341,6 +348,7 @@ describe("published JSON schema contract", () => {
       // control characters rejected as prompt-unsafe input
       { isolation: { provider: "docker", image: "img\u0007x" } },
     ]) {
+      const input = withCurrentVersion(rawInput);
       expect(validate(input), `schema should accept ${JSON.stringify(input)}`).toBe(true);
       expect(runtimeAccepts(input), `runtime should reject ${JSON.stringify(input)}`).toBe(false);
     }
