@@ -37,7 +37,7 @@ Initial public release preparation.
 - managed sync, target disablement, drift detection, and uninstall support for runtime files, factory skills, host hooks, and the AGENTS block;
 - managed-install provenance validation and doctor visibility using `.factory/manifest.json`;
 - generalized `/factory-spec`, `/factory-run`, `/factory-triage`, and `/factory-review` skills;
-- a single current unversioned `.factory/config.json` shape with hard failure for unknown or obsolete fields, agent targets, provider remote/fetch controls, worktree layout, port ranges, and generated host-specific `.factory/context.md`;
+- a strict `schemaVersion: 4` `.factory/config.json` shape with hard failure for missing, historical, or future versions and for unknown or obsolete fields, agent targets, provider remote/fetch controls, worktree layout, port ranges, and generated host-specific `.factory/context.md`;
 - a narrow pre-1.0 programmatic root API limited to documented CLI-support operations and types;
 - canonical compatibility, deprecation, migration, publishing, contributor, support, maintainer, conduct, and security documentation;
 - richer root and packaged issue/PR intake templates that dogfood the factory lifecycle;
@@ -47,6 +47,7 @@ Initial public release preparation.
 
 ### Changed
 
+- internal architecture remediation from a full adversarial audit: the worktree engine is split into single-concern core modules behind a stable facade, per-host hook behavior is consolidated into codec-driven adapters with contract-tested control-plane coverage, all GitHub CLI/API access flows through a narrow audited seam, core/cli/sync failures use a closed structured error-code taxonomy, sync test-only hooks are excluded from the production runtime copy manifest, and mutation-lock/journal liveness detects PID reuse through process-start tokens;
 - git 2.36 or newer is required for NUL-delimited worktree metadata parsing;
 - init offers detected copy/setup defaults interactively, supports explicit opt-outs, reports readiness gaps, and avoids treating dry runs as completed installs;
 - worktree/doctor JSON output includes a versioned machine-contract discriminator; worktree results expose structured next actions and cleanup commands, while removal results omit inapplicable port/setup fields;
