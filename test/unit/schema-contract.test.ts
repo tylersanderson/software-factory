@@ -35,9 +35,8 @@ describe("published JSON schema contract", () => {
     }
   });
 
-  test("accepts representative runtime-valid schema v3 configuration", () => {
+  test("accepts representative runtime-valid current configuration", () => {
     const input = {
-      schemaVersion: 3,
       agents: { targets: ["devin", "claude"], hooks: true, skills: true, instructions: false },
       provider: { type: "github", remote: "upstream", fetch: false },
       layout: {
@@ -106,18 +105,19 @@ describe("published JSON schema contract", () => {
   test("rejects invalid trust, timeout, path, and topology scalar values", () => {
     for (const input of [
       { schemaVersion: 1 },
+      { schemaVersion: 2 },
+      { schemaVersion: 3 },
       { schemaVersion: 4 },
-      { schemaVersion: 3, worktree: { prSetup: "sometimes" } },
-      { schemaVersion: 3, worktree: { prCheckout: "everyone" } },
-      { schemaVersion: 3, worktree: { setupCommands: [{ executable: "npm", timeoutSeconds: 0 }] } },
+      { worktree: { prSetup: "sometimes" } },
+      { worktree: { prCheckout: "everyone" } },
+      { worktree: { setupCommands: [{ executable: "npm", timeoutSeconds: 0 }] } },
       {
-        schemaVersion: 3,
         worktree: { setupCommands: [{ shellCommand: "make x", timeoutSeconds: 3601 }] },
       },
-      { schemaVersion: 3, worktree: { copyFiles: [{ from: "../secret", to: ".env" }] } },
-      { schemaVersion: 3, worktree: { copyFiles: [{ from: "C:/secret", to: ".env" }] } },
-      { schemaVersion: 3, projectDocs: ["../outside.md"] },
-      { schemaVersion: 3, maintenance: { notesPath: "/absolute.md" } },
+      { worktree: { copyFiles: [{ from: "../secret", to: ".env" }] } },
+      { worktree: { copyFiles: [{ from: "C:/secret", to: ".env" }] } },
+      { projectDocs: ["../outside.md"] },
+      { maintenance: { notesPath: "/absolute.md" } },
     ]) {
       expectInvalid(input);
     }
@@ -126,15 +126,13 @@ describe("published JSON schema contract", () => {
   test("rejects ambiguous setup command shapes and unknown fields", () => {
     for (const input of [
       {
-        schemaVersion: 3,
         worktree: { setupCommands: [{ executable: "npm", shellCommand: "npm ci" }] },
       },
       {
-        schemaVersion: 3,
         worktree: { setupCommands: [{ shellCommand: "npm ci", args: ["--production"] }] },
       },
-      { schemaVersion: 3, worktree: { setupCommands: [{ executable: "npm", unknown: true }] } },
-      { schemaVersion: 3, unknownTopLevel: true },
+      { worktree: { setupCommands: [{ executable: "npm", unknown: true }] } },
+      { unknownTopLevel: true },
     ]) {
       expectInvalid(input);
     }
@@ -142,9 +140,8 @@ describe("published JSON schema contract", () => {
 
   test("rejects invalid passEnv names and duplicate agent targets", () => {
     expectInvalid({
-      schemaVersion: 3,
       worktree: { setupCommands: [{ executable: "npm", passEnv: ["1BAD"] }] },
     });
-    expectInvalid({ schemaVersion: 3, agents: { targets: ["claude", "claude"] } });
+    expectInvalid({ agents: { targets: ["claude", "claude"] } });
   });
 });

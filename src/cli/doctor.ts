@@ -14,6 +14,8 @@ import { hooksPathSafetyProblem } from "../core/git-hooks.js";
 import { evaluateWindowsFilesystemCompatibility } from "../core/platform-compatibility.js";
 import { hasFactoryLock } from "../core/lock.js";
 import { syncProject } from "../sync/sync-project.js";
+import { loadManifest, manifestPath } from "../sync/manifest.js";
+import { packageVersion } from "../core/package-meta.js";
 import { operationJournalPath, readOperationJournal } from "../sync/journal.js";
 import { factoryLabelsForProject, listLabelNames } from "./labels.js";
 import { renderWorktreeName } from "../core/slug.js";
@@ -113,6 +115,27 @@ function probeHostGuard(cwd: string, target: string): { ok: boolean; detail: str
     };
   }
   return { ok: true, detail: "guard runtime accepted a benign shell command" };
+}
+
+function inspectManagedInstallProvenance(cwd: string): { ok: boolean; detail: string } | null {
+  const filePath = manifestPath(cwd);
+  if (!existsSync(filePath)) return null;
+  try {
+    const manifest = loadManifest(cwd);
+    const currentVersion = packageVersion();
+    if (manifest?.version === currentVersion) {
+      return {
+        ok: true,
+        detail: `managed files were installed by ${manifest.package} ${currentVersion}`,
+      };
+    }
+    return {
+      ok: false,
+      detail: `managed files were installed by ${manifest?.package ?? "unknown package"} ${manifest?.version ?? "unknown version"}; current package is ${currentVersion}. Run software-factory sync after reviewing release notes`,
+    };
+  } catch (error) {
+    return { ok: false, detail: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 function inspectEditorSchema(cwd: string): { ok: boolean; detail: string } | null {
@@ -383,6 +406,8 @@ export function runDoctor(
   }
 
   if (inRepo && hasConfig) {
+    const provenance = inspectManagedInstallProvenance(cwd);
+    if (provenance) add("managed install provenance", provenance.ok, provenance.detail);
     try {
       const sync = syncProject(cwd, { check: true });
       add(

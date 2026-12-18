@@ -18,7 +18,6 @@ const hookTargets = ["devin", "claude", "codex", "cursor", "windsurf", "gemini"]
 
 function writeAllTargetConfig(repo: string, hooks = true): void {
   writeFactoryConfig(repo, {
-    schemaVersion: 3,
     agents: {
       targets: [...hookTargets],
       hooks,
@@ -91,7 +90,6 @@ describe("generated host hook command contracts", () => {
   test("generated shell commands tolerate repository paths containing spaces", () => {
     const repo = createGitRepo("repo with spaces");
     writeFactoryConfig(repo, {
-      schemaVersion: 3,
       agents: { targets: ["devin", "codex", "gemini"], hooks: true, skills: false },
     });
     const result = syncProject(repo, { packageScripts: false });
@@ -144,10 +142,60 @@ ${denied.stderr}`,
 });
 
 describe("host hook command upgrades", () => {
+  test("original script-based Devin factory hooks upgrade without a modification conflict", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      agents: { targets: ["devin"], hooks: true, skills: false },
+    });
+    mkdirSync(path.join(repo, ".devin"), { recursive: true });
+    writeFileSync(
+      path.join(repo, ".devin", "hooks.v1.json"),
+      `${JSON.stringify(
+        {
+          PreToolUse: [
+            {
+              matcher: "^exec$",
+              hooks: [
+                {
+                  type: "command",
+                  command: 'node "$DEVIN_PROJECT_DIR/.factory/runtime/hooks/guard-exec.js"',
+                },
+              ],
+            },
+            {
+              matcher: "^exec$",
+              hooks: [{ type: "command", command: "echo devin-user" }],
+            },
+          ],
+          SessionStart: [
+            {
+              hooks: [
+                {
+                  type: "command",
+                  command: 'node "$DEVIN_PROJECT_DIR/.factory/runtime/hooks/session-start.js"',
+                },
+              ],
+            },
+          ],
+        },
+        null,
+        2,
+      )}
+`,
+    );
+
+    const result = syncProject(repo, { packageScripts: false });
+    expect(result.conflicts).toEqual([]);
+    const devinHooks = readFileSync(path.join(repo, ".devin", "hooks.v1.json"), "utf8");
+    expect(devinHooks).toContain("node .factory/runtime/hooks/host-hook.js");
+    expect(devinHooks).not.toContain("guard-exec.js");
+    expect(devinHooks).not.toContain("session-start.js");
+    expect(devinHooks).toContain("echo devin-user");
+  });
+
   test("canonical variable-based Devin and Gemini factory hooks upgrade without a modification conflict", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
-      schemaVersion: 3,
       agents: { targets: ["devin", "gemini"], hooks: true, skills: false },
     });
     mkdirSync(path.join(repo, ".devin"), { recursive: true });
@@ -240,7 +288,6 @@ describe("host hook command upgrades", () => {
   test("canonical pre-hardening Windsurf factory hooks upgrade without a modification conflict", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
-      schemaVersion: 3,
       agents: { targets: ["windsurf"], hooks: true, skills: false },
     });
     mkdirSync(path.join(repo, ".windsurf"), { recursive: true });
@@ -340,7 +387,6 @@ describe("non-Devin host hook preservation", () => {
       mkdirSync(path.join(repo, path.dirname(file)), { recursive: true });
       writeFileSync(path.join(repo, file), `${JSON.stringify(seed, null, 2)}\n`);
       writeFactoryConfig(repo, {
-        schemaVersion: 3,
         agents: { targets: [target satisfies AgentTarget], hooks: true, skills: false },
       });
       const result = syncProject(repo, { packageScripts: false });
@@ -358,13 +404,11 @@ describe("non-Devin host hook preservation", () => {
       mkdirSync(path.join(repo, path.dirname(file)), { recursive: true });
       writeFileSync(path.join(repo, file), `${JSON.stringify(seed, null, 2)}\n`);
       writeFactoryConfig(repo, {
-        schemaVersion: 3,
         agents: { targets: [target satisfies AgentTarget], hooks: true, skills: false },
       });
       expect(syncProject(repo, { packageScripts: false }).conflicts).toEqual([]);
 
       writeFactoryConfig(repo, {
-        schemaVersion: 3,
         agents: { targets: [target satisfies AgentTarget], hooks: false, skills: false },
       });
       const disabled = syncProject(repo, { packageScripts: false });
@@ -380,7 +424,6 @@ describe("non-Devin host hook preservation", () => {
   test("non-Devin modified factory hook entries are not silently overwritten", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
-      schemaVersion: 3,
       agents: { targets: ["cursor"], hooks: true, skills: false },
     });
     expect(syncProject(repo, { packageScripts: false }).conflicts).toEqual([]);
@@ -394,9 +437,18 @@ describe("non-Devin host hook preservation", () => {
         : entry,
     );
     writeFileSync(file, `${JSON.stringify(parsed, null, 2)}\n`);
-    expect(() => syncProject(repo, { packageScripts: false })).toThrow(
-      /modified factory hook entry/,
+    let message = "";
+    try {
+      syncProject(repo, { packageScripts: false });
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).toContain("modified factory hook entry");
+    expect(message).toContain(
+      "neither the current generated shape nor a registered legacy generated shape",
     );
+    expect(message).toContain("user customization or an unrecognized older generated shape");
+    expect(message).toContain("--force");
     expect(existsSync(file)).toBe(true);
   });
 });

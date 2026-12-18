@@ -40,6 +40,10 @@
 - [ ] No user-facing change
 - [ ] User-facing fix or feature documented in `CHANGELOG.md`
 - [ ] CLI/config/schema/generated files/hooks/skills/docs synchronized
+- [ ] Breaking-change impact explicitly considered using `docs/compatibility.md`
+- [ ] Deprecation or removal impact explicitly considered
+- [ ] Migration/upgrade notes included where user action is required
+- [ ] Skill/prompt workflow impact explicitly considered
 - [ ] No release/changelog update needed because this is internal-only
 
 ## Risk

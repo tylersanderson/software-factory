@@ -1,5 +1,4 @@
 {
-  "schemaVersion": 3,
   "provider": {
     "type": "github",
     "remote": "origin",

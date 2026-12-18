@@ -4,9 +4,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   interpretCheckRuns,
+  PACKAGE_NAME,
+  parseReleaseVersion,
   REQUIRED_CHECK_NAME,
+  validateChangelogForPreflight,
+  validatePackageLockVersion,
   validateRegistryVersionState,
   validateReleaseMetadata,
+  validateVersionedDocumentationContent,
 } from "./release-utils.mjs";
 import { runNpmProcess } from "./windows-process-utils.mjs";
 
@@ -89,30 +94,28 @@ function npmRegistryMetadata(packageName) {
   }
 }
 
-function validateVersionedDocumentation(version) {
+function versionedDocumentationFiles() {
   const exampleConfigs = readdirSync(path.join(root, "examples"), { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => `examples/${entry.name}/factory.config.json`)
     .filter((file) => existsSync(path.join(root, file)));
   const versionedFiles = ["README.md", "docs/migration.md", ...exampleConfigs];
-  const patterns = [
-    /@tylersanderson\/software-factory@([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)/g,
-    /software-factory\/v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\/assets\/schema/g,
-  ];
-  const stale = [];
-  for (const file of versionedFiles) {
-    const content = readFileSync(path.join(root, file), "utf8");
-    for (const pattern of patterns) {
-      for (const match of content.matchAll(pattern)) {
-        if (match[1] !== version) stale.push(`${file}: ${match[1]}`);
-      }
-    }
-  }
-  if (stale.length > 0) {
-    throw new Error(
-      `versioned package/schema documentation must use release version ${version}; stale entries: ${stale.join(", ")}`,
-    );
-  }
+  return Object.fromEntries(
+    versionedFiles.map((file) => [file, readFileSync(path.join(root, file), "utf8")]),
+  );
+}
+
+function validateVersionedDocumentation(version) {
+  validateVersionedDocumentationContent({
+    version,
+    files: versionedDocumentationFiles(),
+  });
+}
+
+function readGitHubEventPayload() {
+  if (!process.env.GITHUB_EVENT_PATH) return {};
+  if (!existsSync(process.env.GITHUB_EVENT_PATH)) return {};
+  return JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
 }
 
 function writeGitHubOutputs(values) {
@@ -125,12 +128,36 @@ async function main() {
   const packageJson = readJson("package.json");
   const packageLock = readJson("package-lock.json");
   const changelog = readFileSync(path.join(root, "CHANGELOG.md"), "utf8");
+
+  if (process.argv.includes("--preflight")) {
+    if (packageJson.name !== PACKAGE_NAME) {
+      throw new Error(`package.json name must be ${PACKAGE_NAME}`);
+    }
+    const version = parseReleaseVersion(packageJson.version);
+    validatePackageLockVersion(packageJson, packageLock);
+    validateChangelogForPreflight(changelog, version);
+    validateVersionedDocumentation(version);
+    console.log(JSON.stringify({ mode: "preflight", version }, null, 2));
+    return;
+  }
+
+  const eventPayload = readGitHubEventPayload();
+  const rehearsal = process.env.GITHUB_EVENT_NAME === "workflow_dispatch";
+  const inputs =
+    eventPayload.inputs && typeof eventPayload.inputs === "object" ? eventPayload.inputs : {};
+  const release =
+    eventPayload.release && typeof eventPayload.release === "object" ? eventPayload.release : {};
+  const rehearsalNotes =
+    typeof inputs.release_notes === "string" && inputs.release_notes.trim()
+      ? inputs.release_notes
+      : undefined;
   const metadata = validateReleaseMetadata({
     packageJson,
     packageLock,
     changelog,
-    tagName: process.env.TAG_NAME,
-    releasePrerelease: process.env.RELEASE_PRERELEASE,
+    tagName: rehearsal ? inputs.tag_name : release.tag_name,
+    releasePrerelease: rehearsal ? inputs.prerelease : release.prerelease,
+    releaseBody: rehearsal ? rehearsalNotes : typeof release.body === "string" ? release.body : "",
   });
 
   validateVersionedDocumentation(metadata.version);

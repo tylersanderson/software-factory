@@ -35,7 +35,7 @@ repo-wt-123/       # issue 123
 repo-wt-pr-456/    # PR 456
 ```
 
-Schema v3 can customize the parent directory and single-directory name templates through `layout.worktreeParent`, `layout.issueName`, and `layout.prName`.
+The current configuration can customize the parent directory and single-directory name templates through `layout.worktreeParent`, `layout.issueName`, and `layout.prName`.
 
 Benefits:
 

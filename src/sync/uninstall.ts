@@ -4,7 +4,11 @@ import { configPathFor, loadConfig } from "../core/config.js";
 import { hashContent, removeEmptyParents, writeFileAtomic } from "./write-files.js";
 import { loadManifest, type FactoryManifest } from "./manifest.js";
 import { removeFactoryScriptsFromPackageJson } from "./package-scripts.js";
-import { syncProject, type SyncOptions, type SyncResult } from "./sync-project.js";
+import {
+  assertOnlyPublicOptions,
+  syncProjectWithInternalOptions,
+  type SyncResult,
+} from "./sync-project.js";
 import { runGit } from "../core/git.js";
 import { withFactoryLock } from "../core/lock.js";
 import {
@@ -14,8 +18,15 @@ import {
 } from "./journal.js";
 import { backupProjectFile } from "./backup.js";
 
-export interface UninstallOptions extends SyncOptions {
+export interface UninstallOptions {
+  check?: boolean;
+  dryRun?: boolean;
+  force?: boolean;
   includeConfig?: boolean;
+}
+
+interface InternalUninstallOptions extends UninstallOptions {
+  skipInterruptedOperationCheck?: boolean;
 }
 
 interface RemovalOptions extends UninstallOptions {
@@ -101,8 +112,10 @@ function uninstallProjectInternal(projectRoot: string, options: UninstallOptions
   const hasConfig = existsSync(configPath);
   const config = hasConfig ? loadConfig(projectRoot) : undefined;
   if (config) {
-    const disabled = syncProject(projectRoot, {
-      ...options,
+    const disabled = syncProjectWithInternalOptions(projectRoot, {
+      check: options.check,
+      dryRun: options.dryRun,
+      force: options.force,
       packageScripts: false,
       journalOperation: "uninstall",
       journalOperationOptions: { includeConfig: options.includeConfig === true },
@@ -165,10 +178,20 @@ function uninstallProjectInternal(projectRoot: string, options: UninstallOptions
   return result;
 }
 
+const PUBLIC_UNINSTALL_OPTION_KEYS = new Set(["check", "dryRun", "force", "includeConfig"]);
+
 export function uninstallProject(projectRoot: string, options: UninstallOptions = {}): SyncResult {
+  assertOnlyPublicOptions(options, PUBLIC_UNINSTALL_OPTION_KEYS, "uninstallProject");
+  return uninstallProjectWithInternalOptions(projectRoot, options);
+}
+
+export function uninstallProjectWithInternalOptions(
+  projectRoot: string,
+  options: InternalUninstallOptions = {},
+): SyncResult {
   return withFactoryLock(projectRoot, "mutation", () => {
     const mutating = options.check !== true && options.dryRun !== true;
-    if (mutating && options.journalOperation === undefined) {
+    if (mutating && options.skipInterruptedOperationCheck !== true) {
       assertNoInterruptedOperation(projectRoot);
     }
     if (mutating) {

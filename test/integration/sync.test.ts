@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { syncProject } from "../../src/sync/sync-project.js";
+import { syncProject, syncProjectWithInternalOptions } from "../../src/sync/sync-project.js";
 import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
 
 afterEach(() => cleanupTempDirs());
@@ -46,7 +46,6 @@ describe("syncProject", () => {
   test("installs beta adapter files for multiple non-Devin agent targets", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
-      schemaVersion: 3,
       agents: {
         targets: ["claude", "codex", "cursor", "windsurf", "gemini"],
         hooks: true,
@@ -124,7 +123,6 @@ describe("syncProject", () => {
   test("renders the configured GitHub repository selector into project context", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
-      schemaVersion: 3,
       provider: { type: "github", remote: "upstream", fetch: true },
     });
     git(repo, ["remote", "add", "upstream", "git@github.com:acme/widgets.git"]);
@@ -150,7 +148,6 @@ describe("syncProject", () => {
     expect(existsSync(path.join(repo, ".agents/skills/factory-run/SKILL.md"))).toBe(true);
 
     writeFactoryConfig(repo, {
-      schemaVersion: 3,
       agents: { targets: [], hooks: true, skills: true, instructions: true },
     });
     const coreOnly = syncProject(repo, { packageScripts: false });
@@ -173,7 +170,6 @@ describe("syncProject", () => {
     writeFactoryConfig(repo);
     expect(syncProject(repo, { packageScripts: false }).conflicts).toEqual([]);
     writeFactoryConfig(repo, {
-      schemaVersion: 3,
       agents: { targets: ["devin"], hooks: false, skills: true, instructions: true },
     });
     const result = syncProject(repo, { packageScripts: false });
@@ -189,7 +185,7 @@ describe("syncProject", () => {
   test("installs the optional git hook once and keeps it managed in later syncs", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
-    const first = syncProject(repo, { installGitHook: true });
+    const first = syncProjectWithInternalOptions(repo, { installGitHook: true });
     expect(first.conflicts).toEqual([]);
     const hookPath = path.join(repo, ".githooks/pre-push");
     expect(existsSync(hookPath)).toBe(true);
@@ -204,7 +200,7 @@ describe("syncProject", () => {
     writeFactoryConfig(repo);
     mkdirSync(path.join(repo, ".githooks"), { recursive: true });
     writeFileSync(path.join(repo, ".githooks/pre-push"), "#!/usr/bin/env bash\necho custom\n");
-    const result = syncProject(repo, { installGitHook: true });
+    const result = syncProjectWithInternalOptions(repo, { installGitHook: true });
     expect(result.conflicts.some((item) => item.includes(".githooks/pre-push"))).toBe(true);
     expect(readFileSync(path.join(repo, ".githooks/pre-push"), "utf8")).toContain("echo custom");
   });

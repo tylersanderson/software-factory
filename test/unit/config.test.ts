@@ -16,21 +16,21 @@ afterEach(() => {
 
 describe("config validation", () => {
   test("applies safe defaults", () => {
-    const config = validateConfig({ schemaVersion: 2 });
+    const config = validateConfig({});
     expect(config.baseBranch).toBe("main");
     expect(config.worktree.prCheckout).toBe("trusted-authors");
     expect(config.worktree.prSetup).toBe("never");
     expect(config.maxRepairCycles).toBe(3);
   });
 
-  test("rejects unsupported schema versions", () => {
-    expect(() => validateConfig({ schemaVersion: 1 })).toThrow(/schemaVersion/);
-    expect(() => validateConfig({ schemaVersion: 4 })).toThrow(/schemaVersion/);
+  test("rejects obsolete schemaVersion fields", () => {
+    for (const schemaVersion of [1, 2, 3, 4]) {
+      expect(() => validateConfig({ schemaVersion })).toThrow(/no longer part of factory config/);
+    }
   });
 
-  test("accepts schema v3 agent, provider, layout, and port configuration", () => {
+  test("accepts current agent, provider, layout, and port configuration", () => {
     const config = validateConfig({
-      schemaVersion: 3,
       agents: { targets: ["claude", "manual"], hooks: true, skills: true, instructions: false },
       provider: { type: "github", remote: "upstream", fetch: false },
       layout: {
@@ -40,7 +40,6 @@ describe("config validation", () => {
       },
       ports: { primary: 4100, issueBase: 4101, prBase: 4301, modulo: 80 },
     });
-    expect(config.schemaVersion).toBe(3);
     expect(config.agents.targets).toEqual(["claude", "manual"]);
     expect(config.provider.remote).toBe("upstream");
     expect(config.provider.fetch).toBe(false);
@@ -48,49 +47,38 @@ describe("config validation", () => {
     expect(config.ports.modulo).toBe(80);
   });
 
-  test("normalizes schema v2 as legacy input with schema v3 defaults", () => {
-    const config = validateConfig({ schemaVersion: 2 });
-    expect(config.schemaVersion).toBe(3);
+  test("normalizes omitted integration sections with current defaults", () => {
+    const config = validateConfig({});
     expect(config.agents.targets).toEqual(["devin"]);
     expect(config.provider).toEqual({ type: "github", remote: "origin", fetch: true });
     expect(config.layout.worktreeParent).toBe("..");
     expect(config.ports.issueBase).toBe(3101);
   });
 
-  test("rejects invalid schema v3 topology and agent values", () => {
-    expect(() => validateConfig({ schemaVersion: 3, agents: { targets: ["unknown"] } })).toThrow(
-      /agents\.targets/,
+  test("rejects invalid topology and agent values", () => {
+    expect(() => validateConfig({ agents: { targets: ["unknown"] } })).toThrow(/agents\.targets/);
+    expect(() => validateConfig({ agents: { targets: ["claude", "claude"] } })).toThrow(
+      /duplicate/,
     );
-    expect(() =>
-      validateConfig({ schemaVersion: 3, agents: { targets: ["claude", "claude"] } }),
-    ).toThrow(/duplicate/);
-    expect(() => validateConfig({ schemaVersion: 3, provider: { type: "gitlab" } })).toThrow(
-      /provider\.type/,
-    );
-    expect(() =>
-      validateConfig({ schemaVersion: 3, layout: { issueName: "missing-number" } }),
-    ).toThrow(/\{number\}/);
-    expect(() => validateConfig({ schemaVersion: 3, layout: { worktreeParent: "." } })).toThrow(
+    expect(() => validateConfig({ provider: { type: "gitlab" } })).toThrow(/provider\.type/);
+    expect(() => validateConfig({ layout: { issueName: "missing-number" } })).toThrow(/\{number\}/);
+    expect(() => validateConfig({ layout: { worktreeParent: "." } })).toThrow(
       /outside the primary checkout/,
     );
     expect(() =>
       validateConfig({
-        schemaVersion: 3,
         layout: { issueName: "wt-{number}", prName: "wt-{number}" },
       }),
     ).toThrow(/must not render the same directory/);
     expect(() =>
       validateConfig({
-        schemaVersion: 3,
         ports: { issueBase: 3101, prBase: 3150, modulo: 90 },
       }),
     ).toThrow(/must not overlap/);
-    expect(() => validateConfig({ schemaVersion: 3, ports: { primary: 3110 } })).toThrow(
-      /ports\.primary/,
-    );
+    expect(() => validateConfig({ ports: { primary: 3110 } })).toThrow(/ports\.primary/);
   });
 
-  test("packaged JSON schema documents the schema v3 runtime contract", () => {
+  test("packaged JSON schema documents the current runtime contract", () => {
     interface SchemaNode {
       enum?: unknown;
       const?: unknown;
@@ -100,7 +88,7 @@ describe("config validation", () => {
     const schema = JSON.parse(
       readFileSync(path.resolve("assets/schema/factory-config.schema.json"), "utf8"),
     ) as { properties?: Record<string, SchemaNode> };
-    expect(schema.properties?.schemaVersion?.enum).toEqual([2, 3]);
+    expect(schema.properties?.schemaVersion).toBeUndefined();
     expect(schema.properties?.agents?.properties?.targets?.items?.enum).toEqual([
       "devin",
       "claude",
@@ -118,7 +106,6 @@ describe("config validation", () => {
 
   test("validates nested arrays and setup commands", () => {
     const config = validateConfig({
-      schemaVersion: 2,
       worktree: {
         copyFiles: [{ from: ".env.example", to: ".env.local" }],
         setupCommands: [
@@ -137,66 +124,52 @@ describe("config validation", () => {
   });
 
   test("rejects invalid trust policy", () => {
-    expect(() => validateConfig({ schemaVersion: 2, worktree: { prSetup: "sometimes" } })).toThrow(
-      /prSetup/,
-    );
+    expect(() => validateConfig({ worktree: { prSetup: "sometimes" } })).toThrow(/prSetup/);
   });
 
   test("rejects nested config sections with scalar types", () => {
-    expect(() => validateConfig({ schemaVersion: 2, worktree: "bad" })).toThrow(
-      /worktree must be an object/,
-    );
-    expect(() => validateConfig({ schemaVersion: 2, review: "bad" })).toThrow(
-      /review must be an object/,
-    );
+    expect(() => validateConfig({ worktree: "bad" })).toThrow(/worktree must be an object/);
+    expect(() => validateConfig({ review: "bad" })).toThrow(/review must be an object/);
   });
 
   test("rejects absolute and escaping paths in file-oriented configuration", () => {
     expect(() =>
       validateConfig({
-        schemaVersion: 2,
         worktree: { copyFiles: [{ from: "../secret", to: ".env.local" }] },
       }),
     ).toThrow(/relative path/);
     expect(() =>
       validateConfig({
-        schemaVersion: 2,
         worktree: { copyFiles: [{ from: ".env.example", to: "/tmp/out" }] },
       }),
     ).toThrow(/relative path/);
-    expect(() => validateConfig({ schemaVersion: 2, projectDocs: ["../outside.md"] })).toThrow(
-      /relative path/,
-    );
+    expect(() => validateConfig({ projectDocs: ["../outside.md"] })).toThrow(/relative path/);
     expect(() =>
       validateConfig({
-        schemaVersion: 2,
         worktree: { copyFiles: [{ from: "C:foo", to: ".env.local" }] },
       }),
     ).toThrow(/relative path/);
     expect(() =>
       validateConfig({
-        schemaVersion: 2,
         worktree: { copyFiles: [{ from: "C:/foo", to: ".env.local" }] },
       }),
     ).toThrow(/relative path/);
   });
 
   test("rejects empty setup commands and non-file copy paths", () => {
-    expect(() =>
-      validateConfig({ schemaVersion: 2, worktree: { setupCommands: [{ executable: "  " }] } }),
-    ).toThrow(/must not be empty/);
+    expect(() => validateConfig({ worktree: { setupCommands: [{ executable: "  " }] } })).toThrow(
+      /must not be empty/,
+    );
     expect(() =>
       validateConfig({
-        schemaVersion: 2,
         worktree: { setupCommands: [{ shellCommand: "npm ci", args: ["--x"] }] },
       }),
     ).toThrow(/args is not allowed/);
-    expect(() =>
-      validateConfig({ schemaVersion: 2, worktree: { copyFiles: [{ from: ".", to: ".env" }] } }),
-    ).toThrow(/file path/);
+    expect(() => validateConfig({ worktree: { copyFiles: [{ from: ".", to: ".env" }] } })).toThrow(
+      /file path/,
+    );
     expect(() =>
       validateConfig({
-        schemaVersion: 2,
         worktree: { copyFiles: [{ from: ".env.example", to: "dir/" }] },
       }),
     ).toThrow(/file path/);
@@ -214,7 +187,6 @@ describe("config validation", () => {
       expect(
         () =>
           validateConfig({
-            schemaVersion: 3,
             worktree: { copyFiles: [{ from: ".env.example", to: badPath }] },
           }),
         badPath,
@@ -222,39 +194,34 @@ describe("config validation", () => {
     }
     expect(() =>
       validateConfig({
-        schemaVersion: 3,
         worktree: {
           setupCommands: [{ executable: "node", ifFileExists: "scripts/bad|name.js" }],
         },
       }),
     ).toThrow(/non-portable/);
-    expect(() => validateConfig({ schemaVersion: 3, projectDocs: ["docs/NUL.md"] })).toThrow(
+    expect(() => validateConfig({ projectDocs: ["docs/NUL.md"] })).toThrow(/non-portable/);
+    expect(() => validateConfig({ maintenance: { notesPath: "notes/file?.md" } })).toThrow(
       /non-portable/,
     );
-    expect(() =>
-      validateConfig({ schemaVersion: 3, maintenance: { notesPath: "notes/file?.md" } }),
-    ).toThrow(/non-portable/);
   });
 
   test("validates worktree parent segments while exempting required parent traversal", () => {
     expect(
-      validateConfig({ schemaVersion: 3, layout: { worktreeParent: "../factory-worktrees" } })
-        .layout.worktreeParent,
+      validateConfig({ layout: { worktreeParent: "../factory-worktrees" } }).layout.worktreeParent,
     ).toBe("../factory-worktrees");
-    expect(() =>
-      validateConfig({ schemaVersion: 3, layout: { worktreeParent: "../CON" } }),
-    ).toThrow(/reserved Windows device/);
-    expect(() =>
-      validateConfig({ schemaVersion: 3, layout: { worktreeParent: "../bad<parent" } }),
-    ).toThrow(/non-portable/);
+    expect(() => validateConfig({ layout: { worktreeParent: "../CON" } })).toThrow(
+      /reserved Windows device/,
+    );
+    expect(() => validateConfig({ layout: { worktreeParent: "../bad<parent" } })).toThrow(
+      /non-portable/,
+    );
   });
 
   test("rejects non-portable worktree name templates", () => {
     for (const badTemplate of ["wt-{number}?", "{repo}-wt-{number}.", "CON-{number}:"]) {
-      expect(
-        () => validateConfig({ schemaVersion: 3, layout: { issueName: badTemplate } }),
-        badTemplate,
-      ).toThrow(/non-portable|safe directory name/);
+      expect(() => validateConfig({ layout: { issueName: badTemplate } }), badTemplate).toThrow(
+        /non-portable|safe directory name/,
+      );
     }
   });
 
@@ -270,7 +237,6 @@ describe("config validation", () => {
       expect(
         () =>
           validateConfig({
-            schemaVersion: 3,
             worktree: {
               copyFiles: [
                 { from: ".env.example", to: first },
@@ -285,7 +251,6 @@ describe("config validation", () => {
 
   test("does not apply portable path validation to advisory risk path patterns", () => {
     const config = validateConfig({
-      schemaVersion: 3,
       risk: { label: "risk:high", paths: ["src/**/*.ts", "generated?<file>"] },
     });
     expect(config.risk.paths).toEqual(["src/**/*.ts", "generated?<file>"]);
@@ -297,30 +262,28 @@ describe("config validation", () => {
     mkdirSync(path.join(dir, ".factory"), { recursive: true });
     writeFileSync(
       path.join(dir, ".factory", "config.json"),
-      JSON.stringify({ schemaVersion: 2, baseBranch: "trunk" }),
+      JSON.stringify({ baseBranch: "trunk" }),
     );
     expect(loadConfig(dir).baseBranch).toBe("trunk");
   });
 
-  test("emits migration-oriented errors for schema v1 and removed command strings", () => {
-    expect(() => validateConfig({ schemaVersion: 1 })).toThrow(/migrate/);
-    expect(() =>
-      validateConfig({ schemaVersion: 2, worktree: { setupCommands: [{ command: "npm ci" }] } }),
-    ).toThrow(/removed in schemaVersion 2/);
+  test("emits migration-oriented errors for obsolete config fields and command strings", () => {
+    expect(() => validateConfig({ schemaVersion: 3 })).toThrow(/remove it/);
+    expect(() => validateConfig({ worktree: { setupCommands: [{ command: "npm ci" }] } })).toThrow(
+      /command is unsupported/,
+    );
   });
 
   test("rejects invalid setup timeout and passEnv values", () => {
     for (const timeoutSeconds of [0, -1, 1.5, 3601]) {
       expect(() =>
         validateConfig({
-          schemaVersion: 2,
           worktree: { setupCommands: [{ executable: "npm", timeoutSeconds }] },
         }),
       ).toThrow(/timeoutSeconds/);
     }
     expect(() =>
       validateConfig({
-        schemaVersion: 2,
         worktree: { setupCommands: [{ executable: "npm", passEnv: ["BAD-NAME"] }] },
       }),
     ).toThrow(/environment variable name/);
@@ -331,7 +294,6 @@ describe("config validation", () => {
       expect(
         () =>
           validateConfig({
-            schemaVersion: 2,
             worktree: { copyFiles: [{ from, to: ".env.local" }] },
           }),
         from,

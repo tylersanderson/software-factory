@@ -1,0 +1,61 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, test } from "vitest";
+import type {
+  CleanWorktreeOptions,
+  FactoryWorkspace,
+  OperationJournal,
+  RecoverProjectOptions,
+} from "../../src/index.js";
+
+const source = readFileSync("src/index.ts", "utf8");
+
+describe("programmatic root export contract", () => {
+  test("exports the CLI-support runtime surface", () => {
+    for (const name of [
+      "loadConfig",
+      "validateConfig",
+      "FactoryError",
+      "factoryErrorCode",
+      "evaluateExecCommand",
+      "createIssueWorktree",
+      "cleanIssueWorktree",
+      "createPrWorktree",
+      "cleanPrWorktree",
+      "worktreeStatus",
+      "repairWorktree",
+      "pruneFactoryWorktrees",
+      "resolveFactoryPort",
+      "syncProject",
+      "uninstallProject",
+      "recoverProject",
+    ]) {
+      expect(source, name).toContain(name);
+    }
+  });
+
+  test("exports associated public input and nested result types", () => {
+    const typeSurface: {
+      cleanOptions?: CleanWorktreeOptions;
+      workspace?: FactoryWorkspace;
+      operationJournal?: OperationJournal;
+      recoveryOptions?: RecoverProjectOptions;
+    } = {};
+    expect(typeSurface).toEqual({});
+  });
+
+  test("does not re-export incidental implementation helpers", () => {
+    for (const name of [
+      "DEFAULT_CONFIG",
+      "AGENT_ADAPTERS",
+      "AgentAdapter",
+      "slugify",
+      "branchTypeFromLabels",
+      "issueBranchName",
+      "issueWorktreeName",
+      "prWorktreeName",
+      "renderWorktreeName",
+    ]) {
+      expect(source, name).not.toContain(name);
+    }
+  });
+});

@@ -11,7 +11,7 @@ import { loadConfig, type FactoryConfig, type AgentTarget } from "../core/config
 import { withFactoryLock } from "../core/lock.js";
 import { ensureNoSymlinkPath, normalizeRelative } from "../core/fs-safety.js";
 import { githubRepoArgs } from "../core/github.js";
-import { packageRoot, packageVersion } from "../core/package-meta.js";
+import { packageName, packageRoot, packageVersion } from "../core/package-meta.js";
 import { inferCliCommands } from "./cli-invocation.js";
 import { renderProjectContext } from "./context.js";
 import { loadManifest, writeManifest, type FactoryManifest } from "./manifest.js";
@@ -32,11 +32,14 @@ import {
 import { getSyncTestingHooks } from "./testing.js";
 
 export interface SyncOptions {
-  config?: FactoryConfig;
   check?: boolean;
   dryRun?: boolean;
   force?: boolean;
   packageScripts?: boolean;
+}
+
+export interface InternalSyncOptions extends SyncOptions {
+  config?: FactoryConfig;
   installGitHook?: boolean;
   templates?: boolean;
   journalOperation?: "sync" | "uninstall" | "init";
@@ -336,12 +339,20 @@ function runtimeIncludeFile(relativePath: string): boolean {
   );
 }
 
-function syncProjectInternal(projectRoot: string, options: SyncOptions = {}): SyncResult {
+function syncProjectInternal(projectRoot: string, options: InternalSyncOptions = {}): SyncResult {
   const result: SyncResult = { changed: [], conflicts: [], actions: [] };
   const config = options.config ?? loadConfig(projectRoot);
   const manifest = loadManifest(projectRoot);
   const oldFiles = manifest?.files ?? {};
   const newFiles: Record<string, string> = {};
+  const currentPackageVersion = packageVersion();
+  if (manifest && manifest.version !== currentPackageVersion) {
+    const metadataPath = ".factory/manifest.json";
+    if (!result.changed.includes(metadataPath)) result.changed.push(metadataPath);
+    result.actions.push(
+      `update managed install metadata ${manifest.version} -> ${currentPackageVersion}`,
+    );
+  }
 
   syncManagedGeneratedFile(
     projectRoot,
@@ -537,8 +548,8 @@ function syncProjectInternal(projectRoot: string, options: SyncOptions = {}): Sy
   if (!options.check && !options.dryRun) {
     mkdirSync(path.join(projectRoot, ".factory"), { recursive: true });
     const nextManifest: FactoryManifest = {
-      package: "@tylersanderson/software-factory",
-      version: packageVersion(),
+      package: packageName(),
+      version: currentPackageVersion,
       schemaVersion: 1,
       files: newFiles,
     };
@@ -548,7 +559,30 @@ function syncProjectInternal(projectRoot: string, options: SyncOptions = {}): Sy
   return result;
 }
 
+export function assertOnlyPublicOptions(
+  options: object,
+  allowedKeys: ReadonlySet<string>,
+  operation: string,
+): void {
+  const unsupported = Object.keys(options).filter((key) => !allowedKeys.has(key));
+  if (unsupported.length > 0) {
+    throw new TypeError(
+      `${operation} does not support option(s): ${unsupported.join(", ")}; public lifecycle options are limited to: ${[...allowedKeys].join(", ")}`,
+    );
+  }
+}
+
+const PUBLIC_SYNC_OPTION_KEYS = new Set(["check", "dryRun", "force", "packageScripts"]);
+
 export function syncProject(projectRoot: string, options: SyncOptions = {}): SyncResult {
+  assertOnlyPublicOptions(options, PUBLIC_SYNC_OPTION_KEYS, "syncProject");
+  return syncProjectWithInternalOptions(projectRoot, options);
+}
+
+export function syncProjectWithInternalOptions(
+  projectRoot: string,
+  options: InternalSyncOptions = {},
+): SyncResult {
   return withFactoryLock(projectRoot, "mutation", () => {
     getSyncTestingHooks()?.afterLockAcquired?.();
     if (!options.check && !options.dryRun && options.journalOperation === undefined) {

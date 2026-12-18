@@ -1,0 +1,73 @@
+# Compatibility, deprecation, and versioning policy
+
+This is the canonical compatibility policy for Software Factory. Other documentation links here instead of defining independent rules.
+
+## Pre-1.0 posture
+
+Software Factory is pre-1.0. Minor versions may contain intentional breaking changes. Patch versions are intended for backwards-compatible fixes. Exact-version pinning is the supported consumer posture:
+
+```bash
+npm install --save-dev --save-exact @tylersanderson/software-factory@X.Y.Z
+```
+
+Only the latest published minor line is expected to receive fixes. There is no backport or multi-release-line commitment before a deliberate future policy. Review `CHANGELOG.md`, release notes, and migration documentation before every upgrade, including patch upgrades in high-trust automation.
+
+## Versioned surfaces
+
+Maintainers classify changes against all of these surfaces:
+
+| Surface                                                                                    | Compatibility expectation                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI commands, flags, human output, machine JSON, structured error codes, and exit behavior | Documented CLI behavior is the primary integration surface. Breaking changes require minor-version treatment and action-oriented notes while pre-1.0.                                                               |
+| `.factory/config.json` shape and `$schema` URL                                             | The project config has one current shape and no `schemaVersion` field. Unknown or obsolete fields hard-fail. The versioned `$schema` URL is editor/validator alignment metadata and must match the package release. |
+| Generated files and `.factory/manifest.json` provenance                                    | Generated file contents may change between versions. The manifest records the package/version that generated them so doctor and sync can expose provenance drift.                                                   |
+| Skills/prompt workflow semantics and invocation names                                      | `factory-spec`, `factory-run`, `factory-triage`, `factory-review`, their behavioral contracts, and host invocation spellings are compatibility surfaces.                                                            |
+| Host hook wire behavior                                                                    | Hook event names, payload handling, command shape, exit behavior, and host-specific output contracts are compatibility surfaces, especially for beta adapters.                                                      |
+| Programmatic root exports                                                                  | Root exports documented in [api.md](api.md) are experimental and may break in pre-1.0 minor versions. Deep imports are private.                                                                                     |
+| Beta host adapters                                                                         | Claude Code, Codex, Cursor, Windsurf, and Gemini adapters are beta. They follow the same changelog policy, but live host behavior may require adapter-specific validation and fixes.                                |
+
+Skills, templates, hook runtime files, and JSON schema assets are package-versioned as a unit. They do not have independent semantic versions.
+
+## Generated-output compatibility
+
+Byte-for-byte generated output is not a stability promise. The compatibility promise is operational:
+
+- safe reconciliation with existing project files;
+- explicit conflict detection rather than silent overwrite;
+- backups before intentional forced replacement of modified managed content;
+- provenance visibility through `.factory/manifest.json` and `software-factory doctor`;
+- documented migration behavior for known prior generated shapes.
+
+Generated host hooks are owned only when they exactly match the current generated shape or a registered exact legacy generated shape. Factory-looking but unrecognized entries are treated as possible user customization and require human review.
+
+## Project configuration model
+
+`.factory/config.json` is deliberately not schema-versioned. There is one current accepted shape. Unknown fields, obsolete fields such as `schemaVersion`, and legacy config shapes fail with actionable errors instead of being interpreted under uncertain semantics.
+
+Upgrade the package, project config, `$schema` URL, and generated files together:
+
+1. read the target release notes and changelog;
+2. install the exact package version;
+3. update the versioned `$schema` URL;
+4. run `software-factory sync --check`;
+5. resolve reported config or drift issues;
+6. run `software-factory sync` and `software-factory doctor`;
+7. commit the package lock, config, schema URL, and regenerated files together.
+
+Downgrades are not migrations. Restore the prior package version and prior committed config/generated files together where possible.
+
+## Deprecation policy
+
+When behavior can be deprecated rather than removed immediately:
+
+- the deprecation is announced in `CHANGELOG.md` and migration or upgrade documentation;
+- machine-visible deprecation or drift warnings are added where practical;
+- deprecated behavior is retained for at least one minor release when feasible;
+- removal never happens silently in a patch release;
+- removal notes explain the operator action required.
+
+Pre-1.0 breakage may still occur in minor versions without a full deprecation window when safety, security, or architectural correction requires it. Such changes must still include action-oriented release notes and migration guidance.
+
+## Maintainer version classification
+
+Use a patch version for backwards-compatible fixes and documentation/internal corrections. Use at least a minor version for intentional changes to CLI behavior, machine JSON, flags, exit behavior, config acceptance, generated reconciliation, manifest semantics, skills/prompt behavior, hook wire behavior, programmatic root exports, or supported platform claims. Security fixes may require whichever version is smallest that accurately communicates the compatibility impact.

@@ -263,7 +263,6 @@ describe("issue worktrees", () => {
   test("honors configured worktree layout, port ranges, remote, and fetch disablement", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
-      schemaVersion: 3,
       provider: { type: "github", remote: "upstream", fetch: false },
       layout: {
         worktreeParent: "../factory-worktrees",

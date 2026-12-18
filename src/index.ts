@@ -1,4 +1,4 @@
-export { DEFAULT_CONFIG, loadConfig, validateConfig } from "./core/config.js";
+export { loadConfig, validateConfig } from "./core/config.js";
 export type {
   AgentTarget,
   AgentsConfig,
@@ -24,6 +24,7 @@ export {
 } from "./core/worktree.js";
 export type {
   ActiveWorktreeResult,
+  CleanWorktreeOptions,
   CreateIssueWorktreeOptions,
   CreatePrWorktreeOptions,
   PruneWorktreesResult,
@@ -34,20 +35,12 @@ export type {
   WorktreeResult,
   WorktreeStatusResult,
 } from "./core/worktree.js";
-export {
-  branchTypeFromLabels,
-  issueBranchName,
-  issueWorktreeName,
-  prWorktreeName,
-  renderWorktreeName,
-  slugify,
-} from "./core/slug.js";
 export { resolveFactoryPort } from "./core/ports.js";
-export { AGENT_ADAPTERS } from "./agents/adapters.js";
-export type { AgentAdapter } from "./agents/adapters.js";
+export type { FactoryWorkspace } from "./core/ports.js";
 export { syncProject } from "./sync/sync-project.js";
 export type { SyncOptions, SyncResult } from "./sync/sync-project.js";
 export { uninstallProject } from "./sync/uninstall.js";
 export type { UninstallOptions } from "./sync/uninstall.js";
 export { recoverProject } from "./sync/recover.js";
-export type { RecoveryResult } from "./sync/recover.js";
+export type { RecoverProjectOptions, RecoveryResult } from "./sync/recover.js";
+export type { OperationJournal } from "./sync/journal.js";

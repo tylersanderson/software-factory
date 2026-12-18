@@ -2,9 +2,14 @@ import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { runDoctor } from "../../src/cli/doctor.js";
+import { packageVersion } from "../../src/core/package-meta.js";
 import { writeOperationJournal } from "../../src/sync/journal.js";
 import { cleanupTempDirs, createGitRepo, writeFactoryConfig } from "../helpers/git-fixture.js";
-import { installManagedProject } from "../helpers/managed-fixture.js";
+import {
+  installManagedProject,
+  readManagedManifest,
+  setManifestVersion,
+} from "../helpers/managed-fixture.js";
 
 afterEach(() => cleanupTempDirs());
 
@@ -76,7 +81,6 @@ describe("doctor readiness matrix", () => {
   test("missing configured host hook files are required failures", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
-      schemaVersion: 3,
       agents: { targets: ["claude"], hooks: true, skills: false, instructions: false },
     });
 
@@ -128,6 +132,43 @@ describe("doctor readiness matrix", () => {
     expect(docs.required).toBe(false);
     expect(docs.detail).toContain("docs/missing.md");
     expect(report.ok).toBe(true);
+  });
+
+  test("managed install provenance reports matching and stale installer versions", () => {
+    const repo = createGitRepo("repo-provenance");
+    installManagedProject(repo);
+
+    const current = runDoctor(repo);
+    const matching = check(current, "managed install provenance");
+    expect(matching.ok).toBe(true);
+    expect(matching.detail).toContain(packageVersion());
+
+    setManifestVersion(repo, "0.0.0");
+    const stale = runDoctor(repo);
+    const provenance = check(stale, "managed install provenance");
+    expect(provenance.ok).toBe(false);
+    expect(provenance.required).toBe(true);
+    expect(provenance.detail).toContain("0.0.0");
+    expect(provenance.detail).toContain(packageVersion());
+    expect(provenance.detail).toContain("software-factory sync");
+  });
+
+  test("wrong managed manifest package identity is a required provenance failure", () => {
+    const repo = createGitRepo("repo-wrong-provenance");
+    installManagedProject(repo);
+    const manifest = readManagedManifest(repo);
+    manifest.package = "@tylersanderson/forked-software-factory";
+    writeFileSync(
+      path.join(repo, ".factory", "manifest.json"),
+      `${JSON.stringify(manifest, null, 2)}
+`,
+    );
+
+    const report = runDoctor(repo);
+    const provenance = check(report, "managed install provenance");
+    expect(provenance.ok).toBe(false);
+    expect(provenance.required).toBe(true);
+    expect(provenance.detail).toContain("rather than @tylersanderson/software-factory");
   });
 
   test("stale factory editor schema is an optional warning", () => {

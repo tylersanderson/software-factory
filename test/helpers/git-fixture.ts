@@ -75,7 +75,6 @@ export function writeFactoryConfig(repo: string, extra: Record<string, unknown> 
     path.join(repo, ".factory", "config.json"),
     `${JSON.stringify(
       {
-        schemaVersion: 2,
         $schema: FACTORY_CONFIG_SCHEMA_URL,
         baseBranch: "main",
         verifyCommand: "npm run verify",

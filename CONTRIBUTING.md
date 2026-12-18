@@ -110,7 +110,9 @@ When public behavior changes, update every affected surface in the same PR:
 - packaged skills/templates and generated-context expectations;
 - tests that enforce documentation, workflow, schema, release, or packaging contracts.
 
-User-facing fixes, features, and changes to CLI/config/generated files/hooks/skills/public API should add or update an entry under the unreleased section of [CHANGELOG.md](CHANGELOG.md). Maintainers date and finalize entries during release preparation. Do not bump `package.json` or create release tags unless a maintainer explicitly asks; release policy is in [docs/publishing.md](docs/publishing.md).
+User-facing fixes, features, and changes to CLI/config/generated files/hooks/skills/public API should add or update an entry under the unreleased section of [CHANGELOG.md](CHANGELOG.md). Compatibility and deprecation impact must be classified using [docs/compatibility.md](docs/compatibility.md). Maintainers date and finalize entries during release preparation. Do not bump `package.json` or create release tags unless a maintainer explicitly asks; release policy is in [docs/publishing.md](docs/publishing.md).
+
+Changelog version headings use `## X.Y.Z — YYYY-MM-DD` for releases or `## X.Y.Z — Unreleased` only for the first development entry. Use these section names in this order where applicable: `Breaking`, `Migration required`, `Security`, `Added`, `Changed`, `Deprecated`, `Fixed`, `Internal`. Every used section must be non-empty, consumer/action oriented, and a `Breaking` section requires `Migration required` guidance.
 
 ## Dependencies and packaging
 

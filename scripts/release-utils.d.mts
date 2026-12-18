@@ -1,6 +1,24 @@
 export const PACKAGE_NAME: "@tylersanderson/software-factory";
 export const REQUIRED_CHECK_NAME: string;
 export const PRERELEASE_CHANNELS: Set<string>;
+export const CHANGELOG_SECTIONS: string[];
+
+export interface ChangelogSectionEntry {
+  name: string;
+  line: number;
+  body: string;
+}
+
+export interface ChangelogEntry {
+  version: string;
+  date: string | null;
+  unreleased: boolean;
+  rawHeading: string;
+  line: number;
+  body: string;
+  sections: ChangelogSectionEntry[];
+  malformedHeading: boolean;
+}
 
 export interface ReleaseMetadataResult {
   version: string;
@@ -32,6 +50,19 @@ export function isPrereleaseVersion(version: unknown): boolean;
 export function distTagForVersion(version: unknown): string;
 export function parseReleasePrereleaseFlag(value: unknown): boolean;
 export function hasDatedChangelogEntry(changelog: string, version: unknown): boolean;
+export function parseChangelogEntries(changelog: string): ChangelogEntry[];
+export function validateChangelogStructure(changelog: string): ChangelogEntry[];
+export function validateChangelogForRelease(changelog: string, version: unknown): ChangelogEntry;
+export function validateChangelogForPreflight(changelog: string, version: unknown): ChangelogEntry;
+export function validateReleaseNotesConsistency(input: {
+  version: unknown;
+  changelog: string;
+  releaseBody: string;
+}): true;
+export function validateVersionedDocumentationContent(input: {
+  version: unknown;
+  files: Record<string, string>;
+}): true;
 export function validatePackageLockVersion(
   packageJson: { name: string; version: string },
   packageLock: {
@@ -50,6 +81,7 @@ export function validateReleaseMetadata(input: {
   changelog: string;
   tagName: unknown;
   releasePrerelease: unknown;
+  releaseBody?: string;
 }): ReleaseMetadataResult;
 export function validateRegistryVersionState(
   input: RegistryVersionStateInput,

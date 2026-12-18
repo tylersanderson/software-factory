@@ -2,7 +2,6 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Software Factory project configuration",
   "type": "object",
-  "required": ["schemaVersion"],
   "$defs": {
     "relativePath": {
       "type": "string",
@@ -52,11 +51,6 @@
   "properties": {
     "$schema": {
       "type": "string"
-    },
-    "schemaVersion": {
-      "type": "integer",
-      "enum": [2, 3],
-      "description": "Current configurations use 3. Schema version 2 is accepted as legacy input and normalized in memory."
     },
     "agents": {
       "type": "object",

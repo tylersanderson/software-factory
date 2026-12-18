@@ -51,7 +51,6 @@ describe("factory worktree prune ownership boundaries", () => {
   test("custom layouts own only their configured template shape", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
-      schemaVersion: 3,
       layout: {
         worktreeParent: "..",
         issueName: "issue-{number}-{repo}",
