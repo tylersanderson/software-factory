@@ -78,4 +78,18 @@ describe("factory worktree prune ownership boundaries", () => {
     expect(existsSync(stateFile)).toBe(true);
     expect(JSON.parse(readFileSync(stateFile, "utf8"))).toEqual({ path: userPath });
   });
+  test("regex-significant repository names still own their exact factory state paths", () => {
+    const repo = createGitRepo("repo$&x");
+    writeFactoryConfig(repo);
+    const stateDir = path.join(repo, ".factory", "worktree-state");
+    mkdirSync(stateDir, { recursive: true });
+    const factoryPath = path.join(path.dirname(repo), "repo$&x-wt-pr-7");
+    const stateFile = path.join(stateDir, "orphan.json");
+    writeFileSync(stateFile, `${JSON.stringify({ path: factoryPath }, null, 2)}\n`);
+
+    const result = pruneFactoryWorktrees(repo);
+    expect(result.status).toBe("pruned");
+    expect(result.actions.join("\n")).toContain("removed orphaned preparation state");
+    expect(existsSync(stateFile)).toBe(false);
+  });
 });

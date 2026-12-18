@@ -1,0 +1,93 @@
+import { describe, expect, test } from "vitest";
+import {
+  inspectIssueLifecycle,
+  type IssueMetadata,
+  type LabelEvent,
+} from "../../src/core/lifecycle.js";
+import { validateConfig } from "../../src/core/config.js";
+
+const issue = (labels: string[]): IssueMetadata => ({ number: 42, title: "example", labels });
+const readyEvent = (actor = "human", createdAt = "2026-01-01T00:00:00Z"): LabelEvent => ({
+  event: "labeled",
+  label: "factory:ready",
+  actorLogin: actor,
+  createdAt,
+});
+
+describe("issue lifecycle inspection", () => {
+  test("requires exactly one lifecycle label and a recorded ready event", () => {
+    const config = validateConfig({});
+    const valid = inspectIssueLifecycle(config, issue(["factory:ready"]), [readyEvent()]);
+    expect(valid.validLifecycleState).toBe(true);
+    expect(valid.implementationAllowed).toBe(true);
+    expect(valid.readyActor).toBe("human");
+
+    for (const labels of [
+      [],
+      ["spec:draft"],
+      ["factory:in-review"],
+      ["factory:ready", "spec:draft"],
+    ]) {
+      const result = inspectIssueLifecycle(config, issue(labels), [readyEvent()]);
+      expect(result.implementationAllowed, labels.join(",")).toBe(false);
+    }
+    expect(inspectIssueLifecycle(config, issue(["factory:ready"]), []).implementationAllowed).toBe(
+      false,
+    );
+  });
+
+  test("permits in-progress implementation when ready provenance exists", () => {
+    const result = inspectIssueLifecycle(validateConfig({}), issue(["factory:in-progress"]), [
+      readyEvent(),
+    ]);
+    expect(result.implementationAllowed).toBe(true);
+  });
+
+  test("uses the latest ready labeling event when actor provenance is configured", () => {
+    const config = validateConfig({ security: { readyApprovers: ["human"] } });
+    const events = [
+      readyEvent("agent", "2026-01-01T00:00:00Z"),
+      readyEvent("human", "2026-01-02T00:00:00Z"),
+    ];
+    expect(
+      inspectIssueLifecycle(config, issue(["factory:ready"]), events).implementationAllowed,
+    ).toBe(true);
+    const reversed = [
+      readyEvent("human", "2026-01-01T00:00:00Z"),
+      readyEvent("agent", "2026-01-02T00:00:00Z"),
+    ];
+    const denied = inspectIssueLifecycle(config, issue(["factory:ready"]), reversed);
+    expect(denied.implementationAllowed).toBe(false);
+    expect(denied.problems.join("\n")).toContain("not in security.readyApprovers");
+  });
+
+  test("empty readyApprovers makes actor optional but does not remove the ready-event requirement", () => {
+    const result = inspectIssueLifecycle(
+      validateConfig({ security: { readyApprovers: [] } }),
+      issue(["factory:ready"]),
+      [{ event: "labeled", label: "factory:ready" }],
+    );
+    expect(result.implementationAllowed).toBe(true);
+    expect(result.readyActorTrusted).toBeUndefined();
+  });
+
+  test("missing actor provenance fails when approvers are configured", () => {
+    const result = inspectIssueLifecycle(
+      validateConfig({ security: { readyApprovers: ["human"] } }),
+      issue(["factory:ready"]),
+      [{ event: "labeled", label: "factory:ready" }],
+    );
+    expect(result.implementationAllowed).toBe(false);
+    expect(result.problems.join("\n")).toContain("no actor provenance");
+  });
+  test("incomplete event history fails closed even when a ready event is visible", () => {
+    const result = inspectIssueLifecycle(
+      validateConfig({}),
+      issue(["factory:ready"]),
+      [readyEvent()],
+      true,
+    );
+    expect(result.implementationAllowed).toBe(false);
+    expect(result.problems.join("\n")).toContain("event history is incomplete");
+  });
+});

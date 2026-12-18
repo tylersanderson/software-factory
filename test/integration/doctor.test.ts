@@ -124,6 +124,57 @@ describe("doctor security checks", () => {
     expect(check(report, "windows long paths").ok).toBe(true);
   });
 
+  test("warns explicitly for legacy flags, host execution, and advisory lifecycle compatibility posture", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      security: {
+        lifecycleMode: "advisory",
+        prExceptionMode: "legacy-flags",
+        prExecutionMode: "host",
+        strictCommandPolicy: true,
+      },
+    });
+    const report = runDoctor(repo);
+    expect(check(report, "lifecycle enforcement").detail).toContain("advisory");
+    expect(check(report, "PR exception mode").detail).toContain("legacy direct");
+    expect(check(report, "PR execution mode").detail).toContain("host execution");
+    expect(check(report, "PR exception mode").ok).toBe(false);
+    expect(check(report, "PR execution mode").ok).toBe(false);
+  });
+
+  test("reports strict lifecycle, artifact approval, isolation posture, and sensitive env names without values", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      security: {
+        lifecycleMode: "strict",
+        readyApprovers: ["human-operator"],
+        prExceptionMode: "artifact",
+        prExecutionMode: "isolated",
+        strictCommandPolicy: true,
+      },
+      isolation: { provider: "none" },
+    });
+    const variable = "FACTORY_TEST_SECRET_TOKEN";
+    const value = "doctor-secret-value-that-must-not-leak";
+    const prior = process.env[variable];
+    process.env[variable] = value;
+    try {
+      const report = runDoctor(repo);
+      expect(check(report, "lifecycle enforcement").detail).toContain("strict");
+      expect(check(report, "lifecycle actor provenance").detail).toContain("human-operator");
+      expect(check(report, "PR exception mode").detail).toContain("artifact");
+      expect(check(report, "PR execution mode").detail).toContain("isolation");
+      expect(check(report, "isolation provider").detail).toContain("none");
+      const ambient = check(report, "ambient sensitive environment");
+      expect(ambient.detail).toContain(variable);
+      expect(JSON.stringify(report)).not.toContain(value);
+      expect(check(report, "external merge enforcement").detail).toMatch(/unknown|verify/i);
+    } finally {
+      if (prior === undefined) delete process.env[variable];
+      else process.env[variable] = prior;
+    }
+  });
+
   test("warns when core.hooksPath is checkout-controlled", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);

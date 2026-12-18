@@ -7,6 +7,7 @@ import { getCurrentBranch, getPrimaryCheckoutRoot, isLinkedWorktree } from "../c
 import { isDirectExecution } from "./entrypoint.js";
 import { writeFully } from "./stream-output.js";
 import { normalizeHostPathInput } from "../core/platform-path.js";
+import { isFactoryPrWorktreePath } from "../core/worktree-paths.js";
 import { buildSessionStartContext } from "./session-start.js";
 
 export type HookHost = "devin" | "claude" | "codex" | "cursor" | "windsurf" | "gemini";
@@ -141,8 +142,9 @@ async function runGuard(host: HookHost, payload: HookPayload): Promise<number> {
   }
   const workdir = invocationDirectory(host, payload);
   let config;
+  let primaryRoot: string;
   try {
-    const primaryRoot = getPrimaryCheckoutRoot(workdir);
+    primaryRoot = getPrimaryCheckoutRoot(workdir);
     try {
       config = loadConfig(primaryRoot);
     } catch (error) {
@@ -167,6 +169,12 @@ async function runGuard(host: HookHost, payload: HookPayload): Promise<number> {
       ...(config ? { config } : {}),
       resolveBranch: (dir) => getCurrentBranch(dir),
       resolveIsLinkedWorktree: (dir) => isLinkedWorktree(dir),
+      ...(config
+        ? {
+            resolveIsFactoryPrWorktree: (dir: string) =>
+              isFactoryPrWorktreePath(dir, primaryRoot, config),
+          }
+        : {}),
     });
     if (!result.allowed) {
       return await emitGuardDeny(

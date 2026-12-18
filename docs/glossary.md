@@ -2,23 +2,25 @@
 
 - **Factory issue** — a GitHub issue participating in the `spec:draft` to human-merge lifecycle.
 - **`spec:draft`** — rough requirement awaiting grounded refinement and human confirmation.
-- **`factory:ready`** — confirmed, testable issue eligible for `factory-run`.
+- **`factory:ready`** — confirmed, testable issue eligible for `factory-run`; strict mode also requires a recorded ready-label event and optional configured actor provenance.
 - **`factory:in-progress`** — issue claimed by an implementation run.
 - **`factory:in-review`** — implementation PR awaits human review/merge.
 - **`factory:needs-human`** — escalation for ambiguity, missing authority, or repeated verification failure.
 - **`maintenance`** — type label for bounded dependency, CI, documentation, cleanup, or housekeeping work; it is not a lifecycle state and normally uses the fallback `chore` branch prefix.
 - **Factory specification** — issue body with goal, testable acceptance criteria, affected areas, out-of-scope items, verification, and risk.
-- **`factory-spec`** — prompt workflow that turns `spec:draft` into `factory:ready`; it does not implement code.
+- **`factory-spec`** — prompt workflow that refines `spec:draft`; a human operator separately runs `issue mark-ready` to approve implementation. It does not implement code.
 - **`factory-run`** — prompt workflow that implements a confirmed `factory:ready` issue.
 - **`factory-triage`** — prompt workflow for verifying/repairing PRs or bounded maintenance work.
 - **`factory-review`** — independent prompt review run before opening a factory PR.
 - **Primary checkout** — the trusted repository checkout where the operator initializes and orchestrates the factory.
 - **Issue worktree** — isolated sibling git worktree created for trusted issue implementation.
 - **PR worktree** — isolated detached checkout of PR content, treated as untrusted data.
-- **Trusted author** — exact GitHub `author.type`/`author.login` identity allowed by PR checkout policy.
+- **Trusted author** — complete GitHub author login identity allowed by PR checkout policy. Matching is case-insensitive because GitHub account identity is case-insensitive. Some apps surface multiple login forms, so configure only intentionally trusted forms.
 - **Verification gate** — project command stored in `verifyCommand`; implementation must run it before PR completion.
 - **Exec guard** — deterministic hook-time shell command accident prevention. It is not a sandbox.
-- **Control plane** — files that can control agents, hooks, factory behavior, CI, or repository automation.
+- **Control plane** — files that can control agents, hooks, factory behavior, dependency/build execution, CI, or repository automation.
+- **Approval artifact** — local interactive operator record under gitignored `.factory/approvals/`, binding exact PR head/base commits to specific checkout exceptions. It is integrity-checked but not portable cryptographic proof.
+- **Isolated PR execution** — dynamic dependency/build/test/verification execution inside configured Docker/Podman/custom isolation rather than directly on the host.
 - **Managed file** — exact factory-generated content tracked by `.factory/manifest.json`; edit config/templates upstream, not the output.
 - **Project-owned file** — user-controlled file such as `.factory/config.json`, `package.json`, or merged host settings.
 - **Readiness warning** — non-failing doctor result indicating part of the workflow is unavailable or risky.

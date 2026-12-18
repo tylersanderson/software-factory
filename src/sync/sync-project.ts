@@ -325,7 +325,7 @@ function hasHookTarget(config: FactoryConfig): boolean {
 }
 
 function renderFactoryGitignore(): string {
-  return "locks/\noperation-journal.json\nworktree-state/\nbackups/\n";
+  return "locks/\noperation-journal.json\nworktree-state/\nbackups/\napprovals/\n";
 }
 
 function renderPrePush(baseBranch: string): string {

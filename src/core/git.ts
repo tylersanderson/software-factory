@@ -19,6 +19,22 @@ export interface CommandOptions {
   env?: NodeJS.ProcessEnv;
 }
 
+// Git repository-directing and config-injection environment variables (GIT_DIR,
+// GIT_WORK_TREE, GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY, GIT_CONFIG_PARAMETERS,
+// GIT_CONFIG_COUNT/KEY/VALUE, GIT_SSH_COMMAND, and others) override path
+// discovery and can redirect or weaponize every git child process. Factory git
+// operations must not inherit them from an agent-controlled shell. Callers that
+// intentionally need git config injection (the hook-isolation override) pass an
+// explicit env built on this sanitized base.
+export function sanitizeGitEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const clean: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toUpperCase().startsWith("GIT_")) continue;
+    clean[key] = value;
+  }
+  return clean;
+}
+
 export function runCommand(
   command: string,
   args: string[],
@@ -32,7 +48,7 @@ export function runCommand(
       input: options.input,
       stdio: ["pipe", "pipe", "pipe"],
       timeout: options.timeoutMs ?? 120_000,
-      env: options.env,
+      env: options.env ?? sanitizeGitEnvironment(process.env),
     });
     return { ok: true, stdout, stderr: "", status: 0 };
   } catch (error) {

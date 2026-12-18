@@ -11,6 +11,7 @@ import { isRecord } from "../core/json-util.js";
 import { isGitRepository, runCommand, runGit } from "../core/git.js";
 import { looksSensitiveEnvName } from "../core/process-env.js";
 import { hooksPathSafetyProblem } from "../core/git-hooks.js";
+import { githubApiArgs } from "../core/github.js";
 import { evaluateWindowsFilesystemCompatibility } from "../core/platform-compatibility.js";
 import { hasFactoryLock } from "../core/lock.js";
 import { syncProject } from "../sync/sync-project.js";
@@ -19,6 +20,7 @@ import { packageVersion } from "../core/package-meta.js";
 import { operationJournalPath, readOperationJournal } from "../sync/journal.js";
 import { factoryLabelsForProject, listLabelNames } from "./labels.js";
 import { renderWorktreeName } from "../core/slug.js";
+import { probeIsolationProvider } from "../core/isolation.js";
 
 export interface DoctorCheck {
   name: string;
@@ -115,6 +117,69 @@ function probeHostGuard(cwd: string, target: string): { ok: boolean; detail: str
     };
   }
   return { ok: true, detail: "guard runtime accepted a benign shell command" };
+}
+
+function probeHostSession(cwd: string, target: string): { ok: boolean; detail: string } {
+  const runtime = path.join(cwd, ".factory", "runtime", "hooks", "host-hook.js");
+  if (!existsSync(runtime)) return { ok: false, detail: "generated host-hook runtime is missing" };
+  const probe = runCommand(process.execPath, [runtime, target, "session-start"], cwd, {
+    allowFailure: true,
+    input: JSON.stringify(guardProbePayload(target, cwd)),
+    timeoutMs: 5_000,
+  });
+  if (!probe.ok) {
+    return {
+      ok: false,
+      detail: `session-context probe exited ${probe.status ?? "without a status"}: ${(probe.stderr || probe.stdout).trim() || "no output"}`,
+    };
+  }
+  try {
+    const parsed = JSON.parse(probe.stdout.trim()) as {
+      additionalContext?: unknown;
+      hookSpecificOutput?: { additionalContext?: unknown };
+    };
+    const context = parsed.hookSpecificOutput?.additionalContext ?? parsed.additionalContext;
+    if (typeof context === "string" && context.includes("Checkout:")) {
+      return { ok: true, detail: "session-context runtime emitted the expected context shape" };
+    }
+    return {
+      ok: false,
+      detail: "session-context probe output did not contain the expected additionalContext shape",
+    };
+  } catch {
+    return { ok: false, detail: "session-context probe output was not valid JSON" };
+  }
+}
+
+function inspectExternalMergeEnforcement(cwd: string, config: FactoryConfig): string {
+  const endpoint = `branches/${encodeURIComponent(config.baseBranch)}/protection`;
+  const args = githubApiArgs(cwd, config.provider.remote, endpoint);
+  if (!args)
+    return "unknown: repository remote is not a parseable GitHub target; configure branch protection/rulesets, required human review, required checks, and separate human/agent credentials externally";
+  const result = runCommand("gh", ["api", ...args], cwd, { allowFailure: true, timeoutMs: 10_000 });
+  if (!result.ok) {
+    return "unknown/inaccessible: branch protection could not be inspected (it may be absent or the token may lack permission); configure branch protection/rulesets, required human review, required checks, and separate human/agent credentials externally";
+  }
+  try {
+    const parsed = JSON.parse(result.stdout) as {
+      required_pull_request_reviews?: unknown;
+      required_status_checks?: { checks?: unknown[]; contexts?: unknown[] } | null;
+      enforce_admins?: { enabled?: unknown } | null;
+    };
+    const review = parsed.required_pull_request_reviews
+      ? "review requirement visible"
+      : "no review requirement visible";
+    const checks = parsed.required_status_checks
+      ? `${(parsed.required_status_checks.checks ?? parsed.required_status_checks.contexts ?? []).length} required status check(s) visible`
+      : "no required status checks visible";
+    const admins =
+      parsed.enforce_admins?.enabled === true
+        ? "admin enforcement enabled"
+        : "admin enforcement not enabled";
+    return `branch protection object visible (${review}; ${checks}; ${admins}); verify rulesets, actor identity, and merge permissions externally because local hooks are not enforcement`;
+  } catch {
+    return "unknown: branch protection response was unreadable; configure and verify external merge enforcement manually";
+  }
 }
 
 function inspectManagedInstallProvenance(cwd: string): { ok: boolean; detail: string } | null {
@@ -342,7 +407,7 @@ export function runDoctor(
             ? "any-author PR checkout is enabled"
             : config.worktree.trustedPrAuthors.length > 0
               ? `trusted PR authors: ${config.worktree.trustedPrAuthors.join(", ")}`
-              : "trustedPrAuthors is empty; PR worktree creation will refuse authors until exact author login identities such as app/dependabot or dependabot[bot] are configured",
+              : "trustedPrAuthors is empty; PR worktree creation will refuse authors until complete author login identities such as app/dependabot or dependabot[bot] are configured",
         false,
       );
       add(
@@ -351,6 +416,79 @@ export function runDoctor(
         config.worktree.prSetup === "never"
           ? "PR setup commands are disabled"
           : `prSetup is ${config.worktree.prSetup}; PR-controlled code may execute during setup`,
+        false,
+      );
+      add(
+        "lifecycle enforcement",
+        config.security.lifecycleMode === "strict",
+        config.security.lifecycleMode === "strict"
+          ? "strict lifecycle labels are enforced"
+          : "lifecycle enforcement is advisory only",
+        false,
+      );
+      add(
+        "lifecycle actor provenance",
+        config.security.readyApprovers.length > 0,
+        config.security.readyApprovers.length > 0
+          ? `factory:ready actors restricted to ${config.security.readyApprovers.join(", ")}`
+          : "security.readyApprovers is empty; lifecycle labels are strict but actor provenance is optional",
+        false,
+      );
+      add(
+        "PR exception mode",
+        config.security.prExceptionMode === "artifact",
+        config.security.prExceptionMode === "artifact"
+          ? "PR exceptions require local interactive approval artifacts"
+          : "legacy direct PR exception flags are enabled; this is an explicit insecure compatibility mode",
+        false,
+      );
+      add(
+        "PR execution mode",
+        config.security.prExecutionMode === "isolated",
+        config.security.prExecutionMode === "isolated"
+          ? "dynamic PR execution requires configured isolation"
+          : "host execution is explicitly enabled for dynamic PR commands; this exposes host credentials and files",
+        false,
+      );
+      const isolationProbe = probeIsolationProvider(config, cwd);
+      add(
+        "isolation provider",
+        config.security.prExecutionMode === "host" || isolationProbe.ok,
+        config.security.prExecutionMode === "host"
+          ? "host execution mode means isolation is not required"
+          : isolationProbe.detail,
+        false,
+      );
+      add(
+        "isolation network",
+        config.isolation.network === "none" || config.security.prExecutionMode === "host",
+        config.isolation.network === "none"
+          ? "isolated PR execution has no network by default"
+          : "bridge networking is enabled for isolated PR execution; PR-controlled code can reach the network",
+        false,
+      );
+      add(
+        "strict command policy",
+        config.security.strictCommandPolicy,
+        config.security.strictCommandPolicy
+          ? "strict guard heuristics are enabled"
+          : "strict guard heuristics are explicitly disabled",
+        false,
+      );
+      const ambientSensitiveNames = Object.keys(process.env).filter(looksSensitiveEnvName).sort();
+      add(
+        "ambient sensitive environment",
+        ambientSensitiveNames.length === 0,
+        ambientSensitiveNames.length > 0
+          ? `secret-like environment variable names are present: ${ambientSensitiveNames.join(", ")}; factory execution filters them, but non-shell tools may still have access`
+          : "no secret-like environment variable names detected",
+        false,
+      );
+      add("external merge enforcement", false, inspectExternalMergeEnforcement(cwd, config), false);
+      add(
+        "external CI requirement",
+        false,
+        "required status checks are external enforcement; verify protected-branch CI policy in GitHub rather than relying on local hooks",
         false,
       );
     } catch (error) {
@@ -435,6 +573,17 @@ export function runDoctor(
         if (installed) {
           const probe = probeHostGuard(cwd, target);
           add(`agent hook probe: ${target}`, probe.ok, probe.detail, true);
+          if (adapter.supportsSessionContext) {
+            const sessionProbe = probeHostSession(cwd, target);
+            add(`agent hook session probe: ${target}`, sessionProbe.ok, sessionProbe.detail, false);
+          } else {
+            add(
+              `agent session context: ${target}`,
+              false,
+              "host adapter does not declare stable session-context support; lifecycle-start instructions may be absent for this host",
+              false,
+            );
+          }
         }
       }
     } else {

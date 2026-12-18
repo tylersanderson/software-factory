@@ -78,6 +78,11 @@ export function writeFactoryConfig(repo: string, extra: Record<string, unknown> 
         $schema: FACTORY_CONFIG_SCHEMA_URL,
         baseBranch: "main",
         verifyCommand: "npm run verify",
+        security: {
+          lifecycleMode: "advisory",
+          prExceptionMode: "legacy-flags",
+          prExecutionMode: "host",
+        },
         ...extra,
       },
       null,
@@ -106,13 +111,74 @@ function readFakeGhInvocations(logPath: string): FakeGhInvocation[] {
     .map((line) => JSON.parse(line) as FakeGhInvocation);
 }
 
-export function installFakeGh(repo: string, handlers: Record<string, string>): FakeGhRestore {
+function apiHandlerDerivedFromPrHandler(source: string): string {
+  const branch = source.match(/headRefName:\s*"([^"]+)"/)?.[1] ?? "dependabot/npm/x";
+  const author = source.match(/author:\s*\{\s*login:\s*"([^"]+)"\s*\}/)?.[1] ?? "app/dependabot";
+  const filesRaw = source.match(/files:\s*(\[[\s\S]*?\]),\s*changedFiles/)?.[1] ?? "[]";
+  const changedFiles = Number(source.match(/changedFiles:\s*(\d+)/)?.[1] ?? "0");
+  let files: unknown[];
+  try {
+    files = JSON.parse(filesRaw) as unknown[];
+  } catch {
+    files = [];
+  }
+  const normalized = files.map((file) => {
+    if (typeof file === "string") return { filename: file };
+    if (file && typeof file === "object") {
+      const record = file as Record<string, unknown>;
+      return {
+        filename: record.filename ?? record.path,
+        ...(record.previousFilename || record.previous_filename
+          ? { previous_filename: record.previousFilename ?? record.previous_filename }
+          : {}),
+        ...(record.status ? { status: record.status } : {}),
+      };
+    }
+    return { filename: "unknown" };
+  });
+  return `const { execFileSync } = require("node:child_process");
+const args = process.argv.slice(2);
+const endpoint = args[0] ?? "";
+const oid = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+if (/^repos\\/example\\/repo\\/pulls\\/\\d+$/.test(endpoint)) {
+  console.log(JSON.stringify({
+    title: "fake pull request",
+    head: { ref: ${JSON.stringify(branch)}, sha: oid },
+    base: { ref: "main", sha: oid },
+    changed_files: ${changedFiles},
+    user: { login: ${JSON.stringify(author)} },
+  }));
+  process.exit(0);
+}
+if (/^repos\\/example\\/repo\\/pulls\\/\\d+\\/files\\?per_page=100&page=1$/.test(endpoint)) {
+  console.log(JSON.stringify(${JSON.stringify(normalized)}));
+  process.exit(0);
+}
+if (/^repos\\/example\\/repo\\/pulls\\/\\d+\\/files\\?per_page=100&page=\\d+$/.test(endpoint)) {
+  console.log("[]");
+  process.exit(0);
+}
+if (endpoint === "user") {
+  console.log(JSON.stringify({ login: "human-operator" }));
+  process.exit(0);
+}
+console.error("unexpected gh api invocation: " + args.join(" "));
+process.exit(1);`;
+}
+
+export function installFakeGh(repo: string, handlersInput: Record<string, string>): FakeGhRestore {
+  const handlers = { ...handlersInput };
+  if (handlers.pr && !handlers.api) handlers.api = apiHandlerDerivedFromPrHandler(handlers.pr);
   let bin: string;
   if (process.platform === "win32") {
     bin = windowsFakeGhBin();
   } else {
     bin = makeTempDir("software-factory-fake-bin-");
     symlinkSync(process.execPath, path.join(bin, "gh"));
+  }
+
+  if (!git(repo, ["remote"]).trim().split(/\r?\n/).includes("origin")) {
+    git(repo, ["remote", "add", "origin", "https://github.com/example/repo.git"]);
   }
 
   const endpoints = Object.keys(handlers);

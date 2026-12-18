@@ -13,11 +13,12 @@ describe("PR setup trust policy", () => {
     });
   });
 
-  test("trusted-authors requires exact login", () => {
+  test("trusted-authors requires the full GitHub login form case-insensitively", () => {
     const config = validateConfig({
       worktree: { prSetup: "trusted-authors", trustedPrAuthors: ["app/dependabot"] },
     });
     expect(evaluatePrSetup(config, { authorLogin: "app/dependabot" })).toEqual({ enabled: true });
+    expect(evaluatePrSetup(config, { authorLogin: "APP/Dependabot" })).toEqual({ enabled: true });
     expect(evaluatePrSetup(config, { authorLogin: "dependabot" })).toEqual({
       enabled: false,
       reason: "PR author is not in trustedPrAuthors: dependabot",
@@ -35,11 +36,14 @@ describe("PR setup trust policy", () => {
 });
 
 describe("PR checkout trust policy", () => {
-  test("trusted-authors is the default and requires exact login", () => {
+  test("trusted-authors is the default and requires the full login form", () => {
     const config = validateConfig({
       worktree: { trustedPrAuthors: ["app/dependabot"] },
     });
     expect(evaluatePrCheckout(config, { authorLogin: "app/dependabot" })).toEqual({
+      enabled: true,
+    });
+    expect(evaluatePrCheckout(config, { authorLogin: "APP/Dependabot" })).toEqual({
       enabled: true,
     });
     expect(evaluatePrCheckout(config, { authorLogin: "dependabot" })).toEqual({

@@ -17,6 +17,7 @@ import { getRepositoryRoot } from "./core/git.js";
 import { parsePositiveInteger } from "./core/number.js";
 import { packageVersion } from "./core/package-meta.js";
 import { resolveFactoryPort } from "./core/ports.js";
+import { sanitizeProcessOutput } from "./core/output-safety.js";
 import {
   cleanIssueWorktree,
   cleanPrWorktree,
@@ -31,6 +32,16 @@ import { runSessionStartCli } from "./hooks/session-start.js";
 import { syncProject } from "./sync/sync-project.js";
 import { uninstallProject } from "./sync/uninstall.js";
 import { recoverProject } from "./sync/recover.js";
+import {
+  applyPrRiskLabelCli,
+  approvePrCli,
+  inspectIssueCli,
+  inspectPrCli,
+  markIssueReadyCli,
+  transitionIssueCli,
+  verifyIssueWorktreeCli,
+  verifyPrCli,
+} from "./cli/security-commands.js";
 import { readOperationJournal } from "./sync/journal.js";
 
 function help(): string {
@@ -57,7 +68,16 @@ Usage:
   software-factory worktree status-pr <pr-number> [--json]
   software-factory worktree repair <issue-number> [--json]
   software-factory worktree repair-pr <pr-number> [--json]
+  software-factory worktree verify <issue-number> [--json]
   software-factory worktree prune [--json]
+  software-factory issue inspect <issue-number> [--json]
+  software-factory issue mark-ready <issue-number>
+  software-factory issue transition <issue-number> --to <lifecycle-label> [--json]
+  software-factory pr inspect <pr-number> [--json]
+  software-factory pr approve <pr-number>
+  software-factory pr verify <pr-number> [--json]
+  software-factory pr exec <pr-number> --command <command> [--json]
+  software-factory pr apply-risk-label <pr-number> [--json]
   software-factory labels create [--dry-run]
   software-factory port issue <number>
   software-factory port pr <number>
@@ -106,6 +126,8 @@ const cliOptions = {
   "if-exists": { type: "boolean" },
   "reuse-branch": { type: "boolean" },
   "delete-branch": { type: "boolean" },
+  command: { type: "string" },
+  to: { type: "string" },
 } as const;
 
 type CliValues = Record<string, string | boolean | undefined>;
@@ -432,6 +454,7 @@ async function main(): Promise<void> {
       "no-fetch",
       "reuse-branch",
       "delete-branch",
+      "command",
     ]);
     if (
       subcommand !== "create-pr" &&
@@ -506,11 +529,62 @@ async function main(): Promise<void> {
       printWorktreeRepair(repairWorktree(cwd, rest[0], "pr"), json);
       return;
     }
+    if (subcommand === "verify" && rest[0]) {
+      verifyIssueWorktreeCli(cwd, rest[0], json);
+      return;
+    }
     if (subcommand === "prune") {
       printWorktreePrune(pruneFactoryWorktrees(cwd), json);
       return;
     }
     throw new Error("invalid worktree command; run software-factory --help");
+  }
+
+  if (command === "issue") {
+    assertAllowedFlags(values, "issue", ["json", "to"]);
+    if (subcommand === "inspect" && rest[0]) {
+      inspectIssueCli(cwd, rest[0], bool(values, "json"));
+      return;
+    }
+    if (subcommand === "mark-ready" && rest[0]) {
+      if (bool(values, "json"))
+        throw new Error("--json is not supported for interactive mark-ready");
+      await markIssueReadyCli(cwd, rest[0]);
+      return;
+    }
+    if (subcommand === "transition" && rest[0]) {
+      transitionIssueCli(cwd, rest[0], stringFlag(values, "to"), bool(values, "json"));
+      return;
+    }
+    throw new Error("invalid issue command; run software-factory --help");
+  }
+
+  if (command === "pr") {
+    assertAllowedFlags(values, "pr", ["json", "command"]);
+    if (subcommand === "inspect" && rest[0]) {
+      inspectPrCli(cwd, rest[0], bool(values, "json"));
+      return;
+    }
+    if (subcommand === "approve" && rest[0]) {
+      if (bool(values, "json")) throw new Error("--json is not supported for interactive approval");
+      await approvePrCli(cwd, rest[0]);
+      return;
+    }
+    if (subcommand === "verify" && rest[0]) {
+      verifyPrCli(cwd, rest[0], undefined, bool(values, "json"));
+      return;
+    }
+    if (subcommand === "exec" && rest[0]) {
+      const execCommand = stringFlag(values, "command");
+      if (!execCommand) throw new Error("pr exec requires --command <command>");
+      verifyPrCli(cwd, rest[0], execCommand, bool(values, "json"));
+      return;
+    }
+    if (subcommand === "apply-risk-label" && rest[0]) {
+      applyPrRiskLabelCli(cwd, rest[0], bool(values, "json"));
+      return;
+    }
+    throw new Error("invalid pr command; run software-factory --help");
   }
 
   if (command === "labels" && subcommand === "create") {
@@ -545,7 +619,7 @@ async function main(): Promise<void> {
 main().catch((error: unknown) => {
   const code = factoryErrorCode(error);
   process.stderr.write(
-    `error: ${code ? `[${code}] ` : ""}${error instanceof Error ? error.message : String(error)}\n`,
+    `error: ${code ? `[${code}] ` : ""}${sanitizeProcessOutput(error instanceof Error ? error.message : String(error))}\n`,
   );
   const argv = process.argv.slice(2);
   const cwdIndex = argv.indexOf("--cwd");

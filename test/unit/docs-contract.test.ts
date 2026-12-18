@@ -73,7 +73,16 @@ describe("documentation and example contracts", () => {
       "worktree status-pr <pr>",
       "worktree repair <issue>",
       "worktree repair-pr <pr>",
+      "worktree verify <issue> [--json]",
       "worktree prune [--json]",
+      "issue inspect <issue> [--json]",
+      "issue mark-ready <issue>",
+      "issue transition <issue> --to <lifecycle-label> [--json]",
+      "pr inspect <pr> [--json]",
+      "pr approve <pr>",
+      "pr verify <pr> [--json]",
+      "pr exec <pr> --command <command> [--json]",
+      "pr apply-risk-label <pr> [--json]",
       "labels create [--dry-run]",
       "port issue <number>",
       "port pr <number>",
@@ -209,7 +218,16 @@ describe("documentation and example contracts", () => {
       "worktree status-pr",
       "worktree repair",
       "worktree repair-pr",
+      "worktree verify",
       "worktree prune",
+      "issue inspect",
+      "issue mark-ready",
+      "issue transition",
+      "pr inspect",
+      "pr approve",
+      "pr verify",
+      "pr exec",
+      "pr apply-risk-label",
       "labels create",
       "port issue",
       "port pr",
@@ -260,6 +278,12 @@ describe("documentation and example contracts", () => {
       expect(config.worktree.prSetup).toBe("never");
       expect(config.worktree.prCheckout).toBe("trusted-authors");
       expect(Array.isArray(config.worktree.trustedPrAuthors)).toBe(true);
+      expect(config.security.lifecycleMode).toBe("strict");
+      expect(config.security.prExceptionMode).toBe("artifact");
+      expect(config.security.prExecutionMode).toBe("isolated");
+      expect(config.security.strictCommandPolicy).toBe(true);
+      expect(config.isolation.provider).toBe("none");
+      expect(config.isolation.network).toBe("none");
       expect(config.review.required).toBe(true);
       expect(config.review.skill).toBe("factory-review");
       expect(config.maxRepairCycles).toBeGreaterThan(0);

@@ -307,7 +307,7 @@ describe("init behavior", () => {
         "--skip-package-scripts",
       ],
       repo,
-      "devin\nn\nn\n",
+      "devin\nn\nn\n\nn\n",
     );
     expect(result.status).toBe(0);
     expect(result.stdout).not.toContain("Verification command");

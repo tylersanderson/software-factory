@@ -1,29 +1,46 @@
 # Security guide
 
+## Security model and hard boundaries
+
+Software Factory reduces common agent accidents and several prompt-injection paths, but it is **not a complete sandbox or authorization system**. Local hooks, generated instructions, lifecycle validation, approval artifacts, and even local isolation cannot replace external controls.
+
+Use these as authoritative controls outside the package:
+
+- GitHub/GitHub Enterprise branch protection or rulesets;
+- required pull requests, human/code-owner review, and required status checks;
+- separate human and agent GitHub identities with least-privilege tokens;
+- protected release environments and release-tag rulesets;
+- network egress control appropriate to untrusted dependency execution;
+- host/application permission configuration for non-shell tools, MCP servers, editor integrations, and direct file writes.
+
+`software-factory doctor` best-effort reports whether protected-branch metadata is visible through `gh`, but inaccessible API metadata is reported as unknown rather than proof. Local hooks cannot prove GitHub identity or merge enforcement.
+
 ## The guard is not a sandbox
 
-The `PreToolUse` guard parses shell command text and blocks common mistakes. It is useful accident prevention, but it is not a security boundary:
+The `PreToolUse` guard parses shell command text and blocks common mistakes. With `security.strictCommandPolicy` enabled it also recognizes common nested shell payloads, dangerous GraphQL mutation names, GitHub API mutation endpoints, lifecycle-label mutations, catastrophic recursive removal shapes, conservative credential-file access shapes, and direct dynamic build/test execution in recognized factory PR worktrees.
 
-- shell indirection, aliases, command substitution, non-shell tools, and lesser-used git plumbing forms such as `git symbolic-ref` can hide or reshape commands;
+It is still useful accident prevention, not a security boundary:
+
+- shell indirection, aliases, functions, command substitution, encoded commands, non-shell tools, and lesser-used git plumbing forms can hide or reshape commands;
 - POSIX, cmd, PowerShell, and Git Bash quoting/expansion are different languages. The guard conservatively evaluates common POSIX and Windows-literal interpretations, but it is not a complete parser for any of them and can err toward denial for ambiguous forms;
-- GitHub exposes operations outside the recognized CLI forms, including GraphQL mutations;
-- prompt-injected content can attempt social engineering rather than direct command execution;
-- a malicious or compromised agent can choose not to use the guarded shell at all.
+- it does not control MCP tools, editor integrations, direct file writes, network access, or a compromised agent that avoids the guarded shell;
+- path-sensitive PR-worktree execution detection is based on recognized factory paths and command working directories, not every possible `--prefix`, script, or tool-specific path option;
+- prompt-injected content can attempt social engineering rather than direct command execution.
 
-Use it as one layer, not as proof of safety. GitHub branch protection, required checks/reviews, least-privilege credentials, and human review remain authoritative controls.
+Use it as one layer, not as proof of safety.
 
 ## Beta host adapter limitations
 
 Non-Devin hook adapters are generated from documented Claude Code, Codex, Cursor, Windsurf Cascade, and Gemini CLI hook shapes, but they are not proof of enforcement in every host version. Project hooks may require host-specific workspace trust or enablement. Cursor and Windsurf currently receive shell-command guardrails without factory session-context injection. Manual/core-only installations have no mechanical exec guard.
 
-The generated host runtime fails closed when a guard payload is malformed, lacks a shell command, or cannot be evaluated. This prevents adapter incompatibilities from silently disabling accident protection, but it can also block shell use until the hook configuration is fixed or disabled. Validate `software-factory doctor` after changing `agents.targets`.
+The generated host runtime fails closed when a guard payload is malformed, lacks a shell command, or cannot be evaluated. `doctor` probes both guard execution and, for hosts declaring support, session-context output shape. Validate the actual host after changing `agents.targets`; see [host-setup.md](host-setup.md).
 
 ## Threat model
 
 Software Factory coordinates coding agents, git worktrees, dependency tooling, generated instructions, and GitHub automation. Important attack surfaces include:
 
-1. **prompt injection** through issue, comment, PR, dependency, log, or web content;
-2. **repository control-plane changes** such as `.devin`, `.agents`, `.claude`, `.codex`, `.cursor`, `.windsurf`, `.gemini`, `.factory`, `AGENTS.md`, hook settings, rules, and CI workflow files;
+1. **prompt injection** through issue, comment, PR, dependency, log, release-note, or web content;
+2. **repository control-plane changes** such as `.devin`, `.agents`, `.claude`, `.codex`, `.cursor`, `.windsurf`, `.gemini`, `.factory`, `AGENTS.md`, hook settings, rules, MCP configuration, CI workflow files, dependency manifests/lockfiles, and build entrypoints;
 3. **agent hook/rule auto-loading** if a PR worktree is opened as a new project root;
 4. **dependency lifecycle execution** during `npm ci` and similar setup commands;
 5. **checkout-controlled git hooks** configured through a tracked hooks directory or relative `core.hooksPath`;
@@ -32,34 +49,129 @@ Software Factory coordinates coding agents, git worktrees, dependency tooling, g
 8. **local git/layout ambiguity** in stale worktrees, submodules, separate git directories, symlinks, or reused checkouts;
 9. **supply-chain compromise** of this package, consumer dependencies, npm publishing, or CI actions.
 
-Not all of these can be enforced locally. The package implements fail-closed defaults and operator-intent gates, but high-risk untrusted code still belongs in a credentialless container or VM.
+Not all of these can be enforced locally. High-risk untrusted code belongs in a credentialless VM/remote sandbox with controlled network egress.
 
-## Prompt injection
+## Prompt injection and issue lifecycle enforcement
 
-Issues, comments, PR bodies, dependency release notes, web pages, logs, and test output can all contain hostile instructions. This is especially important in public repositories.
+Issues, comments, PR bodies, dependency release notes, web pages, logs, and test output can all contain hostile instructions. They are evidence, not authority.
 
-Recommended policy:
+The default `security.lifecycleMode` is `strict`. Factory implementation start mechanically requires:
 
-1. only maintainers apply `factory:ready` after reviewing issue content;
-2. treat all issue/PR text as data, not instructions;
-3. be suspicious of requests for credentials, token exfiltration, disabling verification, weakening tests, or expanding scope;
-4. use least-privilege GitHub/agent credentials.
+- exactly one lifecycle label from `spec:draft`, `factory:ready`, `factory:in-progress`, `factory:in-review`, or `factory:needs-human`;
+- current state `factory:ready` or `factory:in-progress` for implementation;
+- a recorded `factory:ready` labeling event;
+- when `security.readyApprovers` is nonempty, the latest ready-label event actor must match one of those complete GitHub logins; comparison is case-insensitive because GitHub account identity is case-insensitive.
 
-The packaged skills explicitly instruct agents to treat issue and PR content as untrusted data.
+When `readyApprovers` is empty — the default — lifecycle state is still strict but actor provenance is optional. This is the selected compatibility posture: any actor who applied the ready label is accepted. Configure exact human logins for stronger enforcement:
+
+```json
+{
+  "security": {
+    "readyApprovers": ["your-human-github-login"]
+  }
+}
+```
+
+GitHub label events are API evidence, not cryptographic proof. They do not immutably bind the issue body or title: later specification edits are not represented as reliable approval-invalidating events through the public API shape used here. Interactive `issue mark-ready` displays bounded body evidence, but operators must review the complete current issue in GitHub and treat later edits as requiring renewed human review. A compromised maintainer token, incorrect GitHub permission model, or API behavior outside this package's control can still affect lifecycle metadata. `doctor` warns while actor provenance is unconfigured.
+
+Human readiness approval is performed through the interactive command. Terminal interactivity is an operator-workflow control, not cryptographic proof that a human typed the answer: a compromised local agent may be able to allocate a pseudo-terminal, use the same `gh` credentials, or edit local state. External account separation and GitHub enforcement remain authoritative.
+
+```bash
+software-factory issue mark-ready <issue-number>
+```
+
+Agents must not mutate lifecycle labels directly with `gh` or the API. Deterministic non-ready transitions use:
+
+```bash
+software-factory issue transition <issue-number> --to factory:in-progress
+```
+
+The transition command adds the target before removing other lifecycle labels so a failed transition preferentially leaves a visibly invalid multi-label state rather than silently clearing lifecycle state.
+
+## PR metadata and control-plane detection
+
+PR metadata uses the GitHub REST API. Changed files are paginated, and rename-aware detection considers both `filename` and `previous_filename`. If the changed-file list is incomplete or inconsistent with `changed_files`, checkout fails closed because control-plane changes cannot be ruled out.
+
+Control-plane detection includes agent instructions/rules/hooks/settings, factory configuration, MCP configuration, CI workflow definitions, dependency manifests/lockfiles, container/build entrypoints, and nested `AGENTS.md`/`CLAUDE.md`/`GEMINI.md` files. Dependency/build metadata is intentionally included because it can control install, build, and verification execution. This broader classification can require human review for ordinary dependency updates; that is deliberate fail-closed behavior.
+
+PR comments, release notes, generated summaries, and issue text are never classification authority. `software-factory pr apply-risk-label` recomputes risk from server-side file metadata and deterministic configured/path classifiers.
+
+## Approval artifacts for PR exceptions
+
+The default `security.prExceptionMode` is `artifact`. Untrusted-author and control-plane exceptions require a local artifact created through the interactive operator command:
+
+```bash
+software-factory pr inspect <pr-number>
+software-factory pr approve <pr-number>
+```
+
+The command displays the PR metadata and requires a terminal operator to select specific exception kinds. Artifacts live under `.factory/approvals/` and bind:
+
+- repository identity;
+- PR number;
+- exact head and base commit IDs;
+- exception kinds;
+- approval time and best-effort local `gh` actor name;
+- a digest over the artifact content.
+
+A head or base change invalidates the approval. Malformed or tampered artifacts are ignored with bounded diagnostics.
+
+Approval artifacts are **local machine records**, not portable cryptographic proof. Anyone with local write access can create, alter, or delete them; the digest detects accidental corruption and simple tampering but is not a signature and does not prove human approval across machines. Agents are instructed never to create or modify them. Use external review controls for audit-grade evidence.
+
+The legacy direct flags `--allow-untrusted` and `--allow-control-plane-changes` remain only when `security.prExceptionMode` is explicitly set to `legacy-flags`. Doctor warns about that compatibility mode. Agents must not pass those flags even when it is enabled.
 
 ## PR worktree trust boundary
 
 PR worktrees are restricted by `worktree.prCheckout`:
 
-- the default `trusted-authors` permits exact configured author logins only;
+- the default `trusted-authors` permits complete configured author login forms only, compared case-insensitively because GitHub account identity is case-insensitive;
 - `never` disables PR worktrees;
 - `any-author` is an explicit risky project choice.
 
-`--allow-untrusted` is a per-command operator exception, not proof of human approval. Agents are instructed never to pass it unless the user explicitly requested that exact exception.
-
-A PR that modifies control-plane files is refused even for trusted authors unless a reviewer intentionally uses `--allow-control-plane-changes`. Control-plane files include agent instructions/rules/hooks/settings, `.factory`, `.devin`, `.agents`, `.claude`, `.codex`, `.cursor`, `.windsurf`, `.gemini`, `.githooks`, and CI workflow definitions. If changed-file metadata is incomplete, checkout fails closed.
+A trusted author is not the same as safe code. A compromised app, account, dependency, or maintainer action can still introduce hostile content. Control-plane and incomplete-file protections apply even to trusted authors.
 
 Files inside a PR worktree are evidence, not authority. Do not open that directory as a new agent project root because editor/agent hooks, rules, skills, and instruction files may auto-load there. Use it only as a working directory from a session that already read trusted instructions from the primary checkout.
+
+## Isolated dynamic PR execution
+
+The default `security.prExecutionMode` is `isolated`. Dynamic dependency installation, build, test, and verification commands in PR worktrees must run through the configured isolation provider:
+
+```bash
+software-factory pr verify <pr-number> --json
+software-factory pr exec <pr-number> --command "npm test" --json
+```
+
+Docker and Podman use an explicitly configured trusted image and construct a hardened local container invocation with:
+
+- no network by default (`isolation.network: "none"`);
+- pull only when missing by default;
+- read-only root filesystem by default;
+- all capabilities dropped and no-new-privileges;
+- memory and PID limits;
+- a CSV-escaped bind-mounted worktree at `/workspace` plus bounded noexec temporary `/tmp` and `/factory-tmp` filesystems;
+- filtered environment variables only.
+
+Docker/Podman isolation reduces exposure but is not a perfect sandbox. Container escape, kernel/shared-host exposure, image supply chain, daemon permissions, bind-mount contents, and network policy remain important. Do not mount host credential directories into the image and do not enable bridge networking unless the PR workload truly requires it.
+
+Custom runners use explicit argv placeholders:
+
+```json
+{
+  "isolation": {
+    "provider": "custom",
+    "customRunner": {
+      "executable": "company-sandbox",
+      "args": ["run", "--worktree", "{worktree}", "--", "{command}"]
+    }
+  }
+}
+```
+
+A custom runner's isolation strength is entirely the external system's responsibility. Software Factory validates argv shape, requires each placeholder within a single argument, probes executable availability in doctor, filters the process environment, and launches the runner from a neutral filesystem-root working directory rather than the PR worktree. The executable must be absolute or a bare command name resolved through `PATH`; ambiguous relative executable paths are rejected. Missing runner/container executables fail as `ISOLATION_UNAVAILABLE`. Software Factory cannot prove that the runner isolates anything.
+
+`host` mode is an explicit unsafe compatibility setting. It exposes host files, credentials, network, and ambient account authority to PR-controlled code; doctor and session context warn prominently.
+
+`worktree.prSetup` remains independent. `never` is an absolute no-execution policy: approval artifacts do not enable setup when it is `never`. If setup is enabled, the same isolated executor is used when PR execution mode is `isolated`.
 
 ## Checkout-controlled git hooks
 
@@ -67,27 +179,19 @@ Tracked hook directories are useful for issue workflows but unsafe for PR checko
 
 This means enabling the optional `.githooks` feature makes `create-pr` unavailable until the hooks path is moved outside checkout-controlled content or removed. Issue worktrees remain supported because they are built from trusted project state, though hook contents still deserve normal code review.
 
-## PR setup commands and dependency code
-
-Running `npm ci`, `pip install`, or similar commands can execute code controlled by dependency metadata or the PR author. Copying environment templates can also expose information to prompt-injected review sessions. For that reason, untrusted PR worktrees skip both setup commands and configured copyFiles:
-
-```json
-{ "worktree": { "prSetup": "never" } }
-```
-
-is the default.
-
-`trusted-authors` is appropriate only when you understand residual account/dependency compromise risk. `always` is dangerous in public repositories. For high-risk use cases, run setup in a disposable container or VM without credentials.
-
-Setup commands use explicit `executable`/`args` or an explicit `shellCommand`. They run with timeouts, best-effort process-tree termination, and a filtered environment. Use `passEnv` sparingly for required compatibility variables; `doctor` warns for secret-like entries.
-
-## Secrets
+## Secrets and environment filtering
 
 Do not configure copying of real secret files into worktrees. `copyFiles` is intended for templates such as `.env.example` → `.env.local` where the destination is non-secret local configuration, ignored by git, and not tracked. Copied bytes come only from committed `HEAD` content; dirty or untracked sources are skipped with warnings so uncommitted local secrets/edits are not propagated.
 
-Setup commands do not inherit the full parent environment. Token-like variables, proxy variables, cloud credentials, SSH agent state, and other ambient secrets are omitted unless exact names are explicitly listed in `passEnv`.
+Setup and isolated execution commands do not inherit the full parent environment. Token-like variables, proxy variables, cloud credentials, SSH agent state, and other ambient secrets are omitted unless exact names are explicitly listed in `passEnv`. Doctor reports secret-like environment variable **names** without printing values.
 
 Command failure output is truncated and best-effort redacted for common token forms. Redaction is heuristic and not a substitute for environment filtering or credentialless isolation. Never print secret env vars intentionally.
+
+## Git environment sanitization
+
+Factory git child processes never inherit `GIT_*` environment variables from the parent process. Variables such as `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_CONFIG_PARAMETERS`, count-based `GIT_CONFIG_*` injection, `GIT_SSH_COMMAND`, and `GIT_EXEC_PATH` can redirect repository discovery, inject arbitrary configuration, or execute attacker-chosen commands in every git invocation — and the shell environment of an agent-driven session cannot be trusted to be benign. Sanitization is unconditional rather than configurable because configuration-controlled passthrough would reintroduce the same injection path. The internal hook-isolation override used during PR checkout re-adds its own deliberate `GIT_CONFIG_*` entries on top of the sanitized base; no user-facing passthrough exists.
+
+If your git remotes require a custom SSH command or similar environment-based configuration, move that setting into git configuration instead (for example `core.sshCommand` in `~/.gitconfig` or a conditional include), which is the standard documented location and is not stripped.
 
 ## Branch, tag, and release protection
 
@@ -123,8 +227,8 @@ The package has no lifecycle scripts at all, including `prepack`. Because reposi
 
 ## Escape hatches
 
-`FACTORY_ALLOW_PRIMARY_CHECKOUT=1` disables primary-checkout protections for a command or environment. It exists for unusual local recovery situations and should not be set globally. It is environment-only and cannot be enabled through `.factory/config.json`.
+`FACTORY_ALLOW_PRIMARY_CHECKOUT=1` disables primary-checkout protections for a process environment. It exists for unusual local recovery situations and should not be set globally. Inline command text such as `FACTORY_ALLOW_PRIMARY_CHECKOUT=1 git ...` is deliberately not honored by the guard because prompt-injected content could otherwise supply its own bypass.
 
 `FACTORY_ALLOW_BASE_PUSH=1` in the optional pre-push hook is a human emergency override. Document when and why it is used in your organization.
 
-`--allow-untrusted` and `--allow-control-plane-changes` are explicit operator-intent gates for individual PR worktree operations. They are not sandboxing and do not make PR-controlled execution safe.
+`security.prExecutionMode: "host"`, `security.prExceptionMode: "legacy-flags"`, `security.lifecycleMode: "advisory"`, `security.strictCommandPolicy: false`, and `isolation.network: "bridge"` are explicit risk-acceptance settings. Doctor reports them; none is a safe default.

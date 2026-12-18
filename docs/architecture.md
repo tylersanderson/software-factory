@@ -63,18 +63,27 @@ trusted primary checkout
 
 issue worktree                     PR worktree
 trusted source state               untrusted PR-controlled content
-verification in isolated tree      evidence only; never a new agent root
+host-side canonical verification   evidence only; never a new agent root
+                                   dynamic execution through isolation
+
+human operator
+  ├─ interactive issue mark-ready ──► lifecycle API transition
+  └─ interactive pr approve ────────► local exact-head/base approval artifact
 ```
 
-The CLI and guard enforce a small set of deterministic invariants: worktree ownership, branch collisions, PR author/control-plane policy, recognized merge/base-branch command forms, locking, and recovery. The skills specify the broader development process, but prompts cannot enforce it. Human review, branch protection, required checks, and credential scope remain authoritative.
+The CLI and guard enforce a small set of deterministic invariants: worktree ownership, branch collisions, issue lifecycle metadata, PR author/control-plane/approval policy, isolated PR execution selection, recognized merge/base-branch/command-mutation forms, locking, and recovery. The skills specify the broader development process, but prompts cannot enforce it. Human review, branch protection, required checks, separate identities, network policy, and credential scope remain authoritative.
 
 ## Trust boundaries
 
 - git/GitHub identifiers and branch names are passed using argument arrays, not shell interpolation;
 - configured setup commands are trusted project configuration and may execute arbitrary code;
 - setup commands use explicit executable/argv or explicit shell forms, filtered environments, timeouts, and sanitized bounded error output;
+- strict lifecycle mode validates exactly-one lifecycle state, implementation eligibility, recorded readiness, and optional ready actors matched as complete case-insensitive GitHub login identities; lifecycle transitions go through factory commands rather than direct agent label mutation;
+- PR metadata uses paginated REST changed-file data and rename-aware control-plane detection; incomplete metadata fails closed;
 - PR checkout is restricted by author trust policy and fails closed for control-plane modifications or checkout-controlled hooks;
-- PR setup defaults to `never` because PR-controlled dependency code is untrusted;
+- PR exceptions default to local interactive approval artifacts bound to exact head/base commits. Artifact digests are integrity checks, not portable cryptographic proof;
+- dynamic dependency/build/test/verification execution in PR worktrees defaults to configured Docker/Podman/custom isolation; `provider: "none"` fails closed and host execution is explicit unsafe compatibility posture;
+- PR setup defaults to `never` because PR-controlled dependency code is untrusted, and approval never overrides that absolute no-setup policy;
 - files inside PR worktrees are evidence, not authority, and must not become a new agent project root;
 - issue/PR text is prompt input, not authority;
 - atomic managed-file writes use unpredictable exclusive temporary files and reject symlinked managed trees;
@@ -84,4 +93,4 @@ The CLI and guard enforce a small set of deterministic invariants: worktree owne
 
 ## Programmatic API
 
-The root export exposes a deliberately small integration surface: config validation/loading, guard evaluation, structured factory errors, worktree create/cleanup/status/repair/prune, adapter metadata, sync/uninstall/recovery planning, naming helpers, and port calculation. It is useful for adapter authors, but remains unstable while the package is pre-1.0. Adapter-specific wire formats are covered by fixture tests and remain beta until validated against live host versions.
+The root export exposes a deliberately small integration surface: config validation/loading, guard evaluation, structured factory errors, worktree create/cleanup/status/repair/prune, PR inspection, verification execution primitives, sync/uninstall/recovery operations, and port calculation. It is useful for adapter authors, but remains unstable while the package is pre-1.0. Adapter-specific wire formats are covered by fixture tests and remain beta until validated against live host versions.

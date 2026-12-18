@@ -107,7 +107,9 @@ describe("issue worktrees", () => {
     writeFactoryConfig(repo);
     const collisionPath = path.join(path.dirname(repo), "repo-wt-8");
     mkdirSync(collisionPath);
-    expect(() => createIssueWorktree(repo, "8", "x", "feat")).toThrow(/not a linked worktree/);
+    expect(() => createIssueWorktree(repo, "8", "x", "feat")).toThrow(
+      /not a registered linked worktree/,
+    );
 
     const first = createIssueWorktree(repo, "9", "same", "feat");
     writeFileSync(path.join(first.path, "other"), "x");

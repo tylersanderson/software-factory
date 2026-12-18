@@ -1,0 +1,661 @@
+import { existsSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, test } from "vitest";
+import { writePrApprovalArtifact } from "../../src/core/pr-approvals.js";
+import { expectCliFailure, expectCliSuccess, parseCliJson, runCli } from "../helpers/cli.js";
+import { fakeGhPrHandler } from "../helpers/fake-gh-scripts.js";
+import {
+  cleanupTempDirs,
+  createGitRepo,
+  git,
+  installFakeGh,
+  makeTempDir,
+  writeFactoryConfig,
+} from "../helpers/git-fixture.js";
+
+afterEach(() => cleanupTempDirs());
+
+function fakeGithubApi(options: {
+  issueLabels?: string[];
+  issueEvents?: unknown[];
+  prFiles?: unknown[];
+  prFilesPage2?: unknown[];
+  prAuthor?: string;
+  changedFiles?: number;
+}): string {
+  const issueLabels = options.issueLabels ?? [];
+  const issueEvents = options.issueEvents ?? [];
+  const prFiles = options.prFiles ?? [];
+  const prFilesPage2 = options.prFilesPage2 ?? [];
+  return `const { execFileSync } = require("node:child_process");
+const args = process.argv.slice(2);
+const endpoint = args[0] ?? "";
+const oid = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+if (endpoint === "user") {
+  console.log(JSON.stringify({ login: "human-operator" }));
+  process.exit(0);
+}
+if (/^repos\\/example\\/repo\\/issues\\/42$/.test(endpoint)) {
+  console.log(JSON.stringify({ title: "fixture issue", labels: ${JSON.stringify(issueLabels)}.map((name) => ({ name })) }));
+  process.exit(0);
+}
+if (/^repos\\/example\\/repo\\/issues\\/42\\/events\\?per_page=100&page=1$/.test(endpoint)) {
+  console.log(JSON.stringify(${JSON.stringify(issueEvents)}));
+  process.exit(0);
+}
+if (/^repos\\/example\\/repo\\/issues\\/42\\/events\\?per_page=100&page=\\d+$/.test(endpoint)) {
+  console.log("[]");
+  process.exit(0);
+}
+if (/^repos\\/example\\/repo\\/pulls\\/55$/.test(endpoint)) {
+  console.log(JSON.stringify({
+    title: "fixture pull request",
+    head: { ref: "dependabot/npm/x", sha: oid },
+    base: { ref: "main", sha: oid },
+    changed_files: ${options.changedFiles ?? prFiles.length},
+    user: { login: ${JSON.stringify(options.prAuthor ?? "app/dependabot")} },
+  }));
+  process.exit(0);
+}
+if (/^repos\\/example\\/repo\\/pulls\\/55\\/files\\?per_page=100&page=1$/.test(endpoint)) {
+  console.log(JSON.stringify(${JSON.stringify(prFiles)}));
+  process.exit(0);
+}
+if (/^repos\\/example\\/repo\\/pulls\\/55\\/files\\?per_page=100&page=2$/.test(endpoint)) {
+  console.log(JSON.stringify(${JSON.stringify(prFilesPage2)}));
+  process.exit(0);
+}
+if (/^repos\\/example\\/repo\\/pulls\\/55\\/files\\?per_page=100&page=\\d+$/.test(endpoint)) {
+  console.log("[]");
+  process.exit(0);
+}
+if (endpoint === "repos/example/repo/issues/42/labels" && args.includes("POST")) {
+  console.log("[]");
+  process.exit(0);
+}
+if (endpoint.startsWith("repos/example/repo/issues/42/labels/") && args.includes("DELETE")) {
+  console.log("[]");
+  process.exit(0);
+}
+if (endpoint === "repos/example/repo/issues/55/labels" && args.includes("POST")) {
+  console.log("[]");
+  process.exit(0);
+}
+console.error("unexpected gh api invocation: " + args.join(" "));
+process.exit(1);`;
+}
+
+function readyEvent(actor = "human-operator"): unknown {
+  return {
+    event: "labeled",
+    label: { name: "factory:ready" },
+    actor: { login: actor },
+    created_at: "2026-01-01T00:00:00Z",
+  };
+}
+
+function secureConfig(repo: string, extra: Record<string, unknown> = {}): void {
+  writeFactoryConfig(repo, {
+    security: {
+      lifecycleMode: "strict",
+      prExceptionMode: "artifact",
+      prExecutionMode: "isolated",
+      strictCommandPolicy: true,
+    },
+    ...extra,
+  });
+}
+
+function approveCurrentHead(repo: string, kinds: Array<"untrusted" | "control-plane">): void {
+  const oid = git(repo, ["rev-parse", "HEAD"]).trim();
+  writePrApprovalArtifact(repo, {
+    repository: "example/repo",
+    prNumber: 55,
+    headRefOid: oid,
+    baseRefOid: oid,
+    exceptionKinds: kinds,
+    approvedBy: "human-operator",
+    approvedAt: "2026-01-01T00:00:00.000Z",
+  });
+}
+
+describe("strict issue lifecycle integration", () => {
+  test("strict mode blocks implementation without a recorded ready event", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubApi({ issueLabels: ["factory:ready"], issueEvents: [] }),
+    });
+    try {
+      const result = runCli(["worktree", "create", "42", "--json"], repo);
+      expectCliFailure(result);
+      expect(result.stderr).toContain("ISSUE_LIFECYCLE_REFUSED");
+      expect(result.stderr).toContain("no recorded factory:ready labeling event");
+    } finally {
+      restore();
+    }
+  });
+
+  test("strict mode accepts exact ready actor provenance and issue inspect exposes JSON", () => {
+    const repo = createGitRepo();
+    secureConfig(repo, {
+      security: {
+        lifecycleMode: "strict",
+        readyApprovers: ["human-operator"],
+        prExceptionMode: "artifact",
+        prExecutionMode: "isolated",
+        strictCommandPolicy: true,
+      },
+    });
+    const restore = installFakeGh(repo, {
+      api: fakeGithubApi({ issueLabels: ["factory:ready"], issueEvents: [readyEvent()] }),
+    });
+    try {
+      const inspection = parseCliJson<{
+        type: string;
+        implementationAllowed: boolean;
+        readyActor: string;
+        readyActorTrusted: boolean;
+      }>(runCli(["issue", "inspect", "42", "--json"], repo));
+      expect(inspection.type).toBe("software-factory.issue-inspection");
+      expect(inspection.implementationAllowed).toBe(true);
+      expect(inspection.readyActor).toBe("human-operator");
+      expect(inspection.readyActorTrusted).toBe(true);
+
+      const created = runCli(["worktree", "create", "42", "--json"], repo);
+      expectCliSuccess(created);
+    } finally {
+      restore();
+    }
+  });
+
+  test("issue transition adds the target before removing other lifecycle labels", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubApi({ issueLabels: ["spec:draft"], issueEvents: [] }),
+    });
+    try {
+      const result = runCli(
+        ["issue", "transition", "42", "--to", "factory:in-progress", "--json"],
+        repo,
+      );
+      expectCliSuccess(result);
+      const mutationInvocations = restore
+        .invocations()
+        .filter((entry) => entry.endpoint === "api")
+        .map((entry) => entry.argv)
+        .filter((argv) => argv.includes("POST") || argv.includes("DELETE"));
+      expect(mutationInvocations).toEqual([
+        [
+          "repos/example/repo/issues/42/labels",
+          "--method",
+          "POST",
+          "--field",
+          "labels[]=factory:in-progress",
+        ],
+        ["repos/example/repo/issues/42/labels/spec%3Adraft", "--method", "DELETE"],
+      ]);
+    } finally {
+      restore();
+    }
+  });
+
+  test.each(["spec:draft", "factory:ready"] as const)(
+    "issue transition refuses human specification target %s before network mutation",
+    (target) => {
+      const repo = createGitRepo();
+      secureConfig(repo);
+      const result = runCli(["issue", "transition", "42", "--to", target, "--json"], repo);
+      expectCliFailure(result);
+      expect(result.stderr).toContain("interactive specification lifecycle");
+    },
+  );
+
+  test("interactive mark-ready refuses non-TTY execution", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const result = runCli(["issue", "mark-ready", "42"], repo, "ready\n");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("requires an interactive terminal");
+  });
+});
+
+describe("artifact-based PR exception integration", () => {
+  test("artifact mode refuses an untrusted PR until an exact local approval artifact exists", () => {
+    const repo = createGitRepo();
+    secureConfig(repo, {
+      worktree: {
+        prCheckout: "trusted-authors",
+        prSetup: "never",
+        trustedPrAuthors: [],
+      },
+    });
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "external-user"),
+      api: fakeGithubApi({ prAuthor: "external-user", prFiles: [{ filename: "package.json" }] }),
+    });
+    try {
+      const refused = runCli(["worktree", "create-pr", "55", "--json"], repo);
+      expectCliFailure(refused);
+      expect(refused.stderr).toContain("PR_APPROVAL_REQUIRED");
+      expect(refused.stderr).toContain("untrusted");
+
+      approveCurrentHead(repo, ["untrusted", "control-plane"]);
+      const created = runCli(["worktree", "create-pr", "55", "--json"], repo);
+      expectCliSuccess(created);
+    } finally {
+      restore();
+    }
+  });
+
+  test("direct exception flags are rejected in artifact mode", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "external-user"),
+      api: fakeGithubApi({ prAuthor: "external-user", prFiles: [] }),
+    });
+    try {
+      const result = runCli(["worktree", "create-pr", "55", "--allow-untrusted"], repo);
+      expectCliFailure(result);
+      expect(result.stderr).toContain("direct PR exception flags are disabled");
+    } finally {
+      restore();
+    }
+  });
+
+  test("paginated PR file metadata cannot hide control-plane changes on later pages", () => {
+    const repo = createGitRepo();
+    secureConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [],
+        prCheckout: "trusted-authors",
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    const firstPage = Array.from({ length: 100 }, (_, index) => ({
+      filename: `src/file-${index}.ts`,
+    }));
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({
+        prFiles: firstPage,
+        prFilesPage2: [{ filename: ".factory/config.json" }],
+        changedFiles: 101,
+      }),
+    });
+    try {
+      const result = runCli(["worktree", "create-pr", "55", "--json"], repo);
+      expectCliFailure(result, "PR_APPROVAL_REQUIRED");
+      expect(result.stderr).toContain("control-plane");
+    } finally {
+      restore();
+    }
+  });
+
+  test("rename-aware metadata treats a previous control-plane path as requiring approval", () => {
+    const repo = createGitRepo();
+    secureConfig(repo, {
+      worktree: {
+        prCheckout: "trusted-authors",
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({
+        prFiles: [
+          {
+            filename: "src/generated.yml",
+            previous_filename: ".github/workflows/ci.yml",
+            status: "renamed",
+          },
+        ],
+      }),
+    });
+    try {
+      const result = runCli(["worktree", "create-pr", "55", "--json"], repo);
+      expectCliFailure(result);
+      expect(result.stderr).toContain("control-plane");
+      expect(result.stderr).toContain("PR_APPROVAL_REQUIRED");
+    } finally {
+      restore();
+    }
+  });
+});
+
+describe("isolated PR verification and risk labeling integration", () => {
+  function customRunnerConfig(repo: string, runnerScript: string): void {
+    secureConfig(repo, {
+      verifyCommand: "npm run verify",
+      worktree: {
+        prCheckout: "trusted-authors",
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+      isolation: {
+        provider: "custom",
+        customRunner: {
+          executable: process.execPath,
+          args: [runnerScript, "{worktree}", "{command}"],
+        },
+      },
+    });
+  }
+
+  test("pr verify emits machine-readable isolated success evidence", () => {
+    const repo = createGitRepo();
+    const runnerDir = makeTempDir("software-factory-runner-");
+    const runnerScript = path.join(runnerDir, "runner.cjs");
+    writeFileSync(
+      runnerScript,
+      'console.log("runner saw " + process.argv.slice(2).join(" | "));\n',
+    );
+    customRunnerConfig(repo, runnerScript);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({ prFiles: [{ filename: "src/index.ts" }] }),
+    });
+    try {
+      const payload = parseCliJson<{
+        type: string;
+        pr?: { number: number; path: string; headRefOid: string; baseRefOid: string };
+        execution: {
+          mode: string;
+          runner?: string;
+          passed: boolean;
+          command: string;
+          stdoutTail: string;
+        };
+      }>(runCli(["pr", "verify", "55", "--json"], repo));
+      expect(payload.type).toBe("software-factory.pr-verification");
+      expect(payload.execution.mode).toBe("isolated");
+      expect(payload.execution.runner).toBe("custom");
+      expect(payload.execution.passed).toBe(true);
+      expect(payload.execution.command).toBe("npm run verify");
+      expect(payload.execution.stdoutTail).toContain("npm run verify");
+      const head = git(repo, ["rev-parse", "HEAD"]).trim();
+      expect(payload.pr).toMatchObject({
+        number: 55,
+        headRefOid: head,
+        baseRefOid: head,
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  test("pr exec emits stable-head evidence when the command mutates the worktree revision", () => {
+    const repo = createGitRepo();
+    const runnerDir = makeTempDir("software-factory-runner-");
+    const runnerScript = path.join(runnerDir, "runner.cjs");
+    writeFileSync(
+      runnerScript,
+      `const { execFileSync } = require("node:child_process");
+const worktree = process.argv[2];
+execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@example.com", "commit", "--allow-empty", "-qm", "mutated during verification"], { cwd: worktree });
+`,
+    );
+    customRunnerConfig(repo, runnerScript);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({ prFiles: [] }),
+    });
+    try {
+      const before = git(repo, ["rev-parse", "HEAD"]).trim();
+      const result = runCli(["pr", "exec", "55", "--command", "npm test", "--json"], repo);
+      expect(result.status).toBe(1);
+      const payload = JSON.parse(result.stdout) as {
+        type: string;
+        pr: {
+          worktreeHeadBefore: string;
+          worktreeHeadAfter?: string;
+          stableHead: boolean;
+        };
+        execution: { passed: boolean };
+      };
+      expect(payload.type).toBe("software-factory.pr-command-result");
+      expect(payload.execution.passed).toBe(true);
+      expect(payload.pr.worktreeHeadBefore).toBe(before);
+      expect(payload.pr.worktreeHeadAfter).toBeDefined();
+      expect(payload.pr.worktreeHeadAfter).not.toBe(before);
+      expect(payload.pr.stableHead).toBe(false);
+      expect(result.stderr).toContain("VERIFICATION_FAILED");
+      expect(result.stderr).toContain("changed the worktree HEAD");
+    } finally {
+      restore();
+    }
+  });
+
+  test("pr exec fails closed when the command rewrites the worktree .git metadata file", () => {
+    const repo = createGitRepo();
+    const runnerDir = makeTempDir("software-factory-runner-");
+    const runnerScript = path.join(runnerDir, "runner.cjs");
+    writeFileSync(
+      runnerScript,
+      `const { writeFileSync } = require("node:fs");
+const path = require("node:path");
+const worktree = process.argv[2];
+writeFileSync(path.join(worktree, ".git"), "gitdir: " + path.join(worktree, "evil-gitdir") + "\\n");
+`,
+    );
+    customRunnerConfig(repo, runnerScript);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({ prFiles: [] }),
+    });
+    try {
+      const result = runCli(["pr", "exec", "55", "--command", "npm test", "--json"], repo);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("VERIFICATION_FAILED");
+      expect(result.stderr).toContain("altered the worktree .git metadata file");
+    } finally {
+      restore();
+    }
+  });
+
+  test("PR-controlled setup cannot mutate the approved head and still leave a successful checkout", () => {
+    const repo = createGitRepo();
+    const runnerDir = makeTempDir("software-factory-setup-mutator-");
+    const runnerScript = path.join(runnerDir, "runner.cjs");
+    writeFileSync(
+      runnerScript,
+      `const { execFileSync } = require("node:child_process");
+const worktree = process.argv[2];
+execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@example.com", "commit", "--allow-empty", "-qm", "mutated during setup"], { cwd: worktree });
+`,
+    );
+    secureConfig(repo, {
+      worktree: {
+        setupCommands: [{ shellCommand: "true", timeoutSeconds: 5, passEnv: [] }],
+        prCheckout: "trusted-authors",
+        prSetup: "trusted-authors",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+      isolation: {
+        provider: "custom",
+        customRunner: {
+          executable: process.execPath,
+          args: [runnerScript, "{worktree}", "{command}"],
+        },
+      },
+    });
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({ prFiles: [] }),
+    });
+    try {
+      const result = runCli(["worktree", "create-pr", "55", "--json"], repo);
+      expectCliFailure(result, "PR_APPROVAL_REQUIRED");
+      expect(result.stderr).toContain("does not match PR #55 head");
+      expect(existsSync(path.join(path.dirname(repo), "repo-wt-pr-55"))).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  test("pr exec emits machine-readable failure evidence before returning VERIFICATION_FAILED", () => {
+    const repo = createGitRepo();
+    const runnerDir = makeTempDir("software-factory-runner-");
+    const runnerScript = path.join(runnerDir, "runner.cjs");
+    writeFileSync(runnerScript, 'console.error("runner failed");\nprocess.exit(17);\n');
+    customRunnerConfig(repo, runnerScript);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({ prFiles: [] }),
+    });
+    try {
+      const result = runCli(["pr", "exec", "55", "--command", "npm test", "--json"], repo);
+      expect(result.status).toBe(1);
+      const payload = JSON.parse(result.stdout) as {
+        type: string;
+        execution: { passed: boolean; status: number; stderrTail: string };
+      };
+      expect(payload.type).toBe("software-factory.pr-command-result");
+      expect(payload.execution.passed).toBe(false);
+      expect(payload.execution.status).toBe(17);
+      expect(payload.execution.stderrTail).toContain("runner failed");
+      expect(result.stderr).toContain("VERIFICATION_FAILED");
+    } finally {
+      restore();
+    }
+  });
+
+  test("pr approve is interactive-only and refuses non-TTY automation", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const result = runCli(["pr", "approve", "55"], repo);
+    expectCliFailure(result);
+    expect(result.stderr).toContain("requires an interactive terminal");
+  });
+
+  test("artifact approval is invalidated by exact head movement before any mutation", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("contrib/branch", "external-user"),
+      api: fakeGithubApi({ prAuthor: "external-user", prFiles: [{ filename: "src/index.ts" }] }),
+    });
+    approveCurrentHead(repo, ["untrusted"]);
+    git(repo, ["commit", "--allow-empty", "-qm", "move head after approval"]);
+    try {
+      const result = runCli(["worktree", "create-pr", "55", "--json"], repo);
+      expectCliFailure(result, "PR_APPROVAL_REQUIRED");
+      expect(result.stderr).toContain("head commit, and base commit");
+      expect(existsSync(path.join(path.dirname(repo), "repo-wt-pr-55"))).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  test("prSetup never remains absolute even with a valid control-plane approval", () => {
+    const repo = createGitRepo();
+    const runnerDir = makeTempDir("software-factory-setup-marker-");
+    const marker = path.join(runnerDir, "setup-ran");
+    const setupScript = path.join(runnerDir, "setup.cjs");
+    writeFileSync(
+      setupScript,
+      `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ran");
+`,
+    );
+    secureConfig(repo, {
+      worktree: {
+        copyFiles: [],
+        setupCommands: [
+          {
+            executable: process.execPath,
+            args: [setupScript],
+            timeoutSeconds: 5,
+            passEnv: [],
+          },
+        ],
+        prCheckout: "trusted-authors",
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({ prFiles: [{ filename: "package.json" }] }),
+    });
+    approveCurrentHead(repo, ["control-plane"]);
+    try {
+      const result = runCli(["worktree", "create-pr", "55", "--json"], repo);
+      expectCliSuccess(result);
+      const payload = JSON.parse(result.stdout) as { setup?: { status?: string } };
+      expect(payload.setup?.status).toBe("skipped");
+      expect(existsSync(marker)).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  test("pr apply-risk-label recomputes server-side files and mutates only risk labels", () => {
+    const repo = createGitRepo();
+    secureConfig(repo, {
+      security: {
+        lifecycleMode: "strict",
+        prExceptionMode: "artifact",
+        prExecutionMode: "host",
+        strictCommandPolicy: true,
+      },
+    });
+    const restore = installFakeGh(repo, {
+      api: fakeGithubApi({ prFiles: [{ filename: "package.json" }] }),
+    });
+    try {
+      const result = runCli(["pr", "apply-risk-label", "55", "--json"], repo);
+      expectCliSuccess(result);
+      const payload = JSON.parse(result.stdout) as {
+        type: string;
+        applied: boolean;
+        highRisk: boolean;
+        executionSensitive: unknown[];
+      };
+      expect(payload.type).toBe("software-factory.pr-risk-label");
+      expect(payload.applied).toBe(true);
+      expect(payload.highRisk).toBe(true);
+      expect(payload.executionSensitive.length).toBeGreaterThan(0);
+      const mutations = restore
+        .invocations()
+        .filter((entry) => entry.endpoint === "api")
+        .map((entry) => entry.argv)
+        .filter((argv) => argv.includes("POST"));
+      expect(mutations).toEqual([
+        [
+          "repos/example/repo/issues/55/labels",
+          "--method",
+          "POST",
+          "--field",
+          "labels[]=risk:high",
+        ],
+      ]);
+    } finally {
+      restore();
+    }
+  });
+});
+
+describe("canonical issue worktree verification", () => {
+  test("worktree verify emits stable host execution evidence", () => {
+    const repo = createGitRepo();
+    writeFileSync(path.join(repo, "verify.cjs"), 'console.log("verified");\n');
+    git(repo, ["add", "verify.cjs"]);
+    git(repo, ["commit", "-qm", "add verifier"]);
+    writeFactoryConfig(repo, { verifyCommand: "node verify.cjs" });
+    const created = runCli(["worktree", "create", "42", "verify", "feat", "--json"], repo);
+    expectCliSuccess(created);
+    const payload = parseCliJson<{
+      type: string;
+      execution: { mode: string; passed: boolean; stdoutTail: string };
+    }>(runCli(["worktree", "verify", "42", "--json"], repo));
+    expect(payload.type).toBe("software-factory.worktree-verification");
+    expect(payload.execution.mode).toBe("host");
+    expect(payload.execution.passed).toBe(true);
+    expect(payload.execution.stdoutTail).toContain("verified");
+  });
+});

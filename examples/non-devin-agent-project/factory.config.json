@@ -44,5 +44,26 @@
     "skills": true,
     "instructions": true
   },
-  "verifyCommand": "make verify"
+  "verifyCommand": "make verify",
+  "security": {
+    "lifecycleMode": "strict",
+    "readyApprovers": [],
+    "prExceptionMode": "artifact",
+    "prExecutionMode": "isolated",
+    "strictCommandPolicy": true
+  },
+  "isolation": {
+    "provider": "none",
+    "image": "",
+    "network": "none",
+    "pull": "missing",
+    "readOnlyRootfs": true,
+    "memory": "2g",
+    "pidsLimit": 256,
+    "timeoutSeconds": 1800,
+    "customRunner": {
+      "executable": "",
+      "args": []
+    }
+  }
 }

@@ -14,6 +14,7 @@ export interface GuardOptions {
   config?: FactoryConfig;
   resolveBranch?: (dir: string) => string;
   resolveIsLinkedWorktree?: (dir: string) => boolean;
+  resolveIsFactoryPrWorktree?: (dir: string) => boolean;
 }
 
 const NO_VERIFY_REASON = "Bypassing git hooks with --no-verify is blocked by project policy.";
@@ -330,18 +331,229 @@ function isCommand(token: string | undefined, expected: "git" | "gh"): boolean {
   return token !== undefined && commandName(token) === expected;
 }
 
-function escapeHatchEnabled(env: Record<string, string>, options: GuardOptions): boolean {
+function escapeHatchEnabled(options: GuardOptions): boolean {
   return (
-    options.allowPrimaryCheckout === true ||
-    process.env.FACTORY_ALLOW_PRIMARY_CHECKOUT === "1" ||
-    env.FACTORY_ALLOW_PRIMARY_CHECKOUT === "1"
+    options.allowPrimaryCheckout === true || process.env.FACTORY_ALLOW_PRIMARY_CHECKOUT === "1"
   );
+}
+
+const SHELL_INTERPRETERS = new Set([
+  "sh",
+  "bash",
+  "zsh",
+  "fish",
+  "dash",
+  "ksh",
+  "pwsh",
+  "powershell",
+  "cmd",
+]);
+const PR_DYNAMIC_EXEC_COMMANDS = new Set([
+  "npm",
+  "npx",
+  "pnpm",
+  "yarn",
+  "bun",
+  "node",
+  "deno",
+  "python",
+  "python3",
+  "pip",
+  "pip3",
+  "uv",
+  "poetry",
+  "cargo",
+  "go",
+  "make",
+  "just",
+  "task",
+  "gradle",
+  "gradlew",
+  "mvn",
+  "mvnw",
+  "bazel",
+  "meson",
+  "ninja",
+  "tox",
+  "nox",
+  "pdm",
+  "hatch",
+  "rake",
+  "bundle",
+  "composer",
+  "vitest",
+  "jest",
+  "pytest",
+]);
+const SENSITIVE_PATH_RE =
+  /(?:^|[/\\~$])(?:\.ssh|\.aws|\.gnupg)(?:[/\\]|$)|(?:^|[/\\])id_(?:rsa|ed25519)(?:[./\\]|$)|(?:^|[/\\])credentials(?:[./\\]|$)/i;
+const EXFIL_READ_COMMANDS = new Set([
+  "cat",
+  "cp",
+  "copy",
+  "xcopy",
+  "tar",
+  "zip",
+  "base64",
+  "curl",
+  "wget",
+  "scp",
+  "rsync",
+  "nc",
+  "ncat",
+]);
+
+function shellCommandPayload(tokens: string[]): string | undefined {
+  const name = commandName(tokens[0] ?? "");
+  if (!SHELL_INTERPRETERS.has(name)) return undefined;
+  if (name === "cmd") {
+    const index = tokens.findIndex(
+      (token) => token.toLowerCase() === "/c" || token.toLowerCase() === "/k",
+    );
+    return index >= 0 ? tokens.slice(index + 1).join(" ") : undefined;
+  }
+  for (let i = 1; i < tokens.length; i++) {
+    const token = tokens[i]!.toLowerCase();
+    if ((token === "-c" || token === "--command" || token === "-command") && tokens[i + 1]) {
+      return tokens[i + 1]!;
+    }
+    if (token.startsWith("-c") && token.length > 2 && name !== "pwsh" && name !== "powershell") {
+      return tokens[i]!.slice(2);
+    }
+  }
+  return undefined;
+}
+
+function graphqlMutationIsDangerous(tokens: string[]): boolean {
+  const text = tokens.join("\n");
+  if (!/mutation\b/i.test(text)) return false;
+  return /mergePullRequest|updateBranchProtectionRule|createBranchProtectionRule|deleteBranchProtectionRule|updateRepository|createRepository|addRepositoryCollaborator|removeRepositoryCollaborator|addLabelsToLabelable|removeLabelsFromLabelable|createLabel|updateLabel|deleteLabel/i.test(
+    text,
+  );
+}
+
+function ghApiRequest(tokens: string[]): { endpoint?: string; method: string } {
+  let endpoint: string | undefined;
+  let method = "GET";
+  for (let i = 2; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (!endpoint && !token.startsWith("-") && !token.includes("=")) {
+      endpoint = token;
+      continue;
+    }
+    if (token === "--method" || token === "-X") {
+      method = (tokens[i + 1] ?? method).toUpperCase();
+      i++;
+      continue;
+    }
+    if (token.startsWith("--method=")) method = token.slice("--method=".length).toUpperCase();
+    if (token.startsWith("-X") && token.length > 2) method = token.slice(2).toUpperCase();
+    if (!endpoint && /^\/|^(?:repos|projects|user|orgs)\//.test(token)) endpoint = token;
+  }
+  return { ...(endpoint ? { endpoint } : {}), method };
+}
+
+function dangerousGhApiMutation(tokens: string[]): boolean {
+  const { endpoint, method } = ghApiRequest(tokens);
+  if (!endpoint || method === "GET") return false;
+  const normalized = endpoint.replace(/^https?:\/\/[^/]+\/(?:api\/v3\/)?/i, "").replace(/^\/+/, "");
+  if (/^repos\/[^/]+\/[^/]+\/pulls\/\d+\/merge(?:[/?#].*)?$/i.test(normalized)) return true;
+  if (
+    /^repos\/[^/]+\/[^/]+\/(?:branches\/[^/]+\/protection|rulesets)(?:[/?#].*)?$/i.test(normalized)
+  )
+    return true;
+  if (/^repos\/[^/]+\/[^/]+\/(?:collaborators|labels)(?:[/?#].*)?$/i.test(normalized)) return true;
+  if (/^repos\/[^/]+\/[^/]+\/?(?:[?#].*)?$/i.test(normalized) && method !== "GET") return true;
+  return false;
+}
+
+function isLifecycleLabelMutation(tokens: string[]): boolean {
+  const decodedTokens = tokens.map((token) => {
+    try {
+      return decodeURIComponent(token);
+    } catch {
+      return token;
+    }
+  });
+  const text = `${tokens.join(" ")} ${decodedTokens.join(" ")}`;
+  if (
+    !/(?:spec:draft|factory:ready|factory:in-progress|factory:in-review|factory:needs-human)/.test(
+      text,
+    )
+  )
+    return false;
+  if (
+    /^gh$/.test(commandName(tokens[0] ?? "")) &&
+    tokens.some((token) => token === "label" || /^--(?:add|remove)-label(?:=|$)/.test(token))
+  )
+    return true;
+  const { endpoint, method } = ghApiRequest(tokens);
+  const decodedEndpoint = (() => {
+    try {
+      return decodeURIComponent(endpoint ?? "");
+    } catch {
+      return endpoint;
+    }
+  })();
+  return Boolean(
+    decodedEndpoint && method !== "GET" && /\/issues\/\d+\/labels/.test(decodedEndpoint),
+  );
+}
+
+function catastrophicRm(
+  tokens: string[],
+  cwd: string,
+  resolvePath: (base: string, target: string) => string,
+): boolean {
+  if (commandName(tokens[0] ?? "") !== "rm") return false;
+  const recursive = tokens
+    .slice(1)
+    .some(
+      (token) =>
+        (token.startsWith("-") && !token.startsWith("--") && /[rR]/.test(token)) ||
+        token === "--recursive",
+    );
+  if (!recursive) return false;
+  const targets = tokens.slice(1).filter((token, index) => {
+    if (token === "--") return false;
+    if (!token.startsWith("-")) {
+      const previous = tokens[index];
+      return previous !== "--mode";
+    }
+    return false;
+  });
+  const root = path.parse(path.resolve(cwd)).root;
+  const home = process.env.HOME ? path.resolve(process.env.HOME) : undefined;
+  return targets.some((target) => {
+    if (
+      target === "." ||
+      target === ".." ||
+      target === "~" ||
+      target === "$HOME" ||
+      target === "${HOME}"
+    )
+      return true;
+    const resolved = resolvePath(cwd, target);
+    return (
+      resolved === root ||
+      resolved === path.resolve(cwd) ||
+      (home !== undefined && resolved === home)
+    );
+  });
+}
+
+function sensitivePathAccess(tokens: string[]): boolean {
+  const name = commandName(tokens[0] ?? "");
+  if (!EXFIL_READ_COMMANDS.has(name)) return false;
+  return tokens.slice(1).some((token) => SENSITIVE_PATH_RE.test(token));
 }
 
 function evaluateTokenizedSegments(
   segments: string[][],
   options: GuardOptions,
   dialect: ShellDialect,
+  depth = 0,
+  initialCwd?: string,
 ): GuardDecision {
   const config = options.config ?? DEFAULT_CONFIG;
   const baseBranch = config.baseBranch;
@@ -352,14 +564,14 @@ function evaluateTokenizedSegments(
       ? (base: string, target: string) => path.win32.resolve(base, normalizeMsysPath(target))
       : (base: string, target: string) => path.resolve(base, target);
 
-  let segmentCwd =
-    dialect === "windows"
+  let segmentCwd = initialCwd
+    ? initialCwd
+    : dialect === "windows"
       ? path.win32.resolve(normalizeMsysPath(options.workdir ?? process.cwd()))
       : path.resolve(options.workdir ?? process.cwd());
   for (const rawTokens of segments) {
-    const { env: directEnv, tokens: initialTokens } = splitEnvAssignments(rawTokens);
+    const initialTokens = splitEnvAssignments(rawTokens).tokens;
     const unwrapped = unwrapEnvCommand(initialTokens);
-    const env = { ...directEnv, ...unwrapped.env };
     const tokens = unwrapped.tokens;
     if (tokens.length === 0) continue;
 
@@ -373,10 +585,80 @@ function evaluateTokenizedSegments(
       continue;
     }
 
-    const allowPrimaryCheckout = escapeHatchEnabled(env, options);
+    const strictPolicy = config.security.strictCommandPolicy;
+    if (strictPolicy) {
+      const nestedPayload = shellCommandPayload(tokens);
+      if (nestedPayload && depth < 5) {
+        const nested = evaluateTokenizedSegments(
+          tokenizeShellSegments(nestedPayload, dialect),
+          options,
+          dialect,
+          depth + 1,
+          segmentCwd,
+        );
+        if (!nested.allowed) return nested;
+        continue;
+      }
+      if (catastrophicRm(tokens, segmentCwd, resolvePath)) {
+        return {
+          allowed: false,
+          reason:
+            "Recursive removal of the repository, home directory, filesystem root, or ambiguous current/parent directory is blocked by project policy.",
+        };
+      }
+      if (sensitivePathAccess(tokens)) {
+        return {
+          allowed: false,
+          reason:
+            "Commands that read, copy, archive, or transmit well-known credential files are blocked by project policy.",
+        };
+      }
+      if (
+        options.resolveIsFactoryPrWorktree?.(segmentCwd) === true &&
+        PR_DYNAMIC_EXEC_COMMANDS.has(commandName(tokens[0] ?? ""))
+      ) {
+        return {
+          allowed: false,
+          reason:
+            "Dynamic dependency, build, or test execution in a factory PR worktree must use the factory isolated verification command rather than direct host execution.",
+        };
+      }
+    }
+
+    const allowPrimaryCheckout = escapeHatchEnabled(options);
 
     if (isCommand(tokens[0], "gh")) {
       const { subcommand, action } = parseGhCommand(tokens);
+      if (strictPolicy) {
+        if (
+          subcommand === "api" &&
+          tokens.some((token) => token === "graphql") &&
+          graphqlMutationIsDangerous(tokens)
+        ) {
+          return {
+            allowed: false,
+            reason:
+              "GraphQL mutations that merge pull requests, alter repository control plane, or alter lifecycle labels are blocked by project policy.",
+          };
+        }
+        if (subcommand === "api" && dangerousGhApiMutation(tokens)) {
+          return {
+            allowed: false,
+            reason:
+              "GitHub API mutations to merge, repository control-plane, or lifecycle-label endpoints are blocked by project policy.",
+          };
+        }
+        if (
+          isLifecycleLabelMutation(tokens) ||
+          tokens.some((token) => /^--(?:add|remove)-label(?:=|$)/.test(token))
+        ) {
+          return {
+            allowed: false,
+            reason:
+              "Factory lifecycle labels must be changed through the factory lifecycle commands so state and provenance remain coherent.",
+          };
+        }
+      }
       if (
         subcommand === "api" &&
         tokens.some((token) =>
@@ -402,7 +684,7 @@ function evaluateTokenizedSegments(
           const prArg = tokens.slice(3).find((token) => /^\d+$/.test(token)) ?? "<pr>";
           return {
             allowed: false,
-            reason: `Running 'gh pr checkout' in the primary checkout is blocked so parallel sessions do not collide. Run the configured factory PR-worktree creation command for PR #${prArg} instead (override with FACTORY_ALLOW_PRIMARY_CHECKOUT=1).`,
+            reason: `Running 'gh pr checkout' in the primary checkout is blocked so parallel sessions do not collide. Run the configured factory PR-worktree creation command for PR #${prArg} instead.`,
           };
         }
       }
@@ -470,7 +752,7 @@ function evaluateTokenizedSegments(
       if (issueMatch && !allowPrimaryCheckout && !resolveLinked(targetDir)) {
         return {
           allowed: false,
-          reason: `Creating or checking out issue branch '${targetBranch}' in the primary checkout is blocked so parallel sessions do not collide. Run the configured factory issue-worktree creation command instead (override with FACTORY_ALLOW_PRIMARY_CHECKOUT=1).`,
+          reason: `Creating or checking out issue branch '${targetBranch}' in the primary checkout is blocked so parallel sessions do not collide. Run the configured factory issue-worktree creation command instead.`,
         };
       }
     }
@@ -490,7 +772,7 @@ function evaluateTokenizedSegments(
       if (issueMatch && !allowPrimaryCheckout && !resolveLinked(targetDir)) {
         return {
           allowed: false,
-          reason: `Committing to issue branch '${branch}' in the primary checkout is blocked so parallel sessions do not collide. Work in a linked worktree created by the configured factory issue-worktree command instead (override with FACTORY_ALLOW_PRIMARY_CHECKOUT=1).`,
+          reason: `Committing to issue branch '${branch}' in the primary checkout is blocked so parallel sessions do not collide. Work in a linked worktree created by the configured factory issue-worktree command instead.`,
         };
       }
     }

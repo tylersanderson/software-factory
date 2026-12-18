@@ -26,6 +26,19 @@ describe("control-plane path detection", () => {
       "GEMINI.md",
       ".gitlab-ci.yml",
       "azure-pipelines.yml",
+      "package.json",
+      "package-lock.json",
+      "packages/app/package.json",
+      ".github/renovate.json",
+      "renovate.json5",
+      "packages/service/Taskfile.yml",
+      "gradlew",
+      "gradle/wrapper/gradle-wrapper.properties",
+      "mvnw.cmd",
+      "packages/python/setup.py",
+      "services/api/compose.yaml",
+      "requirements.txt",
+      "Cargo.toml",
       "AGENTS.md",
       "packages/app/AGENTS.md",
       "CLAUDE.md",
@@ -39,10 +52,8 @@ describe("control-plane path detection", () => {
     expect(isControlPlanePath("Packages/App/agents.md")).toBe(true);
   });
 
-  test("does not flag ordinary source or dependency files", () => {
+  test("does not flag ordinary source files", () => {
     for (const file of [
-      "package.json",
-      "package-lock.json",
       "src/factory/config.ts",
       "docs/agents-notes.md",
       ".github/ISSUE_TEMPLATE/bug.yml",

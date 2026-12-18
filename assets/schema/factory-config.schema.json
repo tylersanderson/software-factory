@@ -281,7 +281,7 @@
         "prCheckout": {
           "enum": ["never", "trusted-authors", "any-author"],
           "default": "trusted-authors",
-          "description": "Controls which PRs may be checked out into worktrees. trusted-authors uses exact trustedPrAuthors logins."
+          "description": "Controls which PRs may be checked out into worktrees. trusted-authors uses complete trustedPrAuthors login forms matched case-insensitively."
         },
         "prSetup": {
           "enum": ["never", "trusted-authors", "always"],
@@ -292,7 +292,8 @@
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "Complete GitHub author login forms trusted for PR checkout/setup policy. Matching is case-insensitive, but distinct login forms are not equivalent."
         }
       },
       "additionalProperties": false
@@ -302,7 +303,17 @@
       "properties": {
         "label": {
           "type": "string",
-          "default": "risk:high"
+          "default": "risk:high",
+          "description": "High-risk label applied by pr apply-risk-label. Must not reuse any factory lifecycle label.",
+          "not": {
+            "enum": [
+              "spec:draft",
+              "factory:ready",
+              "factory:in-progress",
+              "factory:in-review",
+              "factory:needs-human"
+            ]
+          }
         },
         "paths": {
           "type": "array",
@@ -340,6 +351,107 @@
       "type": "integer",
       "minimum": 1,
       "default": 3
+    },
+    "security": {
+      "type": "object",
+      "properties": {
+        "lifecycleMode": {
+          "enum": ["strict", "advisory"],
+          "default": "strict",
+          "description": "Strict mode mechanically requires valid factory lifecycle metadata before implementation starts; advisory preserves local convenience behavior."
+        },
+        "readyApprovers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$"
+          },
+          "uniqueItems": true,
+          "default": [],
+          "description": "Complete GitHub logins allowed to apply factory:ready; matching is case-insensitive because GitHub account identity is case-insensitive. Empty means lifecycle state is strict but actor provenance is optional."
+        },
+        "prExceptionMode": {
+          "enum": ["artifact", "legacy-flags"],
+          "default": "artifact",
+          "description": "Artifact mode requires interactive local approval artifacts for PR trust/control-plane exceptions; legacy-flags is an explicit insecure compatibility mode."
+        },
+        "prExecutionMode": {
+          "enum": ["isolated", "host"],
+          "default": "isolated",
+          "description": "Isolated mode requires configured Docker/Podman/custom isolation for dynamic PR execution; host is an explicit unsafe compatibility mode."
+        },
+        "strictCommandPolicy": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable recursive-shell, mutation, PR execution, catastrophic-removal, and sensitive-path guard heuristics."
+        }
+      },
+      "additionalProperties": false
+    },
+    "isolation": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "enum": ["none", "docker", "podman", "custom"],
+          "default": "none",
+          "description": "Execution isolation provider. None intentionally disables dynamic PR verification rather than executing on the host."
+        },
+        "image": {
+          "type": "string",
+          "pattern": "^$|^[A-Za-z0-9][^\\s]*$",
+          "default": "",
+          "description": "Explicit trusted container image for docker/podman provider."
+        },
+        "network": {
+          "enum": ["none", "bridge"],
+          "default": "none",
+          "description": "Container network mode. Bridge exposes PR-controlled code to the network and is an explicit risk."
+        },
+        "pull": {
+          "enum": ["never", "missing"],
+          "default": "missing",
+          "description": "Whether docker/podman may pull the configured image when absent locally."
+        },
+        "readOnlyRootfs": {
+          "type": "boolean",
+          "default": true
+        },
+        "memory": {
+          "type": "string",
+          "pattern": "^\\d+(?:\\.\\d+)?[kmgtKMGT]b?$",
+          "default": "2g"
+        },
+        "pidsLimit": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 65536,
+          "default": 256
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 7200,
+          "default": 1800
+        },
+        "customRunner": {
+          "type": "object",
+          "properties": {
+            "executable": {
+              "type": "string",
+              "description": "Absolute executable path or bare command name resolved through PATH. Relative executable paths are rejected by runtime validation."
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "description": "Custom sandbox runner command. Args must include {worktree} and {command} placeholders when provider is custom. The runner launches from a neutral filesystem-root working directory rather than the PR worktree."
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false

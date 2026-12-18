@@ -7,6 +7,7 @@ import { getCurrentBranch, getPrimaryCheckoutRoot, isLinkedWorktree } from "../c
 import { isDirectExecution } from "./entrypoint.js";
 import { writeFully } from "./stream-output.js";
 import { normalizeHostPathInput } from "../core/platform-path.js";
+import { isFactoryPrWorktreePath } from "../core/worktree-paths.js";
 
 interface HookPayload {
   tool_input?: {
@@ -47,8 +48,9 @@ export async function runGuardExecCli(): Promise<number> {
     normalizeHostPathInput(workdir ?? process.env.DEVIN_PROJECT_DIR ?? process.cwd()),
   );
   let config;
+  let primaryRoot: string;
   try {
-    const primaryRoot = getPrimaryCheckoutRoot(invocationDir);
+    primaryRoot = getPrimaryCheckoutRoot(invocationDir);
     try {
       config = loadConfig(primaryRoot);
     } catch (error) {
@@ -80,6 +82,12 @@ export async function runGuardExecCli(): Promise<number> {
       ...(config ? { config } : {}),
       resolveBranch: (dir) => getCurrentBranch(dir),
       resolveIsLinkedWorktree: (dir) => isLinkedWorktree(dir),
+      ...(config
+        ? {
+            resolveIsFactoryPrWorktree: (dir: string) =>
+              isFactoryPrWorktreePath(dir, primaryRoot, config),
+          }
+        : {}),
     });
     if (!result.allowed) {
       await writeBlock(result.reason ?? "software-factory guard denied this command");

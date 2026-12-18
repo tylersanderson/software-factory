@@ -238,6 +238,17 @@ function parseAgentTargets(
   return targets;
 }
 
+function detectContainerProvider(cwd: string): "docker" | "podman" | undefined {
+  for (const provider of ["docker", "podman"] as const) {
+    const result = runCommand(provider, ["--version"], cwd, {
+      allowFailure: true,
+      timeoutMs: 5000,
+    });
+    if (result.ok) return provider;
+  }
+  return undefined;
+}
+
 export async function initProject(options: InitOptions): Promise<InitResult> {
   const cwd = path.resolve(options.cwd);
   if (!isGitRepository(cwd)) throw new Error(`not inside a git repository: ${cwd}`);
@@ -258,6 +269,10 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
   let includeCopyConfig = envTemplateDetected && options.copyConfig === true;
   let includeSetupCommands = packageManagerSetup !== null && options.setupCommands === true;
   let agentTargets = parseAgentTargets(options.agents) ?? DEFAULT_CONFIG.agents.targets;
+  const detectedContainerProvider = detectContainerProvider(cwd);
+  let isolationProvider: FactoryConfig["isolation"]["provider"] = "none";
+  let isolationImage = "";
+  let readyApprovers: string[] = [];
   if (options.agentHooks && options.noAgentHooks) {
     throw new Error("conflicting init options: agentHooks and noAgentHooks");
   }
@@ -309,6 +324,31 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
           false,
         );
       }
+      const approverAnswer = await prompter.ask(
+        "GitHub logins allowed to approve factory:ready, comma-separated (empty means label state is strict but actor provenance is optional)",
+        "",
+      );
+      readyApprovers = approverAnswer
+        .split(/[,\s]+/)
+        .map((login) => login.trim())
+        .filter(Boolean);
+      if (detectedContainerProvider) {
+        const enableIsolation = await prompter.askYesNo(
+          `Configure ${detectedContainerProvider} isolation for dynamic PR verification? PR-controlled install/build/test commands will not run on the host by default`,
+          true,
+        );
+        if (enableIsolation) {
+          isolationProvider = detectedContainerProvider;
+          while (!isolationImage) {
+            isolationImage = await prompter.ask(
+              "Trusted container image for isolated PR verification, preferably digest-pinned (required; no default image is chosen for you)",
+              "",
+            );
+            if (!isolationImage)
+              output.write("A trusted image reference is required when isolation is enabled.\n");
+          }
+        }
+      }
     } finally {
       prompter.close();
     }
@@ -351,6 +391,19 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
     risk: { label: "risk:high", paths: [] },
     review: { required: true, skill: "factory-review" },
     maxRepairCycles: 3,
+    security: {
+      lifecycleMode: "strict",
+      readyApprovers,
+      prExceptionMode: "artifact",
+      prExecutionMode: "isolated",
+      strictCommandPolicy: true,
+    },
+    isolation: {
+      provider: isolationProvider,
+      ...(isolationProvider === "docker" || isolationProvider === "podman"
+        ? { image: isolationImage }
+        : {}),
+    },
   });
 
   const configPath = configPathFor(cwd);

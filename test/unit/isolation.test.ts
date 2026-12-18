@@ -1,0 +1,281 @@
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, test } from "vitest";
+import { validateConfig } from "../../src/core/config.js";
+import {
+  assertIsolationConfigured,
+  containerRunArgs,
+  executableAvailable,
+  executeIsolatedCommand,
+  probeIsolationProvider,
+  setupCommandAsShellText,
+} from "../../src/core/isolation.js";
+
+const dirs: string[] = [];
+function tempDir(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), "factory-isolation-test-"));
+  dirs.push(dir);
+  return dir;
+}
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+describe("isolation command construction", () => {
+  test("constructs hardened Docker/Podman argv with no network, dropped capabilities, resource limits, and explicit env names", () => {
+    const config = validateConfig({
+      isolation: {
+        provider: "docker",
+        image: "node:22-bookworm-slim",
+        network: "none",
+        memory: "512m",
+        pidsLimit: 128,
+      },
+    });
+    const args = containerRunArgs(
+      config.isolation,
+      { command: "npm run verify", worktreeDir: "/repo/wt", passEnv: ["Z_SAFE", "A_SAFE"] },
+      "factory-test",
+    );
+    expect(args).toEqual([
+      "run",
+      "--rm",
+      "--name",
+      "factory-test",
+      "--network",
+      "none",
+      "--cap-drop",
+      "ALL",
+      "--security-opt",
+      "no-new-privileges",
+      "--memory",
+      "512m",
+      "--pids-limit",
+      "128",
+      "--mount",
+      'type=bind,"src=/repo/wt",dst=/workspace',
+      "--workdir",
+      "/workspace",
+      "--tmpfs",
+      "/tmp:rw,nosuid,nodev,noexec,size=256m",
+      "--tmpfs",
+      "/factory-tmp:rw,nosuid,nodev,noexec,size=256m",
+      "--read-only",
+      "--env",
+      "A_SAFE",
+      "--env",
+      "Z_SAFE",
+      "node:22-bookworm-slim",
+      "sh",
+      "-lc",
+      "npm run verify",
+    ]);
+  });
+
+  test("provider none fails closed before dynamic execution", () => {
+    expect(() => assertIsolationConfigured(validateConfig({}))).toThrow(
+      /isolation\.provider is none/,
+    );
+  });
+
+  test("quotes bind-mount source as a CSV field so commas remain part of the path", () => {
+    const config = validateConfig({
+      isolation: { provider: "docker", image: "node:22-bookworm-slim" },
+    });
+    const args = containerRunArgs(
+      config.isolation,
+      { command: "true", worktreeDir: "/repo/weird,path" },
+      "factory-test",
+    );
+    expect(args).toContain('type=bind,"src=/repo/weird,path",dst=/workspace');
+  });
+
+  test("custom runner probe validates executable availability without exposing values", () => {
+    const root = tempDir();
+    const config = validateConfig({
+      isolation: {
+        provider: "custom",
+        customRunner: {
+          executable: process.execPath,
+          args: ["{worktree}", "{command}"],
+        },
+      },
+    });
+    expect(executableAvailable(process.execPath, root)).toBe(true);
+    expect(probeIsolationProvider(config, root).ok).toBe(true);
+    expect(executableAvailable(path.join(root, "missing-runner"), root)).toBe(false);
+    const missing = validateConfig({
+      isolation: {
+        provider: "custom",
+        customRunner: {
+          executable: path.join(root, "missing-runner"),
+          args: ["{worktree}", "{command}"],
+        },
+      },
+    });
+    const probe = probeIsolationProvider(missing, root);
+    expect(probe.ok).toBe(false);
+    expect(probe.detail).toContain("not available");
+  });
+
+  test("custom runner receives exact substituted argv and filtered environment", () => {
+    const root = tempDir();
+    const capture = path.join(root, "capture.json");
+    const script = path.join(root, "runner.cjs");
+    writeFileSync(
+      script,
+      `require("node:fs").writeFileSync(${JSON.stringify(capture)}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), hasToken: Boolean(process.env.SECRET_TOKEN), safe: process.env.SAFE_VALUE }));\n`,
+    );
+    process.env.SECRET_TOKEN = "secret-value";
+    process.env.SAFE_VALUE = "safe-value";
+    const config = validateConfig({
+      isolation: {
+        provider: "custom",
+        customRunner: {
+          executable: process.execPath,
+          args: [script, "--worktree", "{worktree}", "--command", "{command}"],
+        },
+      },
+    });
+    const result = executeIsolatedCommand(config, {
+      command: "npm run verify",
+      worktreeDir: root,
+      passEnv: ["SAFE_VALUE"],
+      timeoutSeconds: 5,
+    });
+    expect(result.result.status).toBe(0);
+    const captured = JSON.parse(readFileSync(capture, "utf8")) as {
+      argv: string[];
+      cwd: string;
+      hasToken: boolean;
+      safe?: string;
+    };
+    expect(captured.argv).toEqual(["--worktree", root, "--command", "npm run verify"]);
+    expect(captured.cwd).toBe(path.parse(process.cwd()).root);
+    expect(captured.hasToken).toBe(false);
+    expect(captured.safe).toBe("safe-value");
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "missing container provider executables fail as isolation unavailable",
+    () => {
+      const root = tempDir();
+      const priorPath = process.env.PATH;
+      process.env.PATH = path.join(root, "empty-bin");
+      try {
+        const config = validateConfig({
+          isolation: { provider: "docker", image: "fixture-image" },
+        });
+        try {
+          executeIsolatedCommand(config, {
+            command: "true",
+            worktreeDir: root,
+            timeoutSeconds: 5,
+          });
+          expect.unreachable("missing container provider should not execute");
+        } catch (error) {
+          expect((error as { code?: string }).code).toBe("ISOLATION_UNAVAILABLE");
+          expect((error as Error).message).toContain("docker");
+        }
+      } finally {
+        if (priorPath === undefined) delete process.env.PATH;
+        else process.env.PATH = priorPath;
+      }
+    },
+  );
+
+  test("missing custom runner executables fail as isolation unavailable", () => {
+    const root = tempDir();
+    const config = validateConfig({
+      isolation: {
+        provider: "custom",
+        customRunner: {
+          executable: path.join(root, "missing-runner"),
+          args: ["{worktree}", "{command}"],
+        },
+      },
+    });
+    try {
+      executeIsolatedCommand(config, {
+        command: "true",
+        worktreeDir: root,
+        timeoutSeconds: 5,
+      });
+      expect.unreachable("missing runner should not execute");
+    } catch (error) {
+      expect((error as { code?: string }).code).toBe("ISOLATION_UNAVAILABLE");
+      expect((error as Error).message).toContain("runner executable");
+      expect((error as Error).message).toContain("was not found");
+    }
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "container cleanup runs after failure and timeout using a fake provider",
+    () => {
+      const root = tempDir();
+      const bin = path.join(root, "bin");
+      const log = path.join(root, "docker.log");
+      writeFileSync(path.join(root, "placeholder"), "");
+      chmodSync(path.join(root, "placeholder"), 0o600);
+      writeFileSync(path.join(root, ".git"), "gitdir: /fixture/repo/.git/worktrees/fixture\n");
+      mkdirSync(bin, { recursive: true });
+      const docker = path.join(bin, "docker");
+      writeFileSync(
+        docker,
+        `#!/bin/sh
+echo "$@" >> ${log}
+if [ "$1" = "image" ]; then exit 1; fi
+if [ "$1" = "pull" ]; then exit 0; fi
+if [ "$1" = "run" ]; then
+  for arg in "$@"; do
+    if [ "$arg" = "timeout-case" ]; then sleep 5; fi
+  done
+  exit 17
+fi
+if [ "$1" = "rm" ]; then exit 0; fi
+exit 0
+`,
+      );
+      chmodSync(docker, 0o755);
+      const priorPath = process.env.PATH;
+      process.env.PATH = `${bin}${path.delimiter}${priorPath ?? ""}`;
+      try {
+        const config = validateConfig({
+          isolation: { provider: "docker", image: "fixture-image" },
+        });
+        const failed = executeIsolatedCommand(config, {
+          command: "fail-case",
+          worktreeDir: root,
+          timeoutSeconds: 5,
+        });
+        expect(failed.result.status).toBe(17);
+        const timedOut = executeIsolatedCommand(config, {
+          command: "timeout-case",
+          worktreeDir: root,
+          timeoutSeconds: 1,
+        });
+        expect(timedOut.result.timedOut).toBe(true);
+      } finally {
+        if (priorPath === undefined) delete process.env.PATH;
+        else process.env.PATH = priorPath;
+      }
+      const invocations = readFileSync(log, "utf8");
+      expect((invocations.match(/^rm -f /gm) ?? []).length).toBe(2);
+    },
+  );
+
+  test("structured setup commands are shell-quoted as a single container command string", () => {
+    expect(
+      setupCommandAsShellText({
+        executable: "npm",
+        args: ["run", "it's"],
+        timeoutSeconds: 1,
+        passEnv: [],
+      }),
+    ).toBe("'npm' 'run' 'it'\\''s'");
+    expect(
+      setupCommandAsShellText({ shellCommand: "make verify", timeoutSeconds: 1, passEnv: [] }),
+    ).toBe("make verify");
+  });
+});

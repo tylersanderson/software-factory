@@ -9,6 +9,15 @@ import {
   validatePortablePathSegments,
 } from "./portable-path.js";
 
+export const FACTORY_LIFECYCLE_LABELS = [
+  "spec:draft",
+  "factory:ready",
+  "factory:in-progress",
+  "factory:in-review",
+  "factory:needs-human",
+] as const;
+export type FactoryLifecycleLabel = (typeof FACTORY_LIFECYCLE_LABELS)[number];
+
 export interface CopyFileConfig {
   from: string;
   to: string;
@@ -63,6 +72,29 @@ export interface PortsConfig {
   modulo: number;
 }
 
+export interface SecurityConfig {
+  lifecycleMode: "strict" | "advisory";
+  readyApprovers: string[];
+  prExceptionMode: "artifact" | "legacy-flags";
+  prExecutionMode: "isolated" | "host";
+  strictCommandPolicy: boolean;
+}
+
+export interface IsolationConfig {
+  provider: "none" | "docker" | "podman" | "custom";
+  image: string;
+  network: "none" | "bridge";
+  pull: "never" | "missing";
+  readOnlyRootfs: boolean;
+  memory: string;
+  pidsLimit: number;
+  timeoutSeconds: number;
+  customRunner: {
+    executable: string;
+    args: string[];
+  };
+}
+
 export interface FactoryConfig {
   agents: AgentsConfig;
   provider: ProviderConfig;
@@ -91,6 +123,8 @@ export interface FactoryConfig {
     skill: string;
   };
   maxRepairCycles: number;
+  security: SecurityConfig;
+  isolation: IsolationConfig;
 }
 
 export function factoryConfigSchemaUrl(version = packageVersion()): string {
@@ -145,6 +179,27 @@ export const DEFAULT_CONFIG: FactoryConfig = {
     skill: "factory-review",
   },
   maxRepairCycles: 3,
+  security: {
+    lifecycleMode: "strict",
+    readyApprovers: [],
+    prExceptionMode: "artifact",
+    prExecutionMode: "isolated",
+    strictCommandPolicy: true,
+  },
+  isolation: {
+    provider: "none",
+    image: "",
+    network: "none",
+    pull: "missing",
+    readOnlyRootfs: true,
+    memory: "2g",
+    pidsLimit: 256,
+    timeoutSeconds: 1800,
+    customRunner: {
+      executable: "",
+      args: [],
+    },
+  },
 };
 
 function readStringArray(value: unknown, field: string): string[] {
@@ -159,6 +214,23 @@ function optionalString(value: unknown, field: string, fallback: string): string
   if (value === undefined) return fallback;
   if (typeof value !== "string") throw new Error(`${field} must be a string`);
   return value;
+}
+
+function assertNoControlCharacters(value: string, field: string): void {
+  // eslint-disable-next-line no-control-regex -- prompt-rendered configuration intentionally rejects control characters.
+  if (/[\u0000-\u001F\u007F]/.test(value)) {
+    throw new Error(`${field} must not contain control characters`);
+  }
+}
+
+function validatePromptString(value: string, field: string): void {
+  assertNoControlCharacters(value, field);
+}
+
+function validatePromptStrings(values: string[], field: string): void {
+  for (const [index, value] of values.entries()) {
+    validatePromptString(value, `${field}[${index}]`);
+  }
 }
 
 function validateRelativePath(value: string, field: string): void {
@@ -347,6 +419,198 @@ function validatePrSetup(
     throw new Error('worktree.prSetup must be "never", "trusted-authors", or "always"');
   }
   return prSetup as FactoryConfig["worktree"]["prSetup"];
+}
+
+function validateEnum<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+  field: string,
+  fallback: T,
+): T {
+  if (value === undefined) return fallback;
+  if (typeof value !== "string" || !allowed.includes(value as T)) {
+    throw new Error(`${field} must be one of: ${allowed.join(", ")}`);
+  }
+  return value as T;
+}
+
+function validateSecurity(input: Record<string, unknown>): SecurityConfig {
+  assertAllowedKeys(
+    input,
+    [
+      "lifecycleMode",
+      "readyApprovers",
+      "prExceptionMode",
+      "prExecutionMode",
+      "strictCommandPolicy",
+    ],
+    "security",
+  );
+  const readyApprovers = readStringArray(input.readyApprovers, "security.readyApprovers");
+  validatePromptStrings(readyApprovers, "security.readyApprovers");
+  const normalized = readyApprovers.map((login) => login.trim());
+  if (
+    normalized.some(
+      (login) => !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(login) || login.endsWith("-"),
+    )
+  ) {
+    throw new Error("security.readyApprovers must contain complete GitHub login names");
+  }
+  if (new Set(normalized.map((login) => login.toLowerCase())).size !== normalized.length) {
+    throw new Error("security.readyApprovers must not contain duplicate logins");
+  }
+  return {
+    lifecycleMode: validateEnum(
+      input.lifecycleMode,
+      ["strict", "advisory"] as const,
+      "security.lifecycleMode",
+      DEFAULT_CONFIG.security.lifecycleMode,
+    ),
+    readyApprovers: normalized,
+    prExceptionMode: validateEnum(
+      input.prExceptionMode,
+      ["artifact", "legacy-flags"] as const,
+      "security.prExceptionMode",
+      DEFAULT_CONFIG.security.prExceptionMode,
+    ),
+    prExecutionMode: validateEnum(
+      input.prExecutionMode,
+      ["isolated", "host"] as const,
+      "security.prExecutionMode",
+      DEFAULT_CONFIG.security.prExecutionMode,
+    ),
+    strictCommandPolicy: readBoolean(
+      input.strictCommandPolicy,
+      "security.strictCommandPolicy",
+      DEFAULT_CONFIG.security.strictCommandPolicy,
+    ),
+  };
+}
+
+function validateIsolation(input: Record<string, unknown>): IsolationConfig {
+  assertAllowedKeys(
+    input,
+    [
+      "provider",
+      "image",
+      "network",
+      "pull",
+      "readOnlyRootfs",
+      "memory",
+      "pidsLimit",
+      "timeoutSeconds",
+      "customRunner",
+    ],
+    "isolation",
+  );
+  const provider = validateEnum(
+    input.provider,
+    ["none", "docker", "podman", "custom"] as const,
+    "isolation.provider",
+    DEFAULT_CONFIG.isolation.provider,
+  );
+  const image = optionalString(
+    input.image,
+    "isolation.image",
+    DEFAULT_CONFIG.isolation.image,
+  ).trim();
+  validatePromptString(image, "isolation.image");
+  if (/\s/.test(image)) throw new Error("isolation.image must not contain whitespace");
+  if (image.startsWith("-") || image.includes("..")) {
+    throw new Error(
+      "isolation.image must be a normal container image reference, not an option-like or ambiguous value",
+    );
+  }
+  if ((provider === "docker" || provider === "podman") && !image) {
+    throw new Error(
+      `isolation.image must name an explicit trusted image when provider is ${provider}`,
+    );
+  }
+  if (provider === "none" || provider === "custom") {
+    if (image) {
+      // Harmless for custom runners that interpret it externally, but misleading for none/custom contract.
+      throw new Error("isolation.image is only valid with docker or podman provider");
+    }
+  }
+  const network = validateEnum(
+    input.network,
+    ["none", "bridge"] as const,
+    "isolation.network",
+    DEFAULT_CONFIG.isolation.network,
+  );
+  const pull = validateEnum(
+    input.pull,
+    ["never", "missing"] as const,
+    "isolation.pull",
+    DEFAULT_CONFIG.isolation.pull,
+  );
+  const memory = optionalString(input.memory, "isolation.memory", DEFAULT_CONFIG.isolation.memory);
+  if (!/^\d+(?:\.\d+)?[kmgt]b?$/i.test(memory)) {
+    throw new Error("isolation.memory must use Docker-compatible memory syntax such as 512m or 2g");
+  }
+  const pidsLimit = input.pidsLimit ?? DEFAULT_CONFIG.isolation.pidsLimit;
+  if (!Number.isInteger(pidsLimit) || Number(pidsLimit) < 16 || Number(pidsLimit) > 65536) {
+    throw new Error("isolation.pidsLimit must be an integer between 16 and 65536");
+  }
+  const timeoutSeconds = input.timeoutSeconds ?? DEFAULT_CONFIG.isolation.timeoutSeconds;
+  if (
+    !Number.isInteger(timeoutSeconds) ||
+    Number(timeoutSeconds) < 1 ||
+    Number(timeoutSeconds) > 7200
+  ) {
+    throw new Error("isolation.timeoutSeconds must be an integer between 1 and 7200");
+  }
+  const customInput = sectionObject(input, "customRunner");
+  assertAllowedKeys(customInput, ["executable", "args"], "isolation.customRunner");
+  const executable = optionalString(
+    customInput.executable,
+    "isolation.customRunner.executable",
+    DEFAULT_CONFIG.isolation.customRunner.executable,
+  ).trim();
+  validatePromptString(executable, "isolation.customRunner.executable");
+  const hasPathSeparator = executable.includes("/") || executable.includes("\\");
+  const driveRelative = /^[A-Za-z]:/.test(executable) && !path.win32.isAbsolute(executable);
+  if (
+    executable &&
+    ((hasPathSeparator &&
+      !path.posix.isAbsolute(executable) &&
+      !path.win32.isAbsolute(executable)) ||
+      driveRelative)
+  ) {
+    throw new Error(
+      "isolation.customRunner.executable must be an absolute executable path or a bare command name resolved through PATH; relative executable paths are ambiguous",
+    );
+  }
+  const args = readStringArray(customInput.args, "isolation.customRunner.args");
+  validatePromptStrings(args, "isolation.customRunner.args");
+  if (provider === "custom") {
+    if (!executable) {
+      throw new Error("isolation.customRunner.executable is required when provider is custom");
+    }
+    if (
+      !args.some((arg) => arg.includes("{worktree}")) ||
+      !args.some((arg) => arg.includes("{command}"))
+    ) {
+      throw new Error(
+        "isolation.customRunner.args must include {worktree} and {command} placeholders when provider is custom",
+      );
+    }
+  }
+  return {
+    provider,
+    image,
+    network,
+    pull,
+    readOnlyRootfs: readBoolean(
+      input.readOnlyRootfs,
+      "isolation.readOnlyRootfs",
+      DEFAULT_CONFIG.isolation.readOnlyRootfs,
+    ),
+    memory,
+    pidsLimit: Number(pidsLimit),
+    timeoutSeconds: Number(timeoutSeconds),
+    customRunner: { executable, args },
+  };
 }
 
 function validateBaseBranch(input: Record<string, unknown>): string {
@@ -539,6 +803,8 @@ const ALLOWED_TOP_LEVEL = new Set([
   "maintenance",
   "review",
   "maxRepairCycles",
+  "security",
+  "isolation",
 ]);
 
 function sectionObject(input: Record<string, unknown>, field: string): Record<string, unknown> {
@@ -566,6 +832,8 @@ export function validateConfig(input: unknown): FactoryConfig {
   const riskInput = sectionObject(input, "risk");
   const maintenanceInput = sectionObject(input, "maintenance");
   const reviewInput = sectionObject(input, "review");
+  const securityInput = sectionObject(input, "security");
+  const isolationInput = sectionObject(input, "isolation");
   assertAllowedKeys(
     worktreeInput,
     ["copyFiles", "setupCommands", "prCheckout", "prSetup", "trustedPrAuthors"],
@@ -587,12 +855,31 @@ export function validateConfig(input: unknown): FactoryConfig {
 
   const riskLabel = optionalString(riskInput.label, "risk.label", DEFAULT_CONFIG.risk.label);
   if (!riskLabel.trim()) throw new Error("risk.label must not be empty");
+  validatePromptString(riskLabel, "risk.label");
+  if (
+    FACTORY_LIFECYCLE_LABELS.some((label) => label.toLowerCase() === riskLabel.trim().toLowerCase())
+  ) {
+    throw new Error("risk.label must not reuse a factory lifecycle label");
+  }
   const reviewSkill = optionalString(
     reviewInput.skill,
     "review.skill",
     DEFAULT_CONFIG.review.skill,
   );
   if (!reviewSkill.trim()) throw new Error("review.skill must not be empty");
+  validatePromptString(reviewSkill, "review.skill");
+
+  const verifyCommand = optionalString(input.verifyCommand, "verifyCommand", "");
+  validatePromptString(verifyCommand, "verifyCommand");
+  const verificationGuidance = readStringArray(input.verificationGuidance, "verificationGuidance");
+  validatePromptStrings(verificationGuidance, "verificationGuidance");
+  const riskPaths = readStringArray(riskInput.paths, "risk.paths");
+  validatePromptStrings(riskPaths, "risk.paths");
+  const trustedPrAuthors = readStringArray(
+    worktreeInput.trustedPrAuthors,
+    "worktree.trustedPrAuthors",
+  );
+  validatePromptStrings(trustedPrAuthors, "worktree.trustedPrAuthors");
 
   return {
     agents: validateAgents(agentsInput),
@@ -600,22 +887,19 @@ export function validateConfig(input: unknown): FactoryConfig {
     layout: validateLayout(layoutInput),
     ports: validatePorts(portsInput),
     baseBranch: validateBaseBranch(input),
-    verifyCommand: optionalString(input.verifyCommand, "verifyCommand", ""),
-    verificationGuidance: readStringArray(input.verificationGuidance, "verificationGuidance"),
+    verifyCommand,
+    verificationGuidance,
     projectDocs: validateProjectDocs(input),
     worktree: {
       copyFiles: validateCopyFiles(worktreeInput),
       setupCommands: validateSetupCommands(worktreeInput),
       prCheckout: validatePrCheckout(worktreeInput),
       prSetup: validatePrSetup(worktreeInput),
-      trustedPrAuthors: readStringArray(
-        worktreeInput.trustedPrAuthors,
-        "worktree.trustedPrAuthors",
-      ),
+      trustedPrAuthors,
     },
     risk: {
       label: riskLabel,
-      paths: readStringArray(riskInput.paths, "risk.paths"),
+      paths: riskPaths,
     },
     maintenance: {
       ...(typeof notesPath === "string" ? { notesPath } : {}),
@@ -625,6 +909,8 @@ export function validateConfig(input: unknown): FactoryConfig {
       skill: reviewSkill,
     },
     maxRepairCycles: validateMaxRepairCycles(input),
+    security: validateSecurity(securityInput),
+    isolation: validateIsolation(isolationInput),
   };
 }
 
