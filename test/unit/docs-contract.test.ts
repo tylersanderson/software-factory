@@ -117,7 +117,7 @@ describe("documentation and example contracts", () => {
     expect(publishing).toContain("skill/prompt workflow semantics");
     expect(publishing).toContain("compatibility.md");
     const pullRequestTemplate = readFileSync(
-      path.resolve(".github/pull_request_template.md"),
+      path.resolve(".github/PULL_REQUEST_TEMPLATE.md"),
       "utf8",
     );
     expect(pullRequestTemplate).toContain("Breaking-change impact explicitly considered");
