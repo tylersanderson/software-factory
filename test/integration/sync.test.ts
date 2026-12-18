@@ -296,15 +296,36 @@ describe("syncProject", () => {
     );
   });
 
-  test("fresh hook output matches the packaged hooks template", () => {
+  test("fresh hook output matches the canonical generated shape", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
     syncProject(repo);
     const generated = JSON.parse(readFileSync(path.join(repo, ".devin/hooks.v1.json"), "utf8"));
-    const template = JSON.parse(
-      readFileSync(path.resolve("assets/templates/hooks.v1.json"), "utf8"),
-    );
-    expect(generated).toEqual(template);
+    expect(generated).toEqual({
+      PreToolUse: [
+        {
+          matcher: "^exec$",
+          hooks: [
+            {
+              type: "command",
+              command: "node .factory/runtime/hooks/host-hook.js devin guard",
+              timeout: 5,
+            },
+          ],
+        },
+      ],
+      SessionStart: [
+        {
+          hooks: [
+            {
+              type: "command",
+              command: "node .factory/runtime/hooks/host-hook.js devin session-start",
+              timeout: 5,
+            },
+          ],
+        },
+      ],
+    });
   });
 
   test("preserves unrelated hooks while replacing factory hook entries", () => {

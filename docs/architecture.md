@@ -91,6 +91,10 @@ The CLI and guard enforce a small set of deterministic invariants: worktree owne
 - worktree mutations use the same mutation lock, while copy/setup completion and provenance are recorded for worktree status and explicit repair;
 - the guard is accident prevention, not sandboxing.
 
+## Configuration schema boundary
+
+`assets/schema/factory-config.schema.json` is an editor-time approximation of the runtime validator in `src/core/config.ts`; the runtime validator is authoritative and fails closed. The schema encodes every per-field constraint representable in draft 2020-12 (types, enums, numeric bounds, string patterns, and expressible cross-field coupling such as isolation provider/image/runner requirements). Cross-field arithmetic (port-range overlap), rendered-output rules (token-substituted directory names), and substring/semantic checks cannot be represented in JSON Schema and remain runtime-only. The exact divergence set is enumerated and contract-tested in `test/unit/schema-contract.test.ts`: schema acceptance with runtime rejection outside that documented set, or any schema rejection of runtime-valid input, fails the test suite.
+
 ## Programmatic API
 
 The root export exposes a deliberately small integration surface: config validation/loading, guard evaluation, structured factory errors, worktree create/cleanup/status/repair/prune, PR inspection, verification execution primitives, sync/uninstall/recovery operations, and port calculation. It is useful for adapter authors, but remains unstable while the package is pre-1.0. Adapter-specific wire formats are covered by fixture tests and remain beta until validated against live host versions.

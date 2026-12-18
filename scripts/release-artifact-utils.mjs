@@ -146,7 +146,6 @@ export const EXPECTED_ASSET_FILES = new Set([
   "assets/templates/github/ISSUE_TEMPLATE/factory-feature.yml",
   "assets/templates/github/ISSUE_TEMPLATE/factory-maintenance.yml",
   "assets/templates/github/PULL_REQUEST_TEMPLATE.md",
-  "assets/templates/hooks.v1.json",
   "assets/templates/pre-push",
 ]);
 
