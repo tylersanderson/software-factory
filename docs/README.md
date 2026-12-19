@@ -1,5 +1,7 @@
 # Software Factory documentation
 
+> _sfactory, the satisfactory software factory._
+
 Recommended reading order for a new adopter:
 
 1. [Project README](../README.md) — install and complete the first `factory:draft` to PR run.
@@ -17,7 +19,6 @@ Additional references:
 - [Architecture](architecture.md) — design boundaries and trust model implementation.
 - [Programmatic API](api.md) — pre-1.0 unstable TypeScript export surface and usage hazards.
 - [Migration](migration.md) — migration and adoption into an existing project.
-- [Compatibility](compatibility.md) — canonical pre-1.0 compatibility, deprecation, and versioning policy.
 - [Platform support](platform-support.md) — OS, shell, and filesystem compatibility matrix and boundaries.
 - [Publishing](publishing.md) — maintainer-only release process.
 - [Glossary](glossary.md) — workflow terminology.

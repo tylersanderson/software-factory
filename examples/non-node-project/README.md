@@ -4,9 +4,9 @@ This example demonstrates a non-Node project using only the core CLI. `agents.ta
 
 `factory.config.json` is an annotated reference configuration. `sfactory init` does **not** read this file; init always writes a new `.factory/config.json` from its flags and prompts.
 
-The security sections are explicit for reviewability: lifecycle enforcement is strict, PR exceptions use local interactive approval artifacts, dynamic PR execution requires isolation, and the example `isolation.provider` remains `none` so dynamic PR verification fails closed until a trusted Docker/Podman image or custom runner is configured. `security.readyApprovers` is empty, meaning actor provenance is optional even though lifecycle state remains strict.
+The example keeps `factory.config.json` minimal and relies on safe defaults: lifecycle enforcement is strict (with `security.readyApprovers` empty, so actor provenance is optional), PR exceptions require local interactive approval artifacts, dynamic PR execution requires isolation, and `isolation.provider` defaults to `"none"` so dynamic PR verification fails closed until a trusted Docker/Podman image or custom runner is configured.
 
-`verifyCommand` intentionally points at `make verify`; replace the Makefile target with the real project gate. A human can still create issue and PR worktrees, inspect status, and clean them using the CLI. See `docs/manual-operator.md` in the package repository.
+`verifyCommand` intentionally points at `make verify`; replace the Makefile target with the real project gate. A human can still create issue and PR worktrees, inspect status, and clean them using the CLI. See [docs/manual-operator.md](../../docs/manual-operator.md).
 
 ## Validate this exact configuration
 

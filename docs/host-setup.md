@@ -57,8 +57,6 @@ After committing generated files, validate one host at a time in a disposable cl
 5. Confirm a fresh session receives project context where the matrix says session context is supported.
 6. Record host/version-specific deviations in project documentation before rolling out.
 
-Devin, Gemini, Cursor, and Windsurf hook commands use relative runtime paths. If the host executes hooks outside the project root, hooks may fail closed or not resolve; validate this explicitly. Codex resolves the primary checkout through git metadata because it lacks a stable project-directory variable; on Windows its generated hook command is PowerShell-specific.
-
 ## Security boundary
 
 Skills are prompts. They guide agent behavior but are not enforcement. Hook guards are deterministic accident prevention for recognized shell commands, but they are not a sandbox. Human merge rules, branch protection, trusted-author policy, and review remain authoritative.

@@ -26,7 +26,7 @@ The canonical pre-1.0 compatibility and deprecation rules are in [compatibility.
    ```
 
 5. Review the diff, especially generated hook files, skills, `.factory/context.md`, and any backup entries.
-6. Commit the package lock, config schema update, and regenerated managed files together.
+6. Commit the package lock, any config updates, and regenerated managed files (including `.factory/config.schema.json`) together.
 
 ## Global or non-Node installation
 
@@ -48,7 +48,7 @@ sfactory sync --force
 
 The original content is copied under `.factory/backups/` before replacement. If project customizations conflict with new managed content, prefer moving project intent into `.factory/config.json` or project-owned files rather than editing managed output.
 
-Generated host hooks are reconciled by exact shape. The current generated shape and exact shapes written by known earlier package versions are owned by the package and may be upgraded automatically. A factory-looking hook entry that matches neither set is treated as a user customization or an unrecognized older generated shape and fails rather than being overwritten silently.
+Generated host hooks are reconciled by exact shape. Entries matching the current generated shape are owned by the package and updated automatically. Any factory-looking hook entry that does not match the current generated shape is treated as a user customization or an unrecognized older generated shape and fails rather than being overwritten silently.
 
 ## Downgrade and rollback
 
@@ -61,4 +61,4 @@ For a broken mutation, use `sfactory recover` before retrying sync. For abandoni
 - `sfactory doctor` has no required failures.
 - `.factory/context.md` renders the expected package-manager/direct commands.
 - Configured agent hosts still discover skills and enforce hooks in a live smoke test.
-- The editor schema URL loads for the released version.
+- `.factory/config.schema.json` was refreshed by `sfactory sync` and validates `.factory/config.json` locally.

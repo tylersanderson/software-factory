@@ -70,7 +70,7 @@ The primary checkout is for human work and factory orchestration commands, not f
 
 PR worktrees are more dangerous than issue worktrees because branch content may be attacker-controlled. The default policy only checks out complete trusted author login forms matched case-insensitively. PRs that modify agent/control-plane files fail closed even for trusted authors until a human explicitly approves the exception. Control-plane detection is rename-aware and includes agent instructions/hooks/rules/MCP settings, factory configuration, CI workflow definitions, dependency manifests/lockfiles, and build/container entrypoints because those files can redirect execution. Incomplete changed-file metadata also fails closed.
 
-Exceptions use local artifacts by default:
+Exceptions require a local approval artifact:
 
 ```bash
 sfactory pr inspect <pr-number>

@@ -1,5 +1,7 @@
 # sfactory
 
+> _sfactory, the satisfactory software factory._
+
 `sfactory` is an opinionated **human-in-the-loop software factory harness** for coding agents.
 
 It packages a repeatable GitHub issue-to-PR workflow:
@@ -19,16 +21,16 @@ The workflow combines structured specifications, isolated git worktrees, determi
 
 ## Compatibility matrix
 
-| Host                  | Core worktree CLI |                                          Workflow skills |  Mechanical shell guard | Session context | Status                                                   |
-| --------------------- | ----------------: | -------------------------------------------------------: | ----------------------: | --------------: | -------------------------------------------------------- |
-| Devin                 |               Yes |                                         `.agents/skills` |  `.devin/hooks.v1.json` |             Yes | Supported                                                |
-| Claude Code           |               Yes |                                         `.claude/skills` | `.claude/settings.json` |             Yes | **Beta**                                                 |
-| OpenAI Codex          |               Yes |                                         `.agents/skills` |     `.codex/hooks.json` |             Yes | **Beta; trusted project required**                       |
-| Cursor                |               Yes |                                         `.agents/skills` |    `.cursor/hooks.json` |              No | **Beta**                                                 |
-| Windsurf Cascade      |               Yes |                        `.windsurf/skills` plus workflows |  `.windsurf/hooks.json` |              No | **Beta**                                                 |
-| Gemini CLI            |               Yes |                           `.gemini/skills` plus commands | `.gemini/settings.json` |             Yes | **Beta; workspace trust/skills setting may be required** |
-| Manual / other agents |               Yes | `.agents/skills` for humans or compatible agents to read |                      No |              No | Partial                                                  |
-| Core CLI only         |               Yes |                                                       No |                      No |              No | Supported                                                |
+| Host                  | Core worktree CLI |                                          Workflow skills |              Mechanical shell guard | Session context | Status                                                   |
+| --------------------- | ----------------: | -------------------------------------------------------: | ----------------------------------: | --------------: | -------------------------------------------------------- |
+| Devin                 |               Yes |                                         `.agents/skills` |              `.devin/hooks.v1.json` |             Yes | Supported                                                |
+| Claude Code           |               Yes |                                         `.claude/skills` |             `.claude/settings.json` |             Yes | **Beta**                                                 |
+| OpenAI Codex          |               Yes |                                         `.agents/skills` |                 `.codex/hooks.json` |             Yes | **Beta; trusted project required**                       |
+| Cursor                |               Yes |                                         `.agents/skills` |   `.cursor/hooks.json` (shell only) |              No | **Beta**                                                 |
+| Windsurf Cascade      |               Yes |                        `.windsurf/skills` plus workflows | `.windsurf/hooks.json` (shell only) |              No | **Beta**                                                 |
+| Gemini CLI            |               Yes |                           `.gemini/skills` plus commands |             `.gemini/settings.json` |             Yes | **Beta; workspace trust/skills setting may be required** |
+| Manual / other agents |               Yes | `.agents/skills` for humans or compatible agents to read |                                  No |              No | Partial                                                  |
+| Core CLI only         |               Yes |                                                       No |                                  No |              No | Supported                                                |
 
 Beta adapters generate host hook configuration from documented hook shapes and have fixture-based tests, but they still need validation in live host versions. Treat them as guardrail conveniences, not proof of enforcement.
 
@@ -52,39 +54,9 @@ Manual issue worktrees with an explicit slug/prefix can work without GitHub meta
 
 ## Quick start
 
-Install the exact pinned npm package `sfactory@<version>`; pre-1.0 releases may contain intentional breaking changes, so never resolve a floating or `latest` version. If the exact version is not yet visible on npm, the release has not been published. For a reviewed unreleased source checkout, build a tarball explicitly:
-
-```bash
-git clone https://github.com/tylersanderson/software-factory.git
-cd software-factory
-git checkout <reviewed-commit-or-tag>
-npm ci --ignore-scripts --no-audit --no-fund
-npm run verify
-npm pack --ignore-scripts
-# in the consumer project, either copy the tarball to a stable project-relative
-# location before installing it as a dependency:
-mkdir -p vendor/sfactory
-cp /path/to/software-factory/sfactory-<version>.tgz vendor/sfactory/
-npm install --save-dev ./vendor/sfactory/sfactory-<version>.tgz
-# or for a global/non-Node installation:
-npm install --global /path/to/software-factory/sfactory-<version>.tgz
-```
-
-The source-build and vendoring example above is bash-oriented because of `mkdir -p` and `cp`; the npm/npx commands themselves are shell-neutral. In PowerShell, the equivalent vendoring commands are:
-
-```powershell
-New-Item -ItemType Directory -Force vendor\sfactory
-Copy-Item C:\path\to\software-factory\sfactory-<version>.tgz vendor\sfactory\
-npm install --save-dev .\vendor\sfactory\sfactory-<version>.tgz
-```
-
-A raw source checkout does not contain `dist/`; installing it directly will not produce a working CLI unless it has been built first.
-
-Do not commit an npm `file:` dependency that points at a machine-specific absolute or temporary tarball path; it will not resolve on other machines or in CI. Committing a vendored pre-release tarball is an intentional temporary exception and should be replaced with the exact published npm version after release.
+> **Pre-1.0 compatibility:** minor releases may contain intentional breaking changes. Pin exact versions (`sfactory@<version>`) — never resolve a floating or `latest` version — and review [docs/compatibility.md](docs/compatibility.md) before upgrading.
 
 In a Node project:
-
-> **Pre-1.0 compatibility:** minor releases may contain intentional breaking changes. Pin exact versions and review [docs/compatibility.md](docs/compatibility.md) before upgrading.
 
 ```bash
 npm install --save-dev --save-exact sfactory@0.1.0
@@ -124,14 +96,48 @@ Use `--no-agent-hooks`, `--no-agent-skills`, or `--no-agent-instructions` to dis
 
 Use `--remote <name>` when the GitHub remote is not `origin`, and `--no-fetch` when init should configure offline/local-base behavior. Both can also be edited later under `provider` in `.factory/config.json`.
 
+<details>
+<summary>Installing from an unreleased source checkout (building a tarball)</summary>
+
+If the exact version is not yet visible on npm, the release has not been published. For a reviewed unreleased source checkout, build a tarball explicitly (a raw checkout does not contain `dist/`):
+
+```bash
+git clone https://github.com/tylersanderson/software-factory.git
+cd software-factory
+git checkout <reviewed-commit-or-tag>
+npm ci --ignore-scripts --no-audit --no-fund
+npm run verify
+npm pack --ignore-scripts
+# in the consumer project, either copy the tarball to a stable project-relative
+# location before installing it as a dependency:
+mkdir -p vendor/sfactory
+cp /path/to/software-factory/sfactory-<version>.tgz vendor/sfactory/
+npm install --save-dev ./vendor/sfactory/sfactory-<version>.tgz
+# or for a global/non-Node installation:
+npm install --global /path/to/software-factory/sfactory-<version>.tgz
+```
+
+In PowerShell, the equivalent vendoring commands are:
+
+```powershell
+New-Item -ItemType Directory -Force vendor\sfactory
+Copy-Item C:\path\to\software-factory\sfactory-<version>.tgz vendor\sfactory\
+npm install --save-dev .\vendor\sfactory\sfactory-<version>.tgz
+```
+
+Do not commit an npm `file:` dependency that points at a machine-specific absolute or temporary tarball path; it will not resolve on other machines or in CI. Committing a vendored pre-release tarball is an intentional temporary exception and should be replaced with the exact published npm version after release.
+
+</details>
+
 `init` writes `.factory/config.json` and syncs managed files. Depending on selected targets this can include:
 
 ```text
-.factory/config.json       project-owned adapter configuration
-.factory/context.md        generated operating contract for agents
-.factory/manifest.json     managed-file ownership/hashes
-.factory/.gitignore        ignores local locks/journals/backups/worktree state
-.factory/runtime/          generated hook runtime; do not edit
+.factory/config.json        project-owned adapter configuration
+.factory/config.schema.json synced local JSON schema for offline editor validation
+.factory/context.md         generated operating contract for agents
+.factory/manifest.json      managed-file ownership/hashes
+.factory/.gitignore         ignores local locks/journals/backups/approvals/worktree state
+.factory/runtime/           generated hook runtime; do not edit
 .agents/skills/            vendor-neutral skills for Devin/Codex/Cursor/manual use
 .claude/skills/            Claude Code skills
 .windsurf/skills/          Windsurf skills
@@ -151,9 +157,11 @@ Commit the files for the hosts your project intentionally supports. They are par
 
 Interactive `init` asks before adding detected `.env.example` copy rules or dependency install setup commands, defaulting to no. npm, pnpm, yarn, and bun lockfiles are detected. With `--yes`, those behaviors are not silently enabled; pass explicit `--copy-config` and/or `--setup-commands` only when you have decided they are safe. After installation, init prints remaining readiness gaps.
 
-## First successful factory run
+## Workflow
 
-The first end-to-end run should exercise the specification gate, not bypass it:
+Every task exercises the specification gate rather than bypassing it. For a first end-to-end validation, use a small, reversible documentation or test issue:
+
+### 1. Create a draft issue and refine it
 
 ```bash
 sfactory labels create   # once, after gh auth login and remote setup
@@ -163,9 +171,11 @@ gh issue create \
   --body "Rough idea: add a small, reversible improvement."
 ```
 
-Then invoke `factory-spec` in the selected agent host. The agent inspects the repository, asks only necessary questions, shows a proposed testable issue body, and waits for confirmation. Only after confirmation does it publish the specification and ask the human operator to run `sfactory issue mark-ready <issue-number>` interactively. Agents never mutate lifecycle labels directly.
+Invoke `factory-spec` in your agent host. The agent inspects the repository, asks only necessary questions, proposes testable acceptance criteria, and waits for confirmation. Only after confirmation does it publish the specification and ask the human operator to run `sfactory issue mark-ready <issue-number>` interactively to apply `factory:ready`. Agents never mutate lifecycle labels directly.
 
-After the issue is labeled `factory:ready`, invoke `factory-run <issue>` in the host. Use `factory-triage <pr>` only for PR verification/repair work; it is not the implementation entrypoint.
+### 2. Implement the issue
+
+After the issue is labeled `factory:ready`, invoke `factory-run <issue>` in your host. The agent claims the issue, creates an isolated sibling worktree, implements and verifies within a bounded repair budget, runs independent `factory-review`, and opens a PR linking `Closes #<issue>`. Use `factory-triage <pr>` only for PR verification/repair work; it is not the implementation entrypoint.
 
 | Host         | Specification invocation                                  | Implementation invocation                                | Triage invocation                                           |
 | ------------ | --------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------- |
@@ -178,18 +188,6 @@ After the issue is labeled `factory:ready`, invoke `factory-run <issue>` in the 
 | Manual/human | Read `.agents/skills/factory-spec/SKILL.md` and follow it | Read `.agents/skills/factory-run/SKILL.md` and follow it | Read `.agents/skills/factory-triage/SKILL.md` and follow it |
 
 These are agent skills/prompts, not shell commands. Do not type `/factory-run` into a terminal. The terminal commands that the workflows use are rendered in `.factory/context.md`.
-
-For a minimal manual validation, use a small reversible documentation or test issue. Verify that the agent creates a sibling worktree, runs the configured verification gate, runs independent review, opens a PR, and does not merge it.
-
-## Typical workflow
-
-### 1. Refine an idea
-
-Invoke `factory-spec` for your host. The agent inspects the actual project, resolves ambiguity, proposes testable acceptance criteria, and waits for confirmation. The human operator then runs `sfactory issue mark-ready <issue>` interactively to apply `factory:ready`.
-
-### 2. Implement the issue
-
-Invoke `factory-run` for your host. The agent claims the issue, creates an isolated worktree, implements and verifies within a bounded repair budget, runs independent `factory-review`, and opens a PR linking `Closes #<issue>`.
 
 ### 3. Human review and merge
 
@@ -205,7 +203,7 @@ Useful scripting options:
 
 ```bash
 sfactory worktree clean 123 --if-exists
-sfactory worktree clean 123 --force   # deliberate dirty-worktree removal
+sfactory worktree clean 123 --force           # deliberate dirty-worktree removal
 sfactory worktree clean 123 --delete-branch   # also delete the merged issue branch
 ```
 
@@ -269,8 +267,8 @@ sfactory uninstall [--dry-run] [--force] [--include-config]
 sfactory recover [--force]
 sfactory worktree create <issue> [slug] [prefix] [--json] [--no-fetch] [--reuse-branch]
 sfactory worktree create --pr <pr> [--json] [--no-fetch]
-sfactory worktree clean <issue> [--force] [--if-exists] [--delete-branch]
-sfactory worktree clean --pr <pr> [--force] [--if-exists]
+sfactory worktree clean <issue> [--force] [--if-exists] [--delete-branch] [--json]
+sfactory worktree clean --pr <pr> [--force] [--if-exists] [--json]
 sfactory worktree status <issue> [--pr] [--json]
 sfactory worktree repair <issue> [--pr] [--json]
 sfactory worktree list [--json]
@@ -296,7 +294,14 @@ sfactory port pr <number>
 
 ### Machine-readable output
 
-`worktree --json`, lifecycle/PR inspection `--json`, PR execution `--json`, and `doctor --json` include `schemaVersion: 1` and a stable `type` discriminator alongside their payload fields. Worktree results expose structured `nextAction` data rather than host-specific slash-command text. Fatal CLI errors include structured bracketed codes for the primary failure classes (`CONFIG_INVALID`, `CONFIG_SCHEMA_VERSION_UNSUPPORTED`, `MANIFEST_CORRUPT`, `JOURNAL_CORRUPT`, `SYNC_CONFLICT`, `OPERATION_IN_PROGRESS`, `RECOVERY_REQUIRED`, `EXTERNAL_TOOL_MISSING`, `GIT_VERSION_UNSUPPORTED`, `WORKTREE_STALE_METADATA`, `WORKTREE_BRANCH_EXISTS`, `PR_TRUST_REFUSED`, `CONTROL_PLANE_REFUSED`, `ISSUE_LIFECYCLE_REFUSED`, `PR_APPROVAL_REQUIRED`, `ISOLATION_UNAVAILABLE`, `VERIFICATION_FAILED`, `CLI_USAGE`, `INVALID_INPUT`, `GITHUB_API_ERROR`, `GIT_OPERATION_FAILED`, `COMMAND_FAILED`, `WORKTREE_INVALID`, `SETUP_FAILED`, and `PR_APPROVAL_INVALID`); automation should still treat any nonzero exit as failure.
+`worktree --json`, lifecycle/PR inspection `--json`, PR execution `--json`, `labels --json`, and `doctor --json` include `schemaVersion: 1` and a stable `type` discriminator (`sfactory.*`) alongside their payload fields. Worktree results expose structured `nextAction` data rather than host-specific slash-command text. Fatal CLI errors include structured bracketed codes (documented in [docs/cli.md#structured-errors](docs/cli.md#structured-errors)); automation should still treat any nonzero exit as failure.
+
+<details>
+<summary>Complete list of structured error codes</summary>
+
+`CONFIG_INVALID`, `CONFIG_SCHEMA_VERSION_UNSUPPORTED`, `MANIFEST_CORRUPT`, `JOURNAL_CORRUPT`, `SYNC_CONFLICT`, `OPERATION_IN_PROGRESS`, `RECOVERY_REQUIRED`, `EXTERNAL_TOOL_MISSING`, `GIT_VERSION_UNSUPPORTED`, `WORKTREE_STALE_METADATA`, `WORKTREE_BRANCH_EXISTS`, `PR_TRUST_REFUSED`, `CONTROL_PLANE_REFUSED`, `ISSUE_LIFECYCLE_REFUSED`, `PR_APPROVAL_REQUIRED`, `ISOLATION_UNAVAILABLE`, `VERIFICATION_FAILED`, `CLI_USAGE`, `INVALID_INPUT`, `GITHUB_API_ERROR`, `GIT_OPERATION_FAILED`, `COMMAND_FAILED`, `WORKTREE_INVALID`, `SETUP_FAILED`, and `PR_APPROVAL_INVALID`.
+
+</details>
 
 ### CLI invocation in Node projects
 
@@ -399,17 +404,21 @@ See [SECURITY.md](SECURITY.md) and [docs/security.md](docs/security.md).
 Start here, then use the detailed references as needed:
 
 - [Documentation index](docs/README.md)
-- [Platform support](docs/platform-support.md)
 - [Factory workflow](docs/workflow.md)
 - [Configuration reference](docs/configuration.md)
 - [CLI reference](docs/cli.md)
-- [Troubleshooting](docs/troubleshooting.md)
-- [Programmatic API](docs/api.md)
 - [Agent host setup](docs/host-setup.md)
 - [Manual CLI operation](docs/manual-operator.md)
+- [Platform support](docs/platform-support.md)
 - [Managed-file ownership](docs/ownership.md)
+- [Compatibility & deprecation](docs/compatibility.md)
+- [Migration](docs/migration.md)
 - [Upgrading](docs/upgrading.md)
+- [Troubleshooting](docs/troubleshooting.md)
 - [Security guide](docs/security.md)
+- [Architecture](docs/architecture.md)
+- [Programmatic API](docs/api.md)
+- [Publishing](docs/publishing.md)
 - [Glossary](docs/glossary.md)
 - [Examples](examples/)
 
@@ -420,7 +429,7 @@ npm ci --ignore-scripts --no-audit --no-fund
 npm run verify
 ```
 
-The repository `.npmrc` also sets `ignore-scripts=true`; the explicit flags make that hardening visible. The verification gate runs formatting, lint, typecheck, build, tests, and a packed-tarball smoke test. See [CONTRIBUTING.md](CONTRIBUTING.md) for development expectations, [SECURITY.md](SECURITY.md) for private vulnerability reporting, [SUPPORT.md](SUPPORT.md) for support boundaries, [MAINTAINERS.md](MAINTAINERS.md) for maintainer responsibilities, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for participation expectations.
+The repository `.npmrc` also sets `ignore-scripts=true`; the explicit flags make that hardening visible. The verification gate runs formatting, lint, typecheck, build, tests, a packed-tarball smoke test, and release preflight. See [CONTRIBUTING.md](CONTRIBUTING.md) for development expectations, [SECURITY.md](SECURITY.md) for private vulnerability reporting, [SUPPORT.md](SUPPORT.md) for support boundaries, [MAINTAINERS.md](MAINTAINERS.md) for maintainer responsibilities, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for participation expectations.
 
 ## License
 

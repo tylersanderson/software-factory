@@ -1,7 +1,7 @@
 {
   "name": "sfactory",
   "version": "0.1.0",
-  "description": "A human-in-the-loop software factory harness for coding agents: specs, isolated git worktrees, verification, independent review, and PRs.",
+  "description": "sfactory, the satisfactory software factory — a human-in-the-loop harness for coding agents: specs, isolated git worktrees, verification, independent review, and PRs.",
   "license": "MIT",
   "type": "module",
   "engines": {

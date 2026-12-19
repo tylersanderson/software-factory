@@ -96,7 +96,7 @@ Issue worktrees are targeted by default; pass `--pr` to target PR worktrees inst
 - `worktree repair <issue-number> [--json]`
 - `worktree verify <issue-number> [--json]`
 
-`create` uses GitHub issue metadata when available. In the default strict lifecycle mode it mechanically validates implementation eligibility before creation; explicit slug/prefix values control naming only and are not a lifecycle bypass. In advisory mode it remains a git-layout primitive and can create a local worktree from explicit/fallback slug data when metadata is unavailable. Existing canonical branches fail closed unless `--reuse-branch` is deliberate. Cleanup does not delete branches unless `--delete-branch` is passed.
+`create` uses GitHub issue metadata when available. In the default strict lifecycle mode it mechanically validates implementation eligibility before creation; explicit slug/prefix values control naming only and are not a lifecycle bypass. In advisory mode it remains a git-layout primitive and can create a local worktree from explicit/fallback slug data when metadata is unavailable. Existing canonical branches fail closed unless `--reuse-branch` is deliberate. Cleanup does not delete branches unless `--delete-branch` is passed. JSON types: `sfactory.worktree-result` (`create`/`clean`), `sfactory.worktree-status` (`status`), and `sfactory.worktree-repair` (`repair`).
 
 `worktree verify` runs the configured `verifyCommand` in the trusted issue worktree on the host. It is for issue worktrees, not PR-controlled code. JSON type: `sfactory.worktree-verification`; failed gates use `VERIFICATION_FAILED`.
 
@@ -104,8 +104,8 @@ Issue worktrees are targeted by default; pass `--pr` to target PR worktrees inst
 
 - `worktree create --pr <pr-number> [--json] [--no-fetch]`
 - `worktree clean --pr <pr-number> [--force] [--if-exists] [--json]`
-- `worktree status <pr-number> --pr [--json]`
-- `worktree repair <pr-number> --pr [--json]`
+- `worktree status --pr <pr-number> [--json]`
+- `worktree repair --pr <pr-number> [--json]`
 
 PR checkout uses paginated GitHub REST metadata. It is governed by complete author-login trust matched case-insensitively, rename-aware control-plane detection, complete changed-file metadata, approval artifacts, safe hook-path validation, and exact head/base commit matching. If a PR head or base changes after approval, approval no longer applies. Existing worktrees whose checked-out commit no longer matches the PR head fail closed rather than being silently reused.
 
@@ -119,7 +119,7 @@ Lists all active factory issue and PR worktrees: kind, number, path, branch, dir
 
 ### Maintenance
 
-`worktree prune [--json]` inspects and removes orphaned factory worktree registrations.
+`worktree prune [--json]` inspects and removes orphaned factory worktree registrations. JSON type: `sfactory.worktree-prune`.
 
 ## PR inspection, approval, and execution
 
@@ -165,8 +165,8 @@ Recomputes PR risk from server-side file metadata and deterministic path/configu
 ## Label commands
 
 - `labels create [--dry-run]` — create missing factory/type labels through `gh`. Never modifies existing labels.
-- `labels check [--json]` — report missing labels and drifted colors/descriptions without making changes; exits nonzero when the label set is incomplete or drifted.
-- `labels sync [--dry-run] [--json]` — create missing labels and repair drifted colors/descriptions so the label set matches the factory definitions.
+- `labels check [--json]` — report missing labels and drifted colors/descriptions without making changes; exits nonzero when the label set is incomplete or drifted. JSON type: `sfactory.labels-check`.
+- `labels sync [--dry-run] [--json]` — create missing labels and repair drifted colors/descriptions so the label set matches the factory definitions. JSON type: `sfactory.labels-sync`.
 
 ## Port hints
 

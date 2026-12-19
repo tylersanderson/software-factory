@@ -20,6 +20,7 @@ Exports:
 
 - `validateConfig(input)` — validate unknown input and return a normalized `FactoryConfig`;
 - `loadConfig(projectRoot)` — load and validate `.factory/config.json` from a project root;
+- schema and lifecycle constants `FACTORY_CONFIG_SCHEMA_VERSION`, `FACTORY_CONFIG_SCHEMA_REF`, and `FACTORY_LIFECYCLE_LABELS` (with type `FactoryLifecycleLabel`);
 - configuration types including `FactoryConfig`, `AgentsConfig`, `ProviderConfig`, `LayoutConfig`, `PortsConfig`, `SecurityConfig`, `IsolationConfig`, `CopyFileConfig`, `SetupCommandConfig`, and `AgentTarget`.
 
 Example:
@@ -75,9 +76,10 @@ Exports include:
 - `createPrWorktree(cwd, prInput, options?)`;
 - `cleanPrWorktree(cwd, prInput, options?)`;
 - `worktreeStatus(cwd, input, kind)`;
+- `listFactoryWorktrees(cwd)`;
 - `repairWorktree(cwd, input, kind)`;
 - `pruneFactoryWorktrees(cwd)`;
-- associated result and option types, including `CleanWorktreeOptions`.
+- associated result and option types, including `CleanWorktreeOptions`, `WorktreeListEntry`, and `WorktreeListResult`.
 
 These functions perform real filesystem and git mutations. They resolve repository layout, invoke `git` and sometimes `gh`, acquire factory mutation locks, and may run configured copy/setup commands. Do not invoke them inside attacker-controlled checkouts or with attacker-controlled configuration without the same trust analysis documented in [security.md](security.md).
 
@@ -89,6 +91,7 @@ Exports include:
 
 - `inspectPr(projectRoot, prNumber, config)` and `PrInspection` — server-side PR metadata, trust/control-plane/risk classification, and approval state without executing PR-controlled code;
 - `runVerificationCommand(config, cwd, command, mode)` and `VerificationExecution` — execute a verification command in `host` or configured `isolated` mode;
+- `listPrApprovals(projectRoot)` and `revokePrApprovals(projectRoot, prNumber)` — inspect or remove local PR approval artifacts under `.factory/approvals/`;
 - `PrApprovalArtifact` and `PrExceptionKind` types for interpreting the approval contract.
 
 These are primitives, not a complete safe automation workflow. `runVerificationCommand` executes the caller-provided command; use `isolated` mode for PR-controlled content and ensure the worktree/config trust boundary is correct. In isolated mode, missing Docker/Podman/custom-runner configuration fails closed with `ISOLATION_UNAVAILABLE`. Host mode exposes the machine to the executed code.

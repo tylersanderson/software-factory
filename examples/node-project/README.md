@@ -10,8 +10,8 @@ Before use:
 2. confirm `.env.example` is a tracked non-secret template and `.env.local` is ignored;
 3. review high-risk paths and maintenance notes;
 4. configure trusted PR authors only if PR triage is desired;
-5. configure a Docker/Podman image or custom isolation runner before dynamic PR verification — the explicit `provider: "none"` example intentionally fails closed;
-6. optionally configure exact `security.readyApprovers` logins; the empty example keeps strict lifecycle state but makes actor provenance optional;
+5. configure a Docker/Podman image or custom isolation runner before dynamic PR verification — the omitted `isolation.provider` defaults to `"none"`, which intentionally fails closed;
+6. optionally configure exact `security.readyApprovers` logins — the omitted `security` section uses strict lifecycle state by default with optional actor provenance;
 7. run `sfactory doctor`.
 
 `$schema` points at the sibling `./config.schema.json` copy that `sfactory sync` keeps aligned with the installed package version; no manual edits are needed on upgrade.
