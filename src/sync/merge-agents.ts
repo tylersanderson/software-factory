@@ -1,5 +1,5 @@
-const BEGIN = "<!-- BEGIN software-factory -->";
-const END = "<!-- END software-factory -->";
+const BEGIN = "<!-- BEGIN sfactory -->";
+const END = "<!-- END sfactory -->";
 
 export function mergeAgentsBlock(existing: string | null, blockBody: string): string {
   const block = `${BEGIN}\n\n${blockBody.trim()}\n\n${END}`;

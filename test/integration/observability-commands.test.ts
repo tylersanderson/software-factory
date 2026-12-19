@@ -39,7 +39,7 @@ describe("worktree list", () => {
     const json = parseCliJson<{ type: string; worktrees: unknown[] }>(
       runCli(["worktree", "list", "--json"], repo),
     );
-    expect(json.type).toBe("software-factory.worktree-list");
+    expect(json.type).toBe("sfactory.worktree-list");
     expect(json.worktrees).toEqual([]);
   });
 
@@ -160,6 +160,15 @@ describe("issue list", () => {
       expect(result.stdout).toContain("#34");
       expect(result.stdout).toContain("Draft work item");
       expect(result.stdout).not.toContain("Unlabeled ordinary issue");
+      const invocation = restore
+        .invocations()
+        .find((entry) => entry.argv[0] === "list" || entry.argv.includes("list"));
+      expect(invocation).toBeDefined();
+      const searchIndex = invocation!.argv.indexOf("--search");
+      expect(searchIndex).toBeGreaterThanOrEqual(0);
+      expect(invocation!.argv[searchIndex + 1]).toContain('label:"factory:draft"');
+      expect(invocation!.argv[searchIndex + 1]).toContain('label:"factory:ready"');
+      expect(invocation!.argv).not.toContain("--label");
     } finally {
       restore();
     }
@@ -174,7 +183,7 @@ describe("issue list", () => {
         type: string;
         issues: { number: number; lifecycle?: string; labels: string[] }[];
       }>(runCli(["issue", "list", "--json"], repo));
-      expect(json.type).toBe("software-factory.issue-list");
+      expect(json.type).toBe("sfactory.issue-list");
       expect(json.issues).toHaveLength(2);
       expect(json.issues[0]).toMatchObject({ number: 12, lifecycle: "factory:draft" });
       expect(json.issues[1]).toMatchObject({ number: 34, lifecycle: "factory:ready" });
@@ -260,7 +269,7 @@ describe("pr approvals", () => {
     const json = parseCliJson<{ type: string; approvals: unknown[] }>(
       runCli(["pr", "approvals", "list", "--json"], repo),
     );
-    expect(json.type).toBe("software-factory.pr-approval-list");
+    expect(json.type).toBe("sfactory.pr-approval-list");
     expect(json.approvals).toEqual([]);
   });
 
@@ -323,7 +332,7 @@ describe("pr approvals", () => {
       removed: string[];
       kept: number;
     }>(runCli(["pr", "approvals", "revoke", "55", "--json"], repo));
-    expect(json.type).toBe("software-factory.pr-approval-revoke");
+    expect(json.type).toBe("sfactory.pr-approval-revoke");
     expect(json.pr.number).toBe(55);
     expect(json.removed).toHaveLength(1);
     expect(json.kept).toBe(0);
@@ -341,8 +350,8 @@ process.exit(1);`;
 }
 
 const matchingLabels = [
-  { name: "bug", color: "d73a4a", description: "Something is not working as expected" },
-  { name: "enhancement", color: "a2eeef", description: "New feature or improvement request" },
+  { name: "bug", color: "d73a4a", description: "Something isn't working" },
+  { name: "enhancement", color: "a2eeef", description: "New feature or request" },
   {
     name: "maintenance",
     color: "6e7781",
@@ -356,12 +365,12 @@ const matchingLabels = [
   {
     name: "factory:ready",
     color: "0e8a16",
-    description: "Specification is ready for software-factory implementation",
+    description: "Specification is ready for Software Factory implementation",
   },
   {
     name: "factory:in-progress",
     color: "fbca04",
-    description: "A software-factory implementation session is actively working on this issue",
+    description: "A Software Factory implementation session is actively working on this issue",
   },
   {
     name: "factory:in-review",
@@ -423,7 +432,7 @@ describe("labels check", () => {
           actualColor?: string;
         }[];
       };
-      expect(json.type).toBe("software-factory.labels-check");
+      expect(json.type).toBe("sfactory.labels-check");
       expect(json.ok).toBe(false);
       const bug = json.labels.find((label) => label.name === "bug")!;
       expect(bug.state).toBe("drifted");
@@ -518,7 +527,7 @@ process.exit(1);`,
       const json = parseCliJson<{ type: string; ok: boolean; actions: string[] }>(
         runCli(["labels", "sync", "--json"], repo),
       );
-      expect(json.type).toBe("software-factory.labels-sync");
+      expect(json.type).toBe("sfactory.labels-sync");
       expect(json.ok).toBe(true);
       expect(json.actions.every((action) => action.startsWith("ok "))).toBe(true);
     } finally {

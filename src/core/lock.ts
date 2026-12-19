@@ -140,7 +140,7 @@ export function withFactoryLock<T>(projectRoot: string, name: string, fn: () => 
       const owner = metadata.pid ? `pid ${metadata.pid}` : "an unknown process";
       throw new FactoryError(
         "OPERATION_IN_PROGRESS",
-        `another software-factory operation is already running for this checkout (${owner}); wait for it to finish. If it is not running, remove stale lock ${lockDir} or rerun after it is automatically detected as stale`,
+        `another sfactory operation is already running for this checkout (${owner}); wait for it to finish. If it is not running, remove stale lock ${lockDir} or rerun after it is automatically detected as stale`,
         { cause: error },
       );
     }

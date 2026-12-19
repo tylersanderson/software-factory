@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { isRecord } from "../core/json-util.js";
+import { CLI_BIN_NAME } from "../core/package-meta.js";
 
 export const FACTORY_PACKAGE_SCRIPTS: Record<string, string> = {
-  factory: "software-factory",
+  factory: CLI_BIN_NAME,
 };
 
 export interface PackageJsonScriptMerge {
@@ -120,8 +121,17 @@ export function removeFactoryScriptsFromPackageJson(
       mismatched.push(name);
     }
   }
+  const customizationNotes = mismatched.map(
+    (name) =>
+      `package.json script '${name}' was customized and left in place; remove it manually if it is no longer needed`,
+  );
   if (!changed) {
-    return { content: currentContent, changed: false, conflicts: [] };
+    return {
+      content: currentContent,
+      changed: false,
+      conflicts: [],
+      ...(customizationNotes.length > 0 ? { notes: customizationNotes } : {}),
+    };
   }
   const merged: Record<string, unknown> = { ...parsed };
   if (Object.keys(scripts).length > 0) merged.scripts = scripts;
@@ -130,9 +140,6 @@ export function removeFactoryScriptsFromPackageJson(
     content: `${JSON.stringify(merged, null, 2)}\n`,
     changed: true,
     conflicts: [],
-    notes: mismatched.map(
-      (name) =>
-        `package.json script '${name}' was customized and left in place; remove it manually if it is no longer needed`,
-    ),
+    ...(customizationNotes.length > 0 ? { notes: customizationNotes } : {}),
   };
 }

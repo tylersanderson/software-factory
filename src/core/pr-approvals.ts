@@ -16,7 +16,7 @@ export type PrExceptionKind = "untrusted" | "control-plane";
 
 export interface PrApprovalArtifact {
   schemaVersion: 1;
-  type: "software-factory.pr-approval";
+  type: "sfactory.pr-approval";
   repository: string;
   prNumber: number;
   headRefOid: string;
@@ -58,7 +58,7 @@ export function parsePrApprovalArtifact(value: unknown): PrApprovalArtifact {
     throw new FactoryError("PR_APPROVAL_INVALID", "approval artifact must be an object");
   if (value.schemaVersion !== 1)
     throw new FactoryError("PR_APPROVAL_INVALID", "approval artifact schemaVersion must be 1");
-  if (value.type !== "software-factory.pr-approval") {
+  if (value.type !== "sfactory.pr-approval") {
     throw new FactoryError("PR_APPROVAL_INVALID", "approval artifact type is invalid");
   }
   if (typeof value.repository !== "string" || !value.repository) {
@@ -101,7 +101,7 @@ export function parsePrApprovalArtifact(value: unknown): PrApprovalArtifact {
   }
   const artifact: PrApprovalArtifact = {
     schemaVersion: 1,
-    type: "software-factory.pr-approval",
+    type: "sfactory.pr-approval",
     repository: value.repository,
     prNumber: Number(value.prNumber),
     headRefOid: value.headRefOid.toLowerCase(),
@@ -146,7 +146,7 @@ export function writePrApprovalArtifact(
 ): { artifact: PrApprovalArtifact; path: string } {
   const base = {
     schemaVersion: 1 as const,
-    type: "software-factory.pr-approval" as const,
+    type: "sfactory.pr-approval" as const,
     repository: input.repository,
     prNumber: input.prNumber,
     headRefOid: input.headRefOid.toLowerCase(),

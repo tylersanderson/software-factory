@@ -35,7 +35,7 @@ describe("operation recovery and locking", () => {
 
     const inspection = recoverProject(repo);
     expect(inspection.status).toBe("requires-force");
-    expect(inspection.message).toContain("software-factory recover --force");
+    expect(inspection.message).toContain("sfactory recover --force");
     expect(existsSync(path.join(repo, ".factory", "operation-journal.json"))).toBe(true);
   });
 
@@ -53,7 +53,7 @@ describe("operation recovery and locking", () => {
     const recovered = recoverProject(repo, { force: true });
     expect(recovered.status).toBe("recovered");
     expect(recovered.result?.conflicts).toEqual([]);
-    expect(readFileSync(context, "utf8")).toContain("software-factory");
+    expect(readFileSync(context, "utf8")).toContain("sfactory");
     expect(existsSync(path.join(repo, ".factory", "operation-journal.json"))).toBe(false);
     expect(existsSync(path.join(repo, ".factory", "backups"))).toBe(true);
   });
@@ -195,7 +195,7 @@ describe("operation recovery and locking", () => {
         path.join(lockDir, "lock.json"),
         JSON.stringify({ pid: child.pid, startedAt: new Date().toISOString() }),
       );
-      expect(() => syncProject(repo)).toThrow(/another software-factory operation/);
+      expect(() => syncProject(repo)).toThrow(/another sfactory operation/);
     } finally {
       child.kill("SIGKILL");
     }
@@ -221,7 +221,7 @@ describe("operation recovery and locking", () => {
     () => {
       const repo = createGitRepo();
       writeFactoryConfig(repo);
-      const outside = makeTempDir("software-factory-backup-outside-");
+      const outside = makeTempDir("sfactory-backup-outside-");
       symlinkSync(outside, path.join(repo, ".factory", "backups"));
       expect(() => backupProjectFile(repo, ".factory/config.json")).toThrow(/symlink/);
       expect(readdirSync(outside)).toEqual([]);

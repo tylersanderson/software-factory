@@ -16,7 +16,7 @@ import { FACTORY_CONFIG_SCHEMA_REF } from "../../src/core/config.js";
 
 const dirs: string[] = [];
 
-export function makeTempDir(prefix = "software-factory-test-"): string {
+export function makeTempDir(prefix = "sfactory-test-"): string {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), prefix)));
   dirs.push(dir);
   return dir;
@@ -41,7 +41,7 @@ let sharedWindowsFakeGhBin: string | undefined;
 
 function windowsFakeGhBin(): string {
   if (!sharedWindowsFakeGhBin) {
-    const bin = realpathSync.native(mkdtempSync(path.join(tmpdir(), "software-factory-fake-gh-")));
+    const bin = realpathSync.native(mkdtempSync(path.join(tmpdir(), "sfactory-fake-gh-")));
     copyFileSync(process.execPath, path.join(bin, "gh.exe"));
     sharedWindowsFakeGhBin = bin;
     process.once("exit", () => {
@@ -173,7 +173,7 @@ export function installFakeGh(repo: string, handlersInput: Record<string, string
   if (process.platform === "win32") {
     bin = windowsFakeGhBin();
   } else {
-    bin = makeTempDir("software-factory-fake-bin-");
+    bin = makeTempDir("sfactory-fake-bin-");
     symlinkSync(process.execPath, path.join(bin, "gh"));
   }
 
@@ -201,7 +201,7 @@ export function installFakeGh(repo: string, handlersInput: Record<string, string
   git(repo, ["add", "--", ...endpoints]);
   git(repo, ["commit", "-qm", "install fake gh endpoint"]);
 
-  const logPath = path.join(makeTempDir("software-factory-gh-log-"), "invocations.jsonl");
+  const logPath = path.join(makeTempDir("sfactory-gh-log-"), "invocations.jsonl");
   const oldPath = process.env.PATH;
   const oldLogPath = process.env.FACTORY_FAKE_GH_LOG;
   process.env.PATH = `${bin}${path.delimiter}${oldPath ?? ""}`;

@@ -1,16 +1,16 @@
 # CLI reference
 
-`software-factory` is a Node CLI. It writes human output to stdout, fatal diagnostics to stderr, and uses a nonzero exit status for failure. `--json` is available where shown below. JSON payloads include `schemaVersion: 1` and a stable `type` discriminator.
+`sfactory` is a Node CLI. It writes human output to stdout, fatal diagnostics to stderr, and uses a nonzero exit status for failure. `--json` is available where shown below. JSON payloads include `schemaVersion: 1` and a stable `type` discriminator.
 
 Global options:
 
 - `--cwd <path>` — operate on another checkout; commands normalize to the git repository root when possible.
-- `-h`, `--help` — print help. Top-level help lists commands; `software-factory <command> --help` or `software-factory help <command>` prints command-specific usage.
+- `-h`, `--help` — print help. Top-level help lists commands; `sfactory <command> --help` or `sfactory help <command>` prints command-specific usage.
 - `-v`, `--version` — print package version.
 
 ## Installation and maintenance
 
-### `software-factory init [options]`
+### `sfactory init [options]`
 
 Creates `.factory/config.json` and installs managed files. Important options:
 
@@ -18,7 +18,7 @@ Creates `.factory/config.json` and installs managed files. Important options:
 - `--verify-command <command>` — configure the verification gate. Examples: `npm run verify`, `make verify`, `./scripts/verify`.
 - `--agents <targets>` — comma-separated `devin,claude,codex,cursor,windsurf,gemini,manual`, or `none` for core CLI only. Interactive init auto-detects installed agent host directories as its default.
 - `--agent-hooks` / `--no-agent-hooks`, `--agent-skills` / `--no-agent-skills`, `--agent-instructions` / `--no-agent-instructions` — control integration layers.
-- `--skip-package-scripts` — do not add the `"factory": "software-factory"` package script alias.
+- `--skip-package-scripts` — do not add the `"factory": "sfactory"` package script alias.
 - `--install-git-hooks` / `--no-install-git-hooks` — opt in or out of `.githooks/pre-push` and `core.hooksPath`. The hook is POSIX `sh`; on Windows it relies on the shell bundled with Git for Windows. Enabling checkout-controlled hooks makes PR worktree creation unavailable.
 - `--templates` / `--no-templates` — install or omit generic GitHub issue/PR templates.
 - `--copy-config` / `--no-copy-config` — opt in or out of the detected `.env.example` copy rule.
@@ -30,34 +30,34 @@ Creates `.factory/config.json` and installs managed files. Important options:
 
 Interactive input that ends early fails with instructions to pass `--yes` plus explicit flags. The written config is minimal: only fields that differ from factory defaults are persisted.
 
-### `software-factory doctor [--json]`
+### `sfactory doctor [--json]`
 
 Checks runtime prerequisites, config validity, verification configuration, managed-file drift, hook files/runtime probes, copy/setup safety, lifecycle/approval/execution security posture, isolation provider availability, PR trust, git hook trust, labels, operation locks, journals, project documentation, editor schema alignment, and Windows UNC/long-path advisories where applicable. Human output is grouped by category: Environment, Configuration, Managed files & hooks, Security posture, and GitHub readiness.
 
 Security posture checks distinguish enforced defaults from explicit risk acceptance. They can report missing ready-actor provenance, host-mode PR execution, missing isolation configuration, permissive PR checkout/setup policy, bridge container networking, and secret-like `passEnv` names. Best-effort GitHub branch-protection visibility is reported as unknown when inaccessible; it is never treated as proof of external enforcement.
 
-Required failures make the exit status `1`. Warnings do not fail doctor, but they can mean part of the GitHub or PR workflow is unavailable. JSON type: `software-factory.doctor-report`.
+Required failures make the exit status `1`. Warnings do not fail doctor, but they can mean part of the GitHub or PR workflow is unavailable. JSON type: `sfactory.doctor-report`.
 
-### `software-factory sync [--check] [--dry-run] [--force] [--package-scripts]`
+### `sfactory sync [--check] [--dry-run] [--force] [--package-scripts]`
 
 Reconciles managed files with `.factory/config.json` and the installed package version.
 
 - `--check` reports drift without repair and exits nonzero if changes are needed.
 - `--dry-run` prints planned actions without writing.
 - `--force` deliberately replaces modified managed content after backup.
-- `--package-scripts` conservatively merges the `"factory": "software-factory"` script alias into `package.json`.
+- `--package-scripts` conservatively merges the `"factory": "sfactory"` script alias into `package.json`.
 
-### `software-factory uninstall [--dry-run] [--force] [--include-config]`
+### `sfactory uninstall [--dry-run] [--force] [--include-config]`
 
 Removes generated integration while preserving project-owned content. `.factory/config.json` is preserved unless `--include-config` is passed; removed config content is backed up first. Local approval artifacts under `.factory/approvals/` are local operator records and are not treated as generated skill/hook assets. Merged host hook files may remain as structurally empty files because their pre-installation ownership cannot always be proven. Removing the npm dependency/global package is separate.
 
-### `software-factory recover [--force]`
+### `sfactory recover [--force]`
 
 Inspects an interrupted mutation journal. Without `--force`, prints recovery guidance and exits nonzero when recovery is required. With `--force`, performs conservative repair using forced sync/uninstall semantics and backs up modified content first.
 
 ## Issue lifecycle commands
 
-### `software-factory issue inspect <issue-number> [--json]`
+### `sfactory issue inspect <issue-number> [--json]`
 
 Fetches issue labels and lifecycle events, then reports:
 
@@ -70,19 +70,19 @@ Fetches issue labels and lifecycle events, then reports:
 - configured approver enforcement or optional-actor mode;
 - structured diagnostics when lifecycle metadata is missing or inconsistent.
 
-JSON type: `software-factory.issue-inspection`.
+JSON type: `sfactory.issue-inspection`.
 
-### `software-factory issue list [--state <lifecycle-label>] [--limit <n>] [--json]`
+### `sfactory issue list [--state <lifecycle-label>] [--limit <n>] [--json]`
 
-Lists open issues carrying factory lifecycle labels, with their current lifecycle state. `--state` filters to one lifecycle label; `--limit` caps the number of results (default ordering is GitHub's). JSON type: `software-factory.issue-list`.
+Lists open issues carrying factory lifecycle labels, with their current lifecycle state. `--state` filters to one lifecycle label (through a server-side `--label` filter); without `--state`, the query is restricted server-side to issues carrying any lifecycle label so non-factory issues cannot crowd them out of the result window. `--limit` caps the number of fetched results (default ordering is GitHub's). JSON type: `sfactory.issue-list`.
 
-### `software-factory issue mark-ready <issue-number>`
+### `sfactory issue mark-ready <issue-number>`
 
 Interactive human-readiness approval. It requires an interactive terminal, requires current state `factory:draft` or `factory:needs-human` (re-approval after a blocked run), displays the issue title, and requires the operator to type `ready` before coherently replacing lifecycle labels with `factory:ready`. Agents must not use `gh` or API label mutation as a substitute.
 
-### `software-factory issue transition <issue-number> --to <lifecycle-label> [--json]`
+### `sfactory issue transition <issue-number> --to <lifecycle-label> [--json]`
 
-Applies deterministic non-readiness lifecycle transitions. `--to` may be `factory:draft`, `factory:in-progress`, `factory:in-review`, or `factory:needs-human`. `factory:ready` is refused because readiness belongs to the interactive human approval flow; `factory:draft` is permitted because sending work back to the specification state only narrows automation eligibility. The command adds the target before removing other lifecycle labels so a partial failure preferentially leaves visibly invalid multi-label state rather than silently unlabeled work. JSON type: `software-factory.issue-transition`.
+Applies deterministic non-readiness lifecycle transitions. `--to` may be `factory:draft`, `factory:in-progress`, `factory:in-review`, or `factory:needs-human`. `factory:ready` is refused because readiness belongs to the interactive human approval flow; `factory:draft` is permitted because sending work back to the specification state only narrows automation eligibility. The command adds the target before removing other lifecycle labels so a partial failure preferentially leaves visibly invalid multi-label state rather than silently unlabeled work. JSON type: `sfactory.issue-transition`.
 
 ## Worktree commands
 
@@ -96,34 +96,34 @@ Issue worktrees are targeted by default; pass `--pr` to target PR worktrees inst
 - `worktree repair <issue-number> [--json]`
 - `worktree verify <issue-number> [--json]`
 
-`create` uses GitHub issue metadata when available. In the default strict lifecycle mode it mechanically validates implementation eligibility before creation; explicit slug/prefix values control naming only and are not a lifecycle bypass. In advisory mode it remains a git-layout primitive and can create a local worktree from explicit/fallback slug data when metadata is unavailable. Existing canonical branches fail closed unless `--reuse-branch` is deliberate. Cleanup does not delete branches unless `--delete-branch` is passed.
+`create` uses GitHub issue metadata when available. In the default strict lifecycle mode it mechanically validates implementation eligibility before creation; explicit slug/prefix values control naming only and are not a lifecycle bypass. In advisory mode it remains a git-layout primitive and can create a local worktree from explicit/fallback slug data when metadata is unavailable. Existing canonical branches fail closed unless `--reuse-branch` is deliberate. Cleanup does not delete branches unless `--delete-branch` is passed. JSON types: `sfactory.worktree-result` (`create`/`clean`), `sfactory.worktree-status` (`status`), and `sfactory.worktree-repair` (`repair`).
 
-`worktree verify` runs the configured `verifyCommand` in the trusted issue worktree on the host. It is for issue worktrees, not PR-controlled code. JSON type: `software-factory.worktree-verification`; failed gates use `VERIFICATION_FAILED`.
+`worktree verify` runs the configured `verifyCommand` in the trusted issue worktree on the host. It is for issue worktrees, not PR-controlled code. JSON type: `sfactory.worktree-verification`; failed gates use `VERIFICATION_FAILED`.
 
 ### PR worktrees
 
 - `worktree create --pr <pr-number> [--json] [--no-fetch]`
 - `worktree clean --pr <pr-number> [--force] [--if-exists] [--json]`
-- `worktree status <pr-number> --pr [--json]`
-- `worktree repair <pr-number> --pr [--json]`
+- `worktree status --pr <pr-number> [--json]`
+- `worktree repair --pr <pr-number> [--json]`
 
 PR checkout uses paginated GitHub REST metadata. It is governed by complete author-login trust matched case-insensitively, rename-aware control-plane detection, complete changed-file metadata, approval artifacts, safe hook-path validation, and exact head/base commit matching. If a PR head or base changes after approval, approval no longer applies. Existing worktrees whose checked-out commit no longer matches the PR head fail closed rather than being silently reused.
 
-Untrusted-author and control-plane exceptions require a local approval artifact created interactively with `software-factory pr approve`. There are no command-line bypass flags.
+Untrusted-author and control-plane exceptions require a local approval artifact created interactively with `sfactory pr approve`. There are no command-line bypass flags.
 
 `worktree.prSetup` is separate. `never` is absolute; approval does not turn setup on. When setup is enabled, PR-controlled setup uses the configured isolation provider when `security.prExecutionMode` is `isolated`.
 
 ### `worktree list [--json]`
 
-Lists all active factory issue and PR worktrees: kind, number, path, branch, dirty state, suggested port, and preparation/drift status. JSON type: `software-factory.worktree-list`.
+Lists all active factory issue and PR worktrees: kind, number, path, branch, dirty state, suggested port, and preparation/drift status. JSON type: `sfactory.worktree-list`.
 
 ### Maintenance
 
-`worktree prune [--json]` inspects and removes orphaned factory worktree registrations.
+`worktree prune [--json]` inspects and removes orphaned factory worktree registrations. JSON type: `sfactory.worktree-prune`.
 
 ## PR inspection, approval, and execution
 
-### `software-factory pr inspect <pr-number> [--json]`
+### `sfactory pr inspect <pr-number> [--json]`
 
 Reports server-side PR metadata and deterministic classification without executing PR-controlled code:
 
@@ -134,39 +134,39 @@ Reports server-side PR metadata and deterministic classification without executi
 - configured and deterministic high-risk/execution-sensitive classification;
 - required approval exceptions and whether the local artifact is satisfied.
 
-JSON type: `software-factory.pr-inspection`. Use this before `pr approve` or `worktree create --pr` when risk is uncertain.
+JSON type: `sfactory.pr-inspection`. Use this before `pr approve` or `worktree create --pr` when risk is uncertain.
 
-### `software-factory pr approve <pr-number>`
+### `sfactory pr approve <pr-number>`
 
 Interactive operator command. It requires a terminal, displays the same inspection evidence, and asks the operator to select required exception kinds. It writes a local artifact under `.factory/approvals/` binding the repository, PR number, exact head/base commits, exception kinds, approval time, and best-effort local `gh` actor.
 
 Artifacts are local integrity-checked records, not cryptographic portable proof. Anyone with local write access can alter them; agents must never create or edit them. A head/base change invalidates them.
 
-### `software-factory pr approvals list [--json]`
+### `sfactory pr approvals list [--json]`
 
-Lists local approval artifacts under `.factory/approvals/` with their PR numbers, exception kinds, bound commits, and approval times. JSON type: `software-factory.pr-approval-list`.
+Lists local approval artifacts under `.factory/approvals/` with their PR numbers, exception kinds, bound commits, and approval times. JSON type: `sfactory.pr-approval-list`.
 
-### `software-factory pr approvals revoke <pr-number> [--json]`
+### `sfactory pr approvals revoke <pr-number> [--json]`
 
-Deletes the local approval artifact for a PR. The artifact is a local record, so revocation is a local operation; in-flight worktrees already created are not removed. JSON type: `software-factory.pr-approval-revoke`.
+Deletes the local approval artifact for a PR. The artifact is a local record, so revocation is a local operation; in-flight worktrees already created are not removed. JSON type: `sfactory.pr-approval-revoke`.
 
-### `software-factory pr verify <pr-number> [--json]`
+### `sfactory pr verify <pr-number> [--json]`
 
-Creates or safely reuses the PR worktree and runs the configured `verifyCommand` for that PR. With the default `security.prExecutionMode: "isolated"`, execution requires configured Docker/Podman/custom isolation. `host` mode is explicit unsafe compatibility configuration. JSON includes exact PR head/base commit SHAs tied to the evidence plus `worktreeHeadBefore`, `worktreeHeadAfter` when readable, and boolean `stableHead`; nonzero/timeout results fail with `VERIFICATION_FAILED`, as does a command that changes the worktree HEAD. JSON type: `software-factory.pr-verification`.
+Creates or safely reuses the PR worktree and runs the configured `verifyCommand` for that PR. With the default `security.prExecutionMode: "isolated"`, execution requires configured Docker/Podman/custom isolation. `host` mode is explicit unsafe compatibility configuration. JSON includes exact PR head/base commit SHAs tied to the evidence plus `worktreeHeadBefore`, `worktreeHeadAfter` when readable, and boolean `stableHead`; nonzero/timeout results fail with `VERIFICATION_FAILED`, as does a command that changes the worktree HEAD. JSON type: `sfactory.pr-verification`.
 
-### `software-factory pr exec <pr-number> --command <command> [--json]`
+### `sfactory pr exec <pr-number> --command <command> [--json]`
 
-Creates or safely reuses the PR worktree and runs one operator-specified dynamic command through the same isolation policy. Use it for targeted diagnostics such as `npm test -- specific`. Do not use it to bypass review of the command being executed. JSON includes exact head/base commit SHAs and the same stable-head evidence as `pr verify`; a command that changes the worktree HEAD fails verification. JSON type: `software-factory.pr-command-result`.
+Creates or safely reuses the PR worktree and runs one operator-specified dynamic command through the same isolation policy. Use it for targeted diagnostics such as `npm test -- specific`. Do not use it to bypass review of the command being executed. JSON includes exact head/base commit SHAs and the same stable-head evidence as `pr verify`; a command that changes the worktree HEAD fails verification. JSON type: `sfactory.pr-command-result`.
 
-### `software-factory pr apply-risk-label <pr-number> [--json]`
+### `sfactory pr apply-risk-label <pr-number> [--json]`
 
-Recomputes PR risk from server-side file metadata and deterministic path/configured classifiers, then applies the configured `risk.label` through the GitHub API only when the PR is high risk. It does not remove a manually applied label and does not use PR comments or release notes as authority. JSON type: `software-factory.pr-risk-label`.
+Recomputes PR risk from server-side file metadata and deterministic path/configured classifiers, then applies the configured `risk.label` through the GitHub API only when the PR is high risk. It does not remove a manually applied label and does not use PR comments or release notes as authority. JSON type: `sfactory.pr-risk-label`.
 
 ## Label commands
 
 - `labels create [--dry-run]` — create missing factory/type labels through `gh`. Never modifies existing labels.
-- `labels check [--json]` — report missing labels and drifted colors/descriptions without making changes; exits nonzero when the label set is incomplete or drifted.
-- `labels sync [--dry-run] [--json]` — create missing labels and repair drifted colors/descriptions so the label set matches the factory definitions.
+- `labels check [--json]` — report missing labels and drifted colors/descriptions without making changes; exits nonzero when the label set is incomplete or drifted. JSON type: `sfactory.labels-check`.
+- `labels sync [--dry-run] [--json]` — create missing labels and repair drifted colors/descriptions so the label set matches the factory definitions. JSON type: `sfactory.labels-sync`.
 
 ## Port hints
 

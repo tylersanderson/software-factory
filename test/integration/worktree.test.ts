@@ -66,7 +66,7 @@ describe("issue worktrees", () => {
     expect(result.status).toBe("created");
     expect(result.branch).toBe("feat/issue-42-mobile-drawer");
     expect(result.nextAction).toMatchObject({ skill: "factory-run", arguments: ["42"] });
-    expect(result.cleanupCommand).toBe("software-factory worktree clean 42");
+    expect(result.cleanupCommand).toBe("sfactory worktree clean 42");
     expect(realpathSync.native(result.path)).toBe(
       realpathSync.native(path.join(path.dirname(repo), "repo-wt-42")),
     );
@@ -536,7 +536,7 @@ describe("issue worktrees", () => {
     writeFactoryConfig(repo, {
       worktree: {
         copyFiles: [],
-        setupCommands: [{ executable: "software-factory-definitely-missing-executable" }],
+        setupCommands: [{ executable: "sfactory-definitely-missing-executable" }],
       },
     });
     expect(() => createIssueWorktree(repo, "32", "missing setup", "fix")).toThrow(
@@ -715,7 +715,7 @@ describe("PR worktrees", () => {
       expect(result.branch).toBeUndefined();
       expect(git(repo, ["branch", "--list", "dependabot/npm/x"]).trim()).toBe("");
       expect(result.nextAction).toMatchObject({ skill: "factory-triage", arguments: ["55"] });
-      expect(result.cleanupCommand).toBe("software-factory worktree clean --pr 55");
+      expect(result.cleanupCommand).toBe("sfactory worktree clean --pr 55");
       expect(result.setup?.status).toBe("skipped");
     } finally {
       restore();

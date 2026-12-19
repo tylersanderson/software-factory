@@ -84,7 +84,7 @@ describe("public CLI sync, cwd, and stream contract", () => {
   test("global --cwd targets another repository checkout", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
-    const outside = makeTempDir("software-factory-outside-");
+    const outside = makeTempDir("sfactory-outside-");
     const result = runCli(["--cwd", repo, "sync"], outside);
     expectCliSuccess(result);
     expect(existsSync(path.join(repo, ".factory/context.md"))).toBe(true);
@@ -108,7 +108,7 @@ describe("public CLI worktree lifecycle JSON contract", () => {
     const created = parseCliJson<WorktreePayload>(
       runCli(["worktree", "create", "42", "lifecycle-json", "feat", "--json"], repo),
     );
-    expectVersionedType(created, "software-factory.worktree-result");
+    expectVersionedType(created, "sfactory.worktree-result");
     expect(created.status).toBe("created");
     expect(created.branch).toBe("feat/issue-42-lifecycle-json");
     expect(existsSync(created.path)).toBe(true);
@@ -116,28 +116,28 @@ describe("public CLI worktree lifecycle JSON contract", () => {
     const status = parseCliJson<WorktreePayload & { registered: boolean; issues: string[] }>(
       runCli(["worktree", "status", "42", "--json"], repo),
     );
-    expectVersionedType(status, "software-factory.worktree-status");
+    expectVersionedType(status, "sfactory.worktree-status");
     expect(status.registered).toBe(true);
     expect(status.issues).toEqual([]);
 
     const repair = parseCliJson<WorktreePayload & { actions: string[] }>(
       runCli(["worktree", "repair", "42", "--json"], repo),
     );
-    expectVersionedType(repair, "software-factory.worktree-repair");
+    expectVersionedType(repair, "sfactory.worktree-repair");
     expect(repair.status).toBe("unchanged");
     expect(repair.actions).toEqual([]);
 
     const prune = parseCliJson<WorktreePayload & { actions: string[]; paths: string[] }>(
       runCli(["worktree", "prune", "--json"], repo),
     );
-    expectVersionedType(prune, "software-factory.worktree-prune");
+    expectVersionedType(prune, "sfactory.worktree-prune");
     expect(prune.status).toBe("unchanged");
     expect(prune.paths).toEqual([]);
 
     const removed = parseCliJson<WorktreePayload>(
       runCli(["worktree", "clean", "42", "--force", "--delete-branch", "--json"], repo),
     );
-    expectVersionedType(removed, "software-factory.worktree-result");
+    expectVersionedType(removed, "sfactory.worktree-result");
     expect(removed.status).toBe("removed");
     expect(removed.deletedBranch).toBe("feat/issue-42-lifecycle-json");
     expect(existsSync(created.path)).toBe(false);
@@ -145,7 +145,7 @@ describe("public CLI worktree lifecycle JSON contract", () => {
     const missing = parseCliJson<WorktreePayload>(
       runCli(["worktree", "clean", "42", "--if-exists", "--json"], repo),
     );
-    expectVersionedType(missing, "software-factory.worktree-result");
+    expectVersionedType(missing, "sfactory.worktree-result");
     expect(missing.status).toBe("missing");
   });
 
@@ -166,20 +166,20 @@ describe("public CLI worktree lifecycle JSON contract", () => {
       const created = parseCliJson<WorktreePayload>(
         runCli(["worktree", "create", "--pr", "55", "--json"], repo),
       );
-      expectVersionedType(created, "software-factory.worktree-result");
+      expectVersionedType(created, "sfactory.worktree-result");
       expect(created.status).toBe("created");
       expect(created.branch).toBeUndefined();
 
       const status = parseCliJson<WorktreePayload & { registered: boolean }>(
         runCli(["worktree", "status", "55", "--pr", "--json"], repo),
       );
-      expectVersionedType(status, "software-factory.worktree-status");
+      expectVersionedType(status, "sfactory.worktree-status");
       expect(status.registered).toBe(true);
 
       const removed = parseCliJson<WorktreePayload>(
         runCli(["worktree", "clean", "--pr", "55", "--json"], repo),
       );
-      expectVersionedType(removed, "software-factory.worktree-result");
+      expectVersionedType(removed, "sfactory.worktree-result");
       expect(removed.status).toBe("removed");
 
       const prInvocations = restore.invocations().filter((entry) => entry.endpoint === "pr");
@@ -235,7 +235,7 @@ process.exit(1);`,
           "--color",
           "a2eeef",
           "--description",
-          "New feature or improvement request",
+          "New feature or request",
           "--repo",
           "example/repo",
         ],
@@ -265,7 +265,7 @@ process.exit(1);`,
           "--color",
           "0e8a16",
           "--description",
-          "Specification is ready for software-factory implementation",
+          "Specification is ready for Software Factory implementation",
           "--repo",
           "example/repo",
         ],
@@ -275,7 +275,7 @@ process.exit(1);`,
           "--color",
           "fbca04",
           "--description",
-          "A software-factory implementation session is actively working on this issue",
+          "A Software Factory implementation session is actively working on this issue",
           "--repo",
           "example/repo",
         ],
@@ -374,7 +374,7 @@ describe("public CLI structured errors", () => {
     writeOperationJournal(repo, "sync", ["create .factory/context.md"]);
     const result = runCli(["sync"], repo);
     expectCliFailure(result, "RECOVERY_REQUIRED");
-    expect(result.stderr).toContain("software-factory recover");
+    expect(result.stderr).toContain("sfactory recover");
   });
 
   test("an active mutation lock surfaces OPERATION_IN_PROGRESS", () => {
@@ -409,7 +409,7 @@ describe("public CLI structured errors", () => {
     expect(json.status).toBe(1);
     expect(json.stderr).toBe("");
     const payload = JSON.parse(json.stdout) as { type: string; ok: boolean };
-    expect(payload.type).toBe("software-factory.doctor-report");
+    expect(payload.type).toBe("sfactory.doctor-report");
     expect(payload.ok).toBe(false);
   });
 });

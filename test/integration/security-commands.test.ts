@@ -155,7 +155,7 @@ describe("strict issue lifecycle integration", () => {
         readyActor: string;
         readyActorTrusted: boolean;
       }>(runCli(["issue", "inspect", "42", "--json"], repo));
-      expect(inspection.type).toBe("software-factory.issue-inspection");
+      expect(inspection.type).toBe("sfactory.issue-inspection");
       expect(inspection.implementationAllowed).toBe(true);
       expect(inspection.readyActor).toBe("human-operator");
       expect(inspection.readyActorTrusted).toBe(true);
@@ -360,7 +360,7 @@ describe("isolated PR verification and risk labeling integration", () => {
 
   test("pr verify emits machine-readable isolated success evidence", () => {
     const repo = createGitRepo();
-    const runnerDir = makeTempDir("software-factory-runner-");
+    const runnerDir = makeTempDir("sfactory-runner-");
     const runnerScript = path.join(runnerDir, "runner.cjs");
     writeFileSync(
       runnerScript,
@@ -383,7 +383,7 @@ describe("isolated PR verification and risk labeling integration", () => {
           stdoutTail: string;
         };
       }>(runCli(["pr", "verify", "55", "--json"], repo));
-      expect(payload.type).toBe("software-factory.pr-verification");
+      expect(payload.type).toBe("sfactory.pr-verification");
       expect(payload.execution.mode).toBe("isolated");
       expect(payload.execution.runner).toBe("custom");
       expect(payload.execution.passed).toBe(true);
@@ -402,7 +402,7 @@ describe("isolated PR verification and risk labeling integration", () => {
 
   test("pr exec emits stable-head evidence when the command mutates the worktree revision", () => {
     const repo = createGitRepo();
-    const runnerDir = makeTempDir("software-factory-runner-");
+    const runnerDir = makeTempDir("sfactory-runner-");
     const runnerScript = path.join(runnerDir, "runner.cjs");
     writeFileSync(
       runnerScript,
@@ -429,7 +429,7 @@ execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@e
         };
         execution: { passed: boolean };
       };
-      expect(payload.type).toBe("software-factory.pr-command-result");
+      expect(payload.type).toBe("sfactory.pr-command-result");
       expect(payload.execution.passed).toBe(true);
       expect(payload.pr.worktreeHeadBefore).toBe(before);
       expect(payload.pr.worktreeHeadAfter).toBeDefined();
@@ -444,7 +444,7 @@ execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@e
 
   test("pr exec fails closed when the command rewrites the worktree .git metadata file", () => {
     const repo = createGitRepo();
-    const runnerDir = makeTempDir("software-factory-runner-");
+    const runnerDir = makeTempDir("sfactory-runner-");
     const runnerScript = path.join(runnerDir, "runner.cjs");
     writeFileSync(
       runnerScript,
@@ -480,7 +480,7 @@ try {
 
   test("PR-controlled setup cannot mutate the approved head and still leave a successful checkout", () => {
     const repo = createGitRepo();
-    const runnerDir = makeTempDir("software-factory-setup-mutator-");
+    const runnerDir = makeTempDir("sfactory-setup-mutator-");
     const runnerScript = path.join(runnerDir, "runner.cjs");
     writeFileSync(
       runnerScript,
@@ -520,7 +520,7 @@ execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@e
 
   test("pr exec emits machine-readable failure evidence before returning VERIFICATION_FAILED", () => {
     const repo = createGitRepo();
-    const runnerDir = makeTempDir("software-factory-runner-");
+    const runnerDir = makeTempDir("sfactory-runner-");
     const runnerScript = path.join(runnerDir, "runner.cjs");
     writeFileSync(runnerScript, 'console.error("runner failed");\nprocess.exit(17);\n');
     customRunnerConfig(repo, runnerScript);
@@ -535,7 +535,7 @@ execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@e
         type: string;
         execution: { passed: boolean; status: number; stderrTail: string };
       };
-      expect(payload.type).toBe("software-factory.pr-command-result");
+      expect(payload.type).toBe("sfactory.pr-command-result");
       expect(payload.execution.passed).toBe(false);
       expect(payload.execution.status).toBe(17);
       expect(payload.execution.stderrTail).toContain("runner failed");
@@ -574,7 +574,7 @@ execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@e
 
   test("prSetup never remains absolute even with a valid control-plane approval", () => {
     const repo = createGitRepo();
-    const runnerDir = makeTempDir("software-factory-setup-marker-");
+    const runnerDir = makeTempDir("sfactory-setup-marker-");
     const marker = path.join(runnerDir, "setup-ran");
     const setupScript = path.join(runnerDir, "setup.cjs");
     writeFileSync(
@@ -635,7 +635,7 @@ execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@e
         highRisk: boolean;
         executionSensitive: unknown[];
       };
-      expect(payload.type).toBe("software-factory.pr-risk-label");
+      expect(payload.type).toBe("sfactory.pr-risk-label");
       expect(payload.applied).toBe(true);
       expect(payload.highRisk).toBe(true);
       expect(payload.executionSensitive.length).toBeGreaterThan(0);
@@ -672,7 +672,7 @@ describe("canonical issue worktree verification", () => {
       type: string;
       execution: { mode: string; passed: boolean; stdoutTail: string };
     }>(runCli(["worktree", "verify", "42", "--json"], repo));
-    expect(payload.type).toBe("software-factory.worktree-verification");
+    expect(payload.type).toBe("sfactory.worktree-verification");
     expect(payload.execution.mode).toBe("host");
     expect(payload.execution.passed).toBe(true);
     expect(payload.execution.stdoutTail).toContain("verified");

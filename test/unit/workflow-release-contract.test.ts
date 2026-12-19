@@ -279,9 +279,7 @@ describe("dependency and compatibility automation contract", () => {
     );
     expect(extended).toContain("npm run test:pack");
     expect(extended).toContain("minimum_git:");
-    expect(extended).toContain(
-      "docker build --platform linux/amd64 --tag software-factory-git-minimum",
-    );
+    expect(extended).toContain("docker build --platform linux/amd64 --tag sfactory-git-minimum");
     expect(extended).toContain("--platform linux/amd64 --network none");
     expect(extended).toContain('"$WORKSPACE:/repo:ro"');
   });

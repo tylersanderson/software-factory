@@ -246,7 +246,7 @@ function inspectManagedInstallProvenance(cwd: string): { ok: boolean; detail: st
     }
     return {
       ok: false,
-      detail: `managed files were installed by ${manifest?.package ?? "unknown package"} ${manifest?.version ?? "unknown version"}; current package is ${currentVersion}. Run software-factory sync after reviewing release notes`,
+      detail: `managed files were installed by ${manifest?.package ?? "unknown package"} ${manifest?.version ?? "unknown version"}; current package is ${currentVersion}. Run sfactory sync after reviewing release notes`,
     };
   } catch (error) {
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };
@@ -275,7 +275,7 @@ function inspectEditorSchema(cwd: string): { ok: boolean; detail: string } | nul
     if (!existsSync(schemaPath)) {
       return {
         ok: false,
-        detail: `config references ${FACTORY_CONFIG_SCHEMA_REF} but .factory/config.schema.json is missing; run software-factory sync`,
+        detail: `config references ${FACTORY_CONFIG_SCHEMA_REF} but .factory/config.schema.json is missing; run sfactory sync`,
       };
     }
     return { ok: true, detail: "editor schema resolves to the synced local schema file" };
@@ -286,7 +286,7 @@ function inspectEditorSchema(cwd: string): { ok: boolean; detail: string } | nul
   ) {
     return {
       ok: false,
-      detail: `config references a versioned remote schema URL; use the factory-managed local schema "${FACTORY_CONFIG_SCHEMA_REF}" and run software-factory sync`,
+      detail: `config references a versioned remote schema URL; use the factory-managed local schema "${FACTORY_CONFIG_SCHEMA_REF}" and run sfactory sync`,
     };
   }
   return {
@@ -641,7 +641,7 @@ export function runDoctor(
       "operation journal",
       journal === null,
       journal
-        ? `interrupted ${journal.operation} recorded at ${journal.startedAt}; run software-factory recover for instructions`
+        ? `interrupted ${journal.operation} recorded at ${journal.startedAt}; run sfactory recover for instructions`
         : "no interrupted operation recorded",
       false,
     );

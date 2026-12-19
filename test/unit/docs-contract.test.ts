@@ -211,18 +211,18 @@ describe("documentation and example contracts", () => {
     const troubleshooting = readFileSync(path.resolve("docs/troubleshooting.md"), "utf8");
     expect(troubleshooting).not.toContain("rerun init with `--verify-command`");
     expect(troubleshooting).toContain("init refuses to overwrite an existing config");
-    expect(readme()).toContain("vendor/software-factory");
+    expect(readme()).toContain("vendor/sfactory");
     expect(readme()).toContain("machine-specific absolute or temporary tarball path");
   });
 
   test("CLI reference covers the public command surface", () => {
     const reference = readFileSync(path.resolve("docs/cli.md"), "utf8");
     for (const command of [
-      "software-factory init",
-      "software-factory doctor",
-      "software-factory sync",
-      "software-factory uninstall",
-      "software-factory recover",
+      "sfactory init",
+      "sfactory doctor",
+      "sfactory sync",
+      "sfactory uninstall",
+      "sfactory recover",
       "worktree create",
       "worktree clean",
       "worktree create --pr",

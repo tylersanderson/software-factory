@@ -141,10 +141,10 @@ describe("managed installation upgrade and stale-tree behavior", () => {
 
   test("wrong package identity and malformed manifest versions fail closed", () => {
     for (const mutate of [
-      { package: "@tylersanderson/forked-software-factory", version: packageVersion() },
-      { package: "@tylersanderson/software-factory", version: "0.1.0+build.1" },
-      { package: "@tylersanderson/software-factory", version: "0.1.0-alpha.01" },
-      { package: "@tylersanderson/software-factory", version: "not-semver" },
+      { package: "@tylersanderson/forked-sfactory", version: packageVersion() },
+      { package: "sfactory", version: "0.1.0+build.1" },
+      { package: "sfactory", version: "0.1.0-alpha.01" },
+      { package: "sfactory", version: "not-semver" },
     ]) {
       const repo = createGitRepo(mutate.version.replaceAll(/[^A-Za-z0-9]/g, "-"));
       installManagedProject(repo);

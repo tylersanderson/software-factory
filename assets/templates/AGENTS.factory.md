@@ -1,6 +1,6 @@
 ## Software factory workflow
 
-This repository uses `@tylersanderson/software-factory` for issue-to-PR agent work.
+This repository uses `sfactory` for issue-to-PR agent work.
 
 - Work queue: `factory:draft` → `factory:ready` → `factory:in-progress` → `factory:in-review` → human merge. Use `factory:needs-human` when blocked or after the configured repair limit.
 - Agents must never merge PRs and must never commit or push directly to `{{baseBranch}}`.

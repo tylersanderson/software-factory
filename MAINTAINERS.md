@@ -39,7 +39,7 @@ For high-risk PRs, verify:
 2. prompt-injection and PR-worktree trust boundaries remain explicit;
 3. secrets and ambient environment variables are filtered/redacted appropriately;
 4. destructive git operations require intentional operator action;
-5. generated output and schema changes are versioned and migration-aware; whenever a canonical generated host-hook shape changes, the previous exact generated shape is registered as legacy in the same PR and covered by a fixture test;
+5. generated output and schema changes are versioned and migration-aware; for post-`0.1.0` releases, whenever a canonical generated host-hook shape changes, register the previous exact generated shape as legacy in the same PR and cover it with a fixture test;
 6. tests are offline, deterministic, and cover the changed behavior;
 7. docs, examples, skills, templates, schema, CLI reference, and changelog are synchronized;
 8. package artifact inclusion remains explicit and minimal;

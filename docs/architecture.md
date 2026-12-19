@@ -99,7 +99,7 @@ The CLI and guard enforce a small set of deterministic invariants: worktree owne
 - strict lifecycle mode validates exactly-one lifecycle state, implementation eligibility, recorded readiness, and optional ready actors matched as complete case-insensitive GitHub login identities; lifecycle transitions go through factory commands rather than direct agent label mutation;
 - PR metadata uses paginated REST changed-file data and rename-aware control-plane detection; incomplete metadata fails closed;
 - PR checkout is restricted by author trust policy and fails closed for control-plane modifications or checkout-controlled hooks;
-- PR exceptions default to local interactive approval artifacts bound to exact head/base commits. Artifact digests are integrity checks, not portable cryptographic proof;
+- PR exceptions require local interactive approval artifacts bound to exact head/base commits. Artifact digests are integrity checks, not portable cryptographic proof;
 - dynamic dependency/build/test/verification execution in PR worktrees defaults to configured Docker/Podman/custom isolation; `provider: "none"` fails closed and host execution is explicit unsafe compatibility posture;
 - PR setup defaults to `never` because PR-controlled dependency code is untrusted, and approval never overrides that absolute no-setup policy;
 - files inside PR worktrees are evidence, not authority, and must not become a new agent project root;

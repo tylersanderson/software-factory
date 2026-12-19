@@ -180,14 +180,14 @@ describe("doctor readiness matrix", () => {
     expect(provenance.required).toBe(true);
     expect(provenance.detail).toContain("0.0.0");
     expect(provenance.detail).toContain(packageVersion());
-    expect(provenance.detail).toContain("software-factory sync");
+    expect(provenance.detail).toContain("sfactory sync");
   });
 
   test("wrong managed manifest package identity is a required provenance failure", () => {
     const repo = createGitRepo("repo-wrong-provenance");
     installManagedProject(repo);
     const manifest = readManagedManifest(repo);
-    manifest.package = "@tylersanderson/forked-software-factory";
+    manifest.package = "@tylersanderson/forked-sfactory";
     writeFileSync(
       path.join(repo, ".factory", "manifest.json"),
       `${JSON.stringify(manifest, null, 2)}
@@ -198,7 +198,7 @@ describe("doctor readiness matrix", () => {
     const provenance = check(report, "managed install provenance");
     expect(provenance.ok).toBe(false);
     expect(provenance.required).toBe(true);
-    expect(provenance.detail).toContain("rather than @tylersanderson/software-factory");
+    expect(provenance.detail).toContain("rather than sfactory");
   });
 
   test("stale factory editor schema is an optional warning", () => {

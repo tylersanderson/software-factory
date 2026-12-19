@@ -163,8 +163,9 @@ function stableJson(value: unknown): string {
   return JSON.stringify(value) ?? "undefined";
 }
 
-function modifiedFactoryHookError(relativePath: string): Error {
-  return new Error(
+function modifiedFactoryHookError(relativePath: string): FactoryError {
+  return new FactoryError(
+    "SYNC_CONFLICT",
     `${relativePath} contains a modified factory hook entry that does not match the generated shape. It may be a user customization or an unrecognized older generated shape; refusing to overwrite it silently. Review the entry, remove the factory-marked entry, or rerun sync/uninstall with --force to replace it.`,
   );
 }
@@ -303,7 +304,7 @@ function renderNestedHookFile(
           matcher: "run_shell_command",
           hooks: [
             {
-              name: "software-factory-guard",
+              name: "sfactory-guard",
               type: "command",
               command: runtimeCommand(target, "guard"),
               timeout: 5000,
@@ -317,7 +318,7 @@ function renderNestedHookFile(
             runtimeCommand(target, "guard"),
             target === "codex"
               ? {
-                  statusMessage: "Checking software-factory command safety",
+                  statusMessage: "Checking sfactory command safety",
                   commandWindows: codexWindowsRuntimeCommand("guard"),
                 }
               : {},
@@ -327,7 +328,7 @@ function renderNestedHookFile(
       ? {
           hooks: [
             {
-              name: "software-factory-session-context",
+              name: "sfactory-session-context",
               type: "command",
               command: runtimeCommand(target, "session-start"),
               timeout: 5000,
@@ -468,14 +469,14 @@ export function stripSkillFrontmatter(content: string): string {
 }
 
 export function renderWindsurfWorkflow(skill: FactorySkillName, skillContent: string): string {
-  return `---\ndescription: Run the software-factory ${skill} workflow.\n---\n\n${stripSkillFrontmatter(skillContent).trim()}\n`;
+  return `---\ndescription: Run the sfactory ${skill} workflow.\n---\n\n${stripSkillFrontmatter(skillContent).trim()}\n`;
 }
 
 export function renderGeminiCommand(skill: FactorySkillName): string {
   return [
-    `description = "Run the software-factory ${skill} workflow."`,
+    `description = "Run the sfactory ${skill} workflow."`,
     'prompt = """',
-    `Use the software-factory ${skill} skill with these arguments: {{args}}.`,
+    `Use the sfactory ${skill} skill with these arguments: {{args}}.`,
     `Read and follow .gemini/skills/${skill}/SKILL.md as the authoritative workflow instructions.`,
     '"""',
     "",

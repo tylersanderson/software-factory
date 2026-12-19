@@ -78,6 +78,6 @@ export function assertNoInterruptedOperation(projectRoot: string): void {
   if (!journal) return;
   throw new FactoryError(
     "RECOVERY_REQUIRED",
-    `an interrupted ${journal.operation} operation was recorded at ${journal.startedAt}; run 'software-factory recover' for inspection and recovery instead of overwriting recovery state`,
+    `an interrupted ${journal.operation} operation was recorded at ${journal.startedAt}; run 'sfactory recover' for inspection and recovery instead of overwriting recovery state`,
   );
 }

@@ -81,7 +81,7 @@
         "instructions": {
           "type": "boolean",
           "default": true,
-          "description": "Maintain the software-factory block in AGENTS.md."
+          "description": "Maintain the sfactory block in AGENTS.md."
         }
       },
       "additionalProperties": false

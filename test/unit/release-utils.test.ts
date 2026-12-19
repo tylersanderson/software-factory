@@ -27,7 +27,7 @@ function releaseBody(version: string, sections = ["Added"]): string {
 }
 
 function packageJson(version: string): { name: string; version: string } {
-  return { name: "@tylersanderson/software-factory", version };
+  return { name: "sfactory", version };
 }
 
 function packageLock(version: string): {
@@ -36,9 +36,9 @@ function packageLock(version: string): {
   packages: Record<string, { name: string; version: string }>;
 } {
   return {
-    name: "@tylersanderson/software-factory",
+    name: "sfactory",
     version,
-    packages: { "": { name: "@tylersanderson/software-factory", version } },
+    packages: { "": { name: "sfactory", version } },
   };
 }
 
@@ -319,7 +319,7 @@ describe("release notes consistency", () => {
 
 describe("versioned documentation content validation", () => {
   function files(version = "1.2.3"): Record<string, string> {
-    const pkg = `@tylersanderson/software-factory@${version}`;
+    const pkg = `sfactory@${version}`;
     return {
       "README.md": `${pkg}\n"$schema": "./config.schema.json"\n`,
       "docs/migration.md": `install ${pkg}\n`,
@@ -342,7 +342,7 @@ describe("versioned documentation content validation", () => {
 
   test("rejects stale version references as a second layer", () => {
     const input = files();
-    input["README.md"] += "\n@tylersanderson/software-factory@1.2.2\n";
+    input["README.md"] += "\nsfactory@1.2.2\n";
     expect(() => validateVersionedDocumentationContent({ version: "1.2.3", files: input })).toThrow(
       /stale version reference README\.md: 1\.2\.2/,
     );
@@ -351,15 +351,14 @@ describe("versioned documentation content validation", () => {
   test("accepts exact prerelease references before sentence punctuation", () => {
     const version = "1.2.3-rc.1";
     const input = files(version);
-    const packageReference = `@tylersanderson/software-factory@${version}`;
+    const packageReference = `sfactory@${version}`;
     input["README.md"] = input["README.md"]!.replace(packageReference, `${packageReference}.`);
     expect(validateVersionedDocumentationContent({ version, files: input })).toBe(true);
   });
 
   test("rejects build metadata and longer prerelease references instead of matching prefixes", () => {
     const input = files();
-    input["README.md"] +=
-      "\n@tylersanderson/software-factory@1.2.3+build.1\n@tylersanderson/software-factory@1.2.3-rc.10\n";
+    input["README.md"] += "\nsfactory@1.2.3+build.1\nsfactory@1.2.3-rc.10\n";
     expect(() => validateVersionedDocumentationContent({ version: "1.2.3", files: input })).toThrow(
       /stale version reference README\.md: 1\.2\.3\+build\.1[\s\S]*stale version reference README\.md: 1\.2\.3-rc\.10/,
     );

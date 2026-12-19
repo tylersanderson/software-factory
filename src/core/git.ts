@@ -208,7 +208,7 @@ function unsupportedGitVersionError(cwd: string, detail?: string): FactoryError 
   const suffix = detail ? ` Git reported: ${sanitizeProcessOutput(detail)}` : "";
   return new FactoryError(
     "GIT_VERSION_UNSUPPORTED",
-    `git 2.36 or newer is required for 'git worktree list --porcelain -z' in ${cwd}. Upgrade git before using software-factory worktree operations.${suffix}`,
+    `git 2.36 or newer is required for 'git worktree list --porcelain -z' in ${cwd}. Upgrade git before using sfactory worktree operations.${suffix}`,
   );
 }
 

@@ -95,12 +95,12 @@ jobs:
       - name: Build project for container smoke
         run: npm run build
       - name: Build pinned minimum-git image
-        run: docker build --platform linux/amd64 --tag software-factory-git-minimum .github/docker/git-minimum
+        run: docker build --platform linux/amd64 --tag sfactory-git-minimum .github/docker/git-minimum
       - name: Run network-isolated minimum-git smoke
         shell: bash
         env:
           WORKSPACE: ${{ github.workspace }}
-        run: docker run --rm --platform linux/amd64 --network none -v "$WORKSPACE:/repo:ro" software-factory-git-minimum
+        run: docker run --rm --platform linux/amd64 --network none -v "$WORKSPACE:/repo:ro" sfactory-git-minimum
 
   release_tooling:
     name: Release tooling freshness

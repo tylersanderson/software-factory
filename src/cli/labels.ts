@@ -7,12 +7,15 @@ export const FACTORY_LABELS = [
   {
     name: "bug",
     color: "d73a4a",
-    description: "Something is not working as expected",
+    // Matches the default description GitHub pre-creates on new repositories so
+    // a stock repo is not reported as drifted.
+    description: "Something isn't working",
   },
   {
     name: "enhancement",
     color: "a2eeef",
-    description: "New feature or improvement request",
+    // Matches the default description GitHub pre-creates on new repositories.
+    description: "New feature or request",
   },
   {
     name: "maintenance",
@@ -27,12 +30,12 @@ export const FACTORY_LABELS = [
   {
     name: "factory:ready",
     color: "0e8a16",
-    description: "Specification is ready for software-factory implementation",
+    description: "Specification is ready for Software Factory implementation",
   },
   {
     name: "factory:in-progress",
     color: "fbca04",
-    description: "A software-factory implementation session is actively working on this issue",
+    description: "A Software Factory implementation session is actively working on this issue",
   },
   {
     name: "factory:in-review",

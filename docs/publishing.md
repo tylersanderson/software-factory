@@ -70,7 +70,7 @@ npm stage approve <stage-id>
 Before approval, compare the SHA-256 digest of the downloaded staged tarball with the artifact digest in the workflow summary. Do not approve a mismatch. Immediately before approval, also re-check live registry state:
 
 ```bash
-npm view @tylersanderson/software-factory versions dist-tags --json
+npm view sfactory versions dist-tags --json
 ```
 
 Confirm that the staged version is still unpublished, still greater than the relevant current dist-tag, and still the intended newest release. If another version or dist-tag movement has moved registry state ahead, reject the stage rather than approving an accidental rollback. The workflow job summary contains the stage ID, artifact digest, dist-tag, registry inspection command, and approval commands for the specific run.
@@ -101,8 +101,8 @@ Trusted publishing cannot be configured until the package exists on npm. The pac
 
    ```bash
    node scripts/create-release-artifact.mjs
-   node scripts/pack-smoke.mjs release-artifact-output/tylersanderson-software-factory-<version>.tgz
-   npm stage publish ./release-artifact-output/tylersanderson-software-factory-<version>.tgz --access public --tag latest
+   node scripts/pack-smoke.mjs release-artifact-output/sfactory-<version>.tgz
+   npm stage publish ./release-artifact-output/sfactory-<version>.tgz --access public --tag latest
    ```
 
    When the first staged package creates a package that did not previously exist, npm creates a public `0.0.0-stage` placeholder while the real staged version remains private pending approval.
@@ -110,7 +110,7 @@ Trusted publishing cannot be configured until the package exists on npm. The pac
 5. Configure the trusted publisher with stage-only permission:
 
    ```bash
-   npm trust github @tylersanderson/software-factory \
+   npm trust github sfactory \
      --repo tylersanderson/software-factory \
      --file publish.yml \
      --env npm-release \
@@ -122,15 +122,15 @@ Trusted publishing cannot be configured until the package exists on npm. The pac
 6. Confirm the relationship:
 
    ```bash
-   npm trust list @tylersanderson/software-factory
+   npm trust list sfactory
    ```
 
 7. If the manual stage was only a bootstrap, reject it after confirming that the package/placeholder still exists:
 
    ```bash
-   npm stage list @tylersanderson/software-factory
+   npm stage list sfactory
    npm stage reject <bootstrap-stage-id>
-   npm view @tylersanderson/software-factory versions --json
+   npm view sfactory versions --json
    ```
 
    If rejecting the bootstrap stage removes the package entry or otherwise makes trusted-publisher configuration impossible, re-stage and approve the initial version manually as a one-time exception, then configure trusted publishing and use staged CI for every later release. Record which bootstrap path was used in the release notes.
@@ -138,7 +138,7 @@ Trusted publishing cannot be configured until the package exists on npm. The pac
 8. After trusted staging works, require interactive 2FA and disallow token publishing:
 
    ```bash
-   npm access set mfa=publish @tylersanderson/software-factory
+   npm access set mfa=publish sfactory
    ```
 
 No long-lived npm token should be stored in GitHub secrets.
@@ -179,15 +179,15 @@ Create a ruleset for `refs/tags/v*` that:
 - maintainer account 2FA enabled;
 - trusted publisher exactly matching repository `tylersanderson/software-factory`, workflow file `publish.yml`, and environment `npm-release`;
 - trusted publisher permission limited to stage publishing;
-- `npm access set mfa=publish @tylersanderson/software-factory` enabled after trusted staging is proven;
-- periodically review `npm trust list @tylersanderson/software-factory` and package collaborators.
+- `npm access set mfa=publish sfactory` enabled after trusted staging is proven;
+- periodically review `npm trust list sfactory` and package collaborators.
 
 `.github/CODEOWNERS` covers repository automation, release scripts, package metadata, community intake/moderation files, packaged prompt/template/schema assets, security documentation, and high-risk guard/trust/worktree/hook/sync logic. It is effective only when code-owner review is enabled in branch protection.
 
 ## Failure recovery
 
 - **Failure before staging:** fix the cause on a reviewed branch, merge it, and create a new release or re-run the failed workflow when the same commit is still correct.
-- **Ambiguous failure during `npm stage publish`:** do not assume nothing was staged. Inspect `npm stage list @tylersanderson/software-factory` or the npmjs.com staged-packages page before retrying. Staged versions share the same version uniqueness namespace as published versions.
+- **Ambiguous failure during `npm stage publish`:** do not assume nothing was staged. Inspect `npm stage list sfactory` or the npmjs.com staged-packages page before retrying. Staged versions share the same version uniqueness namespace as published versions.
 - **Defective staged artifact:** reject the staged package. If it was never approved or published, the same version may be staged again after correcting the pipeline inputs. If it was approved/published, never reuse that version; publish a new patch or prerelease.
 - **Bad published version:** do not unpublish except in narrow npm-approved circumstances. Publish a fixed patch, deprecate the bad version with a clear message, and document migration steps.
 - **Checksum mismatch:** reject the run and investigate the artifact pipeline. Do not stage a tarball whose digest differs from the reviewed build output.
@@ -223,7 +223,7 @@ The package-artifact inclusion policy is intentionally narrow: root metadata is 
 Consumers should install exact versions rather than mutable latest resolution when pinning is appropriate:
 
 ```bash
-npm install --save-exact @tylersanderson/software-factory@X.Y.Z
+npm install --save-exact sfactory@X.Y.Z
 ```
 
 After installing dependencies, verify registry signatures and available provenance attestations with a current npm CLI:
@@ -236,15 +236,15 @@ npm audit signatures --json --include-attestations
 To inspect the GitHub artifact attestation for the exact released tarball, download that tarball without executing package scripts and verify it against this repository:
 
 ```bash
-npm pack @tylersanderson/software-factory@X.Y.Z --ignore-scripts
-gh attestation verify ./tylersanderson-software-factory-X.Y.Z.tgz --repo tylersanderson/software-factory --signer-workflow tylersanderson/software-factory/.github/workflows/publish.yml --source-ref refs/tags/vX.Y.Z
+npm pack sfactory@X.Y.Z --ignore-scripts
+gh attestation verify ./sfactory-X.Y.Z.tgz --repo tylersanderson/software-factory --signer-workflow tylersanderson/software-factory/.github/workflows/publish.yml --source-ref refs/tags/vX.Y.Z
 ```
 
 On npmjs.com, the package provenance check links to the source commit, workflow file, build environment, and public transparency ledger. Provenance and attestations prove where and how the tarball was produced; they do not prove that the code is correct or safe. Review the changelog and package contents as normal supply-chain diligence.
 
 ## Distribution and package identity
 
-The pre-1.0 distribution decision remains a zero-runtime-dependency npm package named `@tylersanderson/software-factory` with a Node.js 22.14+ floor. Alternatives considered include the already-occupied unscoped `software-factory` name, a future organization scope, a lower Node floor, and signed standalone binaries. Those alternatives are deferred because they add namespace, compatibility, signing, or support complexity without enough adoption evidence. Documentation and generated fallback commands must always use the exact scoped name; the unscoped package is unrelated and must never be treated as a fallback.
+The pre-1.0 distribution decision is a zero-runtime-dependency unscoped npm package named `sfactory` with a Node.js 22.14+ floor. The unscoped name is intentional: the package owns its CLI invocation namespace directly, so exact-version `npx sfactory@<version>` invocations resolve to this project without a scope qualifier. Alternatives considered include a scoped package name, a future organization scope, a lower Node floor, and signed standalone binaries. Those alternatives are deferred because they add namespace, compatibility, signing, or support complexity without enough adoption evidence. Documentation and generated fallback commands must always use exact-version pins; never instruct users to resolve a floating or `latest` version.
 
 The package intentionally keeps zero runtime dependencies and no lifecycle scripts, including `prepack`. Release artifact creation always performs two independent clean builds, packs each result with `--ignore-scripts`, requires identical tarball SHA-256 digests, and structurally inspects the final tarball. Because repository `.npmrc` also sets `ignore-scripts=true`, a lifecycle-based build hook would be skipped during local packing and could create a misleading artifact; explicit build steps are therefore intentional rather than redundant. Contributors and release automation should use `npm run verify` (or `npm run build` followed by the release-artifact scripts), not rely on bare `npm pack` to build output.
 
@@ -252,8 +252,8 @@ The package intentionally keeps zero runtime dependencies and no lifecycle scrip
 
 After the staged release is approved and visible, perform a consumer verification pass before announcing adoption:
 
-1. `npm view @tylersanderson/software-factory@<version>` returns metadata.
-2. `npx --yes --package @tylersanderson/software-factory@<version> software-factory --version` prints the exact version.
-3. Installing the package in a clean Node fixture creates a runnable `node_modules/.bin/software-factory` with no lifecycle-script execution.
+1. `npm view sfactory@<version>` returns metadata.
+2. `npx --yes sfactory@<version> --version` prints the exact version.
+3. Installing the package in a clean Node fixture creates a runnable `node_modules/.bin/sfactory` with no lifecycle-script execution.
 4. The npm package page renders README documentation links acceptably.
 5. A clean fixture can follow the README through init, doctor, labels, `factory-spec`, and `factory-run` without maintainer-only knowledge.

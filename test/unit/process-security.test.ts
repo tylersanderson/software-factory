@@ -120,7 +120,7 @@ describe("external command failures", () => {
 
   test("missing executables use a structured factory error code", () => {
     try {
-      runCommand("software-factory-definitely-missing-command", [], process.cwd());
+      runCommand("sfactory-definitely-missing-command", [], process.cwd());
       expect.unreachable("missing command should throw");
     } catch (error) {
       expect((error as { code?: string }).code).toBe("EXTERNAL_TOOL_MISSING");

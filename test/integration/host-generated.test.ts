@@ -203,7 +203,7 @@ describe("host hook command upgrades", () => {
                 matcher: "run_shell_command",
                 hooks: [
                   {
-                    name: "software-factory-guard",
+                    name: "sfactory-guard",
                     type: "command",
                     command:
                       'node "$GEMINI_PROJECT_DIR/.factory/runtime/hooks/host-hook.js" gemini guard',

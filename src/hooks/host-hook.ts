@@ -67,7 +67,7 @@ function emitGuardUnavailable(host: HookHost, reason: string): Promise<number> {
   // A missing/malformed payload or an internal evaluation error means the guard
   // cannot establish that the command is safe. Fail closed rather than letting
   // an adapter or runtime incompatibility silently remove the mechanical guard.
-  return emitGuardDeny(host, `software-factory guard unavailable: ${reason}`);
+  return emitGuardDeny(host, `sfactory guard unavailable: ${reason}`);
 }
 
 export async function runHostGuard(host: HookHost, payload: HookPayload): Promise<number> {
@@ -87,7 +87,7 @@ export async function runHostGuard(host: HookHost, payload: HookPayload): Promis
       if (existsSync(configPathFor(primaryRoot))) {
         return await emitGuardUnavailable(
           host,
-          `${error instanceof Error ? error.message : String(error)}. Repair .factory/config.json or run software-factory doctor before executing shell commands.`,
+          `${error instanceof Error ? error.message : String(error)}. Repair .factory/config.json or run sfactory doctor before executing shell commands.`,
         );
       }
       config = undefined;
@@ -113,10 +113,7 @@ export async function runHostGuard(host: HookHost, payload: HookPayload): Promis
         : {}),
     });
     if (!result.allowed) {
-      return await emitGuardDeny(
-        host,
-        result.reason ?? "software-factory guard denied this command",
-      );
+      return await emitGuardDeny(host, result.reason ?? "sfactory guard denied this command");
     }
   } catch (error) {
     return emitGuardUnavailable(host, error instanceof Error ? error.message : String(error));

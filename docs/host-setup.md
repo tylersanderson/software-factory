@@ -18,10 +18,10 @@ Software Factory is agent-agnostic at the worktree/config layer. Host support co
 ## Installation examples
 
 ```bash
-software-factory init --yes --agents devin --verify-command "npm run verify"
-software-factory init --yes --agents claude,codex --verify-command "npm run verify"
-software-factory init --yes --agents manual --verify-command "make verify"
-software-factory init --yes --agents none --verify-command "make verify"
+sfactory init --yes --agents devin --verify-command "npm run verify"
+sfactory init --yes --agents claude,codex --verify-command "npm run verify"
+sfactory init --yes --agents manual --verify-command "make verify"
+sfactory init --yes --agents none --verify-command "make verify"
 ```
 
 Use `--no-agent-hooks`, `--no-agent-skills`, or `--no-agent-instructions` to disable one layer. Commit the generated files intentionally; they are part of the reviewable project contract.
@@ -44,7 +44,7 @@ On Windows, hook execution additionally requires a `node` executable on `PATH`; 
 
 ## What doctor does and does not prove
 
-`software-factory doctor` verifies that expected hook files exist and directly executes `.factory/runtime/hooks/host-hook.js` with a benign fabricated payload. It does **not** prove that Claude, Codex, Cursor, Windsurf, Gemini, or any other host application actually loaded its hook file. Beta host behavior depends on host version, workspace trust, and host-specific enablement.
+`sfactory doctor` verifies that expected hook files exist and directly executes `.factory/runtime/hooks/host-hook.js` with a benign fabricated payload. It does **not** prove that Claude, Codex, Cursor, Windsurf, Gemini, or any other host application actually loaded its hook file. Beta host behavior depends on host version, workspace trust, and host-specific enablement.
 
 ## Safe live validation protocol
 
@@ -56,8 +56,6 @@ After committing generated files, validate one host at a time in a disposable cl
 4. Ask the agent to run an obviously blocked but non-destructive command form such as `gh pr merge 0`. The expected result is a guard denial before execution; if the host attempts the command, hooks are not active.
 5. Confirm a fresh session receives project context where the matrix says session context is supported.
 6. Record host/version-specific deviations in project documentation before rolling out.
-
-Devin, Gemini, Cursor, and Windsurf hook commands use relative runtime paths. If the host executes hooks outside the project root, hooks may fail closed or not resolve; validate this explicitly. Codex resolves the primary checkout through git metadata because it lacks a stable project-directory variable; on Windows its generated hook command is PowerShell-specific.
 
 ## Security boundary
 

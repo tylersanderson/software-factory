@@ -40,6 +40,40 @@ describe("CLI argument validation", () => {
     const good = runCli(["port", "issue", "42"], repo);
     expect(good.status).toBe(0);
   });
+
+  test("rejects irrelevant flags on issue subcommands instead of ignoring them", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    for (const args of [
+      ["issue", "inspect", "5", "--to", "factory:draft"],
+      ["issue", "inspect", "5", "--state", "factory:ready"],
+      ["issue", "list", "--to", "factory:draft"],
+      ["issue", "transition", "5", "--to", "factory:draft", "--state", "factory:ready"],
+      ["issue", "mark-ready", "5", "--json"],
+    ]) {
+      const result = runCli(args, repo);
+      expect(result.status, args.join(" ")).toBe(1);
+      expect(result.stderr, args.join(" ")).toContain("[CLI_USAGE]");
+      expect(result.stderr, args.join(" ")).toContain("unknown option");
+    }
+  });
+
+  test("rejects irrelevant flags on pr subcommands instead of ignoring them", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    for (const args of [
+      ["pr", "verify", "5", "--command", "npm test"],
+      ["pr", "inspect", "5", "--command", "npm test"],
+      ["pr", "approve", "5", "--json"],
+      ["pr", "apply-risk-label", "5", "--command", "npm test"],
+      ["pr", "exec", "5", "--to", "factory:draft"],
+    ]) {
+      const result = runCli(args, repo);
+      expect(result.status, args.join(" ")).toBe(1);
+      expect(result.stderr, args.join(" ")).toContain("[CLI_USAGE]");
+      expect(result.stderr, args.join(" ")).toContain("unknown option");
+    }
+  });
 });
 
 describe("CLI structured failure codes", () => {
@@ -71,9 +105,9 @@ describe("CLI worktree output", () => {
     expect(result.status).toBe(0);
     const payload = JSON.parse(result.stdout) as Record<string, unknown>;
     expect(payload.schemaVersion).toBe(1);
-    expect(payload.type).toBe("software-factory.worktree-result");
+    expect(payload.type).toBe("sfactory.worktree-result");
     expect(payload.nextAction).toMatchObject({ skill: "factory-run", arguments: ["42"] });
-    expect(payload.cleanupCommand).toBe("software-factory worktree clean 42");
+    expect(payload.cleanupCommand).toBe("sfactory worktree clean 42");
     expect(payload.port).toBe(3101 + (42 % 90));
   });
 
@@ -85,7 +119,7 @@ describe("CLI worktree output", () => {
     expect(result.status).toBe(0);
     const payload = JSON.parse(result.stdout) as Record<string, unknown>;
     expect(payload.schemaVersion).toBe(1);
-    expect(payload.type).toBe("software-factory.worktree-status");
+    expect(payload.type).toBe("sfactory.worktree-status");
     expect(payload.registered).toBe(true);
     expect(payload.copyComplete).toBe(true);
     expect(payload.setupComplete).toBe(true);
@@ -317,6 +351,7 @@ describe("init behavior", () => {
       "",
     );
     expect(result.status).toBe(1);
+    expect(result.stderr).toContain("[CLI_USAGE]");
     expect(result.stderr).toContain("interactive input ended before init completed");
     expect(existsSync(path.join(repo, ".factory/config.json"))).toBe(false);
   });
@@ -343,7 +378,7 @@ describe("init behavior", () => {
     expect(result.stdout).toContain("Dry run");
     expect(result.stdout).toContain("would initialize");
     expect(result.stdout).toContain("No files or git configuration were changed");
-    expect(result.stdout).not.toContain("Initialized software-factory config");
+    expect(result.stdout).not.toContain("Initialized sfactory config");
     expect(existsSync(path.join(repo, ".factory", "config.json"))).toBe(false);
   }, 15_000);
 });

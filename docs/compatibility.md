@@ -7,7 +7,7 @@ This is the canonical compatibility policy for Software Factory. Other documenta
 Software Factory is pre-1.0. Minor versions may contain intentional breaking changes. Patch versions are intended for backwards-compatible fixes. Exact-version pinning is the supported consumer posture:
 
 ```bash
-npm install --save-dev --save-exact @tylersanderson/software-factory@X.Y.Z
+npm install --save-dev --save-exact sfactory@X.Y.Z
 ```
 
 Only the latest published minor line is expected to receive fixes. There is no backport or multi-release-line commitment before a deliberate future policy. Review `CHANGELOG.md`, release notes, and migration documentation before every upgrade, including patch upgrades in high-trust automation.
@@ -19,7 +19,7 @@ Maintainers classify changes against all of these surfaces:
 | Surface                                                                                    | Compatibility expectation                                                                                                                                                                                                                                                                                        |
 | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | CLI commands, flags, human output, machine JSON, structured error codes, and exit behavior | Documented CLI behavior is the primary integration surface. Breaking changes require minor-version treatment and action-oriented notes while pre-1.0.                                                                                                                                                            |
-| `.factory/config.json` shape and `$schema` URL                                             | The project config requires exactly `"schemaVersion": 1`. Unknown or obsolete fields hard-fail; missing or future versions fail closed with migration guidance. The `$schema` reference points to `.factory/config.schema.json`, a synced copy of the packaged schema that always matches the installed version. |
+| `.factory/config.json` shape and local `$schema` copy                                      | The project config requires exactly `"schemaVersion": 1`. Unknown or obsolete fields hard-fail; missing or future versions fail closed with migration guidance. The `$schema` reference points to `.factory/config.schema.json`, a synced copy of the packaged schema that always matches the installed version. |
 | Generated files and `.factory/manifest.json` provenance                                    | Generated file contents may change between versions. The manifest records the package/version that generated them so doctor and sync can expose provenance drift.                                                                                                                                                |
 | Skills/prompt workflow semantics and invocation names                                      | `factory-spec`, `factory-run`, `factory-triage`, `factory-review`, their behavioral contracts, and host invocation spellings are compatibility surfaces.                                                                                                                                                         |
 | Host hook wire behavior                                                                    | Hook event names, payload handling, command shape, exit behavior, and host-specific output contracts are compatibility surfaces, especially for beta adapters.                                                                                                                                                   |
@@ -35,10 +35,10 @@ Byte-for-byte generated output is not a stability promise. The compatibility pro
 - safe reconciliation with existing project files;
 - explicit conflict detection rather than silent overwrite;
 - backups before intentional forced replacement of modified managed content;
-- provenance visibility through `.factory/manifest.json` and `software-factory doctor`;
+- provenance visibility through `.factory/manifest.json` and `sfactory doctor`;
 - documented migration behavior for known prior generated shapes.
 
-Generated host hooks are owned only when they exactly match the current generated shape or a registered exact legacy generated shape. Factory-looking but unrecognized entries are treated as possible user customization and require human review.
+Generated host hooks are owned only when they exactly match the current generated shape. Factory-looking but unrecognized entries are treated as possible user customization and require human review.
 
 ## Project configuration model
 
@@ -48,9 +48,9 @@ Upgrade the package, project config, and generated files together:
 
 1. read the target release notes and changelog;
 2. install the exact package version;
-3. run `software-factory sync --check`;
+3. run `sfactory sync --check`;
 4. resolve reported config or drift issues;
-5. run `software-factory sync` and `software-factory doctor` — sync refreshes `.factory/config.schema.json` to match the new version automatically;
+5. run `sfactory sync` and `sfactory doctor` — sync refreshes `.factory/config.schema.json` to match the new version automatically;
 6. commit the package lock, config, and regenerated files together.
 
 Downgrades are not migrations. Restore the prior package version and prior committed config/generated files together where possible.

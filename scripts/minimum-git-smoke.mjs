@@ -34,7 +34,7 @@ if (
   throw new Error(`minimum-git smoke requires Node 22.14 or newer, got ${process.version}`);
 }
 
-const parent = mkdtempSync(path.join(tmpdir(), "software-factory-minimum-git-"));
+const parent = mkdtempSync(path.join(tmpdir(), "sfactory-minimum-git-"));
 try {
   const repo = path.join(parent, "repo");
   mkdirSync(repo);

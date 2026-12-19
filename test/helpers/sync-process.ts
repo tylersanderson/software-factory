@@ -11,7 +11,7 @@ export function spawnSyncChild(
   mode: SyncChildMode,
   files: { ready: string; release?: string },
 ): ChildProcess {
-  const dir = makeTempDir("software-factory-sync-child-");
+  const dir = makeTempDir("sfactory-sync-child-");
   const script = path.join(dir, "sync-child.mjs");
   const distRoot = path.resolve(process.cwd(), "dist");
   const syncUrl = pathToFileURL(path.join(distRoot, "sync/sync-project.js")).href;

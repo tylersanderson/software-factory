@@ -14,7 +14,7 @@ describe("minimum git diagnostics", () => {
     () => {
       const repo = createGitRepo();
       const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
-      const bin = path.join(makeTempDir("software-factory-old-git-"), "bin");
+      const bin = path.join(makeTempDir("sfactory-old-git-"), "bin");
       mkdirSync(bin, { recursive: true });
       const fakeGit = path.join(bin, "git");
       writeFileSync(

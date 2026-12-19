@@ -19,20 +19,20 @@ A normal implementation item must pass through the specification gate:
 3. inspect the actual code and resolve ambiguity;
 4. show the proposed specification to a human;
 5. after confirmation, publish the specification;
-6. have the human operator run `software-factory issue mark-ready <issue-number>` in an interactive terminal;
+6. have the human operator run `sfactory issue mark-ready <issue-number>` in an interactive terminal;
 7. invoke `factory-run` for that issue only after it is actually `factory:ready`.
 
 Agents never mutate lifecycle labels directly through `gh`, GraphQL, or the REST API. Human readiness approval uses `issue mark-ready`; deterministic non-readiness transitions use:
 
 ```bash
-software-factory issue transition <issue-number> --to factory:in-progress
-software-factory issue transition <issue-number> --to factory:in-review
-software-factory issue transition <issue-number> --to factory:needs-human
+sfactory issue transition <issue-number> --to factory:in-progress
+sfactory issue transition <issue-number> --to factory:in-review
+sfactory issue transition <issue-number> --to factory:needs-human
 ```
 
 The transition command preserves exactly-one lifecycle state as a coherent operation. It adds the target before removing other lifecycle labels, so a partial failure preferentially leaves visibly invalid multi-label state rather than silently unlabeled work.
 
-Default `security.lifecycleMode: "strict"` mechanically validates issue lifecycle metadata before implementation starts. `factory-run` runs `software-factory issue inspect <issue-number>` and requires:
+Default `security.lifecycleMode: "strict"` mechanically validates issue lifecycle metadata before implementation starts. `factory-run` runs `sfactory issue inspect <issue-number>` and requires:
 
 - exactly one valid lifecycle label;
 - state `factory:ready` or `factory:in-progress` for implementation;
@@ -70,11 +70,11 @@ The primary checkout is for human work and factory orchestration commands, not f
 
 PR worktrees are more dangerous than issue worktrees because branch content may be attacker-controlled. The default policy only checks out complete trusted author login forms matched case-insensitively. PRs that modify agent/control-plane files fail closed even for trusted authors until a human explicitly approves the exception. Control-plane detection is rename-aware and includes agent instructions/hooks/rules/MCP settings, factory configuration, CI workflow definitions, dependency manifests/lockfiles, and build/container entrypoints because those files can redirect execution. Incomplete changed-file metadata also fails closed.
 
-Exceptions use local artifacts by default:
+Exceptions require a local approval artifact:
 
 ```bash
-software-factory pr inspect <pr-number>
-software-factory pr approve <pr-number>
+sfactory pr inspect <pr-number>
+sfactory pr approve <pr-number>
 ```
 
 The interactive approval binds the repository, PR number, exact head/base commits, and selected exception kinds. Head or base changes invalidate approval. Approval artifacts are local integrity-checked operator records, not portable cryptographic proof; agents never create or modify them. Approval artifacts are the only exception mechanism; there are no command-line bypass flags.
@@ -88,13 +88,13 @@ Agents should use a PR worktree only as a working directory in an already truste
 Dependency installation, build, test, and verification commands in PR worktrees can execute PR-controlled code. Default `security.prExecutionMode: "isolated"` requires them to run through configured isolation:
 
 ```bash
-software-factory pr verify <pr-number>
-software-factory pr exec <pr-number> --command "npm test"
+sfactory pr verify <pr-number>
+sfactory pr exec <pr-number> --command "npm test"
 ```
 
-Use `software-factory pr inspect` for static metadata and risk classification before dynamic execution. `isolation.provider: "none"` is fail-closed: dynamic verification is unavailable rather than silently falling back to host execution. Docker/Podman use an explicitly configured trusted image with no network by default; custom runners delegate isolation strength to the external runner. `security.prExecutionMode: "host"` is explicit unsafe compatibility configuration.
+Use `sfactory pr inspect` for static metadata and risk classification before dynamic execution. `isolation.provider: "none"` is fail-closed: dynamic verification is unavailable rather than silently falling back to host execution. Docker/Podman use an explicitly configured trusted image with no network by default; custom runners delegate isolation strength to the external runner. `security.prExecutionMode: "host"` is explicit unsafe compatibility configuration.
 
-Issue worktrees are built from trusted project state and use `software-factory worktree verify <issue-number>` for host-side canonical verification. Do not use that host-side command for PR-controlled code.
+Issue worktrees are built from trusted project state and use `sfactory worktree verify <issue-number>` for host-side canonical verification. Do not use that host-side command for PR-controlled code.
 
 ## Branch naming
 
@@ -110,7 +110,7 @@ Type inference from issue labels:
 - `enhancement` → `feat`
 - otherwise → `chore`
 
-`software-factory labels create` intentionally bootstraps the `bug`, `enhancement`, and `maintenance` type labels in addition to the factory lifecycle labels because the optional issue templates apply those type labels. `maintenance` remains part of the normal `factory:draft` refinement lifecycle; maintenance branches use the fallback `chore` prefix.
+`sfactory labels create` intentionally bootstraps the `bug`, `enhancement`, and `maintenance` type labels in addition to the factory lifecycle labels because the optional issue templates apply those type labels. `maintenance` remains part of the normal `factory:draft` refinement lifecycle; maintenance branches use the fallback `chore` prefix.
 
 The slug is lowercase alphanumeric plus dashes, limited to 40 characters.
 

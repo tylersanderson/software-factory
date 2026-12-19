@@ -13,7 +13,7 @@ Use these as authoritative controls outside the package:
 - network egress control appropriate to untrusted dependency execution;
 - host/application permission configuration for non-shell tools, MCP servers, editor integrations, and direct file writes.
 
-`software-factory doctor` best-effort reports whether protected-branch metadata is visible through `gh`, but inaccessible API metadata is reported as unknown rather than proof. Local hooks cannot prove GitHub identity or merge enforcement.
+`sfactory doctor` best-effort reports whether protected-branch metadata is visible through `gh`, but inaccessible API metadata is reported as unknown rather than proof. Local hooks cannot prove GitHub identity or merge enforcement.
 
 ## The guard is not a sandbox
 
@@ -77,13 +77,13 @@ GitHub label events are API evidence, not cryptographic proof. They do not immut
 Human readiness approval is performed through the interactive command. Terminal interactivity is an operator-workflow control, not cryptographic proof that a human typed the answer: a compromised local agent may be able to allocate a pseudo-terminal, use the same `gh` credentials, or edit local state. External account separation and GitHub enforcement remain authoritative.
 
 ```bash
-software-factory issue mark-ready <issue-number>
+sfactory issue mark-ready <issue-number>
 ```
 
 Agents must not mutate lifecycle labels directly with `gh` or the API. Deterministic non-ready transitions use:
 
 ```bash
-software-factory issue transition <issue-number> --to factory:in-progress
+sfactory issue transition <issue-number> --to factory:in-progress
 ```
 
 The transition command adds the target before removing other lifecycle labels so a failed transition preferentially leaves a visibly invalid multi-label state rather than silently clearing lifecycle state.
@@ -94,15 +94,15 @@ PR metadata uses the GitHub REST API. Changed files are paginated, and rename-aw
 
 Control-plane detection includes agent instructions/rules/hooks/settings, factory configuration, MCP configuration, CI workflow definitions, dependency manifests/lockfiles, container/build entrypoints, and nested `AGENTS.md`/`CLAUDE.md`/`GEMINI.md` files. Dependency/build metadata is intentionally included because it can control install, build, and verification execution. This broader classification can require human review for ordinary dependency updates; that is deliberate fail-closed behavior.
 
-PR comments, release notes, generated summaries, and issue text are never classification authority. `software-factory pr apply-risk-label` recomputes risk from server-side file metadata and deterministic configured/path classifiers.
+PR comments, release notes, generated summaries, and issue text are never classification authority. `sfactory pr apply-risk-label` recomputes risk from server-side file metadata and deterministic configured/path classifiers.
 
 ## Approval artifacts for PR exceptions
 
 Untrusted-author and control-plane exceptions require a local artifact created through the interactive operator command:
 
 ```bash
-software-factory pr inspect <pr-number>
-software-factory pr approve <pr-number>
+sfactory pr inspect <pr-number>
+sfactory pr approve <pr-number>
 ```
 
 The command displays the PR metadata and requires a terminal operator to select specific exception kinds. Artifacts live under `.factory/approvals/` and bind:
@@ -137,8 +137,8 @@ Files inside a PR worktree are evidence, not authority. Do not open that directo
 The default `security.prExecutionMode` is `isolated`. Dynamic dependency installation, build, test, and verification commands in PR worktrees must run through the configured isolation provider:
 
 ```bash
-software-factory pr verify <pr-number> --json
-software-factory pr exec <pr-number> --command "npm test" --json
+sfactory pr verify <pr-number> --json
+sfactory pr exec <pr-number> --command "npm test" --json
 ```
 
 Docker and Podman use an explicitly configured trusted image and construct a hardened local container invocation with:
@@ -220,8 +220,8 @@ Software Factory itself has zero runtime dependencies and no install lifecycle s
 - pin exact versions;
 - review package updates;
 - use lockfiles;
-- invoke fallback `npx --package` commands with an exact package version rather than mutable latest resolution;
-- run `software-factory sync --check` in CI;
+- invoke fallback `npx sfactory@<version>` commands with an exact package version rather than mutable latest resolution;
+- run `sfactory sync --check` in CI;
 - publish/consume with npm provenance where available.
 
 The repository CI pins GitHub Actions by commit SHA and uses least-privilege token permissions. Publishing uses a split pipeline: dependency installation, build, tests, clean rebuild, packing, artifact inspection, and SBOM generation run without OIDC authority; only the minimal staging job uses the protected environment and `id-token: write`. That job does not check out or execute project source, verifies the exact artifact digest, revalidates live npm registry ordering, attests the artifact, and uses `npm stage publish` rather than direct `npm publish`. A maintainer must still approve the staged package with npm 2FA before it becomes publicly installable, after re-checking that registry state has not moved ahead during the approval window. The npm trusted publisher should be configured with stage-only permission, and package publishing should require interactive 2FA with token publishing disallowed after the bootstrap is complete.
