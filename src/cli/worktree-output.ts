@@ -5,11 +5,12 @@ import type {
   WorktreeResult,
   WorktreeStatusResult,
 } from "../core/worktree.js";
+import { JSON_TYPE_PREFIX } from "../core/package-meta.js";
 
 export function printWorktreeResult(result: WorktreeResult, json: boolean): void {
   if (json) {
     process.stdout.write(
-      `${JSON.stringify({ schemaVersion: 1, type: "software-factory.worktree-result", ...result }, null, 2)}\n`,
+      `${JSON.stringify({ schemaVersion: 1, type: `${JSON_TYPE_PREFIX}.worktree-result`, ...result }, null, 2)}\n`,
     );
     return;
   }
@@ -46,7 +47,7 @@ export function printWorktreeResult(result: WorktreeResult, json: boolean): void
 export function printWorktreeStatus(result: WorktreeStatusResult, json: boolean): void {
   if (json) {
     process.stdout.write(
-      `${JSON.stringify({ schemaVersion: 1, type: "software-factory.worktree-status", ...result }, null, 2)}\n`,
+      `${JSON.stringify({ schemaVersion: 1, type: `${JSON_TYPE_PREFIX}.worktree-status`, ...result }, null, 2)}\n`,
     );
     return;
   }
@@ -73,7 +74,7 @@ export function printWorktreeStatus(result: WorktreeStatusResult, json: boolean)
 export function printWorktreeRepair(result: RepairWorktreeResult, json: boolean): void {
   if (json) {
     process.stdout.write(
-      `${JSON.stringify({ schemaVersion: 1, type: "software-factory.worktree-repair", ...result }, null, 2)}\n`,
+      `${JSON.stringify({ schemaVersion: 1, type: `${JSON_TYPE_PREFIX}.worktree-repair`, ...result }, null, 2)}\n`,
     );
     return;
   }
@@ -92,7 +93,7 @@ export function printWorktreeRepair(result: RepairWorktreeResult, json: boolean)
 export function printWorktreePrune(result: PruneWorktreesResult, json: boolean): void {
   if (json) {
     process.stdout.write(
-      `${JSON.stringify({ schemaVersion: 1, type: "software-factory.worktree-prune", ...result }, null, 2)}\n`,
+      `${JSON.stringify({ schemaVersion: 1, type: `${JSON_TYPE_PREFIX}.worktree-prune`, ...result }, null, 2)}\n`,
     );
     return;
   }
@@ -106,7 +107,7 @@ export function printWorktreePrune(result: PruneWorktreesResult, json: boolean):
 export function printWorktreeList(result: WorktreeListResult, json: boolean): void {
   if (json) {
     process.stdout.write(
-      `${JSON.stringify({ schemaVersion: 1, type: "software-factory.worktree-list", ...result }, null, 2)}\n`,
+      `${JSON.stringify({ schemaVersion: 1, type: `${JSON_TYPE_PREFIX}.worktree-list`, ...result }, null, 2)}\n`,
     );
     return;
   }

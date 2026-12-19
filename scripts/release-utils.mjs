@@ -1,6 +1,6 @@
 import semver from "semver";
 
-export const PACKAGE_NAME = "@tylersanderson/software-factory";
+export const PACKAGE_NAME = "sfactory";
 export const REQUIRED_CHECK_NAME = "verify-complete";
 export const PRERELEASE_CHANNELS = new Set(["alpha", "beta", "rc", "next"]);
 
@@ -283,7 +283,7 @@ export function validateVersionedDocumentationContent({ version, files }) {
   const versionReferencePattern =
     "[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?";
   const patterns = [
-    new RegExp(`@tylersanderson/software-factory@(${versionReferencePattern})`, "g"),
+    new RegExp(`(?<![A-Za-z0-9_@/.-])sfactory@(${versionReferencePattern})`, "g"),
     new RegExp(`software-factory/v(${versionReferencePattern})/assets/schema`, "g"),
   ];
   const stale = [];

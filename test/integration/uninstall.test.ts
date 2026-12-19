@@ -39,7 +39,7 @@ describe("uninstallProject", () => {
       ".factory/runtime/hooks/",
     );
     expect(readFileSync(path.join(repo, "package.json"), "utf8")).not.toContain(
-      '"factory": "software-factory"',
+      '"factory": "sfactory"',
     );
     expect(() => git(repo, ["config", "--get", "core.hooksPath"])).toThrow();
   });

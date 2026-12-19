@@ -18,10 +18,10 @@ Software Factory is agent-agnostic at the worktree/config layer. Host support co
 ## Installation examples
 
 ```bash
-software-factory init --yes --agents devin --verify-command "npm run verify"
-software-factory init --yes --agents claude,codex --verify-command "npm run verify"
-software-factory init --yes --agents manual --verify-command "make verify"
-software-factory init --yes --agents none --verify-command "make verify"
+sfactory init --yes --agents devin --verify-command "npm run verify"
+sfactory init --yes --agents claude,codex --verify-command "npm run verify"
+sfactory init --yes --agents manual --verify-command "make verify"
+sfactory init --yes --agents none --verify-command "make verify"
 ```
 
 Use `--no-agent-hooks`, `--no-agent-skills`, or `--no-agent-instructions` to disable one layer. Commit the generated files intentionally; they are part of the reviewable project contract.
@@ -44,7 +44,7 @@ On Windows, hook execution additionally requires a `node` executable on `PATH`; 
 
 ## What doctor does and does not prove
 
-`software-factory doctor` verifies that expected hook files exist and directly executes `.factory/runtime/hooks/host-hook.js` with a benign fabricated payload. It does **not** prove that Claude, Codex, Cursor, Windsurf, Gemini, or any other host application actually loaded its hook file. Beta host behavior depends on host version, workspace trust, and host-specific enablement.
+`sfactory doctor` verifies that expected hook files exist and directly executes `.factory/runtime/hooks/host-hook.js` with a benign fabricated payload. It does **not** prove that Claude, Codex, Cursor, Windsurf, Gemini, or any other host application actually loaded its hook file. Beta host behavior depends on host version, workspace trust, and host-specific enablement.
 
 ## Safe live validation protocol
 

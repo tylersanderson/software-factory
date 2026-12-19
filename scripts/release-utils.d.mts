@@ -1,4 +1,4 @@
-export const PACKAGE_NAME: "@tylersanderson/software-factory";
+export const PACKAGE_NAME: "sfactory";
 export const REQUIRED_CHECK_NAME: string;
 export const PRERELEASE_CHANNELS: Set<string>;
 export const CHANGELOG_SECTIONS: string[];

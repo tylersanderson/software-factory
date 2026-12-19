@@ -1,9 +1,9 @@
 # Programmatic API
 
-The root package export is a narrow CLI-support surface for consumers that need to drive the same lifecycle operations exposed by the `software-factory` CLI. It is **pre-1.0 and experimental**. The CLI and its documented machine-readable JSON contracts are the primary integration surface.
+The root package export is a narrow CLI-support surface for consumers that need to drive the same lifecycle operations exposed by the `sfactory` CLI. It is **pre-1.0 and experimental**. The CLI and its documented machine-readable JSON contracts are the primary integration surface.
 
 ```ts
-import { validateConfig } from "@tylersanderson/software-factory";
+import { validateConfig } from "sfactory";
 ```
 
 Only imports from the package root are part of this surface. Deep imports into `dist/` internals are private and may change in any release.
@@ -25,7 +25,7 @@ Exports:
 Example:
 
 ```ts
-import { validateConfig } from "@tylersanderson/software-factory";
+import { validateConfig } from "sfactory";
 
 const config = validateConfig({
   schemaVersion: 1,
@@ -55,7 +55,7 @@ Exports:
 Example:
 
 ```ts
-import { evaluateExecCommand } from "@tylersanderson/software-factory";
+import { evaluateExecCommand } from "sfactory";
 
 const decision = evaluateExecCommand("gh pr merge 123", {
   workdir: process.cwd(),
@@ -111,7 +111,7 @@ Exports:
 Example dry-run inspection:
 
 ```ts
-import { syncProject } from "@tylersanderson/software-factory";
+import { syncProject } from "sfactory";
 
 const plan = syncProject(process.cwd(), { dryRun: true });
 console.log(plan.actions, plan.conflicts);

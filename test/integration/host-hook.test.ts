@@ -83,7 +83,7 @@ describe("host hook adapters", () => {
     });
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('"decision":"deny"');
-    expect(result.stdout).toContain("software-factory guard unavailable");
+    expect(result.stdout).toContain("sfactory guard unavailable");
   });
 
   test.each(["claude", "codex", "cursor", "windsurf", "gemini"] as const)(
@@ -93,7 +93,7 @@ describe("host hook adapters", () => {
       writeFactoryConfig(repo);
       const result = runHostHook(host, "guard", { cwd: repo });
       const combined = `${result.stdout}\n${result.stderr}`;
-      expect(combined).toContain("software-factory guard unavailable");
+      expect(combined).toContain("sfactory guard unavailable");
       if (host === "windsurf") expect(result.status).toBe(2);
       else expect(combined).toMatch(/deny|block/);
     },

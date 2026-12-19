@@ -1,6 +1,6 @@
-# software-factory
+# sfactory
 
-`@tylersanderson/software-factory` is an opinionated **human-in-the-loop software factory harness** for coding agents.
+`sfactory` is an opinionated **human-in-the-loop software factory harness** for coding agents.
 
 It packages a repeatable GitHub issue-to-PR workflow:
 
@@ -52,7 +52,7 @@ Manual issue worktrees with an explicit slug/prefix can work without GitHub meta
 
 ## Quick start
 
-Use only the exact scoped package name `@tylersanderson/software-factory`. The unscoped `software-factory` npm package is unrelated and must not be substituted. If the scoped package is not yet visible on npm, the release has not been published. Do not fall back to the unscoped name. For a reviewed unreleased source checkout, build a tarball explicitly:
+Install the exact pinned npm package `sfactory@<version>`; pre-1.0 releases may contain intentional breaking changes, so never resolve a floating or `latest` version. If the exact version is not yet visible on npm, the release has not been published. For a reviewed unreleased source checkout, build a tarball explicitly:
 
 ```bash
 git clone https://github.com/tylersanderson/software-factory.git
@@ -63,19 +63,19 @@ npm run verify
 npm pack --ignore-scripts
 # in the consumer project, either copy the tarball to a stable project-relative
 # location before installing it as a dependency:
-mkdir -p vendor/software-factory
-cp /path/to/software-factory/tylersanderson-software-factory-<version>.tgz vendor/software-factory/
-npm install --save-dev ./vendor/software-factory/tylersanderson-software-factory-<version>.tgz
+mkdir -p vendor/sfactory
+cp /path/to/software-factory/sfactory-<version>.tgz vendor/sfactory/
+npm install --save-dev ./vendor/sfactory/sfactory-<version>.tgz
 # or for a global/non-Node installation:
-npm install --global /path/to/software-factory/tylersanderson-software-factory-<version>.tgz
+npm install --global /path/to/software-factory/sfactory-<version>.tgz
 ```
 
 The source-build and vendoring example above is bash-oriented because of `mkdir -p` and `cp`; the npm/npx commands themselves are shell-neutral. In PowerShell, the equivalent vendoring commands are:
 
 ```powershell
-New-Item -ItemType Directory -Force vendor\software-factory
-Copy-Item C:\path\to\software-factory\tylersanderson-software-factory-<version>.tgz vendor\software-factory\
-npm install --save-dev .\vendor\software-factory\tylersanderson-software-factory-<version>.tgz
+New-Item -ItemType Directory -Force vendor\sfactory
+Copy-Item C:\path\to\software-factory\sfactory-<version>.tgz vendor\sfactory\
+npm install --save-dev .\vendor\sfactory\sfactory-<version>.tgz
 ```
 
 A raw source checkout does not contain `dist/`; installing it directly will not produce a working CLI unless it has been built first.
@@ -87,37 +87,37 @@ In a Node project:
 > **Pre-1.0 compatibility:** minor releases may contain intentional breaking changes. Pin exact versions and review [docs/compatibility.md](docs/compatibility.md) before upgrading.
 
 ```bash
-npm install --save-dev --save-exact @tylersanderson/software-factory@0.1.0
-npx --package @tylersanderson/software-factory@0.1.0 software-factory init --yes --verify-command "npm run verify"
-npx --package @tylersanderson/software-factory@0.1.0 software-factory labels create
-npx --package @tylersanderson/software-factory@0.1.0 software-factory doctor
+npm install --save-dev --save-exact sfactory@0.1.0
+npx sfactory@0.1.0 init --yes --verify-command "npm run verify"
+npx sfactory@0.1.0 labels create
+npx sfactory@0.1.0 doctor
 ```
 
-For a non-Node project, install globally or run through `npx --package` with an exact version:
+For a non-Node project, install globally or run through `npx` with an exact version:
 
 ```bash
-npm install --global @tylersanderson/software-factory@0.1.0
-software-factory init --yes --verify-command "make verify"
-software-factory doctor
+npm install --global sfactory@0.1.0
+sfactory init --yes --verify-command "make verify"
+sfactory doctor
 
 # or without a global install:
-npx --package @tylersanderson/software-factory@0.1.0 software-factory init --yes --verify-command "make verify"
+npx sfactory@0.1.0 init --yes --verify-command "make verify"
 ```
 
 Interactive init asks which agent targets to install. Noninteractive init can select them explicitly:
 
 ```bash
 # Devin only
-software-factory init --yes --agents devin
+sfactory init --yes --agents devin
 
 # Several beta hosts at once
-software-factory init --yes --agents claude,codex,cursor,windsurf,gemini
+sfactory init --yes --agents claude,codex,cursor,windsurf,gemini
 
 # Skills/instructions for a human or unsupported agent, with no hook parity claim
-software-factory init --yes --agents manual
+sfactory init --yes --agents manual
 
 # Core CLI only; no host hooks, skills, or AGENTS.md integration
-software-factory init --yes --agents none
+sfactory init --yes --agents none
 ```
 
 Use `--no-agent-hooks`, `--no-agent-skills`, or `--no-agent-instructions` to disable individual integration layers. `labels create` requires `gh` authentication and a GitHub remote.
@@ -156,14 +156,14 @@ Interactive `init` asks before adding detected `.env.example` copy rules or depe
 The first end-to-end run should exercise the specification gate, not bypass it:
 
 ```bash
-software-factory labels create   # once, after gh auth login and remote setup
+sfactory labels create   # once, after gh auth login and remote setup
 gh issue create \
   --title "Small test task" \
   --label factory:draft \
   --body "Rough idea: add a small, reversible improvement."
 ```
 
-Then invoke `factory-spec` in the selected agent host. The agent inspects the repository, asks only necessary questions, shows a proposed testable issue body, and waits for confirmation. Only after confirmation does it publish the specification and ask the human operator to run `software-factory issue mark-ready <issue-number>` interactively. Agents never mutate lifecycle labels directly.
+Then invoke `factory-spec` in the selected agent host. The agent inspects the repository, asks only necessary questions, shows a proposed testable issue body, and waits for confirmation. Only after confirmation does it publish the specification and ask the human operator to run `sfactory issue mark-ready <issue-number>` interactively. Agents never mutate lifecycle labels directly.
 
 After the issue is labeled `factory:ready`, invoke `factory-run <issue>` in the host. Use `factory-triage <pr>` only for PR verification/repair work; it is not the implementation entrypoint.
 
@@ -185,7 +185,7 @@ For a minimal manual validation, use a small reversible documentation or test is
 
 ### 1. Refine an idea
 
-Invoke `factory-spec` for your host. The agent inspects the actual project, resolves ambiguity, proposes testable acceptance criteria, and waits for confirmation. The human operator then runs `software-factory issue mark-ready <issue>` interactively to apply `factory:ready`.
+Invoke `factory-spec` for your host. The agent inspects the actual project, resolves ambiguity, proposes testable acceptance criteria, and waits for confirmation. The human operator then runs `sfactory issue mark-ready <issue>` interactively to apply `factory:ready`.
 
 ### 2. Implement the issue
 
@@ -198,15 +198,15 @@ Agents never merge. A human reviews the PR, waits for required checks, and merge
 ### 4. Clean up
 
 ```bash
-software-factory worktree clean 123
+sfactory worktree clean 123
 ```
 
 Useful scripting options:
 
 ```bash
-software-factory worktree clean 123 --if-exists
-software-factory worktree clean 123 --force   # deliberate dirty-worktree removal
-software-factory worktree clean 123 --delete-branch   # also delete the merged issue branch
+sfactory worktree clean 123 --if-exists
+sfactory worktree clean 123 --force   # deliberate dirty-worktree removal
+sfactory worktree clean 123 --delete-branch   # also delete the merged issue branch
 ```
 
 Branches are not deleted implicitly. If a branch already exists when recreating a worktree, creation fails closed; inspect and delete it intentionally, or pass `--reuse-branch` when continuing it is deliberate.
@@ -255,43 +255,43 @@ Then choose an isolation provider deliberately. For example, configure a trusted
 }
 ```
 
-Use `software-factory pr inspect <pr>`, `software-factory pr approve <pr>` when exceptions require human approval, and `software-factory pr verify <pr>` for dynamic verification. Keep `prSetup` at `never` unless you understand that dependency installation in a PR checkout can execute PR-controlled code. Approval artifacts never override `prSetup: "never"`.
+Use `sfactory pr inspect <pr>`, `sfactory pr approve <pr>` when exceptions require human approval, and `sfactory pr verify <pr>` for dynamic verification. Keep `prSetup` at `never` unless you understand that dependency installation in a PR checkout can execute PR-controlled code. Approval artifacts never override `prSetup: "never"`.
 
 ## CLI overview
 
 The complete flag, output, error-code, and JSON reference is in [docs/cli.md](docs/cli.md).
 
 ```text
-software-factory init [options]
-software-factory doctor [--json]
-software-factory sync [--check] [--dry-run] [--force] [--package-scripts]
-software-factory uninstall [--dry-run] [--force] [--include-config]
-software-factory recover [--force]
-software-factory worktree create <issue> [slug] [prefix] [--json] [--no-fetch] [--reuse-branch]
-software-factory worktree create --pr <pr> [--json] [--no-fetch]
-software-factory worktree clean <issue> [--force] [--if-exists] [--delete-branch]
-software-factory worktree clean --pr <pr> [--force] [--if-exists]
-software-factory worktree status <issue> [--pr] [--json]
-software-factory worktree repair <issue> [--pr] [--json]
-software-factory worktree list [--json]
-software-factory worktree verify <issue> [--json]
-software-factory worktree prune [--json]
-software-factory issue inspect <issue> [--json]
-software-factory issue list [--state <lifecycle-label>] [--limit <n>] [--json]
-software-factory issue mark-ready <issue>
-software-factory issue transition <issue> --to <lifecycle-label> [--json]
-software-factory pr inspect <pr> [--json]
-software-factory pr approve <pr>
-software-factory pr verify <pr> [--json]
-software-factory pr exec <pr> --command <command> [--json]
-software-factory pr apply-risk-label <pr> [--json]
-software-factory pr approvals list [--json]
-software-factory pr approvals revoke <pr> [--json]
-software-factory labels create [--dry-run]
-software-factory labels check [--json]
-software-factory labels sync [--dry-run] [--json]
-software-factory port issue <number>
-software-factory port pr <number>
+sfactory init [options]
+sfactory doctor [--json]
+sfactory sync [--check] [--dry-run] [--force] [--package-scripts]
+sfactory uninstall [--dry-run] [--force] [--include-config]
+sfactory recover [--force]
+sfactory worktree create <issue> [slug] [prefix] [--json] [--no-fetch] [--reuse-branch]
+sfactory worktree create --pr <pr> [--json] [--no-fetch]
+sfactory worktree clean <issue> [--force] [--if-exists] [--delete-branch]
+sfactory worktree clean --pr <pr> [--force] [--if-exists]
+sfactory worktree status <issue> [--pr] [--json]
+sfactory worktree repair <issue> [--pr] [--json]
+sfactory worktree list [--json]
+sfactory worktree verify <issue> [--json]
+sfactory worktree prune [--json]
+sfactory issue inspect <issue> [--json]
+sfactory issue list [--state <lifecycle-label>] [--limit <n>] [--json]
+sfactory issue mark-ready <issue>
+sfactory issue transition <issue> --to <lifecycle-label> [--json]
+sfactory pr inspect <pr> [--json]
+sfactory pr approve <pr>
+sfactory pr verify <pr> [--json]
+sfactory pr exec <pr> --command <command> [--json]
+sfactory pr apply-risk-label <pr> [--json]
+sfactory pr approvals list [--json]
+sfactory pr approvals revoke <pr> [--json]
+sfactory labels create [--dry-run]
+sfactory labels check [--json]
+sfactory labels sync [--dry-run] [--json]
+sfactory port issue <number>
+sfactory port pr <number>
 ```
 
 ### Machine-readable output
@@ -300,9 +300,9 @@ software-factory port pr <number>
 
 ### CLI invocation in Node projects
 
-When `package.json` is present, `init` adds a single `"factory": "software-factory"` package script alias unless `--skip-package-scripts` is used. `sync --package-scripts` performs the same conservative merge later. An existing `factory` script with a different value is reported as a conflict rather than overwritten. If the alias is already correct, `package.json` is left byte-for-byte unchanged.
+When `package.json` is present, `init` adds a single `"factory": "sfactory"` package script alias unless `--skip-package-scripts` is used. `sync --package-scripts` performs the same conservative merge later. An existing `factory` script with a different value is reported as a conflict rather than overwritten. If the alias is already correct, `package.json` is left byte-for-byte unchanged.
 
-Generated `.factory/context.md` renders one canonical CLI invocation prefix for every factory command — the `factory` package script for the detected package manager (`npm run factory --`, `pnpm factory`, `yarn factory`, or `bun run factory`), a package-manager exec form (`npm exec -- software-factory`, `pnpm exec`, `yarn`, `bunx`) when the package is a local dependency without the alias, or the globally installed `software-factory` binary. Agent skills are instructed to use that prefix for every CLI command. As a last resort, use an explicit exact-version scoped `npx --package @tylersanderson/software-factory@<version>` invocation. Never use bare `npx software-factory`: without an installed local bin, npm may resolve the unrelated unscoped `software-factory` package.
+Generated `.factory/context.md` renders one canonical CLI invocation prefix for every factory command — the `factory` package script for the detected package manager (`npm run factory --`, `pnpm factory`, `yarn factory`, or `bun run factory`), a package-manager exec form (`npm exec -- sfactory`, `pnpm exec`, `yarn`, `bunx`) when the package is a local dependency without the alias, or the globally installed `sfactory` binary. Agent skills are instructed to use that prefix for every CLI command. As a last resort, use an explicit exact-version `npx sfactory@<version>` invocation. Never use bare `npx sfactory` without an exact version pin: npm would resolve whatever the latest published version is instead of the project-pinned release.
 
 By default worktrees are siblings of the primary checkout:
 
@@ -357,32 +357,32 @@ Pre-1.0 minor releases may intentionally break CLI, config, generated-file, hook
 Managed files are versioned and hashed in `.factory/manifest.json`.
 
 ```bash
-npm install --save-dev --save-exact @tylersanderson/software-factory@<new-version>
-software-factory sync --check  # preview drift; also useful in CI
-software-factory sync          # update managed files after review
-software-factory sync --force  # overwrite user-modified managed files intentionally
+npm install --save-dev --save-exact sfactory@<new-version>
+sfactory sync --check  # preview drift; also useful in CI
+sfactory sync          # update managed files after review
+sfactory sync --force  # overwrite user-modified managed files intentionally
 ```
 
-To disable host integration while keeping the core CLI and config, edit `.factory/config.json` so `agents.targets` is empty (or rerun init with `--agents none` and `--force` after reviewing the overwrite), then run `software-factory sync`.
+To disable host integration while keeping the core CLI and config, edit `.factory/config.json` so `agents.targets` is empty (or rerun init with `--agents none` and `--force` after reviewing the overwrite), then run `sfactory sync`.
 
 To remove generated integration:
 
 ```bash
-software-factory uninstall --dry-run
-software-factory uninstall
+sfactory uninstall --dry-run
+sfactory uninstall
 ```
 
 Uninstall removes generated runtime/skills/context/hook entries/factory package aliases and the managed factory instruction block. It preserves `.factory/config.json` unless `--include-config` is explicitly passed. Files not recorded in the manifest are not deleted implicitly. Customized hook entries, customized package script aliases, and unrelated files are preserved where possible; modified managed files require `--force`. Before a forced overwrite/removal of user-modified content, the original bytes are copied below `.factory/backups/`, so the factory directory may intentionally remain after uninstall to retain those backups.
 
-Mutating sync/init/uninstall operations are serialized with a lock and write `.factory/operation-journal.json` before changing managed state. A later mutation refuses to overwrite an interrupted journal until recovery is explicit. `doctor` reports an interrupted journal. Run `software-factory recover` for instructions, inspect the checkout, then run `software-factory recover --force` to repair using conservative forced synchronization or uninstall recovery. Forced recovery preserves modified user content in backups before replacing it.
+Mutating sync/init/uninstall operations are serialized with a lock and write `.factory/operation-journal.json` before changing managed state. A later mutation refuses to overwrite an interrupted journal until recovery is explicit. `doctor` reports an interrupted journal. Run `sfactory recover` for instructions, inspect the checkout, then run `sfactory recover --force` to repair using conservative forced synchronization or uninstall recovery. Forced recovery preserves modified user content in backups before replacing it.
 
 Issue and PR worktrees also record preparation provenance in `.factory/worktree-state/`: branch/base commit, copied template list, setup command list, and copy/setup completion. Use `worktree status`, `repair`, and `prune` to inspect incomplete preparation, repair stale factory-owned git metadata, or remove orphaned registrations.
 
 ## Security notes
 
 - Keep `worktree.prSetup` at `never` unless you understand that dependency installation in a PR checkout can execute PR-controlled code.
-- Issue lifecycle enforcement is strict by default. `software-factory issue mark-ready` is the interactive human approval path; agents must not mutate lifecycle labels directly.
-- PR checkout is limited to trusted authors by default. Exceptions use local artifacts created by interactive `software-factory pr approve`; artifacts bind exact head/base commits but are local records, not portable cryptographic proof.
+- Issue lifecycle enforcement is strict by default. `sfactory issue mark-ready` is the interactive human approval path; agents must not mutate lifecycle labels directly.
+- PR checkout is limited to trusted authors by default. Exceptions use local artifacts created by interactive `sfactory pr approve`; artifacts bind exact head/base commits but are local records, not portable cryptographic proof.
 - PRs that modify agent instructions, hooks, rules, `.factory`/`.devin`/`.agents`/`.claude` and similar control-plane files, dependency/build control files, or CI control files are refused unless explicitly approved after human review.
 - Dynamic dependency/build/test/verification execution in PR worktrees uses configured Docker/Podman/custom isolation by default. `isolation.provider: "none"` fails closed rather than executing on the host; `security.prExecutionMode: "host"` is an explicit unsafe compatibility setting.
 - Tracked/relative `core.hooksPath` configurations are incompatible with PR worktree creation and fail closed. Factory-controlled PR checkout also forces a temporary empty hooks path and uses a detached HEAD.

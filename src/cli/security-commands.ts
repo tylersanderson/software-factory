@@ -30,6 +30,7 @@ import { readWorktreeGitFile, worktreeGitFileMatches } from "../core/worktree-gi
 import { sanitizeProcessOutput } from "../core/output-safety.js";
 import { withFactoryLock } from "../core/lock.js";
 import { assertInteractiveTerminal, askOperator } from "./interactive.js";
+import { JSON_TYPE_PREFIX } from "../core/package-meta.js";
 
 function leadingBoundedEvidence(value: string, maxLength: number): string {
   const sanitized = sanitizeProcessOutput(value, Math.max(maxLength, value.length + 128));
@@ -60,7 +61,7 @@ export function inspectPrCli(cwd: string, input: string, json: boolean): void {
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
   const inspection = inspectPr(primaryRoot, parsePositiveInteger(input, "PR number"), config);
-  if (json) printJson({ type: "software-factory.pr-inspection", ...inspection });
+  if (json) printJson({ type: `${JSON_TYPE_PREFIX}.pr-inspection`, ...inspection });
   else printInspectionHuman(inspection);
 }
 
@@ -119,7 +120,7 @@ export function verifyPrCli(
   if (!worktreeGitFileMatches(active.path, gitFileBefore)) {
     throw new FactoryError(
       "VERIFICATION_FAILED",
-      `PR #${prNumber} verification command altered the worktree .git metadata file in ${active.path}; the worktree is unsafe and its git evidence can no longer be trusted. Clean it with 'software-factory worktree clean --pr ${prNumber}' and report the behavior rather than reusing it.`,
+      `PR #${prNumber} verification command altered the worktree .git metadata file in ${active.path}; the worktree is unsafe and its git evidence can no longer be trusted. Clean it with 'sfactory worktree clean --pr ${prNumber}' and report the behavior rather than reusing it.`,
     );
   }
   const headAfterResult = runCommand("git", ["rev-parse", "HEAD"], active.path, {
@@ -129,7 +130,7 @@ export function verifyPrCli(
   const stableHead =
     headAfter !== undefined && headAfter.toLowerCase() === headBefore.toLowerCase();
   printVerification(
-    command ? "software-factory.pr-command-result" : "software-factory.pr-verification",
+    command ? `${JSON_TYPE_PREFIX}.pr-command-result` : `${JSON_TYPE_PREFIX}.pr-verification`,
     execution,
     {
       pr: {
@@ -165,7 +166,7 @@ export function verifyIssueWorktreeCli(cwd: string, input: string, json: boolean
   }
   const execution = runVerificationCommand(config, status.path, config.verifyCommand, "host");
   printVerification(
-    "software-factory.worktree-verification",
+    `${JSON_TYPE_PREFIX}.worktree-verification`,
     execution,
     {
       issue: {
@@ -248,7 +249,7 @@ export function inspectIssueCli(cwd: string, inputValue: string, json: boolean):
     config,
   );
   if (json) {
-    printJson({ type: "software-factory.issue-inspection", ...inspection });
+    printJson({ type: `${JSON_TYPE_PREFIX}.issue-inspection`, ...inspection });
     return;
   }
   process.stdout.write(
@@ -321,7 +322,7 @@ export function transitionIssueCli(
     config,
   );
   const payload = {
-    type: "software-factory.issue-transition",
+    type: `${JSON_TYPE_PREFIX}.issue-transition`,
     issue: { number: issueNumber },
     ...result,
   };
@@ -347,7 +348,7 @@ export function applyPrRiskLabelCli(cwd: string, inputValue: string, json: boole
     applied = true;
   }
   const payload = {
-    type: "software-factory.pr-risk-label",
+    type: `${JSON_TYPE_PREFIX}.pr-risk-label`,
     pr: { number: prNumber },
     label: config.risk.label,
     applied,
@@ -427,7 +428,7 @@ export function listIssuesCli(
     })
     .filter((issue) => (options.state ? true : issue.lifecycle !== undefined));
   if (options.json) {
-    printJson({ type: "software-factory.issue-list", issues: rows });
+    printJson({ type: `${JSON_TYPE_PREFIX}.issue-list`, issues: rows });
     return;
   }
   if (rows.length === 0) {
@@ -446,7 +447,7 @@ export function listPrApprovalsCli(cwd: string, json: boolean): void {
   const entries = listPrApprovals(primaryRoot);
   if (json) {
     printJson({
-      type: "software-factory.pr-approval-list",
+      type: `${JSON_TYPE_PREFIX}.pr-approval-list`,
       approvals: entries.map((entry) => ({
         file: entry.file,
         ...(entry.artifact
@@ -479,7 +480,7 @@ export function listPrApprovalsCli(cwd: string, json: boolean): void {
     );
   }
   process.stdout.write(
-    "Approval artifacts are proof-of-intent, not cryptographic proof; revoke them with `software-factory pr approvals revoke <pr>`.\n",
+    "Approval artifacts are proof-of-intent, not cryptographic proof; revoke them with `sfactory pr approvals revoke <pr>`.\n",
   );
 }
 
@@ -491,7 +492,7 @@ export function revokePrApprovalsCli(cwd: string, input: string, json: boolean):
   );
   if (json) {
     printJson({
-      type: "software-factory.pr-approval-revoke",
+      type: `${JSON_TYPE_PREFIX}.pr-approval-revoke`,
       pr: { number: prNumber },
       removed: result.removed,
       kept: result.kept,

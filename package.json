@@ -1,5 +1,5 @@
 {
-  "name": "@tylersanderson/software-factory",
+  "name": "sfactory",
   "version": "0.1.0",
   "description": "A human-in-the-loop software factory harness for coding agents: specs, isolated git worktrees, verification, independent review, and PRs.",
   "license": "MIT",
@@ -8,7 +8,7 @@
     "node": ">=22.14.0"
   },
   "bin": {
-    "software-factory": "dist/cli.js"
+    "sfactory": "dist/cli.js"
   },
   "exports": {
     ".": {
@@ -53,6 +53,7 @@
     "ai",
     "coding-agent",
     "software-factory",
+    "sfactory",
     "git-worktree",
     "github",
     "human-in-the-loop"

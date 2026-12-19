@@ -15,7 +15,7 @@ import { validatePackagedRelativePath } from "./release-artifact-utils.mjs";
 import { runCrossPlatformProcess } from "./windows-process-utils.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const tmp = mkdtempSync(path.join(tmpdir(), "software-factory-pack-smoke-"));
+const tmp = mkdtempSync(path.join(tmpdir(), "sfactory-pack-smoke-"));
 
 function run(command, args, cwd, options = {}) {
   return runCrossPlatformProcess(command, args, { cwd, ...options });
@@ -73,7 +73,9 @@ try {
   );
   run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", tarballPath], consumer);
 
-  const binName = process.platform === "win32" ? "software-factory.cmd" : "software-factory";
+  const binKey = Object.keys(packageJson.bin ?? {})[0];
+  if (!binKey) throw new Error("package.json does not declare a bin entry");
+  const binName = process.platform === "win32" ? `${binKey}.cmd` : binKey;
   const binPath = path.join(consumer, "node_modules", ".bin", binName);
   if (!existsSync(binPath)) throw new Error(`installed bin missing: ${binPath}`);
   const version = run(binPath, ["--version"], consumer).trim();
@@ -84,14 +86,14 @@ try {
 
   const installedPackage = JSON.parse(
     readFileSync(
-      path.join(consumer, "node_modules", "@tylersanderson", "software-factory", "package.json"),
+      path.join(consumer, "node_modules", ...packageJson.name.split("/"), "package.json"),
       "utf8",
     ),
   );
   if (installedPackage.dependencies && Object.keys(installedPackage.dependencies).length > 0) {
     throw new Error("installed package unexpectedly has runtime dependencies");
   }
-  const installedRoot = path.join(consumer, "node_modules", "@tylersanderson", "software-factory");
+  const installedRoot = path.join(consumer, "node_modules", ...packageJson.name.split("/"));
   for (const required of [
     "assets/skills/factory-run/SKILL.md",
     "assets/schema/factory-config.schema.json",
@@ -137,7 +139,7 @@ try {
   }
   writeFileSync(
     path.join(consumer, "api-smoke.mjs"),
-    `import * as api from "@tylersanderson/software-factory";
+    `import * as api from "sfactory";
 const expected = [
   "loadConfig",
   "validateConfig",
@@ -189,7 +191,7 @@ if (config.baseBranch !== "main" || typeof api.evaluateExecCommand !== "function
   uninstallProject,
   validateConfig,
   worktreeStatus,
-} from "@tylersanderson/software-factory";
+} from "sfactory";
 import type {
   ActiveWorktreeResult,
   AgentTarget,
@@ -220,7 +222,7 @@ import type {
   WorktreeKind,
   WorktreeResult,
   WorktreeStatusResult,
-} from "@tylersanderson/software-factory";
+} from "sfactory";
 
 const runtimeSurface = [
   FactoryError,
@@ -354,10 +356,7 @@ void (null as unknown as ResultTypes | null);
   const doctor = run(binPath, ["doctor", "--json"], fixture);
   const doctorPayload = JSON.parse(doctor);
   if (!doctorPayload.ok) throw new Error(`doctor failed in packed fixture: ${doctor}`);
-  if (
-    doctorPayload.schemaVersion !== 1 ||
-    doctorPayload.type !== "software-factory.doctor-report"
-  ) {
+  if (doctorPayload.schemaVersion !== 1 || doctorPayload.type !== "sfactory.doctor-report") {
     throw new Error("doctor JSON does not expose the versioned machine contract");
   }
   const runtimeHook = path.join(fixture, ".factory/runtime/hooks/host-hook.js");

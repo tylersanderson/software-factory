@@ -1,5 +1,5 @@
 name: Feature request
-description: Propose a software-factory improvement for specification refinement
+description: Propose a sfactory improvement for specification refinement
 title: "feat: "
 labels: ["factory:draft", "enhancement"]
 body:

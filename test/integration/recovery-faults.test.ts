@@ -67,7 +67,7 @@ describe("real sync interruption and concurrent mutation locking", () => {
 
       const challenger = runCli(["sync"], repo);
       expectCliFailure(challenger, "OPERATION_IN_PROGRESS");
-      expect(challenger.stderr).toContain("another software-factory operation");
+      expect(challenger.stderr).toContain("another sfactory operation");
 
       writeFileSync(release, "release\n");
       const finished = await holderExit;

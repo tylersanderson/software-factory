@@ -1,9 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-export const FACTORY_PACKAGE_NAME = "@tylersanderson/software-factory";
+import { CLI_BIN_NAME, PACKAGE_NAME } from "../core/package-meta.js";
+
+export const FACTORY_PACKAGE_NAME = PACKAGE_NAME;
 export const FACTORY_PACKAGE_SCRIPT = "factory";
-export const FACTORY_PACKAGE_SCRIPT_COMMAND = "software-factory";
+export const FACTORY_PACKAGE_SCRIPT_COMMAND = CLI_BIN_NAME;
 
 interface PackageJsonShape {
   packageManager?: string;
@@ -52,10 +54,10 @@ function scriptRunnerPrefix(runner: PackageManagerRunner): string {
 }
 
 function execRunnerPrefix(runner: PackageManagerRunner): string {
-  if (runner === "pnpm") return "pnpm exec software-factory";
-  if (runner === "yarn") return "yarn software-factory";
-  if (runner === "bun") return "bunx software-factory";
-  return "npm exec -- software-factory";
+  if (runner === "pnpm") return `pnpm exec ${CLI_BIN_NAME}`;
+  if (runner === "yarn") return `yarn ${CLI_BIN_NAME}`;
+  if (runner === "bun") return `bunx ${CLI_BIN_NAME}`;
+  return `npm exec -- ${CLI_BIN_NAME}`;
 }
 
 export function hasFactoryDependency(parsed: PackageJsonShape): boolean {
@@ -67,9 +69,9 @@ export function hasFactoryDependency(parsed: PackageJsonShape): boolean {
 }
 
 /**
- * Canonical CLI invocation prefix for a project. Every software-factory
+ * Canonical CLI invocation prefix for a project. Every sfactory
  * command in `.factory/context.md` is rendered through this prefix so agents
- * never invoke a bare `software-factory` binary that may not be on PATH when
+ * never invoke a bare `sfactory` binary that may not be on PATH when
  * the package is a local devDependency.
  */
 export function inferCliPrefix(projectRoot: string, packageJsonContent?: string): string {
@@ -78,12 +80,12 @@ export function inferCliPrefix(projectRoot: string, packageJsonContent?: string)
     try {
       parsed = JSON.parse(packageJsonContent) as PackageJsonShape;
     } catch {
-      return "software-factory";
+      return CLI_BIN_NAME;
     }
   } else {
     parsed = readPackageJson(projectRoot);
   }
-  if (!parsed) return "software-factory";
+  if (!parsed) return CLI_BIN_NAME;
   const runner = packageManagerRunner(projectRoot, parsed);
   if (parsed.scripts?.[FACTORY_PACKAGE_SCRIPT] === FACTORY_PACKAGE_SCRIPT_COMMAND) {
     return scriptRunnerPrefix(runner);
@@ -91,5 +93,5 @@ export function inferCliPrefix(projectRoot: string, packageJsonContent?: string)
   if (hasFactoryDependency(parsed)) {
     return execRunnerPrefix(runner);
   }
-  return "software-factory";
+  return CLI_BIN_NAME;
 }

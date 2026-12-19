@@ -1,6 +1,6 @@
 # Configuration reference
 
-Software Factory uses `.factory/config.json` as the thin project adapter. The file is project-owned and committed. Run `software-factory sync` after changing it so `.factory/context.md` and managed assets reflect the change.
+Software Factory uses `.factory/config.json` as the thin project adapter. The file is project-owned and committed. Run `sfactory sync` after changing it so `.factory/context.md` and managed assets reflect the change.
 
 ## Minimal example
 
@@ -176,7 +176,7 @@ Rules:
 - setup commands receive a filtered environment rather than the full parent environment. Token-like variables, proxy variables, cloud credentials, and SSH agent state are omitted unless explicitly named in `passEnv`;
 - matching `ifFileExists`/`ifMissing` paths must be relative and stay inside the worktree;
 - setup failure output is truncated and best-effort redacted, but redaction is not a substitute for environment filtering;
-- timeouts terminate the spawned process tree where the platform supports process groups or task-tree termination. Setup completion is recorded in factory worktree metadata; `software-factory worktree repair` can explicitly resume interrupted preparation.
+- timeouts terminate the spawned process tree where the platform supports process groups or task-tree termination. Setup completion is recorded in factory worktree metadata; `sfactory worktree repair` can explicitly resume interrupted preparation.
 
 These commands are project-trusted configuration and may execute arbitrary code. On Windows, executable lookup follows effective `PATHEXT` ordering; `.cmd`/`.bat` shims are invoked through cmd.exe because Windows requires it, while `.ps1` and other interpreter scripts are not launched implicitly. Invoke an intended interpreter explicitly or use a deliberate `shellCommand` instead. Prefer direct executables where practical.
 
@@ -190,7 +190,7 @@ Controls which PRs may be checked out into PR worktrees:
 - `trusted-authors` — only complete GitHub author login forms in `trustedPrAuthors`, compared case-insensitively because GitHub account identity is case-insensitive;
 - `any-author` — allow any PR author, while still applying control-plane protections.
 
-A user explicitly approves an exception by reviewing `software-factory pr inspect <n>` and running interactive `software-factory pr approve <n>`. The approval artifact binds the repository, PR number, exact head/base commits, and selected exception kinds. It is a local operator record, not portable cryptographic proof; agents must never create or modify files under `.factory/approvals/`. Approval cannot override `prCheckout: "never"`.
+A user explicitly approves an exception by reviewing `sfactory pr inspect <n>` and running interactive `sfactory pr approve <n>`. The approval artifact binds the repository, PR number, exact head/base commits, and selected exception kinds. It is a local operator record, not portable cryptographic proof; agents must never create or modify files under `.factory/approvals/`. Approval cannot override `prCheckout: "never"`.
 
 PR checkout is also refused when the PR modifies control-plane files such as `.factory/**`, `.devin/**`, `.agents/**`, `.claude/**`, `.githooks/**`, nested `AGENTS.md`/`CLAUDE.md`/`GEMINI.md`, agent rule/settings/MCP files, CI workflow files, dependency manifests/lockfiles, or build/container entrypoints. Dependency/build metadata is intentionally treated as control plane because it can redirect execution. After human review, an artifact-granted control-plane exception permits that exact head/base revision. If changed-file metadata is incomplete, checkout fails closed because control-plane changes cannot be ruled out.
 
@@ -226,15 +226,15 @@ Strict lifecycle mode mechanically validates issue state before implementation s
 
 `readyApprovers` contains complete GitHub logins allowed to apply `factory:ready`; comparison is case-insensitive because GitHub account identity is case-insensitive. The default empty array deliberately means lifecycle state remains strict but actor provenance is optional: any actor recorded as applying the ready label is accepted. Configure exact human logins for stronger provenance. `doctor` warns while the list is empty. GitHub events are API evidence, not cryptographic proof, so external account and token controls still matter.
 
-Human approval uses interactive `software-factory issue mark-ready <n>`; other deterministic transitions use `software-factory issue transition <n> --to ...`. Agents must not mutate lifecycle labels directly through `gh` or the GitHub API. `advisory` mode is a local convenience/escape setting and is reported by doctor rather than being a secure default.
+Human approval uses interactive `sfactory issue mark-ready <n>`; other deterministic transitions use `sfactory issue transition <n> --to ...`. Agents must not mutate lifecycle labels directly through `gh` or the GitHub API. `advisory` mode is a local convenience/escape setting and is reported by doctor rather than being a secure default.
 
 ### `security.prExecutionMode` and `security.strictCommandPolicy`
 
 Defaults: `prExecutionMode: "isolated"`, `strictCommandPolicy: true`
 
-Untrusted-author and control-plane PR checkout exceptions are authorized only through a local approval artifact created by interactive `software-factory pr approve <n>`. The artifact binds the exact PR head/base commits and is invalidated when either changes. The artifact digest is integrity protection against accidental corruption/simple tampering, not a portable cryptographic signature or audit-grade proof of human approval; agents must never treat artifact files as authority they may create or modify.
+Untrusted-author and control-plane PR checkout exceptions are authorized only through a local approval artifact created by interactive `sfactory pr approve <n>`. The artifact binds the exact PR head/base commits and is invalidated when either changes. The artifact digest is integrity protection against accidental corruption/simple tampering, not a portable cryptographic signature or audit-grade proof of human approval; agents must never treat artifact files as authority they may create or modify.
 
-`isolated` requires dependency installation, build, test, and verification commands in PR worktrees to run through the configured isolation provider. Use `software-factory pr verify` or `software-factory pr exec`; do not execute those commands directly inside a PR worktree. `host` is explicit unsafe compatibility mode: PR-controlled code receives host filesystem, network, credential, and account exposure according to the local environment. Doctor and generated context warn prominently.
+`isolated` requires dependency installation, build, test, and verification commands in PR worktrees to run through the configured isolation provider. Use `sfactory pr verify` or `sfactory pr exec`; do not execute those commands directly inside a PR worktree. `host` is explicit unsafe compatibility mode: PR-controlled code receives host filesystem, network, credential, and account exposure according to the local environment. Doctor and generated context warn prominently.
 
 `strictCommandPolicy` hardens the shell guard against common nested-shell payloads, dangerous GraphQL mutation names, GitHub API mutation endpoints, lifecycle-label mutation, catastrophic recursive removal shapes, conservative credential-file access shapes, and recognized dynamic execution inside factory PR worktrees. It remains accident prevention, not sandboxing. Disabling it is an explicit risk acceptance.
 
@@ -318,7 +318,7 @@ The factory operates at the git repository root; there is not yet a first-class 
 
 ## Init-time detection
 
-Interactive `software-factory init` offers detected copy/setup defaults with the default answer set to **no** and displays risk wording:
+Interactive `sfactory init` offers detected copy/setup defaults with the default answer set to **no** and displays risk wording:
 
 - `.env.example` can be copied to `.env.local` in new issue worktrees;
 - npm, pnpm, yarn, or bun lockfiles can enable the matching dependency install setup command when `node_modules` is missing.
@@ -326,14 +326,14 @@ Interactive `software-factory init` offers detected copy/setup defaults with the
 `init --yes` does **not** silently enable either behavior. Use positive opt-ins when intentional:
 
 ```bash
-software-factory init --yes --copy-config --setup-commands
+sfactory init --yes --copy-config --setup-commands
 ```
 
 The older negative flags `--no-copy-config` and `--no-setup-commands` remain explicit opt-outs and conflict with the positive forms.
 
 ## Generated context
 
-`software-factory sync` renders `.factory/context.md`. Agents read this file first in the trusted primary checkout. Do not edit it manually; edit config and sync again. Copies inside PR worktrees are evidence, not authority.
+`sfactory sync` renders `.factory/context.md`. Agents read this file first in the trusted primary checkout. Do not edit it manually; edit config and sync again. Copies inside PR worktrees are evidence, not authority.
 
 ## Editor schema
 

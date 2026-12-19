@@ -35,7 +35,7 @@ describe("syncProject", () => {
     expect(existsSync(path.join(repo, ".factory/runtime/package.json"))).toBe(true);
     expect(existsSync(path.join(repo, ".agents/skills/factory-run/SKILL.md"))).toBe(true);
     expect(existsSync(path.join(repo, ".devin/hooks.v1.json"))).toBe(true);
-    expect(readFileSync(path.join(repo, "AGENTS.md"), "utf8")).toContain("BEGIN software-factory");
+    expect(readFileSync(path.join(repo, "AGENTS.md"), "utf8")).toContain("BEGIN sfactory");
     expect(existsSync(path.join(repo, ".factory/manifest.json"))).toBe(true);
 
     const second = syncProject(repo, { check: true, packageScripts: false });
@@ -78,9 +78,7 @@ describe("syncProject", () => {
       "utf8",
     );
     expect(windsurfWorkflow).toContain("# factory-run");
-    expect(windsurfWorkflow).toContain(
-      "description: Run the software-factory factory-run workflow.",
-    );
+    expect(windsurfWorkflow).toContain("description: Run the sfactory factory-run workflow.");
     expect(readFileSync(path.join(repo, ".gemini/commands/factory-run.toml"), "utf8")).toContain(
       "{{args}}",
     );
@@ -176,7 +174,7 @@ describe("syncProject", () => {
     expect(result.conflicts).toEqual([]);
     expect(existsSync(path.join(repo, ".factory/runtime"))).toBe(false);
     expect(existsSync(path.join(repo, ".agents/skills/factory-run/SKILL.md"))).toBe(true);
-    expect(readFileSync(path.join(repo, "AGENTS.md"), "utf8")).toContain("BEGIN software-factory");
+    expect(readFileSync(path.join(repo, "AGENTS.md"), "utf8")).toContain("BEGIN sfactory");
     expect(readFileSync(path.join(repo, ".devin/hooks.v1.json"), "utf8")).not.toContain(
       ".factory/runtime/hooks/",
     );
@@ -212,7 +210,7 @@ describe("syncProject", () => {
       path.join(repo, "package.json"),
       JSON.stringify({
         name: "node-consumer",
-        devDependencies: { "@tylersanderson/software-factory": "0.1.0" },
+        devDependencies: { sfactory: "0.1.0" },
       }),
     );
     const result = syncProject(repo, { packageScripts: true });
@@ -228,9 +226,9 @@ describe("syncProject", () => {
     const original = `{
     "name": "node-consumer",
     "scripts": {
-      "factory": "software-factory"
+      "factory": "sfactory"
     },
-    "devDependencies": { "@tylersanderson/software-factory": "0.1.0" }
+    "devDependencies": { "sfactory": "0.1.0" }
   }`;
     writeFileSync(path.join(repo, "package.json"), original);
     const result = syncProject(repo, { packageScripts: true });
@@ -264,7 +262,7 @@ describe("syncProject", () => {
       JSON.stringify({
         name: "pnpm-consumer",
         packageManager: "pnpm@9.15.0",
-        devDependencies: { "@tylersanderson/software-factory": "0.1.0" },
+        devDependencies: { sfactory: "0.1.0" },
       }),
     );
     writeFileSync(path.join(repo, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
@@ -282,13 +280,13 @@ describe("syncProject", () => {
       path.join(repo, "package.json"),
       JSON.stringify({
         name: "node-consumer",
-        devDependencies: { "@tylersanderson/software-factory": "0.1.0" },
+        devDependencies: { sfactory: "0.1.0" },
       }),
     );
     const result = syncProject(repo, { packageScripts: false });
     expect(result.conflicts).toEqual([]);
     const context = readFileSync(path.join(repo, ".factory/context.md"), "utf8");
-    expect(context).toContain("`npm exec -- software-factory worktree create <issue-number>`");
+    expect(context).toContain("`npm exec -- sfactory worktree create <issue-number>`");
   });
 
   test("fresh hook output matches the canonical generated shape", () => {
@@ -379,7 +377,7 @@ describe("syncProject", () => {
     writeFactoryConfig(repo);
     const originalPackage = JSON.stringify({
       name: "node-consumer",
-      devDependencies: { "@tylersanderson/software-factory": "0.1.0" },
+      devDependencies: { sfactory: "0.1.0" },
     });
     writeFileSync(path.join(repo, "package.json"), originalPackage);
     const first = syncProject(repo, { packageScripts: true });

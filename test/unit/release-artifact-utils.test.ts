@@ -70,7 +70,7 @@ function paxRecords(records: Record<string, string>): string {
 
 function validPackageEntries(): TestTarEntry[] {
   const manifest = JSON.stringify({
-    name: "@tylersanderson/software-factory",
+    name: "sfactory",
     version: "1.2.3",
   });
   return [
@@ -93,7 +93,7 @@ function validTarball(extraEntries: TestTarEntry[] = []): Buffer {
 }
 
 const expected = {
-  expectedName: "@tylersanderson/software-factory",
+  expectedName: "sfactory",
   expectedVersion: "1.2.3",
 };
 
@@ -164,7 +164,7 @@ describe("release tarball parser and validator", () => {
     const entries = validPackageEntries();
     entries[0] = {
       name: "package/package.json",
-      content: JSON.stringify({ name: "@tylersanderson/software-factory", version: "1.2.4" }),
+      content: JSON.stringify({ name: "sfactory", version: "1.2.4" }),
     };
     expect(() => validateReleaseTarball(gzipSync(createTar(entries)), expected)).toThrow(
       /version .* does not match/,

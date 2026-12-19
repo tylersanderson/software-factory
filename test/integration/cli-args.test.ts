@@ -71,9 +71,9 @@ describe("CLI worktree output", () => {
     expect(result.status).toBe(0);
     const payload = JSON.parse(result.stdout) as Record<string, unknown>;
     expect(payload.schemaVersion).toBe(1);
-    expect(payload.type).toBe("software-factory.worktree-result");
+    expect(payload.type).toBe("sfactory.worktree-result");
     expect(payload.nextAction).toMatchObject({ skill: "factory-run", arguments: ["42"] });
-    expect(payload.cleanupCommand).toBe("software-factory worktree clean 42");
+    expect(payload.cleanupCommand).toBe("sfactory worktree clean 42");
     expect(payload.port).toBe(3101 + (42 % 90));
   });
 
@@ -85,7 +85,7 @@ describe("CLI worktree output", () => {
     expect(result.status).toBe(0);
     const payload = JSON.parse(result.stdout) as Record<string, unknown>;
     expect(payload.schemaVersion).toBe(1);
-    expect(payload.type).toBe("software-factory.worktree-status");
+    expect(payload.type).toBe("sfactory.worktree-status");
     expect(payload.registered).toBe(true);
     expect(payload.copyComplete).toBe(true);
     expect(payload.setupComplete).toBe(true);
@@ -343,7 +343,7 @@ describe("init behavior", () => {
     expect(result.stdout).toContain("Dry run");
     expect(result.stdout).toContain("would initialize");
     expect(result.stdout).toContain("No files or git configuration were changed");
-    expect(result.stdout).not.toContain("Initialized software-factory config");
+    expect(result.stdout).not.toContain("Initialized sfactory config");
     expect(existsSync(path.join(repo, ".factory", "config.json"))).toBe(false);
   }, 15_000);
 });

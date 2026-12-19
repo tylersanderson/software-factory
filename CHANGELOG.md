@@ -18,7 +18,7 @@ Software Factory is a human-in-the-loop issue-to-PR harness for coding agents: s
 
 ### Added
 
-- `software-factory` CLI: `init`, `doctor`, `sync`, `uninstall`, `recover`, `worktree` (create/clean/status/repair/list/verify/prune, with `--pr` for PR worktrees), `issue` (inspect/list/mark-ready/transition), `pr` (inspect/approve/verify/exec/apply-risk-label/approvals), `labels` (create/check/sync), and `port` commands, with machine-readable `--json` output, structured error codes, and command-scoped `--help`;
+- `sfactory` CLI: `init`, `doctor`, `sync`, `uninstall`, `recover`, `worktree` (create/clean/status/repair/list/verify/prune, with `--pr` for PR worktrees), `issue` (inspect/list/mark-ready/transition), `pr` (inspect/approve/verify/exec/apply-risk-label/approvals), `labels` (create/check/sync), and `port` commands, with machine-readable `--json` output, structured error codes, and command-scoped `--help`;
 - strict `schemaVersion: 1` `.factory/config.json` with hard failure for unknown or obsolete fields, plus a locally synced `.factory/config.schema.json` for offline editor validation that always matches the installed version;
 - isolated issue and PR git worktree lifecycle, including canonical issue-worktree verification and isolated PR verification/command execution;
 - strict issue lifecycle enforcement: exactly one lifecycle label (`factory:draft` → `factory:ready` → `factory:in-progress` → `factory:in-review` → human merge, plus `factory:needs-human`), a recorded `factory:ready` labeling event before implementation, and interactive human `issue mark-ready` approval; optional `security.readyApprovers` enforces complete ready-label actor login identities;

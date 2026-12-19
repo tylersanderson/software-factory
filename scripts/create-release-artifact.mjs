@@ -67,7 +67,7 @@ function main() {
   rmSync(outputDir, { recursive: true, force: true });
   mkdirSync(outputDir, { recursive: true });
 
-  const reproductionDir = mkdtempSync(path.join(tmpdir(), "software-factory-release-repro-"));
+  const reproductionDir = mkdtempSync(path.join(tmpdir(), "sfactory-release-repro-"));
   let firstSha256;
   try {
     run("npm", ["run", "build"]);

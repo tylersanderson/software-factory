@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { isRecord } from "../core/json-util.js";
+import { CLI_BIN_NAME } from "../core/package-meta.js";
 
 export const FACTORY_PACKAGE_SCRIPTS: Record<string, string> = {
-  factory: "software-factory",
+  factory: CLI_BIN_NAME,
 };
 
 export interface PackageJsonScriptMerge {

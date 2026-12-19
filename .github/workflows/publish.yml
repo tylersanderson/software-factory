@@ -165,7 +165,7 @@ jobs:
           const { execFileSync } = require("node:child_process");
           const npmRoot = execFileSync("npm", ["root", "--global"], { encoding: "utf8" }).trim();
           const semver = require(`${npmRoot}/npm/node_modules/semver`);
-          const packageName = "@tylersanderson/software-factory";
+          const packageName = "sfactory";
           const version = process.env.RELEASE_VERSION;
           const distTag = process.env.DIST_TAG;
           let raw;
@@ -243,7 +243,7 @@ jobs:
             "Immediately before approval, re-check the live registry state and confirm this version is still unpublished, still greater than the relevant current dist-tag, and still the intended newest release. If registry state has moved ahead, reject the stage instead of approving it.",
             "",
             "```bash",
-            `npm view ${staged.name ?? "@tylersanderson/software-factory"} versions dist-tags --json`,
+            `npm view ${staged.name ?? "sfactory"} versions dist-tags --json`,
             `npm stage view ${staged.stageId}`,
             `npm stage download ${staged.stageId}`,
             `npm stage approve ${staged.stageId}`,

@@ -86,7 +86,7 @@ describe("POSIX pre-push hook", () => {
   test("blocks an end-to-end base push and permits a feature push to a local bare remote", () => {
     const repo = createGitRepo();
     installHook(repo);
-    const remoteParent = makeTempDir("software-factory-remote-parent-");
+    const remoteParent = makeTempDir("sfactory-remote-parent-");
     const bare = path.join(remoteParent, "remote.git");
     mkdirSync(bare);
     git(bare, ["init", "--bare", "-q", "-b", "main"]);

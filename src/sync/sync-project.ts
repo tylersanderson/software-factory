@@ -125,7 +125,7 @@ function syncManagedGeneratedFile(
     return;
   }
   if (!options.force && !oldHash && existingHash !== desiredHash) {
-    addConflict(result, `${rel} already exists and is not managed by software-factory`);
+    addConflict(result, `${rel} already exists and is not managed by sfactory`);
     return;
   }
   if (existingHash !== desiredHash) {
@@ -210,7 +210,7 @@ function syncManagedDirectory(
       continue;
     }
     if (!options.force && !oldHash && existingFile.hash !== desiredFile.hash) {
-      addConflict(result, `${rel} already exists and is not managed by software-factory`);
+      addConflict(result, `${rel} already exists and is not managed by sfactory`);
       continue;
     }
     if (existingFile.hash !== desiredFile.hash) {
@@ -256,7 +256,7 @@ function removeManagedFile(
     return;
   }
   if (!options.force && !oldHash) {
-    addConflict(result, `${rel} exists and is not managed by software-factory`);
+    addConflict(result, `${rel} exists and is not managed by sfactory`);
     return;
   }
   result.changed.push(rel);

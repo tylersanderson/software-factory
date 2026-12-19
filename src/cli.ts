@@ -16,7 +16,7 @@ import { configPathFor, loadConfig } from "./core/config.js";
 import { FactoryError, factoryErrorCode } from "./core/errors.js";
 import { getRepositoryRoot } from "./core/git.js";
 import { parsePositiveInteger } from "./core/number.js";
-import { packageVersion } from "./core/package-meta.js";
+import { JSON_TYPE_PREFIX, packageVersion } from "./core/package-meta.js";
 import { resolveFactoryPort } from "./core/ports.js";
 import { sanitizeProcessOutput } from "./core/output-safety.js";
 import {
@@ -48,7 +48,7 @@ import {
 import { readOperationJournal } from "./sync/journal.js";
 
 const COMMAND_HELP: Record<string, string> = {
-  init: `software-factory init [--yes] [--dry-run] [--force] [--verify-command <command>]
+  init: `sfactory init [--yes] [--dry-run] [--force] [--verify-command <command>]
                         [--skip-package-scripts] [--install-git-hooks|--no-install-git-hooks]
                         [--templates|--no-templates] [--copy-config|--no-copy-config]
                         [--setup-commands|--no-setup-commands] [--agents <targets>]
@@ -56,77 +56,77 @@ const COMMAND_HELP: Record<string, string> = {
                         [--agent-instructions|--no-agent-instructions]
                         [--remote <name>] [--no-fetch] [--advanced]
 
-Initialize software-factory in the current repository. Interactive by default;
+Initialize sfactory in the current repository. Interactive by default;
 --yes accepts detected defaults. --advanced additionally prompts for container
 isolation and git pre-push hook installation.`,
-  doctor: `software-factory doctor [--json]
+  doctor: `sfactory doctor [--json]
 
 Audit environment, configuration, managed files, security posture, and GitHub
 readiness. Warnings do not fail doctor but can block parts of the workflow.`,
-  sync: `software-factory sync [--check] [--dry-run] [--force] [--package-scripts]
+  sync: `sfactory sync [--check] [--dry-run] [--force] [--package-scripts]
 
 Install or update factory-managed files. --package-scripts also merges the
-"factory": "software-factory" script alias into package.json.`,
-  uninstall: `software-factory uninstall [--dry-run] [--force] [--include-config]
+"factory": "sfactory" script alias into package.json.`,
+  uninstall: `sfactory uninstall [--dry-run] [--force] [--include-config]
 
 Remove factory-managed files. Config is preserved unless --include-config is
 passed (the config is backed up before removal).`,
-  recover: `software-factory recover [--force]
+  recover: `sfactory recover [--force]
 
 Inspect and recover from an interrupted sync/init/uninstall operation.`,
-  worktree: `software-factory worktree create <issue-number> [slug] [prefix] [--json] [--no-fetch] [--reuse-branch]
-  software-factory worktree create --pr <pr-number> [--json] [--no-fetch]
-  software-factory worktree clean <issue-number> [--force] [--if-exists] [--delete-branch] [--json]
-  software-factory worktree clean --pr <pr-number> [--force] [--if-exists] [--json]
-  software-factory worktree status <issue-number> [--pr] [--json]
-  software-factory worktree repair <issue-number> [--pr] [--json]
-  software-factory worktree list [--json]
-  software-factory worktree verify <issue-number> [--json]
-  software-factory worktree prune [--json]
+  worktree: `sfactory worktree create <issue-number> [slug] [prefix] [--json] [--no-fetch] [--reuse-branch]
+  sfactory worktree create --pr <pr-number> [--json] [--no-fetch]
+  sfactory worktree clean <issue-number> [--force] [--if-exists] [--delete-branch] [--json]
+  sfactory worktree clean --pr <pr-number> [--force] [--if-exists] [--json]
+  sfactory worktree status <issue-number> [--pr] [--json]
+  sfactory worktree repair <issue-number> [--pr] [--json]
+  sfactory worktree list [--json]
+  sfactory worktree verify <issue-number> [--json]
+  sfactory worktree prune [--json]
 
 Create, inspect, repair, verify, and clean factory issue and PR worktrees.
 Pass --pr to target PR worktrees instead of issue worktrees. Issue-only flags
 (--reuse-branch, --delete-branch) are rejected together with --pr.`,
-  issue: `software-factory issue inspect <issue-number> [--json]
-  software-factory issue list [--state <lifecycle-label>] [--limit <n>] [--json]
-  software-factory issue mark-ready <issue-number>
-  software-factory issue transition <issue-number> --to <lifecycle-label> [--json]
+  issue: `sfactory issue inspect <issue-number> [--json]
+  sfactory issue list [--state <lifecycle-label>] [--limit <n>] [--json]
+  sfactory issue mark-ready <issue-number>
+  sfactory issue transition <issue-number> --to <lifecycle-label> [--json]
 
 Inspect and drive the issue lifecycle. mark-ready is the only way to apply
 factory:ready and is interactive by design; transition may move an issue to
 factory:draft, factory:in-progress, factory:in-review, or factory:needs-human.`,
-  pr: `software-factory pr inspect <pr-number> [--json]
-  software-factory pr approve <pr-number>
-  software-factory pr verify <pr-number> [--json]
-  software-factory pr exec <pr-number> --command <command> [--json]
-  software-factory pr apply-risk-label <pr-number> [--json]
-  software-factory pr approvals list [--json]
-  software-factory pr approvals revoke <pr-number> [--json]
+  pr: `sfactory pr inspect <pr-number> [--json]
+  sfactory pr approve <pr-number>
+  sfactory pr verify <pr-number> [--json]
+  sfactory pr exec <pr-number> --command <command> [--json]
+  sfactory pr apply-risk-label <pr-number> [--json]
+  sfactory pr approvals list [--json]
+  sfactory pr approvals revoke <pr-number> [--json]
 
 Inspect, approve, and verify pull requests. approve is interactive and writes a
 local approval artifact; approvals list/revoke manage those artifacts.`,
-  labels: `software-factory labels create [--dry-run]
-  software-factory labels check [--json]
-  software-factory labels sync [--dry-run] [--json]
+  labels: `sfactory labels create [--dry-run]
+  sfactory labels check [--json]
+  sfactory labels sync [--dry-run] [--json]
 
 Manage the factory label set on GitHub. create only adds missing labels;
 check reports missing or drifted labels; sync creates missing labels and
 repairs drifted colors/descriptions.`,
-  port: `software-factory port issue <number>
-  software-factory port pr <number>
+  port: `sfactory port issue <number>
+  sfactory port pr <number>
 
 Print the deterministic factory port for an issue or PR number.`,
 };
 
 function help(): string {
-  return `software-factory ${packageVersion()}
+  return `sfactory ${packageVersion()}
 
 Usage:
 ${Object.values(COMMAND_HELP)
   .map((block) => `  ${block.split("\n")[0]}`)
   .join("\n")}
 
-Run \`software-factory <command> --help\` or \`software-factory help <command>\` for
+Run \`sfactory <command> --help\` or \`sfactory help <command>\` for
 command-specific usage.
 
 Global options:
@@ -231,9 +231,7 @@ function assertNoConflictingFlags(values: CliValues, pairs: [string, string][]):
 
 function printInitResult(result: InitResult, projectCwd: string): void {
   if (result.dryRun) {
-    process.stdout.write(
-      `Dry run: would initialize software-factory config: ${result.configPath}\n`,
-    );
+    process.stdout.write(`Dry run: would initialize sfactory config: ${result.configPath}\n`);
     process.stdout.write("No files or git configuration were changed.\n");
     if (result.syncChanged.length > 0) {
       process.stdout.write(
@@ -251,7 +249,7 @@ function printInitResult(result: InitResult, projectCwd: string): void {
     return;
   }
 
-  process.stdout.write(`Initialized software-factory config: ${result.configPath}\n`);
+  process.stdout.write(`Initialized sfactory config: ${result.configPath}\n`);
   if (result.backupPath) {
     process.stdout.write(`Backed up previous config: ${result.backupPath}\n`);
   }
@@ -281,9 +279,7 @@ function printInitResult(result: InitResult, projectCwd: string): void {
     );
   }
   if (gaps.some((check) => check.name === "labels")) {
-    nextSteps.push(
-      "configure the GitHub remote/gh access and run `software-factory labels create`",
-    );
+    nextSteps.push("configure the GitHub remote/gh access and run `sfactory labels create`");
   }
   nextSteps.push(
     result.config.agents.skills && result.config.agents.targets.length > 0
@@ -426,7 +422,7 @@ async function main(): Promise<void> {
     const result = runDoctor(projectCwd);
     if (bool(values, "json")) {
       process.stdout.write(
-        `${JSON.stringify({ schemaVersion: 1, type: "software-factory.doctor-report", ...result }, null, 2)}\n`,
+        `${JSON.stringify({ schemaVersion: 1, type: `${JSON_TYPE_PREFIX}.doctor-report`, ...result }, null, 2)}\n`,
       );
     } else {
       process.stdout.write(formatDoctorReport(result));
@@ -479,7 +475,7 @@ async function main(): Promise<void> {
         );
       }
       process.stdout.write(
-        "Removing the npm dependency or global software-factory installation is a separate package-manager step.\n",
+        "Removing the npm dependency or global sfactory installation is a separate package-manager step.\n",
       );
     }
     if (result.conflicts.length > 0) {
@@ -666,7 +662,7 @@ async function main(): Promise<void> {
       const result = checkLabels(projectCwd);
       if (bool(values, "json")) {
         process.stdout.write(
-          `${JSON.stringify({ schemaVersion: 1, type: "software-factory.labels-check", ...result }, null, 2)}\n`,
+          `${JSON.stringify({ schemaVersion: 1, type: `${JSON_TYPE_PREFIX}.labels-check`, ...result }, null, 2)}\n`,
         );
       } else if (result.error) {
         process.stdout.write(`${result.error}\n`);
@@ -679,7 +675,7 @@ async function main(): Promise<void> {
         process.stdout.write(
           result.ok
             ? "All factory labels exist with matching colors and descriptions.\n"
-            : "Run `software-factory labels sync` to create missing labels and repair drift.\n",
+            : "Run `sfactory labels sync` to create missing labels and repair drift.\n",
         );
       }
       if (!result.ok) process.exitCode = 1;
@@ -690,7 +686,7 @@ async function main(): Promise<void> {
       const result = syncLabels(projectCwd, bool(values, "dry-run"));
       if (bool(values, "json")) {
         process.stdout.write(
-          `${JSON.stringify({ schemaVersion: 1, type: "software-factory.labels-sync", ...result }, null, 2)}\n`,
+          `${JSON.stringify({ schemaVersion: 1, type: `${JSON_TYPE_PREFIX}.labels-sync`, ...result }, null, 2)}\n`,
         );
       } else {
         for (const action of result.actions) process.stdout.write(`${action}\n`);
@@ -725,7 +721,7 @@ main().catch((error: unknown) => {
   const projectCwd = getRepositoryRoot(cwd) ?? cwd;
   if (hasRecordedOperation(projectCwd)) {
     process.stderr.write(
-      "recovery: an interrupted factory operation is recorded; run `software-factory recover` for recovery instructions\n",
+      "recovery: an interrupted factory operation is recorded; run `sfactory recover` for recovery instructions\n",
     );
   }
   process.exitCode = 1;

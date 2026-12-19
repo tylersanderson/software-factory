@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a software-factory defect for specification refinement
+description: Report a sfactory defect for specification refinement
 title: "fix: "
 labels: ["factory:draft", "bug"]
 body:
@@ -10,7 +10,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: software-factory version or commit
+      label: sfactory version or commit
       placeholder: "0.1.0 or commit SHA"
     validations:
       required: true
@@ -70,7 +70,7 @@ body:
     attributes:
       label: Redacted doctor output
       render: json
-      description: Optional output from `software-factory doctor --json`, with private paths or secrets removed.
+      description: Optional output from `sfactory doctor --json`, with private paths or secrets removed.
   - type: textarea
     id: logs
     attributes:

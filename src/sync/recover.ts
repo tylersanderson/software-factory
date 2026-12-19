@@ -75,7 +75,7 @@ export function recoverProject(
 ): RecoveryResult {
   const journal = readOperationJournal(projectRoot);
   if (!journal) {
-    return { status: "none", message: "no interrupted software-factory operation was recorded" };
+    return { status: "none", message: "no interrupted sfactory operation was recorded" };
   }
   const ownerAlive = processAppearsAlive(journal.pid);
   const pidReused =
@@ -90,7 +90,7 @@ export function recoverProject(
     return {
       status: "requires-force",
       journal,
-      message: `interrupted ${journal.operation} recorded at ${journal.startedAt}; inspect the checkout, then rerun 'software-factory recover --force' to repair it using conservative forced synchronization (modified files are backed up first)`,
+      message: `interrupted ${journal.operation} recorded at ${journal.startedAt}; inspect the checkout, then rerun 'sfactory recover --force' to repair it using conservative forced synchronization (modified files are backed up first)`,
     };
   }
   const recordedOptions = journal.operationOptions ?? {};

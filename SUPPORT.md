@@ -25,7 +25,7 @@ Only the latest published minor line is expected to receive fixes. There is curr
 
 For bugs, include:
 
-- software-factory version or commit;
+- sfactory version or commit;
 - operating system and architecture;
 - Node, git, GitHub CLI, and package-manager versions;
 - agent host and host version where applicable;

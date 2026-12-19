@@ -22,7 +22,7 @@ describe("published examples", () => {
     expect(raw.$schema).toBe(FACTORY_CONFIG_SCHEMA_REF);
     const readme = readFileSync(path.resolve("examples", example, "README.md"), "utf8");
     expect(readme.length).toBeGreaterThan(100);
-    expect(readme).toContain("software-factory init` does **not** read this file");
+    expect(readme).toContain("sfactory init` does **not** read this file");
     expect(readme).toContain("cp factory.config.json .factory/config.json");
   });
 

@@ -13,9 +13,9 @@ function packageWithFactoryAliases(packageManager?: string): string {
       name: "consumer",
       ...(packageManager ? { packageManager } : {}),
       scripts: {
-        factory: "software-factory",
+        factory: "sfactory",
       },
-      devDependencies: { "@tylersanderson/software-factory": "0.1.0" },
+      devDependencies: { sfactory: "0.1.0" },
     },
     null,
     2,

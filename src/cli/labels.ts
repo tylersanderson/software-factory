@@ -27,12 +27,12 @@ export const FACTORY_LABELS = [
   {
     name: "factory:ready",
     color: "0e8a16",
-    description: "Specification is ready for software-factory implementation",
+    description: "Specification is ready for Software Factory implementation",
   },
   {
     name: "factory:in-progress",
     color: "fbca04",
-    description: "A software-factory implementation session is actively working on this issue",
+    description: "A Software Factory implementation session is actively working on this issue",
   },
   {
     name: "factory:in-review",

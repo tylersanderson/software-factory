@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { CLI_BIN_NAME } from "./package-meta.js";
 import { FactoryError } from "./errors.js";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -456,8 +457,8 @@ export function activeWorktreeResult(
   const skill = target.kind === "pr" ? ("factory-triage" as const) : ("factory-run" as const);
   const cleanupCommand =
     target.kind === "pr"
-      ? `software-factory worktree clean --pr ${target.number}`
-      : `software-factory worktree clean ${target.number}`;
+      ? `${CLI_BIN_NAME} worktree clean --pr ${target.number}`
+      : `${CLI_BIN_NAME} worktree clean ${target.number}`;
   return {
     status,
     kind: target.kind,

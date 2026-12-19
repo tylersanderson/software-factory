@@ -100,7 +100,7 @@ function gitConfigOverrideEnv(entries: Record<string, string>): NodeJS.ProcessEn
 }
 
 function createEmptyHooksIsolation(): { env: NodeJS.ProcessEnv; cleanup: () => void } {
-  const hooksDir = mkdtempSync(path.join(tmpdir(), "software-factory-empty-hooks-"));
+  const hooksDir = mkdtempSync(path.join(tmpdir(), "sfactory-empty-hooks-"));
   return {
     env: gitConfigOverrideEnv({ "core.hooksPath": hooksDir }),
     cleanup: () => {

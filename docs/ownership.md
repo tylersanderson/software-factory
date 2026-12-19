@@ -13,7 +13,7 @@ The ownership boundary determines what may be edited directly and what `sync` ma
 | `.claude/skills/factory-*/**`, `.windsurf/skills/factory-*/**`, `.gemini/skills/factory-*/**`                                               | Factory managed for selected targets | No               | Installed/removed according to `agents.targets`                                |
 | `.windsurf/workflows/factory-*.md` and `.gemini/commands/factory-*.toml`                                                                    | Factory managed                      | No               | Generated wrappers                                                             |
 | `.devin/hooks.v1.json`, `.claude/settings.json`, `.codex/hooks.json`, `.cursor/hooks.json`, `.windsurf/hooks.json`, `.gemini/settings.json` | Project-owned merged files           | Yes, carefully   | Factory entries are merged/preserved; unrelated entries are preserved          |
-| `AGENTS.md` factory block                                                                                                                   | Factory managed block                | No               | Only `BEGIN/END software-factory` block is replaced                            |
+| `AGENTS.md` factory block                                                                                                                   | Factory managed block                | No               | Only `BEGIN/END sfactory` block is replaced                                    |
 | `AGENTS.md` outside factory block                                                                                                           | Project                              | Yes              | Preserved                                                                      |
 | `package.json` and its scripts                                                                                                              | Project                              | Yes              | Optional conservative alias merge; custom conflicts are not overwritten        |
 | `.github` issue/PR templates                                                                                                                | Project after installation           | Yes              | Optional templates; uninstall does not infer ownership beyond manifest records |
@@ -22,8 +22,8 @@ The ownership boundary determines what may be edited directly and what `sync` ma
 
 ## Practical rules
 
-1. Change `.factory/config.json`, then run `software-factory sync`; do not edit generated output to make persistent changes.
-2. Use `software-factory sync --check` in CI to detect drift.
+1. Change `.factory/config.json`, then run `sfactory sync`; do not edit generated output to make persistent changes.
+2. Use `sfactory sync --check` in CI to detect drift.
 3. Use `--force` only after reviewing modified managed content. Backups are written before forced replacement.
 4. Do not run `sync` after uninstall unless reinstalling; it will recreate managed state from the preserved config.
 5. Merged host hook files can remain as structurally empty files after uninstall because the implementation cannot always prove they did not exist before installation.

@@ -2,25 +2,25 @@
 
 ## Installation and invocation
 
-### `E404` for `@tylersanderson/software-factory@<version>`
+### `E404` for `sfactory@<version>`
 
-The exact version is not published or not visible to your npm registry/account. Do not substitute the unscoped `software-factory` package; it is unrelated. Use a published exact version or a reviewed source checkout built with `npm ci`, `npm run verify`, and `npm pack` as shown in the README.
+The exact version is not published or not visible to your npm registry/account. Do not substitute another similarly named package. Use a published exact version or a reviewed source checkout built with `npm ci`, `npm run verify`, and `npm pack` as shown in the README.
 
-### `software-factory: command not found` from `npm run factory`
+### `sfactory: command not found` from `npm run factory`
 
-The `factory` package script alias invokes the `software-factory` bin. Install the package as a project dependency, install it globally, or use the exact pinned invocation shown in `.factory/context.md`:
+The `factory` package script alias invokes the `sfactory` bin. Install the package as a project dependency, install it globally, or use the exact pinned invocation shown in `.factory/context.md`:
 
 ```bash
-npx --package @tylersanderson/software-factory@<version> software-factory worktree create <issue>
+npx sfactory@<version> worktree create <issue>
 ```
 
-Never use bare `npx software-factory`; it can resolve the unrelated unscoped package.
+Never use bare `npx sfactory` without an exact version pin; npm would resolve the latest published version rather than the project-pinned release.
 
 ## Initialization and readiness
 
 ### `verifyCommand is empty`
 
-`init` can succeed while readiness is incomplete. Edit `.factory/config.json` and set `verifyCommand` to the real project gate, for example `"npm run verify"`, `"make verify"`, or `"./scripts/verify"`. Then run `software-factory doctor`.
+`init` can succeed while readiness is incomplete. Edit `.factory/config.json` and set `verifyCommand` to the real project gate, for example `"npm run verify"`, `"make verify"`, or `"./scripts/verify"`. Then run `sfactory doctor`.
 
 Do not rerun `init` merely to change this value: init refuses to overwrite an existing config unless `--force` is passed. Use `--force` only when intentionally reinitializing after reviewing the overwrite.
 
@@ -29,8 +29,8 @@ Do not rerun `init` merely to change this value: init refuses to overwrite an ex
 Confirm the git remote named by `provider.remote` (default `origin`) exists, `gh auth status` succeeds, and the remote points to the intended GitHub repository. Then run:
 
 ```bash
-software-factory labels create --dry-run
-software-factory labels create
+sfactory labels create --dry-run
+sfactory labels create
 ```
 
 Missing labels are a warning for core CLI use but block the packaged issue lifecycle.
@@ -41,7 +41,7 @@ Doctor warnings do not affect the exit code. Check PR trust and security posture
 
 ### Editor schema warning or stale schema
 
-`.factory/config.json` normally references `./config.schema.json`, the synced copy that `software-factory sync` keeps aligned with the installed package version. If doctor reports an editor-schema warning, run `software-factory sync` to refresh the synced schema. A custom `$schema` reference pointing elsewhere is treated as an intentional editor choice and only reported when unreadable. Editor schema alignment is editor convenience, not runtime readiness.
+`.factory/config.json` normally references `./config.schema.json`, the synced copy that `sfactory sync` keeps aligned with the installed package version. If doctor reports an editor-schema warning, run `sfactory sync` to refresh the synced schema. A custom `$schema` reference pointing elsewhere is treated as an intentional editor choice and only reported when unreadable. Editor schema alignment is editor convenience, not runtime readiness.
 
 ## Sync, recovery, and ownership
 
@@ -50,7 +50,7 @@ Doctor warnings do not affect the exit code. Check PR trust and security posture
 A managed file or merged project-owned value differs from factory ownership metadata. Inspect the diff first. Edit `.factory/config.json` if the desired state is configuration-driven. If replacement is deliberate, run:
 
 ```bash
-software-factory sync --force
+sfactory sync --force
 ```
 
 Modified content is backed up under `.factory/backups/` before forced replacement.
@@ -64,10 +64,10 @@ Another factory mutation may be running. Confirm no matching process is active. 
 Run:
 
 ```bash
-software-factory recover
+sfactory recover
 ```
 
-Inspect the checkout and journal instructions. If repair is appropriate, run `software-factory recover --force`. Forced recovery preserves modified content in backups before replacing it.
+Inspect the checkout and journal instructions. If repair is appropriate, run `sfactory recover --force`. Forced recovery preserves modified content in backups before replacing it.
 
 ### Uninstall leftovers
 
@@ -109,15 +109,15 @@ A canonical issue branch already exists. Inspect it. Continue deliberately with 
 
 ### Stale metadata or preparation incomplete
 
-Run `software-factory worktree status <issue>` or `software-factory worktree status <pr> --pr`. Use `repair` when factory-owned git metadata or preparation state is stale. Use `prune` to remove orphaned registrations after manually deleting worktrees.
+Run `sfactory worktree status <issue>` or `sfactory worktree status <pr> --pr`. Use `repair` when factory-owned git metadata or preparation state is stale. Use `prune` to remove orphaned registrations after manually deleting worktrees.
 
 ### `PR_TRUST_REFUSED`
 
-The PR author is not in `trustedPrAuthors`, or PR checkout is disabled. This is fail-closed behavior. Review `software-factory pr inspect <pr>` as a human. If the exception is intentional and artifact mode is enabled, run interactive `software-factory pr approve <pr>` and then retry checkout. Approval binds the exact current head/base commits. `prCheckout: "never"` cannot be overridden.
+The PR author is not in `trustedPrAuthors`, or PR checkout is disabled. This is fail-closed behavior. Review `sfactory pr inspect <pr>` as a human. If the exception is intentional and artifact mode is enabled, run interactive `sfactory pr approve <pr>` and then retry checkout. Approval binds the exact current head/base commits. `prCheckout: "never"` cannot be overridden.
 
 ### `CONTROL_PLANE_REFUSED`
 
-The PR changes agent instructions, hooks/rules/MCP settings, factory configuration, dependency/build control files, CI control files, or related control-plane content — possibly through a rename. Review `software-factory pr inspect <pr>` and the diff as a human. If the exact head/base revision is intentionally accepted, use interactive `software-factory pr approve <pr>` in artifact mode. Incomplete changed-file metadata also fails closed because control-plane changes cannot be ruled out.
+The PR changes agent instructions, hooks/rules/MCP settings, factory configuration, dependency/build control files, CI control files, or related control-plane content — possibly through a rename. Review `sfactory pr inspect <pr>` and the diff as a human. If the exact head/base revision is intentionally accepted, use interactive `sfactory pr approve <pr>` in artifact mode. Incomplete changed-file metadata also fails closed because control-plane changes cannot be ruled out.
 
 ### `PR_APPROVAL_REQUIRED`
 
@@ -128,7 +128,7 @@ No valid local approval artifact covers the required exception for the exact PR 
 The issue does not have valid strict lifecycle metadata: it may have zero or multiple lifecycle labels, be in `factory:draft`/`factory:in-review`/`factory:needs-human`, lack a recorded `factory:ready` labeling event, or have a ready actor outside `security.readyApprovers`. Inspect with:
 
 ```bash
-software-factory issue inspect <issue>
+sfactory issue inspect <issue>
 ```
 
 Refine underspecified work through `factory-spec`. Human readiness approval uses interactive `issue mark-ready`; deterministic escalation/claim/review transitions use `issue transition`. Do not repair lifecycle state by direct `gh` label mutation from an agent session.
@@ -153,7 +153,7 @@ The entry is factory-shaped but is neither the exact shape generated by the inst
 
 ### Guard blocks every shell command after a host change
 
-Malformed hook payloads fail closed intentionally. Re-run `software-factory sync`, inspect the host hook file, and run `software-factory doctor`. If necessary disable hooks with `--no-agent-hooks` or `agents.hooks: false` until the adapter is fixed.
+Malformed hook payloads fail closed intentionally. Re-run `sfactory sync`, inspect the host hook file, and run `sfactory doctor`. If necessary disable hooks with `--no-agent-hooks` or `agents.hooks: false` until the adapter is fixed.
 
 ### Guard denies commands outside any git repository
 
