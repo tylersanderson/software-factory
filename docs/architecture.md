@@ -36,6 +36,8 @@ Consumers commit `.factory/runtime/`, containing only the compiled core/hook Jav
 
 This nested package boundary is essential because consumers may be CommonJS, ESM, or non-Node projects.
 
+Hook evaluation uses synchronous subprocess execution (`execFileSync`/`spawnSync`) throughout the core. That is a deliberate pre-1.0 simplification: the CLI is short-lived, and deterministic synchronous control flow keeps the failure model auditable. The cost is full process-spawn latency on every guarded shell command. If hook latency becomes an operational complaint, the leverage point is an async refactor of `runCommand`/`runGit` behind the same call signatures; it is recorded here as known deferred work rather than an oversight.
+
 ## Adapter capabilities
 
 Per-host behavior is consolidated in `src/agents/`: static adapter metadata in `adapters.ts` (hook paths, skill roots, invocation rendering) and wire-format codecs in `hook-codecs.ts` (payload extraction, environment variables, deny/session output encoding, doctor probe shapes). `src/hooks/host-hook.ts` is a codec-driven dispatcher with no per-host branches, the legacy `guard-exec`/`session-start` entrypoints are thin devin compatibility wrappers over it, and doctor probes consume codec probe shapes. Exhaustiveness is contract-tested: every hook-capable adapter must have a codec and vice versa.

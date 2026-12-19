@@ -80,7 +80,7 @@ jobs:
       - name: Tests
         if: ${{ matrix.coverage != true }}
         run: npm run test:ci
-      - name: Tests with coverage (report only)
+      - name: Tests with coverage
         if: ${{ matrix.coverage == true }}
         run: npm run test:coverage
       - name: Coverage summary

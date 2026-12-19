@@ -322,6 +322,23 @@ describe("issue worktrees", () => {
     expect(git(repo, ["branch", "--list", branch]).trim()).toBe("");
   });
 
+  test("handles detached-head worktrees in status and clean without deleting a branch", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const created = createIssueWorktree(repo, "36", "detached head", "fix");
+    git(created.path, ["switch", "-q", "--detach"]);
+
+    const status = worktreeStatus(repo, "36", "issue");
+    expect(status.exists).toBe(true);
+    expect(status.registered).toBe(true);
+    expect(status.branch).toBeUndefined();
+
+    const removed = cleanIssueWorktree(repo, "36", { force: true, deleteBranch: true });
+    expect(removed.status).toBe("removed");
+    expect(removed.deletedBranch).toBeUndefined();
+    expect(existsSync(created.path)).toBe(false);
+  });
+
   test("reports and refuses branch deletion when the worktree was switched to a user branch", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);

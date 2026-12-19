@@ -29,6 +29,9 @@ function codexWindowsRuntimeCommand(kind: "guard" | "session-start"): string {
   return codexRuntimeCommand(kind);
 }
 
+const cwdRelativeHookNote =
+  "Hook commands resolve the runtime through project-root-relative paths and therefore depend on the host executing hooks from the project root.";
+
 export const FACTORY_SKILLS = [
   "factory-spec",
   "factory-run",
@@ -88,6 +91,7 @@ export const AGENT_ADAPTERS: Record<AgentTarget, AgentAdapter> = {
     notes: [
       "Cursor support is beta; shell commands are guarded through beforeShellExecution.",
       "Cursor session-context injection is not installed because its stable output contract is not yet validated.",
+      cwdRelativeHookNote,
     ],
   },
   windsurf: {
@@ -102,6 +106,7 @@ export const AGENT_ADAPTERS: Record<AgentTarget, AgentAdapter> = {
     notes: [
       "Windsurf support is beta; pre_run_command hooks block with exit code 2.",
       "Slash-command workflow wrappers are generated in .windsurf/workflows.",
+      cwdRelativeHookNote,
     ],
   },
   gemini: {
@@ -116,6 +121,7 @@ export const AGENT_ADAPTERS: Record<AgentTarget, AgentAdapter> = {
     notes: [
       "Gemini CLI support is beta; project skills and hooks may require the workspace to be trusted and experimental skill support to be enabled.",
       "Slash-command wrappers are generated in .gemini/commands.",
+      cwdRelativeHookNote,
     ],
   },
   manual: {

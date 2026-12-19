@@ -439,7 +439,8 @@ Issue and PR worktrees also record preparation provenance in `.factory/worktree-
 - Use GitHub branch protection and required checks in addition to the local guard.
 - Treat public issue and PR text as prompt-injection input. Maintainers should review content before approving readiness; `security.readyApprovers` can optionally enforce complete ready-label actor login identities using case-insensitive GitHub account matching.
 - Do not configure copying of real `.env` files, credentials, or key material into worktrees.
-- `FACTORY_ALLOW_PRIMARY_CHECKOUT=1` is an escape hatch for primary-checkout protections; use it only intentionally.
+- The guard additionally blocks destructive local work destruction (`git clean -f`, `git reset --hard`), `core.hooksPath` redirection through persistent `git config` writes or `git -c`/`--config-env`/`GIT_CONFIG_*` injection, base-branch deletion/rename/force-update forms, `git/refs` mutations and `gh repo delete`/`archive` through the GitHub API, and catastrophic recursive removal shapes including trailing-slash home variants.
+- `FACTORY_ALLOW_PRIMARY_CHECKOUT=1` is an escape hatch for primary-checkout protections; use it only intentionally. `FACTORY_ALLOW_DESTRUCTIVE_LOCAL=1` re-enables forced `git clean`/`git reset --hard` for a session that intentionally accepts permanent work destruction.
 
 See [SECURITY.md](SECURITY.md) and [docs/security.md](docs/security.md).
 

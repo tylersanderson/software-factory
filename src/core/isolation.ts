@@ -90,11 +90,33 @@ function envNames(passEnv: string[]): string[] {
   return [...new Set(passEnv)].sort();
 }
 
+/**
+ * Non-root POSIX host identity for container user mapping. Running the
+ * verification process as the invoking host user keeps files written to the
+ * bind-mounted worktree owned by the host user instead of root, which avoids
+ * permission failures in later host-side git and cleanup operations. Root and
+ * Windows executions skip the mapping because there is no unprivileged host
+ * identity to preserve (Docker Desktop already remaps ownership).
+ */
+export function hostContainerUser(): string | undefined {
+  if (process.platform === "win32") return undefined;
+  if (typeof process.getuid !== "function" || typeof process.getgid !== "function") {
+    return undefined;
+  }
+  const uid = process.getuid();
+  const gid = process.getgid();
+  if (typeof uid !== "number" || typeof gid !== "number" || uid === 0) {
+    return undefined;
+  }
+  return `${uid}:${gid}`;
+}
+
 export function containerRunArgs(
   isolation: IsolationConfig,
   request: IsolationExecutionRequest,
   containerName: string,
   gitMetadataMaskPath?: string,
+  hostUser?: string,
 ): string[] {
   const args = [
     "run",
@@ -121,12 +143,33 @@ export function containerRunArgs(
       : []),
     "--workdir",
     "/workspace",
+    // mode=1777 is explicit because patched runc versions no longer default
+    // tmpfs mounts to world-writable sticky; without it the non-root --user
+    // mapping cannot write caches to these filesystems at all.
     "--tmpfs",
-    "/tmp:rw,nosuid,nodev,noexec,size=256m",
+    "/tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777",
     "--tmpfs",
-    "/factory-tmp:rw,nosuid,nodev,noexec,size=256m",
+    "/factory-tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777",
   ];
   if (isolation.readOnlyRootfs) args.push("--read-only");
+  if (hostUser) {
+    args.push("--user", hostUser);
+    if (isolation.provider === "podman") {
+      // Rootless podman remaps container users through host subuids by
+      // default, so a bare --user would make bind-mounted writes owned by an
+      // unmapped subuid the host user cannot clean up — the exact failure the
+      // mapping exists to prevent. keep-id maps the invoking host user to the
+      // same uid inside the container instead. Docker has no equivalent knob
+      // and does not need one: rootful docker writes as the numeric uid
+      // directly and Docker Desktop remaps ownership transparently.
+      args.push("--userns", "keep-id");
+    }
+    // Tooling inside the container generally expects a writable HOME for
+    // caches. The operator's explicit passEnv HOME wins when configured.
+    if (!envNames(request.passEnv ?? []).includes("HOME")) {
+      args.push("--env", "HOME=/factory-tmp");
+    }
+  }
   for (const name of envNames(request.passEnv ?? [])) args.push("--env", name);
   args.push(isolation.image, "sh", "-lc", request.command);
   return args;
@@ -153,7 +196,7 @@ function runContainerCommand(
   const name = `factory-verify-${process.pid}-${randomUUID().replaceAll("-", "").slice(0, 20)}`;
   const timeoutSeconds = request.timeoutSeconds ?? isolation.timeoutSeconds;
   const mask = createGitMetadataMask(request.worktreeDir);
-  const args = containerRunArgs(isolation, request, name, mask.filePath);
+  const args = containerRunArgs(isolation, request, name, mask.filePath, hostContainerUser());
   const env = buildSetupEnvironment(request.passEnv ?? []);
   const runnerCwd = neutralRunnerCwd();
   let result: ManagedProcessResult;

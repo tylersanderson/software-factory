@@ -16,6 +16,7 @@ export interface IssueMetadata {
   title: string;
   body?: string;
   labels: string[];
+  updatedAt?: string;
 }
 
 export interface LabelEvent {
@@ -31,6 +32,7 @@ export interface IssueLifecycleInspection {
   lifecycleState?: LifecycleLabel;
   validLifecycleState: boolean;
   implementationAllowed: boolean;
+  editedAfterReady?: boolean;
   readyEvent?: LabelEvent;
   readyActor?: string;
   readyActorTrusted?: boolean;
@@ -61,6 +63,7 @@ export function fetchIssueMetadata(
     number: issueNumber,
     title: typeof raw.title === "string" ? raw.title : "",
     ...(typeof raw.body === "string" && raw.body ? { body: raw.body } : {}),
+    ...(typeof raw.updated_at === "string" && raw.updated_at ? { updatedAt: raw.updated_at } : {}),
     labels,
   };
 }
@@ -162,12 +165,24 @@ export function inspectIssueLifecycle(
   ) {
     problems.push(`issue lifecycle state '${state}' is not implementation-ready`);
   }
+  // Advisory signal only: GitHub bumps updated_at for comments and metadata
+  // edits as well as body/title edits, so this hint can never block implementation.
+  // It exists to help operators spot issues whose specification may have changed
+  // after the latest human ready-labeling event.
+  const editedAfterReady = Boolean(
+    readyEvent?.createdAt &&
+    issue.updatedAt &&
+    !Number.isNaN(Date.parse(issue.updatedAt)) &&
+    !Number.isNaN(Date.parse(readyEvent.createdAt)) &&
+    Date.parse(issue.updatedAt) > Date.parse(readyEvent.createdAt),
+  );
   return {
     issue,
     lifecycleLabels,
     ...(state ? { lifecycleState: state } : {}),
     validLifecycleState: lifecycleLabels.length === 1,
     implementationAllowed,
+    ...(editedAfterReady ? { editedAfterReady } : {}),
     ...(readyEvent ? { readyEvent } : {}),
     ...(readyEvent?.actorLogin ? { readyActor: readyEvent.actorLogin } : {}),
     ...(readyActorTrusted !== undefined ? { readyActorTrusted } : {}),

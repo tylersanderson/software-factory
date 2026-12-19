@@ -675,8 +675,19 @@ function validateIsolation(input: Record<string, unknown>): IsolationConfig {
 
 function validateBaseBranch(input: Record<string, unknown>): string {
   const baseBranch = optionalString(input.baseBranch, "baseBranch", DEFAULT_CONFIG.baseBranch);
-  if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(baseBranch) || baseBranch.includes("..")) {
-    throw new FactoryError("CONFIG_INVALID", "baseBranch contains unsupported characters");
+  if (
+    !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(baseBranch) ||
+    baseBranch.includes("..") ||
+    baseBranch.includes("//") ||
+    baseBranch.endsWith("/") ||
+    baseBranch.endsWith(".") ||
+    baseBranch.split("/").some((part) => part.endsWith(".lock")) ||
+    baseBranch.includes("@{")
+  ) {
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      "baseBranch contains unsupported characters or is not a valid git branch name",
+    );
   }
   return baseBranch;
 }

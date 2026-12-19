@@ -119,7 +119,7 @@ export function verifyPrCli(
   if (!worktreeGitFileMatches(active.path, gitFileBefore)) {
     throw new FactoryError(
       "VERIFICATION_FAILED",
-      `PR #${prNumber} verification command altered the worktree .git metadata file in ${active.path}; the worktree is unsafe and its git evidence can no longer be trusted. Clean it with 'software-factory worktree clean ${prNumber}' and report the behavior rather than reusing it.`,
+      `PR #${prNumber} verification command altered the worktree .git metadata file in ${active.path}; the worktree is unsafe and its git evidence can no longer be trusted. Clean it with 'software-factory worktree clean-pr ${prNumber}' and report the behavior rather than reusing it.`,
     );
   }
   const headAfterResult = runCommand("git", ["rev-parse", "HEAD"], active.path, {
@@ -255,6 +255,9 @@ export function inspectIssueCli(cwd: string, inputValue: string, json: boolean):
     `Issue #${inspection.issue.number}: ${sanitizeProcessOutput(inspection.issue.title, 500)}\n` +
       `  Lifecycle: ${inspection.lifecycleState ?? "invalid/none"}\n` +
       `  Implementation allowed: ${inspection.implementationAllowed ? "yes" : "no"}\n` +
+      (inspection.editedAfterReady
+        ? "  Notice: issue was edited or commented after the latest factory:ready event; re-review the current specification in GitHub.\n"
+        : "") +
       `  Ready actor: ${inspection.readyActor ?? "unknown"}${config.security.readyApprovers.length === 0 ? " (actor provenance optional)" : ""}\n` +
       (inspection.problems.length
         ? `  Problems:\n${inspection.problems.map((item) => `  - ${item}`).join("\n")}\n`

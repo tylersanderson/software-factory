@@ -45,6 +45,23 @@ describe("config validation", () => {
     expect(() => validateConfigRaw({ baseBranch: "main" })).toThrow(/schemaVersion/);
   });
 
+  test("rejects baseBranch values that are not valid git branch names", () => {
+    for (const baseBranch of [
+      "foo//bar",
+      "main/",
+      "main.",
+      "main.lock",
+      "release/foo.lock",
+      "feat@{x}",
+      "bad..dots",
+    ]) {
+      expect(() => validateConfig({ baseBranch })).toThrow(/baseBranch/);
+    }
+    for (const baseBranch of ["main", "release/1.0", "trunk"]) {
+      expect(validateConfig({ baseBranch }).baseBranch).toBe(baseBranch);
+    }
+  });
+
   test("accepts current agent, provider, layout, and port configuration", () => {
     const config = validateConfig({
       agents: { targets: ["claude", "manual"], hooks: true, skills: true, instructions: false },

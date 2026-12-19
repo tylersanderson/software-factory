@@ -47,7 +47,7 @@ function worktreeStatusInternal(
   let branch: string | undefined;
   let head: string | undefined = registered?.head;
   if (exists && registered) {
-    branch = getCurrentBranch(target.worktreeDir) ?? undefined;
+    branch = getCurrentBranch(target.worktreeDir) || undefined;
     head ??= gitHead(target.worktreeDir);
     dirty = Boolean(
       runGit(target.worktreeDir, ["status", "--porcelain=v1"], {

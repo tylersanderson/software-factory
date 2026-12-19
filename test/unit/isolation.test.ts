@@ -14,6 +14,7 @@ function validateConfig(input: unknown): ReturnType<typeof validateConfigRaw> {
 import {
   assertIsolationConfigured,
   containerRunArgs,
+  hostContainerUser,
   executableAvailable,
   executeIsolatedCommand,
   probeIsolationProvider,
@@ -31,6 +32,86 @@ afterEach(() => {
 });
 
 describe("isolation command construction", () => {
+  test("maps the non-root host user into the container when provided", () => {
+    const config = validateConfig({
+      isolation: {
+        provider: "docker",
+        image: "node:22-bookworm-slim",
+        network: "none",
+        memory: "512m",
+        pidsLimit: 128,
+      },
+    });
+    const request = { command: "npm run verify", worktreeDir: "/repo/wt", passEnv: ["Z_SAFE"] };
+    const withoutUser = containerRunArgs(config.isolation, request, "factory-test");
+    expect(withoutUser).not.toContain("--user");
+    expect(withoutUser).not.toContain("HOME=/factory-tmp");
+
+    const withUser = containerRunArgs(
+      config.isolation,
+      request,
+      "factory-test",
+      undefined,
+      "1000:1000",
+    );
+    const userIdx = withUser.indexOf("--user");
+    expect(userIdx).toBeGreaterThan(-1);
+    expect(withUser[userIdx + 1]).toBe("1000:1000");
+    expect(withUser).toContain("HOME=/factory-tmp");
+
+    // An operator-passed HOME wins over the container-default writable HOME.
+    const homeOverride = containerRunArgs(
+      config.isolation,
+      { ...request, passEnv: ["HOME"] },
+      "factory-test",
+      undefined,
+      "1000:1000",
+    );
+    expect(homeOverride).not.toContain("HOME=/factory-tmp");
+    expect(homeOverride).toContain("--user");
+    // Docker has no keep-id user namespace: plain numeric uid mapping applies.
+    expect(withUser).not.toContain("--userns");
+  });
+
+  test("adds keep-id user namespace for podman so rootless remapping cannot subuid-own worktree files", () => {
+    const config = validateConfig({
+      isolation: {
+        provider: "podman",
+        image: "node:22-bookworm-slim",
+        network: "none",
+        memory: "512m",
+        pidsLimit: 128,
+      },
+    });
+    const args = containerRunArgs(
+      config.isolation,
+      { command: "npm run verify", worktreeDir: "/repo/wt" },
+      "factory-test",
+      undefined,
+      "1000:1000",
+    );
+    const usernsIdx = args.indexOf("--userns");
+    expect(usernsIdx).toBeGreaterThan(-1);
+    expect(args[usernsIdx + 1]).toBe("keep-id");
+    expect(args).toContain("--user");
+    // Without a host user there is nothing to keep: no userns override.
+    const rootArgs = containerRunArgs(
+      config.isolation,
+      { command: "npm run verify", worktreeDir: "/repo/wt" },
+      "factory-test",
+    );
+    expect(rootArgs).not.toContain("--userns");
+  });
+
+  test("hostContainerUser returns undefined for root and a uid:gid pair otherwise", () => {
+    const mapped = hostContainerUser();
+    if (process.platform === "win32" || process.getuid?.() === 0) {
+      expect(mapped).toBeUndefined();
+    } else {
+      expect(mapped).toMatch(/^\d+:\d+$/);
+    }
+  });
+
   test("constructs hardened Docker/Podman argv with no network, dropped capabilities, resource limits, and explicit env names", () => {
     const config = validateConfig({
       isolation: {
@@ -66,9 +147,9 @@ describe("isolation command construction", () => {
       "--workdir",
       "/workspace",
       "--tmpfs",
-      "/tmp:rw,nosuid,nodev,noexec,size=256m",
+      "/tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777",
       "--tmpfs",
-      "/factory-tmp:rw,nosuid,nodev,noexec,size=256m",
+      "/factory-tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777",
       "--read-only",
       "--env",
       "A_SAFE",

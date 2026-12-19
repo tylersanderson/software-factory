@@ -86,7 +86,7 @@ function cleanWorktreeInternal(
     );
   }
   const branchBeforeRemoval =
-    getCurrentBranch(target.worktreeDir) ??
+    getCurrentBranch(target.worktreeDir) ||
     findRegisteredWorktree(target.primaryRoot, target.worktreeDir)?.branch;
   const preparation = readWorktreeState(target.primaryRoot, target.worktreeDir);
   if (options.deleteBranch === true && branchBeforeRemoval) {

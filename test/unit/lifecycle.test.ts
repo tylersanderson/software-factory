@@ -43,6 +43,35 @@ describe("issue lifecycle inspection", () => {
     );
   });
 
+  test("reports editedAfterReady as an advisory signal that never blocks implementation", () => {
+    const config = validateConfig({});
+    const edited: IssueMetadata = {
+      number: 42,
+      title: "example",
+      labels: ["factory:ready"],
+      updatedAt: "2026-01-02T00:00:00Z",
+    };
+    const result = inspectIssueLifecycle(config, edited, [
+      readyEvent("human", "2026-01-01T00:00:00Z"),
+    ]);
+    expect(result.editedAfterReady).toBe(true);
+    expect(result.implementationAllowed).toBe(true);
+
+    const fresh: IssueMetadata = {
+      number: 42,
+      title: "example",
+      labels: ["factory:ready"],
+      updatedAt: "2026-01-01T00:00:00Z",
+    };
+    expect(
+      inspectIssueLifecycle(config, fresh, [readyEvent("human", "2026-01-02T00:00:00Z")])
+        .editedAfterReady,
+    ).toBeUndefined();
+    expect(
+      inspectIssueLifecycle(config, issue(["factory:ready"]), [readyEvent()]).editedAfterReady,
+    ).toBeUndefined();
+  });
+
   test("permits in-progress implementation when ready provenance exists", () => {
     const result = inspectIssueLifecycle(validateConfig({}), issue(["factory:in-progress"]), [
       readyEvent(),

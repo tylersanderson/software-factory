@@ -486,6 +486,194 @@ describe("strict security heuristics", () => {
     );
   });
 
+  test("blocks catastrophic recursive removal with trailing separators and home expansions", () => {
+    for (const command of [
+      "rm -rf ~/",
+      "rm -rf $HOME/",
+      "rm -rf ${HOME}/",
+      "rm -rf ./",
+      "rm -rf ../",
+      "rm -rf //",
+    ]) {
+      expect(
+        evaluateExecCommand(command, { ...strictOptions, workdir: "/repo" }).allowed,
+        command,
+      ).toBe(false);
+    }
+    for (const command of ["rm -rf ~/some/project", "rm -rf node_modules", "rm -rf dist/out"]) {
+      expect(
+        evaluateExecCommand(command, { ...strictOptions, workdir: "/repo" }).allowed,
+        command,
+      ).toBe(true);
+    }
+  });
+
+  test("blocks catastrophic recursive removal with home dot-suffix evasion variants", () => {
+    const previousHome = process.env.HOME;
+    process.env.HOME = "/home/testuser";
+    try {
+      for (const command of [
+        "rm -rf ~/.",
+        "rm -rf $HOME/.",
+        "rm -rf ${HOME}/.",
+        "rm -rf ~/./",
+        "rm -rf $HOME/foo/..",
+      ]) {
+        expect(
+          evaluateExecCommand(command, { ...strictOptions, workdir: "/repo" }).allowed,
+          command,
+        ).toBe(false);
+      }
+      for (const command of ["rm -rf ~/project", "rm -rf /home/testuser/project"]) {
+        expect(
+          evaluateExecCommand(command, { ...strictOptions, workdir: "/repo" }).allowed,
+          command,
+        ).toBe(true);
+      }
+    } finally {
+      if (previousHome === undefined) delete process.env.HOME;
+      else process.env.HOME = previousHome;
+    }
+  });
+
+  test("blocks base branch deletion, rename, copy-over, and force-update through git branch", () => {
+    for (const command of [
+      "git branch -D main",
+      "git branch -d main",
+      "git branch --delete main",
+      "git branch -M feature main",
+      "git branch -m main renamed",
+      "git branch -C feature main",
+      "git branch -f main HEAD",
+      "git branch --move main renamed",
+    ]) {
+      expect(evaluateExecCommand(command, feature).allowed, command).toBe(false);
+    }
+    for (const command of [
+      "git branch -D feature",
+      "git branch --list main",
+      "git branch main",
+      "git branch --show-current",
+      // Benign uses that merely reference the base branch as a start point
+      // or copy source must not be over-blocked.
+      "git branch -f feature main",
+      "git branch -c main backup",
+      "git branch -m feature renamed",
+      // Bare single-argument rename renames the current branch, which is a
+      // feature branch in this fixture.
+      "git branch -m renamed",
+    ]) {
+      expect(evaluateExecCommand(command, feature).allowed, command).toBe(true);
+    }
+  });
+
+  test("blocks bare branch rename when the current branch is the base branch", () => {
+    const onMain = staticGuard("main", false);
+    for (const command of ["git branch -m renamed", "git branch -M renamed"]) {
+      expect(evaluateExecCommand(command, onMain).allowed, command).toBe(false);
+    }
+    expect(evaluateExecCommand("git branch -c renamed", onMain).allowed).toBe(true);
+  });
+
+  test("blocks force-creating or resetting the base branch through checkout and switch", () => {
+    for (const command of [
+      "git checkout -B main",
+      "git checkout -Bmain",
+      "git switch -C main",
+      "git switch -Cmain",
+      "git switch --force-create main",
+      "git switch --force-create=main",
+    ]) {
+      expect(evaluateExecCommand(command, feature).allowed, command).toBe(false);
+    }
+    for (const command of ["git checkout main", "git checkout -b main", "git switch -c main"]) {
+      expect(evaluateExecCommand(command, feature).allowed, command).toBe(true);
+    }
+  });
+
+  test("blocks persistent core.hooksPath writes through git config", () => {
+    for (const command of [
+      "git config core.hooksPath /tmp/evil",
+      "git config --local core.hooksPath /tmp/evil",
+      "git config --global core.hooksPath /tmp/evil",
+      "git config --add core.hooksPath /tmp/evil",
+      "git config --file /tmp/f core.hooksPath /tmp/evil",
+    ]) {
+      expect(evaluateExecCommand(command, feature).allowed, command).toBe(false);
+    }
+    for (const command of [
+      "git config core.hooksPath",
+      "git config --get core.hooksPath",
+      "git config --unset core.hooksPath",
+      "git config user.name example",
+      "git config --list",
+      "git config core.hookspathx /tmp/evil",
+    ]) {
+      expect(evaluateExecCommand(command, feature).allowed, command).toBe(true);
+    }
+  });
+
+  test("blocks git config injection of core.hooksPath", () => {
+    for (const command of [
+      "git -c core.hooksPath=/dev/null commit -m x",
+      "git -ccore.hooksPath=/dev/null commit -m x",
+      "git --config-env=core.hooksPath=HP commit -m x",
+      "GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null GIT_CONFIG_COUNT=1 git commit -m x",
+      "GIT_CONFIG_PARAMETERS='core.hooksPath=/dev/null' git commit -m x",
+    ]) {
+      expect(evaluateExecCommand(command, feature).allowed, command).toBe(false);
+    }
+    for (const command of [
+      "git -c user.name=example commit -m x",
+      "git -c core.autocrlf=false status",
+    ]) {
+      expect(evaluateExecCommand(command, feature).allowed, command).toBe(true);
+    }
+  });
+
+  test("blocks git ref mutation through the API and repository lifecycle operations", () => {
+    for (const command of [
+      "gh api repos/o/r/git/refs/heads/main -X DELETE",
+      "gh api repos/o/r/git/refs -X POST -f ref=refs/heads/main -f sha=abc",
+      "gh repo delete",
+      "gh repo archive",
+    ]) {
+      expect(evaluateExecCommand(command, { ...strictOptions, ...feature }).allowed, command).toBe(
+        false,
+      );
+    }
+    expect(
+      evaluateExecCommand("gh api repos/o/r/git/refs/heads/main", {
+        ...strictOptions,
+        ...feature,
+      }).allowed,
+    ).toBe(true);
+  });
+
+  test("blocks destructive forced clean and hard reset unless explicitly overridden", () => {
+    for (const command of [
+      "git clean -fdx",
+      "git clean -f",
+      "git clean --force -d",
+      "git reset --hard",
+      "git reset --hard origin/main",
+    ]) {
+      expect(evaluateExecCommand(command, feature).allowed, command).toBe(false);
+    }
+    for (const command of ["git clean -n", "git reset --soft HEAD~1", "git reset"]) {
+      expect(evaluateExecCommand(command, feature).allowed, command).toBe(true);
+    }
+    const previous = process.env.FACTORY_ALLOW_DESTRUCTIVE_LOCAL;
+    process.env.FACTORY_ALLOW_DESTRUCTIVE_LOCAL = "1";
+    try {
+      expect(evaluateExecCommand("git clean -fdx", feature).allowed).toBe(true);
+      expect(evaluateExecCommand("git reset --hard", feature).allowed).toBe(true);
+    } finally {
+      if (previous === undefined) delete process.env.FACTORY_ALLOW_DESTRUCTIVE_LOCAL;
+      else process.env.FACTORY_ALLOW_DESTRUCTIVE_LOCAL = previous;
+    }
+  });
+
   test("blocks conservative credential-file read/copy/exfiltration shapes without exposing bypass details", () => {
     for (const command of [
       "cat ~/.ssh/id_rsa",
