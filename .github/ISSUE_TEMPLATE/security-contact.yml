@@ -1,7 +1,7 @@
 name: Security reporting unavailable
 description: Ask maintainers to restore private vulnerability reporting without disclosing details
 title: "chore: restore private vulnerability reporting"
-labels: ["spec:draft", "maintenance"]
+labels: ["factory:draft", "maintenance"]
 body:
   - type: markdown
     attributes:

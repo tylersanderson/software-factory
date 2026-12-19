@@ -15,7 +15,7 @@ Good contributions include:
 - features that were first refined into testable acceptance criteria;
 - host-adapter validation reports with exact host versions and evidence.
 
-This repository dogfoods the factory issue lifecycle. New bug, feature, and maintenance templates start as `spec:draft`. Maintainers refine suitable issues into `factory:ready` before implementation. Large or risky changes should be discussed in the issue before opening a PR.
+This repository dogfoods the factory issue lifecycle. New bug, feature, and maintenance templates start as `factory:draft`. Maintainers refine suitable issues into `factory:ready` before implementation. Large or risky changes should be discussed in the issue before opening a PR.
 
 ## Development setup
 

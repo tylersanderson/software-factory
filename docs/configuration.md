@@ -6,7 +6,7 @@ Software Factory uses `.factory/config.json` as the thin project adapter. The fi
 
 ```json
 {
-  "schemaVersion": 4,
+  "schemaVersion": 1,
   "baseBranch": "main",
   "verifyCommand": "npm run verify"
 }
@@ -18,7 +18,7 @@ Missing optional fields use safe defaults. `verifyCommand` is required by `docto
 
 ### Config versioning
 
-`.factory/config.json` requires exactly `"schemaVersion": 4`. The version field exists so format evolution produces controlled, actionable errors instead of uncertain interpretation; it is not a compatibility promise — missing, historical (v1–v3), non-integer, and future versions all fail closed with migration guidance, and no automatic migration exists. Unknown or obsolete fields are rejected rather than silently ignored, because silently dropping security-relevant configuration is unsafe. The optional `$schema` URL is editor/version provenance and should match the installed package release. Note that `schemaVersion` does not make older installed packages understand newer fields: older binaries reject unknown fields regardless.
+`.factory/config.json` requires exactly `"schemaVersion": 1`. The version field exists so format evolution produces controlled, actionable errors instead of uncertain interpretation; it is not a compatibility promise — missing, non-integer, and future versions all fail closed with migration guidance, and no automatic migration exists. Unknown or obsolete fields are rejected rather than silently ignored, because silently dropping security-relevant configuration is unsafe. The optional `$schema` reference points to `.factory/config.schema.json`, a synced copy of the packaged schema that always matches the installed version; editor validation works offline and never needs manual edits on upgrade. Note that `schemaVersion` does not make older installed packages understand newer fields: older binaries reject unknown fields regardless.
 
 ### `agents.targets`, `agents.hooks`, `agents.skills`, and `agents.instructions`
 
@@ -92,7 +92,7 @@ Default: empty
 
 The canonical verification command agents must run before opening a factory PR, for example `npm run verify`, `make verify`, or `./scripts/verify`.
 
-The command is executed by agents, not continuously validated by the CLI. `doctor` only checks that it is configured.
+The command is executed by agents, by `worktree verify` for issue worktrees on the host, and by `pr verify`/`pr exec` through the configured isolation policy. `doctor` checks that it is configured and plausible, but does not run it.
 
 ### `verificationGuidance`
 
@@ -190,13 +190,11 @@ Controls which PRs may be checked out into PR worktrees:
 - `trusted-authors` — only complete GitHub author login forms in `trustedPrAuthors`, compared case-insensitively because GitHub account identity is case-insensitive;
 - `any-author` — allow any PR author, while still applying control-plane protections.
 
-In the default artifact exception mode, a user explicitly approves an exception by reviewing `software-factory pr inspect <n>` and running interactive `software-factory pr approve <n>`. The approval artifact binds the repository, PR number, exact head/base commits, and selected exception kinds. It is a local operator record, not portable cryptographic proof; agents must never create or modify files under `.factory/approvals/`. Approval cannot override `prCheckout: "never"`.
+A user explicitly approves an exception by reviewing `software-factory pr inspect <n>` and running interactive `software-factory pr approve <n>`. The approval artifact binds the repository, PR number, exact head/base commits, and selected exception kinds. It is a local operator record, not portable cryptographic proof; agents must never create or modify files under `.factory/approvals/`. Approval cannot override `prCheckout: "never"`.
 
 PR checkout is also refused when the PR modifies control-plane files such as `.factory/**`, `.devin/**`, `.agents/**`, `.claude/**`, `.githooks/**`, nested `AGENTS.md`/`CLAUDE.md`/`GEMINI.md`, agent rule/settings/MCP files, CI workflow files, dependency manifests/lockfiles, or build/container entrypoints. Dependency/build metadata is intentionally treated as control plane because it can redirect execution. After human review, an artifact-granted control-plane exception permits that exact head/base revision. If changed-file metadata is incomplete, checkout fails closed because control-plane changes cannot be ruled out.
 
-The direct `--allow-untrusted` and `--allow-control-plane-changes` flags exist only for the explicitly configured `security.prExceptionMode: "legacy-flags"` compatibility mode. They are per-command operator intent, not proof of human approval, and agents must never pass them.
-
-Checkout-controlled git hooks are incompatible with safe PR worktree creation. If `core.hooksPath` is relative or inside repository-controlled content (including the optional tracked `.githooks` configuration), `create-pr` refuses before checkout. Hook paths or individual hook symlinks resolving into repository-controlled content are also refused; every linked worktree belonging to the repository counts as repository-controlled content. The effective hook configuration is evaluated in the new linked-worktree context as well as the primary checkout so `includeIf` `gitdir`-conditional configuration cannot bypass validation. During the factory-controlled checkout operations themselves, git uses a temporary empty hooks directory so even trusted external hooks do not execute midway through creation. A genuine default `.git/hooks` location and absolute hook paths outside repository-controlled content are accepted, but external hooks may still run during later user or agent git operations after creation.
+Checkout-controlled git hooks are incompatible with safe PR worktree creation. If `core.hooksPath` is relative or inside repository-controlled content (including the optional tracked `.githooks` configuration), `worktree create --pr` refuses before checkout. Hook paths or individual hook symlinks resolving into repository-controlled content are also refused; every linked worktree belonging to the repository counts as repository-controlled content. The effective hook configuration is evaluated in the new linked-worktree context as well as the primary checkout so `includeIf` `gitdir`-conditional configuration cannot bypass validation. During the factory-controlled checkout operations themselves, git uses a temporary empty hooks directory so even trusted external hooks do not execute midway through creation. A genuine default `.git/hooks` location and absolute hook paths outside repository-controlled content are accepted, but external hooks may still run during later user or agent git operations after creation.
 
 ### `worktree.prSetup`
 
@@ -224,26 +222,17 @@ Complete GitHub author login forms allowed by `trusted-authors` for checkout and
 
 Defaults: `lifecycleMode: "strict"`, `readyApprovers: []`
 
-Strict lifecycle mode mechanically validates issue state before implementation starts. Valid states are exactly one of `spec:draft`, `factory:ready`, `factory:in-progress`, `factory:in-review`, or `factory:needs-human`; implementation is allowed only for `factory:ready` or `factory:in-progress`, and there must be a recorded `factory:ready` labeling event.
+Strict lifecycle mode mechanically validates issue state before implementation starts. Valid states are exactly one of `factory:draft`, `factory:ready`, `factory:in-progress`, `factory:in-review`, or `factory:needs-human`; implementation is allowed only for `factory:ready` or `factory:in-progress`, and there must be a recorded `factory:ready` labeling event.
 
 `readyApprovers` contains complete GitHub logins allowed to apply `factory:ready`; comparison is case-insensitive because GitHub account identity is case-insensitive. The default empty array deliberately means lifecycle state remains strict but actor provenance is optional: any actor recorded as applying the ready label is accepted. Configure exact human logins for stronger provenance. `doctor` warns while the list is empty. GitHub events are API evidence, not cryptographic proof, so external account and token controls still matter.
 
 Human approval uses interactive `software-factory issue mark-ready <n>`; other deterministic transitions use `software-factory issue transition <n> --to ...`. Agents must not mutate lifecycle labels directly through `gh` or the GitHub API. `advisory` mode is a local convenience/escape setting and is reported by doctor rather than being a secure default.
 
-### `security.prExceptionMode`
-
-Default: `artifact`
-
-Controls how untrusted-author and control-plane PR checkout exceptions are authorized:
-
-- `artifact` — require a local approval artifact created by interactive `software-factory pr approve <n>`;
-- `legacy-flags` — permit direct `--allow-untrusted` / `--allow-control-plane-changes` checkout flags for migration compatibility.
-
-Artifact approval binds the exact PR head/base commits and is invalidated when either changes. The artifact digest is integrity protection against accidental corruption/simple tampering, not a portable cryptographic signature or audit-grade proof of human approval. Legacy flag mode is explicitly insecure compatibility posture; doctor warns when it is enabled, and agents must not use either mechanism as authority.
-
 ### `security.prExecutionMode` and `security.strictCommandPolicy`
 
 Defaults: `prExecutionMode: "isolated"`, `strictCommandPolicy: true`
+
+Untrusted-author and control-plane PR checkout exceptions are authorized only through a local approval artifact created by interactive `software-factory pr approve <n>`. The artifact binds the exact PR head/base commits and is invalidated when either changes. The artifact digest is integrity protection against accidental corruption/simple tampering, not a portable cryptographic signature or audit-grade proof of human approval; agents must never treat artifact files as authority they may create or modify.
 
 `isolated` requires dependency installation, build, test, and verification commands in PR worktrees to run through the configured isolation provider. Use `software-factory pr verify` or `software-factory pr exec`; do not execute those commands directly inside a PR worktree. `host` is explicit unsafe compatibility mode: PR-controlled code receives host filesystem, network, credential, and account exposure according to the local environment. Doctor and generated context warn prominently.
 
@@ -348,4 +337,4 @@ The older negative flags `--no-copy-config` and `--no-setup-commands` remain exp
 
 ## Editor schema
 
-The package ships `assets/schema/factory-config.schema.json`. Init writes a versioned raw GitHub tag URL into `$schema` (for example `.../v0.1.0/...` for version 0.1.0) so compatible editors validate against the schema corresponding to the installed package rather than mutable `main`. The schema intentionally omits a separate mutable `$id`; the versioned retrieval URL is the editor-facing identity.
+The package ships `assets/schema/factory-config.schema.json`. `sync` copies it to `.factory/config.schema.json` next to your config, and `.factory/config.json` references it as `"$schema": "./config.schema.json"` so compatible editors always validate against the schema of the installed package — offline, with no manual URL edits on upgrade. A custom `$schema` pointing elsewhere is treated as an intentional editor choice; doctor reports it only when unreadable.

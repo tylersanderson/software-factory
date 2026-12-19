@@ -25,7 +25,7 @@ Mainline automated releases are deliberately strict. A lower-version backport mu
 
 - [ ] Classify every merged change against [compatibility.md](compatibility.md), including CLI, machine JSON, config, generated files/manifests, hooks, skills/prompts, programmatic exports, and beta host adapters; choose the patch/minor version accordingly.
 - [ ] Update `CHANGELOG.md` using the canonical section order and action-oriented migration notes.
-- [ ] Update versioned documentation: README package references, `docs/migration.md`, example `$schema` URLs, upgrade/migration notes, and release-process docs affected by the change.
+- [ ] Update versioned documentation: README package references, `docs/migration.md`, upgrade/migration notes, and release-process docs affected by the change.
 - [ ] Run `npm run release:preflight` and the full `npm run verify` locally.
 - [ ] Open the release-preparation PR, receive human review, and wait for `verify-complete`.
 - [ ] Merge through the normal human process.
@@ -46,7 +46,7 @@ Mainline automated releases are deliberately strict. A lower-version backport mu
    ```
 
 2. Update `CHANGELOG.md`, replacing any `Unreleased` marker for that version with the release date. Entries use `## X.Y.Z — YYYY-MM-DD` and these sections in order where applicable: `Breaking`, `Migration required`, `Security`, `Added`, `Changed`, `Deprecated`, `Fixed`, `Internal`. Sections must be non-empty; `Breaking` requires `Migration required`.
-3. Update every versioned consumer reference consistently: README package installation commands, `docs/migration.md`, and every `examples/*/factory.config.json` schema URL. Release validation fails if any scanned reference still points at another version.
+3. Update every versioned consumer reference consistently: README package installation commands and `docs/migration.md`. Consumer configs reference the locally synced `.factory/config.schema.json`, so no schema URL edits are needed. Release validation fails if any scanned reference still points at another version.
 4. Open a normal release-preparation PR and wait for human review and `verify-complete` to pass. CI also runs `npm run release:preflight`, which checks package/lock agreement, changelog development structure, and positive versioned documentation references without requiring a tag, network access, registry state, or GitHub release object.
 5. Merge the PR through the normal human process.
 6. Rehearse the publish workflow before creating the real release: manually dispatch `Publish` on the merged commit with the canonical candidate `tag_name` (`vX.Y.Z`), the matching boolean `prerelease` value, and optionally the candidate release notes. The run is labeled as a validation rehearsal. It performs the same metadata, ancestry, required-check, registry-order, verification, reproducible-artifact, artifact-inspection, and pack-smoke validation, but the protected staging job is impossible for manual dispatch and no npm authority is granted or used.
@@ -255,6 +255,5 @@ After the staged release is approved and visible, perform a consumer verificatio
 1. `npm view @tylersanderson/software-factory@<version>` returns metadata.
 2. `npx --yes --package @tylersanderson/software-factory@<version> software-factory --version` prints the exact version.
 3. Installing the package in a clean Node fixture creates a runnable `node_modules/.bin/software-factory` with no lifecycle-script execution.
-4. `https://raw.githubusercontent.com/tylersanderson/software-factory/v<version>/assets/schema/factory-config.schema.json` returns HTTP 200.
-5. The npm package page renders README documentation links acceptably.
-6. A clean fixture can follow the README through init, doctor, labels, `factory-spec`, and `factory-run` without maintainer-only knowledge.
+4. The npm package page renders README documentation links acceptably.
+5. A clean fixture can follow the README through init, doctor, labels, `factory-spec`, and `factory-run` without maintainer-only knowledge.

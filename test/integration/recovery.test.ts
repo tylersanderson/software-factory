@@ -83,7 +83,7 @@ describe("operation recovery and locking", () => {
       packageScripts: false,
       installGitHook: false,
       templates: false,
-      config: { schemaVersion: 4, baseBranch: "main" },
+      config: { schemaVersion: 1, baseBranch: "main" },
     });
 
     const recovered = recoverProject(repo, { force: true });

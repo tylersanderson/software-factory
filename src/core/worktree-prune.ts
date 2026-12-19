@@ -3,27 +3,20 @@ import path from "node:path";
 import { type FactoryConfig } from "./config.js";
 import { listWorktrees, runGit } from "./git.js";
 import { withFactoryLock } from "./lock.js";
+import { factoryNamePattern, factoryWorktreeParent } from "./worktree-paths.js";
 import { findRegisteredWorktree, realPathSafe, repoContext } from "./worktree-target.js";
 import { PruneWorktreesResult } from "./worktree-types.js";
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function factoryNamePattern(template: string, repoName: string): RegExp {
-  const escaped = escapeRegExp(template)
-    .replaceAll(escapeRegExp("{repo}"), () => escapeRegExp(repoName))
-    .replaceAll(escapeRegExp("{number}"), "\\d+");
-  return new RegExp(`^${escaped}$`);
-}
-
-function factoryOwnedWorktreePath(
+export function factoryOwnedWorktreePath(
   candidate: string,
   primaryRoot: string,
   config: FactoryConfig,
 ): boolean {
-  const parentDir = path.resolve(primaryRoot, config.layout.worktreeParent);
-  if (realPathSafe(path.dirname(path.resolve(candidate))) !== realPathSafe(parentDir)) return false;
+  if (
+    realPathSafe(path.dirname(path.resolve(candidate))) !==
+    factoryWorktreeParent(primaryRoot, config)
+  )
+    return false;
   const base = path.basename(candidate);
   const repoName = path.basename(primaryRoot);
   return (

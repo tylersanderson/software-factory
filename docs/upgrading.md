@@ -11,23 +11,22 @@ The canonical pre-1.0 compatibility and deprecation rules are in [compatibility.
    npm install --save-dev --save-exact @tylersanderson/software-factory@<new-version>
    ```
 
-3. Update the versioned `$schema` URL in `.factory/config.json` to the same release version. The schema is editor convenience, but a stale URL can validate against the wrong contract.
-4. Check provenance and drift before writing. Immediately after a package-only update, doctor may intentionally report that the manifest still records the prior generating package version:
+3. Check provenance and drift before writing. Immediately after a package-only update, doctor may intentionally report that the manifest still records the prior generating package version:
 
    ```bash
    software-factory doctor
    software-factory sync --check
    ```
 
-5. Review release notes for intentional managed-file changes, then sync and re-check provenance/readiness:
+4. Review release notes for intentional managed-file changes, then sync and re-check provenance/readiness:
 
    ```bash
    software-factory sync
    software-factory doctor
    ```
 
-6. Review the diff, especially generated hook files, skills, `.factory/context.md`, and any backup entries.
-7. Commit the package lock, config schema update, and regenerated managed files together.
+5. Review the diff, especially generated hook files, skills, `.factory/context.md`, and any backup entries.
+6. Commit the package lock, config schema update, and regenerated managed files together.
 
 ## Global or non-Node installation
 

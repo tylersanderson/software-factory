@@ -3,7 +3,7 @@ import { validateConfig as validateConfigRaw } from "../../src/core/config.js";
 
 function validateConfig(input: unknown): ReturnType<typeof validateConfigRaw> {
   if (typeof input === "object" && input !== null && !Array.isArray(input)) {
-    return validateConfigRaw({ schemaVersion: 4, ...(input as Record<string, unknown>) });
+    return validateConfigRaw({ schemaVersion: 1, ...(input as Record<string, unknown>) });
   }
   return validateConfigRaw(input);
 }
@@ -14,7 +14,6 @@ describe("security and isolation configuration", () => {
     expect(config.security).toEqual({
       lifecycleMode: "strict",
       readyApprovers: [],
-      prExceptionMode: "artifact",
       prExecutionMode: "isolated",
       strictCommandPolicy: true,
     });
@@ -45,9 +44,6 @@ describe("security and isolation configuration", () => {
     );
     expect(() => validateConfig({ security: { lifecycleMode: "loose" } })).toThrow(
       /security\.lifecycleMode/,
-    );
-    expect(() => validateConfig({ security: { prExceptionMode: "flags" } })).toThrow(
-      /security\.prExceptionMode/,
     );
     expect(() => validateConfig({ security: { prExecutionMode: "sometimes" } })).toThrow(
       /security\.prExecutionMode/,

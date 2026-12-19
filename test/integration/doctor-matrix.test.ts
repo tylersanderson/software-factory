@@ -212,7 +212,7 @@ describe("doctor readiness matrix", () => {
     const schema = check(report, "editor schema");
     expect(schema.ok).toBe(false);
     expect(schema.required).toBe(false);
-    expect(schema.detail).toContain("installed package expects");
+    expect(schema.detail).toContain("versioned remote schema URL");
     expect(report.ok).toBe(true);
   });
 

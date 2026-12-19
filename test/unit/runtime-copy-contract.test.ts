@@ -17,11 +17,7 @@ function normalizeSlashes(file: string): string {
 }
 
 function runtimeClosure(): string[] {
-  const entrypoints = [
-    "src/hooks/host-hook.ts",
-    "src/hooks/guard-exec.ts",
-    "src/hooks/session-start.ts",
-  ];
+  const entrypoints = ["src/hooks/host-hook.ts"];
   const seen = new Set<string>();
   const queue = [...entrypoints];
   while (queue.length > 0) {

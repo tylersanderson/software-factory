@@ -16,7 +16,7 @@ describe("factoryLabelsForProject", () => {
     mkdirSync(path.join(dir, ".factory"), { recursive: true });
     writeFileSync(
       path.join(dir, ".factory", "config.json"),
-      JSON.stringify({ schemaVersion: 4, risk: { label: "risk:security" } }),
+      JSON.stringify({ schemaVersion: 1, risk: { label: "risk:security" } }),
     );
     expect(factoryLabelsForProject(dir).some((label) => label.name === "risk:security")).toBe(true);
     expect(factoryLabelsForProject(dir).some((label) => label.name === "risk:high")).toBe(false);

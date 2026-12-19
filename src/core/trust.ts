@@ -7,10 +7,6 @@ export interface PrTrustInput {
 export type PrSetupDecision = { enabled: true } | { enabled: false; reason: string };
 export type PrCheckoutDecision = { enabled: true } | { enabled: false; reason: string };
 
-export interface PrCheckoutOptions {
-  allowUntrusted?: boolean;
-}
-
 export function isTrustedPrAuthor(config: FactoryConfig, authorLogin: string | undefined): boolean {
   if (!authorLogin) return false;
   const normalizedAuthor = authorLogin.toLowerCase();
@@ -19,18 +15,13 @@ export function isTrustedPrAuthor(config: FactoryConfig, authorLogin: string | u
   );
 }
 
-export function evaluatePrCheckout(
-  config: FactoryConfig,
-  pr: PrTrustInput,
-  options: PrCheckoutOptions = {},
-): PrCheckoutDecision {
+export function evaluatePrCheckout(config: FactoryConfig, pr: PrTrustInput): PrCheckoutDecision {
   const policy = config.worktree.prCheckout;
   if (policy === "never") return { enabled: false, reason: "prCheckout is never" };
   if (policy === "any-author") return { enabled: true };
   if (isTrustedPrAuthor(config, pr.authorLogin)) {
     return { enabled: true };
   }
-  if (options.allowUntrusted === true) return { enabled: true };
   return {
     enabled: false,
     reason: `PR author is not in trustedPrAuthors${pr.authorLogin ? `: ${pr.authorLogin}` : ""}`,

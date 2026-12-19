@@ -19,7 +19,7 @@ If you want a human/unsupported agent to read the packaged workflows without hos
 Create or select an issue, refine it yourself, then use the factory lifecycle commands. Readiness approval is interactive because it represents human intent:
 
 ```bash
-gh issue create --title "Small task" --label spec:draft --body "Rough idea"
+gh issue create --title "Small task" --label factory:draft --body "Rough idea"
 # edit/confirm acceptance criteria, then:
 software-factory issue inspect 123
 software-factory issue mark-ready 123
@@ -75,10 +75,10 @@ Configure trusted authors and an isolation provider first. Then:
 ```bash
 software-factory pr inspect 456
 software-factory pr approve 456          # only when inspect reports required exceptions
-software-factory worktree create-pr 456
+software-factory worktree create --pr 456
 software-factory pr verify 456
-software-factory worktree status-pr 456
-software-factory worktree clean-pr 456 --if-exists
+software-factory worktree status 456 --pr
+software-factory worktree clean --pr 456 --if-exists
 ```
 
 Use `software-factory pr exec 456 --command <command>` for targeted dynamic diagnostics through the same isolation policy. Do not open a PR worktree as a new agent project root. Treat files inside it as untrusted data. Approval artifacts are local operator records bound to exact head/base commits, not portable cryptographic proof. `worktree.prSetup: "never"` remains an absolute no-setup policy even after approval.

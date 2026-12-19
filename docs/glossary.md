@@ -1,14 +1,14 @@
 # Glossary
 
-- **Factory issue** — a GitHub issue participating in the `spec:draft` to human-merge lifecycle.
-- **`spec:draft`** — rough requirement awaiting grounded refinement and human confirmation.
+- **Factory issue** — a GitHub issue participating in the `factory:draft` to human-merge lifecycle.
+- **`factory:draft`** — rough requirement awaiting grounded refinement and human confirmation.
 - **`factory:ready`** — confirmed, testable issue eligible for `factory-run`; strict mode also requires a recorded ready-label event and optional configured actor provenance.
 - **`factory:in-progress`** — issue claimed by an implementation run.
 - **`factory:in-review`** — implementation PR awaits human review/merge.
 - **`factory:needs-human`** — escalation for ambiguity, missing authority, or repeated verification failure.
 - **`maintenance`** — type label for bounded dependency, CI, documentation, cleanup, or housekeeping work; it is not a lifecycle state and normally uses the fallback `chore` branch prefix.
 - **Factory specification** — issue body with goal, testable acceptance criteria, affected areas, out-of-scope items, verification, and risk.
-- **`factory-spec`** — prompt workflow that refines `spec:draft`; a human operator separately runs `issue mark-ready` to approve implementation. It does not implement code.
+- **`factory-spec`** — prompt workflow that refines `factory:draft`; a human operator separately runs `issue mark-ready` to approve implementation. It does not implement code.
 - **`factory-run`** — prompt workflow that implements a confirmed `factory:ready` issue.
 - **`factory-triage`** — prompt workflow for verifying/repairing PRs or bounded maintenance work.
 - **`factory-review`** — independent prompt review run before opening a factory PR.

@@ -40,7 +40,7 @@ Hook evaluation uses synchronous subprocess execution (`execFileSync`/`spawnSync
 
 ## Adapter capabilities
 
-Per-host behavior is consolidated in `src/agents/`: static adapter metadata in `adapters.ts` (hook paths, skill roots, invocation rendering) and wire-format codecs in `hook-codecs.ts` (payload extraction, environment variables, deny/session output encoding, doctor probe shapes). `src/hooks/host-hook.ts` is a codec-driven dispatcher with no per-host branches, the legacy `guard-exec`/`session-start` entrypoints are thin devin compatibility wrappers over it, and doctor probes consume codec probe shapes. Exhaustiveness is contract-tested: every hook-capable adapter must have a codec and vice versa.
+Per-host behavior is consolidated in `src/agents/`: static adapter metadata in `adapters.ts` (hook paths, skill roots, invocation rendering) and wire-format codecs in `hook-codecs.ts` (payload extraction, environment variables, deny/session output encoding, doctor probe shapes). `src/hooks/host-hook.ts` is a codec-driven dispatcher with no per-host branches, and doctor probes consume codec probe shapes. Exhaustiveness is contract-tested: every hook-capable adapter must have a codec and vice versa.
 
 Control-plane path protection in `src/core/control-plane.ts` deliberately remains host-agnostic security policy rather than being derived from configured adapters: PR-controlled content must never add automation for _any_ host, including hosts the project does not use. The contract test pins every adapter hook path inside control-plane coverage.
 

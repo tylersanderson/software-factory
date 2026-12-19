@@ -5,7 +5,7 @@ import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import {
   DEFAULT_CONFIG,
-  FACTORY_CONFIG_SCHEMA_URL,
+  FACTORY_CONFIG_SCHEMA_REF,
   FACTORY_CONFIG_SCHEMA_VERSION,
   configPathFor,
   validateConfig,
@@ -46,6 +46,7 @@ export interface InitOptions {
   noAgentInstructions?: boolean;
   remote?: string;
   noFetch?: boolean;
+  advanced?: boolean;
 }
 
 function detectBaseBranch(cwd: string, remote: string): string {
@@ -73,22 +74,114 @@ function verifyRunnerForPackageManager(packageManager: string): string {
 
 function detectVerifyCommand(cwd: string, packageManager: PackageManagerSetup | null): string {
   const packagePath = path.join(cwd, "package.json");
-  if (!existsSync(packagePath)) return "";
+  if (existsSync(packagePath)) {
+    try {
+      const parsed = JSON.parse(readFileSync(packagePath, "utf8")) as {
+        packageManager?: unknown;
+        scripts?: Record<string, string>;
+      };
+      const declared =
+        typeof parsed.packageManager === "string"
+          ? (parsed.packageManager.match(/^([a-z]+)@/)?.[1] ?? "")
+          : "";
+      const runner = verifyRunnerForPackageManager(declared || packageManager?.executable || "npm");
+      for (const script of ["verify"]) {
+        if (parsed.scripts?.[script]) return `${runner} ${script}`;
+      }
+    } catch {
+      // Fall through to non-Node detection below.
+    }
+  }
+  const has = (file: string) => existsSync(path.join(cwd, file));
   try {
-    const parsed = JSON.parse(readFileSync(packagePath, "utf8")) as {
-      packageManager?: unknown;
-      scripts?: Record<string, string>;
-    };
-    const declared =
-      typeof parsed.packageManager === "string"
-        ? (parsed.packageManager.match(/^([a-z]+)@/)?.[1] ?? "")
-        : "";
-    const runner = verifyRunnerForPackageManager(declared || packageManager?.executable || "npm");
-    if (parsed.scripts?.verify) return `${runner} verify`;
+    if (has("Makefile") && /^verify\s*:/m.test(readFileSync(path.join(cwd, "Makefile"), "utf8"))) {
+      return "make verify";
+    }
   } catch {
-    return "";
+    // Ignore unreadable Makefile.
+  }
+  try {
+    if (has("Justfile") && /^verify\s*:/m.test(readFileSync(path.join(cwd, "Justfile"), "utf8"))) {
+      return "just verify";
+    }
+  } catch {
+    // Ignore unreadable Justfile.
+  }
+  for (const candidate of ["scripts/verify", "scripts/verify.sh"]) {
+    if (has(candidate)) return `./${candidate}`;
   }
   return "";
+}
+
+const HOST_DIRECTORY_BY_TARGET: [FactoryConfig["agents"]["targets"][number], string][] = [
+  ["devin", ".devin"],
+  ["claude", ".claude"],
+  ["codex", ".codex"],
+  ["cursor", ".cursor"],
+  ["windsurf", ".windsurf"],
+  ["gemini", ".gemini"],
+];
+
+export function detectAgentTargets(cwd: string): FactoryConfig["agents"]["targets"] | undefined {
+  const detected = HOST_DIRECTORY_BY_TARGET.filter(([, directory]) =>
+    existsSync(path.join(cwd, directory)),
+  ).map(([target]) => target);
+  return detected.length > 0 ? detected : undefined;
+}
+
+function deepEqual(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return (
+      left.length === right.length && left.every((item, index) => deepEqual(item, right[index]))
+    );
+  }
+  if (
+    typeof left === "object" &&
+    left !== null &&
+    typeof right === "object" &&
+    right !== null &&
+    !Array.isArray(left) &&
+    !Array.isArray(right)
+  ) {
+    const leftKeys = Object.keys(left);
+    const rightKeys = Object.keys(right);
+    return (
+      leftKeys.length === rightKeys.length &&
+      leftKeys.every((key) =>
+        deepEqual((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key]),
+      )
+    );
+  }
+  return false;
+}
+
+function diffDefaults(value: unknown, defaults: unknown): unknown {
+  if (Array.isArray(value) || typeof value !== "object" || value === null) {
+    return deepEqual(value, defaults) ? undefined : value;
+  }
+  const result: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    const diff = diffDefaults(item, (defaults as Record<string, unknown> | undefined)?.[key]);
+    if (diff !== undefined) result[key] = diff;
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
+/**
+ * Project `.factory/config.json` down to the fields that differ from factory
+ * defaults so newly initialized repositories commit a small, readable config
+ * instead of a full serialization of every default.
+ */
+export function minimalConfigJson(config: FactoryConfig): Record<string, unknown> {
+  const projected = (diffDefaults(config, DEFAULT_CONFIG) ?? {}) as Record<string, unknown>;
+  delete projected.schemaVersion;
+  return {
+    $schema: FACTORY_CONFIG_SCHEMA_REF,
+    schemaVersion: FACTORY_CONFIG_SCHEMA_VERSION,
+    ...projected,
+    verifyCommand: config.verifyCommand,
+  };
 }
 
 interface PackageManagerSetup {
@@ -261,7 +354,7 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
     throw new FactoryError("GIT_OPERATION_FAILED", `not inside a git repository: ${cwd}`);
 
   const remote = options.remote ?? DEFAULT_CONFIG.provider.remote;
-  const baseBranch = detectBaseBranch(cwd, remote);
+  let baseBranch = detectBaseBranch(cwd, remote);
   const packageManagerSetup = detectPackageManagerSetup(cwd);
   let verifyCommand = options.verifyCommand ?? detectVerifyCommand(cwd, packageManagerSetup);
   let installGitHooks = options.installGitHooks === true;
@@ -278,10 +371,12 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
   }
   let includeCopyConfig = envTemplateDetected && options.copyConfig === true;
   let includeSetupCommands = packageManagerSetup !== null && options.setupCommands === true;
-  let agentTargets = parseAgentTargets(options.agents) ?? DEFAULT_CONFIG.agents.targets;
+  let agentTargets =
+    parseAgentTargets(options.agents) ?? detectAgentTargets(cwd) ?? DEFAULT_CONFIG.agents.targets;
   const detectedContainerProvider = detectContainerProvider(cwd);
   let isolationProvider: FactoryConfig["isolation"]["provider"] = "none";
   let isolationImage = "";
+  let prCheckout: FactoryConfig["worktree"]["prCheckout"] = "trusted-authors";
   let readyApprovers: string[] = [];
   if (options.agentHooks && options.noAgentHooks) {
     throw new FactoryError("CLI_USAGE", "conflicting init options: agentHooks and noAgentHooks");
@@ -305,7 +400,7 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
           verifyCommand,
         );
       }
-      if (!options.installGitHooks && !options.noInstallGitHooks) {
+      if (options.advanced === true && !options.installGitHooks && !options.noInstallGitHooks) {
         installGitHooks = await prompter.askYesNo(
           "Install optional .githooks/pre-push and set core.hooksPath? This blocks PR worktree creation because checkout-controlled hooks are unsafe",
           false,
@@ -320,6 +415,20 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
           agentTargets.join(","),
         );
         agentTargets = parseAgentTargets(answer) ?? [];
+      }
+      if (options.advanced === true) {
+        baseBranch = await prompter.ask("Base branch", baseBranch);
+        const prCheckoutAnswer = await prompter.ask(
+          "PR checkout policy (never, trusted-authors, any-author)",
+          prCheckout,
+        );
+        if (!["never", "trusted-authors", "any-author"].includes(prCheckoutAnswer)) {
+          throw new FactoryError(
+            "CLI_USAGE",
+            `unsupported PR checkout policy '${prCheckoutAnswer}'; expected never, trusted-authors, or any-author`,
+          );
+        }
+        prCheckout = prCheckoutAnswer as FactoryConfig["worktree"]["prCheckout"];
       }
       if (envTemplateDetected && options.copyConfig !== true && options.noCopyConfig !== true) {
         includeCopyConfig = await prompter.askYesNo(
@@ -345,7 +454,7 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
         .split(/[,\s]+/)
         .map((login) => login.trim())
         .filter(Boolean);
-      if (detectedContainerProvider) {
+      if (options.advanced === true && detectedContainerProvider) {
         const enableIsolation = await prompter.askYesNo(
           `Configure ${detectedContainerProvider} isolation for dynamic PR verification? PR-controlled install/build/test commands will not run on the host by default`,
           true,
@@ -398,7 +507,7 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
     worktree: {
       copyFiles,
       setupCommands,
-      prCheckout: "trusted-authors",
+      prCheckout,
       prSetup: "never",
       trustedPrAuthors: [],
     },
@@ -408,7 +517,6 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
     security: {
       lifecycleMode: "strict",
       readyApprovers,
-      prExceptionMode: "artifact",
       prExecutionMode: "isolated",
       strictCommandPolicy: true,
     },
@@ -474,10 +582,7 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
         options.force === true
           ? (backupProjectFile(cwd, ".factory/config.json") ?? undefined)
           : undefined;
-      writeFileAtomic(
-        configPath,
-        `${JSON.stringify({ $schema: FACTORY_CONFIG_SCHEMA_URL, ...config }, null, 2)}\n`,
-      );
+      writeFileAtomic(configPath, `${JSON.stringify(minimalConfigJson(config), null, 2)}\n`);
     }
 
     const syncResult = dryRun ? preflight : syncProjectWithInternalOptions(cwd, sharedSyncOptions);

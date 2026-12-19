@@ -53,8 +53,8 @@
       "type": "string"
     },
     "schemaVersion": {
-      "const": 4,
-      "description": "Exact config format version required by this package. Historical v1-v3 and unversioned configs are never migrated silently; update the config manually against the current reference and set this field to 4."
+      "const": 1,
+      "description": "Factory config schema version. Must be exactly 1 for this release."
     },
     "agents": {
       "type": "object",
@@ -340,7 +340,7 @@
           "description": "High-risk label applied by pr apply-risk-label. Must not reuse any factory lifecycle label.",
           "not": {
             "enum": [
-              "spec:draft",
+              "factory:draft",
               "factory:ready",
               "factory:in-progress",
               "factory:in-review",
@@ -402,11 +402,6 @@
           "uniqueItems": true,
           "default": [],
           "description": "Complete GitHub logins allowed to apply factory:ready; matching is case-insensitive because GitHub account identity is case-insensitive. Empty means lifecycle state is strict but actor provenance is optional."
-        },
-        "prExceptionMode": {
-          "enum": ["artifact", "legacy-flags"],
-          "default": "artifact",
-          "description": "Artifact mode requires interactive local approval artifacts for PR trust/control-plane exceptions; legacy-flags is an explicit insecure compatibility mode."
         },
         "prExecutionMode": {
           "enum": ["isolated", "host"],

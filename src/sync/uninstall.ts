@@ -136,6 +136,7 @@ function uninstallProjectInternal(projectRoot: string, options: UninstallOptions
   const packageRemoval = removeFactoryScriptsFromPackageJson(projectRoot);
   if (packageRemoval) {
     result.conflicts.push(...packageRemoval.conflicts);
+    for (const note of packageRemoval.notes ?? []) result.actions.push(`note: ${note}`);
     if (packageRemoval.changed && packageRemoval.conflicts.length === 0) {
       result.changed.push("package.json");
       result.actions.push("remove factory package.json aliases");
@@ -147,6 +148,7 @@ function uninstallProjectInternal(projectRoot: string, options: UninstallOptions
 
   removeTrackedFile(projectRoot, ".factory/context.md", result, options);
   removeTrackedFile(projectRoot, ".factory/.gitignore", result, options);
+  removeTrackedFile(projectRoot, ".factory/config.schema.json", result, options);
   removeTrackedFile(projectRoot, ".githooks/pre-push", result, options);
   if (options.includeConfig) {
     removeTrackedFile(projectRoot, ".factory/config.json", result, {

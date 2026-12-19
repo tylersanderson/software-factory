@@ -3,7 +3,7 @@ import { validateConfig as validateConfigRaw } from "../../src/core/config.js";
 
 function validateConfig(input: unknown): ReturnType<typeof validateConfigRaw> {
   if (typeof input === "object" && input !== null && !Array.isArray(input)) {
-    return validateConfigRaw({ schemaVersion: 4, ...(input as Record<string, unknown>) });
+    return validateConfigRaw({ schemaVersion: 1, ...(input as Record<string, unknown>) });
   }
   return validateConfigRaw(input);
 }
@@ -60,11 +60,14 @@ describe("PR checkout trust policy", () => {
     });
   });
 
-  test("explicit untrusted override does not override never", () => {
+  test("untrusted authors require operator approval artifacts outside the trust layer", () => {
     const trusted = validateConfig({});
-    expect(evaluatePrCheckout(trusted, {}, { allowUntrusted: true })).toEqual({ enabled: true });
+    expect(evaluatePrCheckout(trusted, {})).toEqual({
+      enabled: false,
+      reason: "PR author is not in trustedPrAuthors",
+    });
     const never = validateConfig({ worktree: { prCheckout: "never" } });
-    expect(evaluatePrCheckout(never, {}, { allowUntrusted: true })).toEqual({
+    expect(evaluatePrCheckout(never, {})).toEqual({
       enabled: false,
       reason: "prCheckout is never",
     });

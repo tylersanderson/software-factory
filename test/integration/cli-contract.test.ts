@@ -149,7 +149,7 @@ describe("public CLI worktree lifecycle JSON contract", () => {
     expect(missing.status).toBe("missing");
   });
 
-  test("create-pr, status-pr, and clean-pr expose stable JSON through the CLI", () => {
+  test("create --pr, status --pr, and clean --pr expose stable JSON through the CLI", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
       worktree: {
@@ -164,20 +164,20 @@ describe("public CLI worktree lifecycle JSON contract", () => {
     });
     try {
       const created = parseCliJson<WorktreePayload>(
-        runCli(["worktree", "create-pr", "55", "--json"], repo),
+        runCli(["worktree", "create", "--pr", "55", "--json"], repo),
       );
       expectVersionedType(created, "software-factory.worktree-result");
       expect(created.status).toBe("created");
       expect(created.branch).toBeUndefined();
 
       const status = parseCliJson<WorktreePayload & { registered: boolean }>(
-        runCli(["worktree", "status-pr", "55", "--json"], repo),
+        runCli(["worktree", "status", "55", "--pr", "--json"], repo),
       );
       expectVersionedType(status, "software-factory.worktree-status");
       expect(status.registered).toBe(true);
 
       const removed = parseCliJson<WorktreePayload>(
-        runCli(["worktree", "clean-pr", "55", "--json"], repo),
+        runCli(["worktree", "clean", "--pr", "55", "--json"], repo),
       );
       expectVersionedType(removed, "software-factory.worktree-result");
       expect(removed.status).toBe("removed");
@@ -243,7 +243,7 @@ process.exit(1);`,
           "create",
           "maintenance",
           "--color",
-          "ededed",
+          "6e7781",
           "--description",
           "Bounded maintenance, dependency, CI, or documentation upkeep",
           "--repo",
@@ -251,7 +251,7 @@ process.exit(1);`,
         ],
         [
           "create",
-          "spec:draft",
+          "factory:draft",
           "--color",
           "c5def5",
           "--description",

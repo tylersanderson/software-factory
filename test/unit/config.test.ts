@@ -10,7 +10,7 @@ import {
 
 function validateConfig(input: unknown): ReturnType<typeof validateConfigRaw> {
   if (typeof input === "object" && input !== null && !Array.isArray(input)) {
-    return validateConfigRaw({ schemaVersion: 4, ...(input as Record<string, unknown>) });
+    return validateConfigRaw({ schemaVersion: 1, ...(input as Record<string, unknown>) });
   }
   return validateConfigRaw(input);
 }
@@ -34,11 +34,11 @@ describe("config validation", () => {
     expect(config.maxRepairCycles).toBe(3);
   });
 
-  test("requires exactly schemaVersion 4 with migration-oriented errors", () => {
-    expect(validateConfig({ schemaVersion: 4 }).schemaVersion).toBe(4);
-    for (const schemaVersion of [1, 2, 3, 5, 4.5, "4"]) {
+  test("requires exactly schemaVersion 1", () => {
+    expect(validateConfig({ schemaVersion: 1 }).schemaVersion).toBe(1);
+    for (const schemaVersion of [2, 3, 4, 5, 1.5, "1"]) {
       expect(() => validateConfig({ schemaVersion })).toThrow(
-        /unsupported factory config schemaVersion.*requires exactly schemaVersion: 4/,
+        /unsupported factory config schemaVersion.*requires exactly schemaVersion: 1/,
       );
     }
     expect(() => validateConfigRaw({})).toThrow(/missing schemaVersion/);
@@ -121,7 +121,7 @@ describe("config validation", () => {
     const schema = JSON.parse(
       readFileSync(path.resolve("assets/schema/factory-config.schema.json"), "utf8"),
     ) as { properties?: Record<string, SchemaNode> };
-    expect(schema.properties?.schemaVersion?.const).toBe(4);
+    expect(schema.properties?.schemaVersion?.const).toBe(1);
     expect(schema.properties?.agents?.properties?.targets?.items?.enum).toEqual([
       "devin",
       "claude",
@@ -290,7 +290,7 @@ describe("config validation", () => {
   });
 
   test("keeps risk labels disjoint from lifecycle labels", () => {
-    for (const label of ["factory:ready", "Factory:In-Review", "spec:draft"]) {
+    for (const label of ["factory:ready", "Factory:In-Review", "factory:draft"]) {
       expect(() => validateConfig({ risk: { label } }), label).toThrow(/lifecycle label/);
     }
   });
@@ -323,13 +323,15 @@ describe("config validation", () => {
     mkdirSync(path.join(dir, ".factory"), { recursive: true });
     writeFileSync(
       path.join(dir, ".factory", "config.json"),
-      JSON.stringify({ schemaVersion: 4, baseBranch: "trunk" }),
+      JSON.stringify({ schemaVersion: 1, baseBranch: "trunk" }),
     );
     expect(loadConfig(dir).baseBranch).toBe("trunk");
   });
 
-  test("emits migration-oriented errors for obsolete config fields and command strings", () => {
-    expect(() => validateConfig({ schemaVersion: 3 })).toThrow(/never migrated silently/);
+  test("emits explicit errors for obsolete config fields and command strings", () => {
+    expect(() => validateConfig({ schemaVersion: 3 })).toThrow(
+      /unsupported factory config schemaVersion/,
+    );
     expect(() => validateConfig({ worktree: { setupCommands: [{ command: "npm ci" }] } })).toThrow(
       /command is unsupported/,
     );

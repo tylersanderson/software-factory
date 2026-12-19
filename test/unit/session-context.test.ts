@@ -4,7 +4,7 @@ import { validateConfig as validateConfigRaw } from "../../src/core/config.js";
 
 function validateConfig(input: unknown): ReturnType<typeof validateConfigRaw> {
   if (typeof input === "object" && input !== null && !Array.isArray(input)) {
-    return validateConfigRaw({ schemaVersion: 4, ...(input as Record<string, unknown>) });
+    return validateConfigRaw({ schemaVersion: 1, ...(input as Record<string, unknown>) });
   }
   return validateConfigRaw(input);
 }

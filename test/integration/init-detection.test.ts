@@ -16,10 +16,10 @@ const initFlags = [
 ];
 
 interface InitConfigShape {
-  baseBranch: string;
-  verifyCommand: string;
-  worktree: {
-    setupCommands: {
+  baseBranch?: string;
+  verifyCommand?: string;
+  worktree?: {
+    setupCommands?: {
       executable?: string;
       args?: string[];
       ifFileExists?: string;
@@ -49,7 +49,7 @@ describe("init package-manager and base-branch detection", () => {
     writeFileSync(path.join(repo, "yarn.lock"), "# yarn lockfile v1\n");
     const config = initAndRead(repo);
     expect(config.verifyCommand).toBe("yarn verify");
-    expect(config.worktree.setupCommands[0]).toMatchObject({
+    expect(config.worktree?.setupCommands?.[0]).toMatchObject({
       executable: "yarn",
       args: ["install", "--frozen-lockfile"],
       ifFileExists: "yarn.lock",
@@ -66,7 +66,7 @@ describe("init package-manager and base-branch detection", () => {
     writeFileSync(path.join(repo, "yarn.lock"), "__metadata:\n  version: 8\n");
     const config = initAndRead(repo);
     expect(config.verifyCommand).toBe("yarn verify");
-    expect(config.worktree.setupCommands[0]?.args).toEqual(["install", "--immutable"]);
+    expect(config.worktree?.setupCommands?.[0]?.args).toEqual(["install", "--immutable"]);
   });
 
   test("detects Bun text lockfiles", () => {
@@ -79,7 +79,7 @@ describe("init package-manager and base-branch detection", () => {
     writeFileSync(path.join(repo, "bun.lock"), "{}\n");
     const config = initAndRead(repo);
     expect(config.verifyCommand).toBe("bun run verify");
-    expect(config.worktree.setupCommands[0]).toMatchObject({
+    expect(config.worktree?.setupCommands?.[0]).toMatchObject({
       executable: "bun",
       args: ["install", "--frozen-lockfile"],
       ifFileExists: "bun.lock",
@@ -91,7 +91,7 @@ describe("init package-manager and base-branch detection", () => {
     writePackage(repo, { name: "bun-binary", scripts: { verify: "bun test" } });
     writeFileSync(path.join(repo, "bun.lockb"), "binary-ish\n");
     const config = initAndRead(repo);
-    expect(config.worktree.setupCommands[0]).toMatchObject({
+    expect(config.worktree?.setupCommands?.[0]).toMatchObject({
       executable: "bun",
       ifFileExists: "bun.lockb",
     });
@@ -107,7 +107,7 @@ describe("init package-manager and base-branch detection", () => {
     writeFileSync(path.join(repo, "package-lock.json"), "{}\n");
     const config = initAndRead(repo);
     expect(config.verifyCommand).toBe("pnpm run verify");
-    expect(config.worktree.setupCommands).toEqual([]);
+    expect(config.worktree?.setupCommands ?? []).toEqual([]);
   });
 
   test("malformed package.json still permits lockfile-only npm setup detection", () => {
@@ -115,8 +115,8 @@ describe("init package-manager and base-branch detection", () => {
     writePackage(repo, "{not json\n");
     writeFileSync(path.join(repo, "package-lock.json"), "{}\n");
     const config = initAndRead(repo);
-    expect(config.verifyCommand).toBe("");
-    expect(config.worktree.setupCommands[0]).toMatchObject({
+    expect(config.verifyCommand ?? "").toBe("");
+    expect(config.worktree?.setupCommands?.[0]).toMatchObject({
       executable: "npm",
       args: ["ci"],
       ifFileExists: "package-lock.json",

@@ -16,15 +16,15 @@ Only the latest published minor line is expected to receive fixes. There is no b
 
 Maintainers classify changes against all of these surfaces:
 
-| Surface                                                                                    | Compatibility expectation                                                                                                                                                                                                                                                      |
-| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| CLI commands, flags, human output, machine JSON, structured error codes, and exit behavior | Documented CLI behavior is the primary integration surface. Breaking changes require minor-version treatment and action-oriented notes while pre-1.0.                                                                                                                          |
-| `.factory/config.json` shape and `$schema` URL                                             | The project config requires exactly `"schemaVersion": 4`. Unknown or obsolete fields hard-fail; missing/historical/future versions fail closed with migration guidance. The versioned `$schema` URL is editor/validator alignment metadata and must match the package release. |
-| Generated files and `.factory/manifest.json` provenance                                    | Generated file contents may change between versions. The manifest records the package/version that generated them so doctor and sync can expose provenance drift.                                                                                                              |
-| Skills/prompt workflow semantics and invocation names                                      | `factory-spec`, `factory-run`, `factory-triage`, `factory-review`, their behavioral contracts, and host invocation spellings are compatibility surfaces.                                                                                                                       |
-| Host hook wire behavior                                                                    | Hook event names, payload handling, command shape, exit behavior, and host-specific output contracts are compatibility surfaces, especially for beta adapters.                                                                                                                 |
-| Programmatic root exports                                                                  | Root exports documented in [api.md](api.md) are experimental and may break in pre-1.0 minor versions. Deep imports are private.                                                                                                                                                |
-| Beta host adapters                                                                         | Claude Code, Codex, Cursor, Windsurf, and Gemini adapters are beta. They follow the same changelog policy, but live host behavior may require adapter-specific validation and fixes.                                                                                           |
+| Surface                                                                                    | Compatibility expectation                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI commands, flags, human output, machine JSON, structured error codes, and exit behavior | Documented CLI behavior is the primary integration surface. Breaking changes require minor-version treatment and action-oriented notes while pre-1.0.                                                                                                                                                            |
+| `.factory/config.json` shape and `$schema` URL                                             | The project config requires exactly `"schemaVersion": 1`. Unknown or obsolete fields hard-fail; missing or future versions fail closed with migration guidance. The `$schema` reference points to `.factory/config.schema.json`, a synced copy of the packaged schema that always matches the installed version. |
+| Generated files and `.factory/manifest.json` provenance                                    | Generated file contents may change between versions. The manifest records the package/version that generated them so doctor and sync can expose provenance drift.                                                                                                                                                |
+| Skills/prompt workflow semantics and invocation names                                      | `factory-spec`, `factory-run`, `factory-triage`, `factory-review`, their behavioral contracts, and host invocation spellings are compatibility surfaces.                                                                                                                                                         |
+| Host hook wire behavior                                                                    | Hook event names, payload handling, command shape, exit behavior, and host-specific output contracts are compatibility surfaces, especially for beta adapters.                                                                                                                                                   |
+| Programmatic root exports                                                                  | Root exports documented in [api.md](api.md) are experimental and may break in pre-1.0 minor versions. Deep imports are private.                                                                                                                                                                                  |
+| Beta host adapters                                                                         | Claude Code, Codex, Cursor, Windsurf, and Gemini adapters are beta. They follow the same changelog policy, but live host behavior may require adapter-specific validation and fixes.                                                                                                                             |
 
 Skills, templates, hook runtime files, and JSON schema assets are package-versioned as a unit. They do not have independent semantic versions.
 
@@ -42,17 +42,16 @@ Generated host hooks are owned only when they exactly match the current generate
 
 ## Project configuration model
 
-`.factory/config.json` requires exactly `"schemaVersion": 4` so format evolution fails with actionable errors instead of uncertain interpretation. Missing, historical (v1–v3), non-integer, and future versions are all rejected with migration guidance; no automatic migration exists. The version field does not provide forward compatibility: older installed packages reject newly added fields regardless.
+`.factory/config.json` requires exactly `"schemaVersion": 1` so format evolution fails with actionable errors instead of uncertain interpretation. Missing, non-integer, and future versions are all rejected with migration guidance; no automatic migration exists. The version field does not provide forward compatibility: older installed packages reject newly added fields regardless.
 
-Upgrade the package, project config, `$schema` URL, and generated files together:
+Upgrade the package, project config, and generated files together:
 
 1. read the target release notes and changelog;
 2. install the exact package version;
-3. update the versioned `$schema` URL;
-4. run `software-factory sync --check`;
-5. resolve reported config or drift issues;
-6. run `software-factory sync` and `software-factory doctor`;
-7. commit the package lock, config, schema URL, and regenerated files together.
+3. run `software-factory sync --check`;
+4. resolve reported config or drift issues;
+5. run `software-factory sync` and `software-factory doctor` — sync refreshes `.factory/config.schema.json` to match the new version automatically;
+6. commit the package lock, config, and regenerated files together.
 
 Downgrades are not migrations. Restore the prior package version and prior committed config/generated files together where possible.
 

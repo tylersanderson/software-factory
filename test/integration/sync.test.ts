@@ -28,8 +28,8 @@ describe("syncProject", () => {
     writeFactoryConfig(repo);
     const first = syncProject(repo, { packageScripts: false });
     expect(first.conflicts).toEqual([]);
-    expect(existsSync(path.join(repo, ".factory/runtime/hooks/guard-exec.js"))).toBe(true);
-    expect(existsSync(path.join(repo, ".factory/runtime/hooks/guard-exec.d.ts"))).toBe(false);
+    expect(existsSync(path.join(repo, ".factory/runtime/hooks/host-hook.js"))).toBe(true);
+    expect(existsSync(path.join(repo, ".factory/runtime/hooks/host-hook.d.ts"))).toBe(false);
     expect(existsSync(path.join(repo, ".factory/runtime/cli.js"))).toBe(false);
     expect(existsSync(path.join(repo, ".factory/runtime/sync/sync-project.js"))).toBe(false);
     expect(existsSync(path.join(repo, ".factory/runtime/package.json"))).toBe(true);
@@ -218,8 +218,8 @@ describe("syncProject", () => {
     const result = syncProject(repo, { packageScripts: true });
     expect(result.conflicts).toEqual([]);
     const context = readFileSync(path.join(repo, ".factory/context.md"), "utf8");
-    expect(context).toContain("`npm run factory:worktree -- <issue-number>`");
-    expect(context).toContain("`npm run factory:worktree:pr -- <pr-number>`");
+    expect(context).toContain("`npm run factory -- worktree create <issue-number>`");
+    expect(context).toContain("`npm run factory -- worktree create --pr <pr-number>`");
   });
 
   test("preserves package.json bytes when factory aliases are already correct", () => {
@@ -228,10 +228,7 @@ describe("syncProject", () => {
     const original = `{
     "name": "node-consumer",
     "scripts": {
-      "factory:worktree": "software-factory worktree create",
-      "factory:worktree:clean": "software-factory worktree clean",
-      "factory:worktree:pr": "software-factory worktree create-pr",
-      "factory:worktree:pr:clean": "software-factory worktree clean-pr"
+      "factory": "software-factory"
     },
     "devDependencies": { "@tylersanderson/software-factory": "0.1.0" }
   }`;
@@ -242,20 +239,20 @@ describe("syncProject", () => {
     expect(readFileSync(path.join(repo, "package.json"), "utf8")).toBe(original);
   });
 
-  test("conflicts rather than overwriting custom or legacy factory package scripts", () => {
+  test("conflicts rather than overwriting a custom factory package script", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
     const original = `${JSON.stringify(
       {
         name: "node-consumer",
-        scripts: { "factory:worktree": "bash scripts/factory/worktree.sh" },
+        scripts: { factory: "bash scripts/factory/worktree.sh" },
       },
       null,
       2,
     )}\n`;
     writeFileSync(path.join(repo, "package.json"), original);
     const result = syncProject(repo, { packageScripts: true });
-    expect(result.conflicts.some((item) => item.includes("factory:worktree"))).toBe(true);
+    expect(result.conflicts.some((item) => item.includes("factory"))).toBe(true);
     expect(readFileSync(path.join(repo, "package.json"), "utf8")).toBe(original);
   });
 
@@ -274,11 +271,11 @@ describe("syncProject", () => {
     const result = syncProject(repo, { packageScripts: true });
     expect(result.conflicts).toEqual([]);
     const context = readFileSync(path.join(repo, ".factory/context.md"), "utf8");
-    expect(context).toContain("`pnpm factory:worktree <issue-number>`");
-    expect(context).not.toContain("npm run factory:worktree");
+    expect(context).toContain("`pnpm factory worktree create <issue-number>`");
+    expect(context).not.toContain("npm run factory");
   });
 
-  test("renders npx worktree commands for local package consumers without aliases", () => {
+  test("renders npm exec worktree commands for local package consumers without aliases", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
     writeFileSync(
@@ -291,9 +288,7 @@ describe("syncProject", () => {
     const result = syncProject(repo, { packageScripts: false });
     expect(result.conflicts).toEqual([]);
     const context = readFileSync(path.join(repo, ".factory/context.md"), "utf8");
-    expect(context).toContain(
-      "`npx --package @tylersanderson/software-factory@0.1.0 software-factory worktree create <issue-number>`",
-    );
+    expect(context).toContain("`npm exec -- software-factory worktree create <issue-number>`");
   });
 
   test("fresh hook output matches the canonical generated shape", () => {
@@ -359,7 +354,8 @@ describe("syncProject", () => {
             hooks: [
               {
                 type: "command",
-                command: 'node "$DEVIN_PROJECT_DIR/.factory/runtime/hooks/guard-exec.js"',
+                command: "node .factory/runtime/hooks/host-hook.js devin guard",
+                timeout: 5,
               },
               { type: "command", command: "echo custom-user-hook" },
             ],
@@ -389,7 +385,7 @@ describe("syncProject", () => {
     const first = syncProject(repo, { packageScripts: true });
     expect(first.conflicts).toEqual([]);
     expect(readFileSync(path.join(repo, ".factory/context.md"), "utf8")).toContain(
-      "`npm run factory:worktree -- <issue-number>`",
+      "`npm run factory -- worktree create <issue-number>`",
     );
 
     // The user edits package.json (which the factory does not own) back to
@@ -500,7 +496,7 @@ describe("syncProject", () => {
     ).toEqual({ type: "module" });
     const hook = spawnSync(
       process.execPath,
-      [path.join(repo, ".factory/runtime/hooks/guard-exec.js")],
+      [path.join(repo, ".factory/runtime/hooks/host-hook.js"), "devin", "guard"],
       {
         input: JSON.stringify({ tool_input: { command: "gh pr merge 1", workdir: repo } }),
         encoding: "utf8",
@@ -558,7 +554,7 @@ describe("syncProject", () => {
     syncProject(repo);
     const hook = spawnSync(
       process.execPath,
-      [path.join(repo, ".factory/runtime/hooks/guard-exec.js")],
+      [path.join(repo, ".factory/runtime/hooks/host-hook.js"), "devin", "guard"],
       {
         input: JSON.stringify({ tool_input: { command: "npm test", workdir: repo } }),
         encoding: "utf8",

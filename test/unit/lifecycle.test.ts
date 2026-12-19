@@ -8,7 +8,7 @@ import { validateConfig as validateConfigRaw } from "../../src/core/config.js";
 
 function validateConfig(input: unknown): ReturnType<typeof validateConfigRaw> {
   if (typeof input === "object" && input !== null && !Array.isArray(input)) {
-    return validateConfigRaw({ schemaVersion: 4, ...(input as Record<string, unknown>) });
+    return validateConfigRaw({ schemaVersion: 1, ...(input as Record<string, unknown>) });
   }
   return validateConfigRaw(input);
 }
@@ -31,9 +31,9 @@ describe("issue lifecycle inspection", () => {
 
     for (const labels of [
       [],
-      ["spec:draft"],
+      ["factory:draft"],
       ["factory:in-review"],
-      ["factory:ready", "spec:draft"],
+      ["factory:ready", "factory:draft"],
     ]) {
       const result = inspectIssueLifecycle(config, issue(labels), [readyEvent()]);
       expect(result.implementationAllowed, labels.join(",")).toBe(false);

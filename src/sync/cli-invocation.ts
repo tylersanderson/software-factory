@@ -1,36 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { packageVersion } from "../core/package-meta.js";
 
-export interface FactoryCliCommands {
-  issueCreate: string;
-  issueClean: string;
-  prCreate: string;
-  prClean: string;
-}
-
-export const DIRECT_COMMANDS: FactoryCliCommands = {
-  issueCreate: "software-factory worktree create",
-  issueClean: "software-factory worktree clean",
-  prCreate: "software-factory worktree create-pr",
-  prClean: "software-factory worktree clean-pr",
-};
-
-function directCommands(prefix: string): FactoryCliCommands {
-  return {
-    issueCreate: `${prefix} worktree create`,
-    issueClean: `${prefix} worktree clean`,
-    prCreate: `${prefix} worktree create-pr`,
-    prClean: `${prefix} worktree clean-pr`,
-  };
-}
-
-function isExactPackageVersion(version: string | undefined): version is string {
-  return (
-    typeof version === "string" &&
-    /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(version)
-  );
-}
+export const FACTORY_PACKAGE_NAME = "@tylersanderson/software-factory";
+export const FACTORY_PACKAGE_SCRIPT = "factory";
+export const FACTORY_PACKAGE_SCRIPT_COMMAND = "software-factory";
 
 interface PackageJsonShape {
   packageManager?: string;
@@ -50,10 +23,12 @@ function readPackageJson(projectRoot: string): PackageJsonShape | null {
   }
 }
 
-function packageManagerRunner(
+export type PackageManagerRunner = "npm" | "pnpm" | "yarn" | "bun";
+
+export function packageManagerRunner(
   projectRoot: string,
   parsed: PackageJsonShape,
-): "npm" | "pnpm" | "yarn" | "bun" {
+): PackageManagerRunner {
   const packageManager = parsed.packageManager ?? "";
   if (packageManager.startsWith("pnpm@")) return "pnpm";
   if (packageManager.startsWith("yarn@")) return "yarn";
@@ -69,76 +44,52 @@ function packageManagerRunner(
   return "npm";
 }
 
-function aliasedCommands(runner: ReturnType<typeof packageManagerRunner>): FactoryCliCommands {
-  if (runner === "pnpm") {
-    return {
-      issueCreate: "pnpm factory:worktree",
-      issueClean: "pnpm factory:worktree:clean",
-      prCreate: "pnpm factory:worktree:pr",
-      prClean: "pnpm factory:worktree:pr:clean",
-    };
-  }
-  if (runner === "yarn") {
-    return {
-      issueCreate: "yarn factory:worktree",
-      issueClean: "yarn factory:worktree:clean",
-      prCreate: "yarn factory:worktree:pr",
-      prClean: "yarn factory:worktree:pr:clean",
-    };
-  }
-  if (runner === "bun") {
-    return {
-      issueCreate: "bun run factory:worktree",
-      issueClean: "bun run factory:worktree:clean",
-      prCreate: "bun run factory:worktree:pr",
-      prClean: "bun run factory:worktree:pr:clean",
-    };
-  }
-  return {
-    issueCreate: "npm run factory:worktree --",
-    issueClean: "npm run factory:worktree:clean --",
-    prCreate: "npm run factory:worktree:pr --",
-    prClean: "npm run factory:worktree:pr:clean --",
-  };
+function scriptRunnerPrefix(runner: PackageManagerRunner): string {
+  if (runner === "pnpm") return "pnpm factory";
+  if (runner === "yarn") return "yarn factory";
+  if (runner === "bun") return "bun run factory";
+  return "npm run factory --";
 }
 
-export function inferCliCommands(
-  projectRoot: string,
-  packageJsonContent?: string,
-): FactoryCliCommands {
+function execRunnerPrefix(runner: PackageManagerRunner): string {
+  if (runner === "pnpm") return "pnpm exec software-factory";
+  if (runner === "yarn") return "yarn software-factory";
+  if (runner === "bun") return "bunx software-factory";
+  return "npm exec -- software-factory";
+}
+
+export function hasFactoryDependency(parsed: PackageJsonShape): boolean {
+  return Boolean(
+    parsed.dependencies?.[FACTORY_PACKAGE_NAME] ??
+    parsed.devDependencies?.[FACTORY_PACKAGE_NAME] ??
+    parsed.optionalDependencies?.[FACTORY_PACKAGE_NAME],
+  );
+}
+
+/**
+ * Canonical CLI invocation prefix for a project. Every software-factory
+ * command in `.factory/context.md` is rendered through this prefix so agents
+ * never invoke a bare `software-factory` binary that may not be on PATH when
+ * the package is a local devDependency.
+ */
+export function inferCliPrefix(projectRoot: string, packageJsonContent?: string): string {
   let parsed: PackageJsonShape | null;
   if (packageJsonContent !== undefined) {
     try {
       parsed = JSON.parse(packageJsonContent) as PackageJsonShape;
     } catch {
-      return DIRECT_COMMANDS;
+      return "software-factory";
     }
   } else {
     parsed = readPackageJson(projectRoot);
   }
-  if (!parsed) return DIRECT_COMMANDS;
-
-  const scripts = parsed.scripts ?? {};
-  if (
-    scripts["factory:worktree"]?.includes("software-factory worktree create") &&
-    scripts["factory:worktree:clean"]?.includes("software-factory worktree clean") &&
-    scripts["factory:worktree:pr"]?.includes("software-factory worktree create-pr") &&
-    scripts["factory:worktree:pr:clean"]?.includes("software-factory worktree clean-pr")
-  ) {
-    return aliasedCommands(packageManagerRunner(projectRoot, parsed));
+  if (!parsed) return "software-factory";
+  const runner = packageManagerRunner(projectRoot, parsed);
+  if (parsed.scripts?.[FACTORY_PACKAGE_SCRIPT] === FACTORY_PACKAGE_SCRIPT_COMMAND) {
+    return scriptRunnerPrefix(runner);
   }
-  const packageName = "@tylersanderson/software-factory";
-  const declaredVersion =
-    parsed.dependencies?.[packageName] ??
-    parsed.devDependencies?.[packageName] ??
-    parsed.optionalDependencies?.[packageName];
-  if (declaredVersion) {
-    const invocationVersion = isExactPackageVersion(declaredVersion)
-      ? declaredVersion
-      : packageVersion();
-    return directCommands(
-      `npx --package @tylersanderson/software-factory@${invocationVersion} software-factory`,
-    );
+  if (hasFactoryDependency(parsed)) {
+    return execRunnerPrefix(runner);
   }
-  return DIRECT_COMMANDS;
+  return "software-factory";
 }

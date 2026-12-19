@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
-import { FACTORY_CONFIG_SCHEMA_URL, validateConfig } from "../../src/core/config.js";
+import { FACTORY_CONFIG_SCHEMA_REF, validateConfig } from "../../src/core/config.js";
 
 function exampleDirectories(): string[] {
   return readdirSync(path.resolve("examples"), { withFileTypes: true })
@@ -19,7 +19,7 @@ describe("published examples", () => {
     const rawText = readFileSync(path.resolve("examples", example, "factory.config.json"), "utf8");
     const raw = JSON.parse(rawText) as Record<string, unknown>;
     expect(() => validateConfig(raw)).not.toThrow();
-    expect(raw.$schema).toBe(FACTORY_CONFIG_SCHEMA_URL);
+    expect(raw.$schema).toBe(FACTORY_CONFIG_SCHEMA_REF);
     const readme = readFileSync(path.resolve("examples", example, "README.md"), "utf8");
     expect(readme.length).toBeGreaterThan(100);
     expect(readme).toContain("software-factory init` does **not** read this file");

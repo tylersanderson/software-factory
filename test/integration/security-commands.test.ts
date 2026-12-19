@@ -98,7 +98,6 @@ function secureConfig(repo: string, extra: Record<string, unknown> = {}): void {
   writeFactoryConfig(repo, {
     security: {
       lifecycleMode: "strict",
-      prExceptionMode: "artifact",
       prExecutionMode: "isolated",
       strictCommandPolicy: true,
     },
@@ -142,7 +141,6 @@ describe("strict issue lifecycle integration", () => {
       security: {
         lifecycleMode: "strict",
         readyApprovers: ["human-operator"],
-        prExceptionMode: "artifact",
         prExecutionMode: "isolated",
         strictCommandPolicy: true,
       },
@@ -173,7 +171,7 @@ describe("strict issue lifecycle integration", () => {
     const repo = createGitRepo();
     secureConfig(repo);
     const restore = installFakeGh(repo, {
-      api: fakeGithubApi({ issueLabels: ["spec:draft"], issueEvents: [] }),
+      api: fakeGithubApi({ issueLabels: ["factory:draft"], issueEvents: [] }),
     });
     try {
       const result = runCli(
@@ -194,23 +192,34 @@ describe("strict issue lifecycle integration", () => {
           "--field",
           "labels[]=factory:in-progress",
         ],
-        ["repos/example/repo/issues/42/labels/spec%3Adraft", "--method", "DELETE"],
+        ["repos/example/repo/issues/42/labels/factory%3Adraft", "--method", "DELETE"],
       ]);
     } finally {
       restore();
     }
   });
 
-  test.each(["spec:draft", "factory:ready"] as const)(
-    "issue transition refuses human specification target %s before network mutation",
-    (target) => {
-      const repo = createGitRepo();
-      secureConfig(repo);
-      const result = runCli(["issue", "transition", "42", "--to", target, "--json"], repo);
-      expectCliFailure(result);
-      expect(result.stderr).toContain("interactive specification lifecycle");
-    },
-  );
+  test("issue transition refuses the human approval target factory:ready before network mutation", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const result = runCli(["issue", "transition", "42", "--to", "factory:ready", "--json"], repo);
+    expectCliFailure(result);
+    expect(result.stderr).toContain("interactive `issue mark-ready` command");
+  });
+
+  test("issue transition permits returning an issue to factory:draft", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubApi({ issueLabels: ["factory:needs-human"], issueEvents: [] }),
+    });
+    try {
+      const result = runCli(["issue", "transition", "42", "--to", "factory:draft", "--json"], repo);
+      expectCliSuccess(result);
+    } finally {
+      restore();
+    }
+  });
 
   test("interactive mark-ready refuses non-TTY execution", () => {
     const repo = createGitRepo();
@@ -236,20 +245,20 @@ describe("artifact-based PR exception integration", () => {
       api: fakeGithubApi({ prAuthor: "external-user", prFiles: [{ filename: "package.json" }] }),
     });
     try {
-      const refused = runCli(["worktree", "create-pr", "55", "--json"], repo);
+      const refused = runCli(["worktree", "create", "--pr", "55", "--json"], repo);
       expectCliFailure(refused);
       expect(refused.stderr).toContain("PR_APPROVAL_REQUIRED");
       expect(refused.stderr).toContain("untrusted");
 
       approveCurrentHead(repo, ["untrusted", "control-plane"]);
-      const created = runCli(["worktree", "create-pr", "55", "--json"], repo);
+      const created = runCli(["worktree", "create", "--pr", "55", "--json"], repo);
       expectCliSuccess(created);
     } finally {
       restore();
     }
   });
 
-  test("direct exception flags are rejected in artifact mode", () => {
+  test("legacy direct exception flags are rejected as unknown options", () => {
     const repo = createGitRepo();
     secureConfig(repo);
     const restore = installFakeGh(repo, {
@@ -257,9 +266,11 @@ describe("artifact-based PR exception integration", () => {
       api: fakeGithubApi({ prAuthor: "external-user", prFiles: [] }),
     });
     try {
-      const result = runCli(["worktree", "create-pr", "55", "--allow-untrusted"], repo);
-      expectCliFailure(result);
-      expect(result.stderr).toContain("direct PR exception flags are disabled");
+      for (const flag of ["--allow-untrusted", "--allow-control-plane-changes"]) {
+        const result = runCli(["worktree", "create", "--pr", "55", flag], repo);
+        expectCliFailure(result);
+        expect(result.stderr).toMatch(/unknown option|CLI_USAGE/i);
+      }
     } finally {
       restore();
     }
@@ -288,7 +299,7 @@ describe("artifact-based PR exception integration", () => {
       }),
     });
     try {
-      const result = runCli(["worktree", "create-pr", "55", "--json"], repo);
+      const result = runCli(["worktree", "create", "--pr", "55", "--json"], repo);
       expectCliFailure(result, "PR_APPROVAL_REQUIRED");
       expect(result.stderr).toContain("control-plane");
     } finally {
@@ -318,7 +329,7 @@ describe("artifact-based PR exception integration", () => {
       }),
     });
     try {
-      const result = runCli(["worktree", "create-pr", "55", "--json"], repo);
+      const result = runCli(["worktree", "create", "--pr", "55", "--json"], repo);
       expectCliFailure(result);
       expect(result.stderr).toContain("control-plane");
       expect(result.stderr).toContain("PR_APPROVAL_REQUIRED");
@@ -498,7 +509,7 @@ execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@e
       api: fakeGithubApi({ prFiles: [] }),
     });
     try {
-      const result = runCli(["worktree", "create-pr", "55", "--json"], repo);
+      const result = runCli(["worktree", "create", "--pr", "55", "--json"], repo);
       expectCliFailure(result, "PR_APPROVAL_REQUIRED");
       expect(result.stderr).toContain("does not match PR #55 head");
       expect(existsSync(path.join(path.dirname(repo), "repo-wt-pr-55"))).toBe(false);
@@ -552,7 +563,7 @@ execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@e
     approveCurrentHead(repo, ["untrusted"]);
     git(repo, ["commit", "--allow-empty", "-qm", "move head after approval"]);
     try {
-      const result = runCli(["worktree", "create-pr", "55", "--json"], repo);
+      const result = runCli(["worktree", "create", "--pr", "55", "--json"], repo);
       expectCliFailure(result, "PR_APPROVAL_REQUIRED");
       expect(result.stderr).toContain("head commit, and base commit");
       expect(existsSync(path.join(path.dirname(repo), "repo-wt-pr-55"))).toBe(false);
@@ -593,7 +604,7 @@ execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@e
     });
     approveCurrentHead(repo, ["control-plane"]);
     try {
-      const result = runCli(["worktree", "create-pr", "55", "--json"], repo);
+      const result = runCli(["worktree", "create", "--pr", "55", "--json"], repo);
       expectCliSuccess(result);
       const payload = JSON.parse(result.stdout) as { setup?: { status?: string } };
       expect(payload.setup?.status).toBe("skipped");
@@ -608,7 +619,6 @@ execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@e
     secureConfig(repo, {
       security: {
         lifecycleMode: "strict",
-        prExceptionMode: "artifact",
         prExecutionMode: "host",
         strictCommandPolicy: true,
       },

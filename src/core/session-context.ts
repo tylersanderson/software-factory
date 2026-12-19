@@ -61,11 +61,6 @@ export function buildSessionContext(input: SessionContextInput): string {
       "Security warning: host execution is enabled for dynamic PR commands; use isolated mode unless the operator intentionally accepts host credential exposure.",
     );
   }
-  if (config.security.prExceptionMode === "legacy-flags") {
-    notes.push(
-      "Security warning: legacy direct PR exception flags are enabled; approval artifacts are the secure default.",
-    );
-  }
   if (config.security.readyApprovers.length === 0) {
     notes.push(
       "Security note: factory:ready actor provenance is optional because security.readyApprovers is empty.",
