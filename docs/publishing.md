@@ -125,15 +125,16 @@ Trusted publishing cannot be configured until the package exists on npm. The pac
    npm trust list sfactory
    ```
 
-7. If the manual stage was only a bootstrap, reject it after confirming that the package/placeholder still exists:
+7. Decide the bootstrap stage's fate. **Do not reject it as a matter of routine.** The `0.0.0-stage` placeholder is not an independent published version: rejecting the only staged version unpublishes the entire package entry, which both removes any trusted-publisher configuration value and triggers npm's anti-typosquatting lock — the package name then cannot be republished by anyone, including CI, for 24 hours. A pure-CI first release is therefore not achievable by staging-then-rejecting. The supported bootstrap outcome is to approve the manually staged tarball as the real first release after inspecting it (ideally after confirming its digest matches a rehearsed CI build of the same commit):
 
    ```bash
    npm stage list sfactory
-   npm stage reject <bootstrap-stage-id>
-   npm view sfactory versions --json
+   npm stage approve <bootstrap-stage-id>
    ```
 
-   If rejecting the bootstrap stage removes the package entry or otherwise makes trusted-publisher configuration impossible, re-stage and approve the initial version manually as a one-time exception, then configure trusted publishing and use staged CI for every later release. Record which bootstrap path was used in the release notes.
+   Rejecting the stage remains correct only when the tarball itself must not ship (for example, a defect was found). If that happens, expect the package entry to be unpublished and the name to be locked for 24 hours; re-stage only after the lock expires.
+
+   Whichever outcome applies, configure trusted publishing before or immediately after the manual approval, record which bootstrap path was used in the release notes, and use staged CI for every later release.
 
 8. After trusted staging works, require interactive 2FA and disallow token publishing:
 
