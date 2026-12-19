@@ -163,8 +163,9 @@ function stableJson(value: unknown): string {
   return JSON.stringify(value) ?? "undefined";
 }
 
-function modifiedFactoryHookError(relativePath: string): Error {
-  return new Error(
+function modifiedFactoryHookError(relativePath: string): FactoryError {
+  return new FactoryError(
+    "SYNC_CONFLICT",
     `${relativePath} contains a modified factory hook entry that does not match the generated shape. It may be a user customization or an unrecognized older generated shape; refusing to overwrite it silently. Review the entry, remove the factory-marked entry, or rerun sync/uninstall with --force to replace it.`,
   );
 }

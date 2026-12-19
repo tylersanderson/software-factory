@@ -307,6 +307,39 @@ const WORKTREE_SUBCOMMAND_FLAGS: Record<string, string[]> = {
   prune: ["json"],
 };
 
+const ISSUE_SUBCOMMAND_FLAGS: Record<string, string[]> = {
+  inspect: ["json"],
+  list: ["json", "state", "limit"],
+  "mark-ready": [],
+  transition: ["json", "to"],
+};
+
+const PR_SUBCOMMAND_FLAGS: Record<string, string[]> = {
+  inspect: ["json"],
+  approve: [],
+  verify: ["json"],
+  exec: ["json", "command"],
+  "apply-risk-label": ["json"],
+  approvals: ["json"],
+};
+
+function assertSubcommandFlags(
+  values: CliValues,
+  command: string,
+  table: Record<string, string[]>,
+  subcommand: string | undefined,
+  helpText: string,
+): void {
+  const flags = subcommand ? table[subcommand] : undefined;
+  if (!flags) {
+    throw new FactoryError(
+      "CLI_USAGE",
+      `invalid ${command} subcommand: ${subcommand ?? "(none)"}\n\n${helpText}`,
+    );
+  }
+  assertAllowedFlags(values, `${command} ${subcommand}`, flags);
+}
+
 async function main(): Promise<void> {
   const { values, positional } = parseCliArgs(process.argv.slice(2));
   if (bool(values, "version")) {
@@ -582,7 +615,7 @@ async function main(): Promise<void> {
   }
 
   if (command === "issue") {
-    assertAllowedFlags(values, "issue", ["json", "to", "state", "limit"]);
+    assertSubcommandFlags(values, "issue", ISSUE_SUBCOMMAND_FLAGS, subcommand, COMMAND_HELP.issue!);
     if (subcommand === "inspect" && rest[0]) {
       inspectIssueCli(cwd, rest[0], bool(values, "json"));
       return;
@@ -597,8 +630,6 @@ async function main(): Promise<void> {
       return;
     }
     if (subcommand === "mark-ready" && rest[0]) {
-      if (bool(values, "json"))
-        throw new FactoryError("CLI_USAGE", "--json is not supported for interactive mark-ready");
       await markIssueReadyCli(cwd, rest[0]);
       return;
     }
@@ -610,14 +641,12 @@ async function main(): Promise<void> {
   }
 
   if (command === "pr") {
-    assertAllowedFlags(values, "pr", ["json", "command"]);
+    assertSubcommandFlags(values, "pr", PR_SUBCOMMAND_FLAGS, subcommand, COMMAND_HELP.pr!);
     if (subcommand === "inspect" && rest[0]) {
       inspectPrCli(cwd, rest[0], bool(values, "json"));
       return;
     }
     if (subcommand === "approve" && rest[0]) {
-      if (bool(values, "json"))
-        throw new FactoryError("CLI_USAGE", "--json is not supported for interactive approval");
       await approvePrCli(cwd, rest[0]);
       return;
     }

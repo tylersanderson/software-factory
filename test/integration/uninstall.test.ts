@@ -58,6 +58,11 @@ describe("uninstallProject", () => {
 
     const result = uninstallProject(repo);
     expect(result.conflicts).toEqual([]);
+    expect(
+      result.actions.some(
+        (action) => action.includes("customized and left in place") && action.includes("factory"),
+      ),
+    ).toBe(true);
     const finalPackage = JSON.parse(readFileSync(packagePath, "utf8")) as {
       scripts?: Record<string, string>;
     };

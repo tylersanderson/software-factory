@@ -439,7 +439,15 @@ describe("syncProject", () => {
     factoryHook!.timeout = 99;
     writeFileSync(hookPath, `${JSON.stringify(hooks, null, 2)}\n`);
 
-    expect(() => syncProject(repo)).toThrow(/modified factory hook entry/);
+    let thrown: unknown;
+    try {
+      syncProject(repo);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).toContain("modified factory hook entry");
+    expect((thrown as { code?: string }).code).toBe("SYNC_CONFLICT");
     const forced = syncProject(repo, { force: true });
     expect(forced.conflicts).toEqual([]);
     expect(readFileSync(hookPath, "utf8")).not.toContain('"timeout": 99');

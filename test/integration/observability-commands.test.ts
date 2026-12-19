@@ -160,6 +160,15 @@ describe("issue list", () => {
       expect(result.stdout).toContain("#34");
       expect(result.stdout).toContain("Draft work item");
       expect(result.stdout).not.toContain("Unlabeled ordinary issue");
+      const invocation = restore
+        .invocations()
+        .find((entry) => entry.argv[0] === "list" || entry.argv.includes("list"));
+      expect(invocation).toBeDefined();
+      const searchIndex = invocation!.argv.indexOf("--search");
+      expect(searchIndex).toBeGreaterThanOrEqual(0);
+      expect(invocation!.argv[searchIndex + 1]).toContain('label:"factory:draft"');
+      expect(invocation!.argv[searchIndex + 1]).toContain('label:"factory:ready"');
+      expect(invocation!.argv).not.toContain("--label");
     } finally {
       restore();
     }
@@ -341,8 +350,8 @@ process.exit(1);`;
 }
 
 const matchingLabels = [
-  { name: "bug", color: "d73a4a", description: "Something is not working as expected" },
-  { name: "enhancement", color: "a2eeef", description: "New feature or improvement request" },
+  { name: "bug", color: "d73a4a", description: "Something isn't working" },
+  { name: "enhancement", color: "a2eeef", description: "New feature or request" },
   {
     name: "maintenance",
     color: "6e7781",

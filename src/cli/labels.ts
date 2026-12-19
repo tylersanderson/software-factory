@@ -7,12 +7,15 @@ export const FACTORY_LABELS = [
   {
     name: "bug",
     color: "d73a4a",
-    description: "Something is not working as expected",
+    // Matches the default description GitHub pre-creates on new repositories so
+    // a stock repo is not reported as drifted.
+    description: "Something isn't working",
   },
   {
     name: "enhancement",
     color: "a2eeef",
-    description: "New feature or improvement request",
+    // Matches the default description GitHub pre-creates on new repositories.
+    description: "New feature or request",
   },
   {
     name: "maintenance",

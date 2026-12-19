@@ -121,8 +121,17 @@ export function removeFactoryScriptsFromPackageJson(
       mismatched.push(name);
     }
   }
+  const customizationNotes = mismatched.map(
+    (name) =>
+      `package.json script '${name}' was customized and left in place; remove it manually if it is no longer needed`,
+  );
   if (!changed) {
-    return { content: currentContent, changed: false, conflicts: [] };
+    return {
+      content: currentContent,
+      changed: false,
+      conflicts: [],
+      ...(customizationNotes.length > 0 ? { notes: customizationNotes } : {}),
+    };
   }
   const merged: Record<string, unknown> = { ...parsed };
   if (Object.keys(scripts).length > 0) merged.scripts = scripts;
@@ -131,9 +140,6 @@ export function removeFactoryScriptsFromPackageJson(
     content: `${JSON.stringify(merged, null, 2)}\n`,
     changed: true,
     conflicts: [],
-    notes: mismatched.map(
-      (name) =>
-        `package.json script '${name}' was customized and left in place; remove it manually if it is no longer needed`,
-    ),
+    ...(customizationNotes.length > 0 ? { notes: customizationNotes } : {}),
   };
 }

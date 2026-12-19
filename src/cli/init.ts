@@ -262,8 +262,9 @@ function createPrompter(): Prompter {
     reject: (error: Error) => void;
   }[] = [];
   let closed = false;
-  const eofError = (): Error =>
-    new Error(
+  const eofError = (): FactoryError =>
+    new FactoryError(
+      "CLI_USAGE",
       "interactive input ended before init completed; rerun in a terminal or pass --yes with explicit init flags",
     );
   rl.on("line", (line) => {

@@ -389,6 +389,13 @@ export function listIssuesCli(
       throw new FactoryError("CLI_USAGE", `--state must be one of: ${LIFECYCLE_LABELS.join(", ")}`);
     }
     args.push("--label", options.state);
+  } else {
+    // Without --state, limit the fetch server-side to issues carrying any
+    // lifecycle label. A plain `gh issue list --limit N` window of the newest
+    // repo-wide issues could otherwise exclude every lifecycle-labeled issue
+    // before client-side filtering ever sees them.
+    const labelQuery = `${LIFECYCLE_LABELS.map((label) => `label:"${label}"`).join(" ")} sort:created-desc`;
+    args.push("--search", labelQuery);
   }
   const result = gh(args, primaryRoot, { allowFailure: true });
   if (!result.ok) {
@@ -406,6 +413,7 @@ export function listIssuesCli(
   }[];
   try {
     parsed = JSON.parse(result.stdout) as typeof parsed;
+    if (!Array.isArray(parsed)) throw new TypeError("output is not an array");
   } catch {
     throw new FactoryError("GITHUB_API_ERROR", "unable to parse `gh issue list` output");
   }
