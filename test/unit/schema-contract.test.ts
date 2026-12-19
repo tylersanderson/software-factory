@@ -22,7 +22,7 @@ function validator() {
 function withCurrentVersion(input: unknown): unknown {
   if (typeof input === "object" && input !== null && !Array.isArray(input)) {
     const record = input as Record<string, unknown>;
-    if (!("schemaVersion" in record)) return { schemaVersion: 4, ...record };
+    if (!("schemaVersion" in record)) return { schemaVersion: 1, ...record };
   }
   return input;
 }
@@ -69,7 +69,7 @@ describe("published JSON schema contract", () => {
 
   test("accepts representative runtime-valid current configuration", () => {
     const input = {
-      schemaVersion: 4,
+      schemaVersion: 1,
       agents: { targets: ["devin", "claude"], hooks: true, skills: true, instructions: false },
       provider: { type: "github", remote: "upstream", fetch: false },
       layout: {
@@ -98,7 +98,6 @@ describe("published JSON schema contract", () => {
       security: {
         lifecycleMode: "strict",
         readyApprovers: ["maintainer"],
-        prExceptionMode: "artifact",
         prExecutionMode: "isolated",
         strictCommandPolicy: true,
       },
@@ -160,7 +159,6 @@ describe("published JSON schema contract", () => {
       { worktree: { prSetup: "sometimes" } },
       { worktree: { prCheckout: "everyone" } },
       { security: { lifecycleMode: "loose" } },
-      { security: { prExceptionMode: "flags" } },
       { isolation: { provider: "docker", network: "host" } },
       { isolation: { memory: "lots" } },
       { risk: { label: "factory:ready" } },
@@ -216,7 +214,7 @@ describe("published JSON schema contract", () => {
       { baseBranch: "release/2024.01" },
       { baseBranch: "foo..bar" },
       { schemaVersion: 1 },
-      { schemaVersion: 4 },
+      { schemaVersion: 1 },
       { agents: { targets: ["devin"] } },
       { agents: { targets: ["devin", "claude", "cursor", "windsurf", "codex", "gemini"] } },
       { agents: { targets: [] } },
@@ -281,8 +279,6 @@ describe("published JSON schema contract", () => {
       { security: { lifecycleMode: "strict" } },
       { security: { lifecycleMode: "off" } },
       { security: { lifecycleMode: "loose" } },
-      { security: { prExceptionMode: "artifact" } },
-      { security: { prExceptionMode: "flags" } },
       { security: { prExecutionMode: "isolated" } },
       { security: { prExecutionMode: "host" } },
       { security: { strictCommandPolicy: true } },

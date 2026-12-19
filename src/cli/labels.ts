@@ -16,11 +16,11 @@ export const FACTORY_LABELS = [
   },
   {
     name: "maintenance",
-    color: "ededed",
+    color: "6e7781",
     description: "Bounded maintenance, dependency, CI, or documentation upkeep",
   },
   {
-    name: "spec:draft",
+    name: "factory:draft",
     color: "c5def5",
     description: "Idea or draft issue that needs specification refinement",
   },
@@ -125,4 +125,109 @@ export function createLabels(cwd: string, dryRun = false): string[] {
     }
   }
   return actions;
+}
+
+export interface LabelDrift {
+  name: string;
+  state: "missing" | "present" | "drifted";
+  expectedColor?: string;
+  actualColor?: string;
+  expectedDescription?: string;
+  actualDescription?: string;
+}
+
+export interface LabelCheckResult {
+  ok: boolean;
+  labels: LabelDrift[];
+  error?: string;
+}
+
+function normalizeHexColor(value: string): string {
+  return value.replace(/^#/, "").toLowerCase();
+}
+
+export function checkLabels(cwd: string): LabelCheckResult {
+  const repoArgs = githubRepoArgs(cwd, configuredRemote(cwd));
+  const result = gh(
+    ["label", "list", "--json", "name,color,description", "--limit", "1000", ...repoArgs],
+    cwd,
+    { allowFailure: true },
+  );
+  if (!result.ok) {
+    return {
+      ok: false,
+      labels: [],
+      error:
+        "remote label state unknown; check the git remote and `gh auth status`/`gh auth login` before inspecting labels",
+    };
+  }
+  let existing: { name: string; color?: string; description?: string }[];
+  try {
+    existing = JSON.parse(result.stdout) as typeof existing;
+  } catch {
+    return { ok: false, labels: [], error: "unable to parse `gh label list` output" };
+  }
+  const byName = new Map(existing.map((label) => [label.name, label]));
+  const drift: LabelDrift[] = factoryLabelsForProject(cwd).map((expected) => {
+    const actual = byName.get(expected.name);
+    if (!actual) return { name: expected.name, state: "missing" };
+    const colorMatches =
+      actual.color !== undefined &&
+      normalizeHexColor(actual.color) === normalizeHexColor(expected.color);
+    const descriptionMatches = (actual.description ?? "") === expected.description;
+    if (colorMatches && descriptionMatches) return { name: expected.name, state: "present" };
+    return {
+      name: expected.name,
+      state: "drifted",
+      expectedColor: expected.color,
+      ...(actual.color !== undefined ? { actualColor: actual.color } : {}),
+      expectedDescription: expected.description,
+      ...(actual.description !== undefined ? { actualDescription: actual.description } : {}),
+    };
+  });
+  return { ok: drift.every((label) => label.state === "present"), labels: drift };
+}
+
+export interface LabelSyncResult {
+  actions: string[];
+  ok: boolean;
+  error?: string;
+}
+
+export function syncLabels(cwd: string, dryRun = false): LabelSyncResult {
+  const check = checkLabels(cwd);
+  if (check.error) {
+    if (!dryRun)
+      throw new FactoryError("GITHUB_API_ERROR", `unable to list existing labels: ${check.error}`);
+    return { actions: [check.error], ok: false, error: check.error };
+  }
+  const actions: string[] = [];
+  for (const label of check.labels) {
+    if (label.state === "present") {
+      actions.push(`ok ${label.name}`);
+      continue;
+    }
+    const expected = factoryLabelsForProject(cwd).find((entry) => entry.name === label.name);
+    if (!expected) continue;
+    actions.push(
+      `${dryRun ? "would sync" : "sync"} ${label.name}${label.state === "drifted" ? " (color/description drift)" : ""}`,
+    );
+    if (!dryRun) {
+      gh(
+        [
+          "label",
+          "create",
+          expected.name,
+          "--color",
+          expected.color,
+          "--description",
+          expected.description,
+          "--force",
+          ...githubRepoArgs(cwd, configuredRemote(cwd)),
+        ],
+        cwd,
+      );
+    }
+  }
+  return { actions, ok: true };
 }

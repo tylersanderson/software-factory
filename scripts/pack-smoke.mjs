@@ -95,7 +95,6 @@ try {
   for (const required of [
     "assets/skills/factory-run/SKILL.md",
     "assets/schema/factory-config.schema.json",
-    "dist/hooks/guard-exec.js",
     "dist/hooks/host-hook.js",
   ]) {
     if (!existsSync(path.join(installedRoot, required))) {
@@ -163,7 +162,7 @@ for (const name of expected) {
 for (const name of ["AGENT_ADAPTERS", "DEFAULT_CONFIG", "slugify", "branchTypeFromLabels", "renderWorktreeName"]) {
   if (name in api) throw new Error("packed programmatic API unexpectedly exports " + name);
 }
-const config = api.validateConfig({ schemaVersion: 4 });
+const config = api.validateConfig({ schemaVersion: 1 });
 if (config.baseBranch !== "main" || typeof api.evaluateExecCommand !== "function") {
   throw new Error("packed programmatic API is incomplete");
 }
@@ -245,7 +244,7 @@ if (runtimeSurface.some((value) => value === undefined)) {
   throw new Error("packed runtime export surface is incomplete");
 }
 
-const config: FactoryConfig = validateConfig({ schemaVersion: 4 });
+const config: FactoryConfig = validateConfig({ schemaVersion: 1 });
 const copyFile: CopyFileConfig = { from: ".env.example", to: ".env.local" };
 const setupCommand: SetupCommandConfig = {
   executable: "npm",
@@ -361,18 +360,15 @@ void (null as unknown as ResultTypes | null);
   ) {
     throw new Error("doctor JSON does not expose the versioned machine contract");
   }
-  if (!existsSync(path.join(fixture, ".factory/runtime/hooks/guard-exec.js"))) {
+  const runtimeHook = path.join(fixture, ".factory/runtime/hooks/host-hook.js");
+  if (!existsSync(runtimeHook)) {
     throw new Error("packed fixture did not receive hook runtime");
   }
-  const hook = spawnSync(
-    process.execPath,
-    [path.join(fixture, ".factory/runtime/hooks/guard-exec.js")],
-    {
-      input: JSON.stringify({ tool_input: { command: "gh pr merge 1", workdir: fixture } }),
-      encoding: "utf8",
-      env: { ...process.env, DEVIN_PROJECT_DIR: fixture },
-    },
-  );
+  const hook = spawnSync(process.execPath, [runtimeHook, "devin", "guard"], {
+    input: JSON.stringify({ tool_input: { command: "gh pr merge 1", workdir: fixture } }),
+    encoding: "utf8",
+    env: { ...process.env, DEVIN_PROJECT_DIR: fixture },
+  });
   if (hook.status !== 2 || !hook.stdout.includes('"decision":"block"')) {
     throw new Error(`packed guard hook failed: status=${hook.status} stdout=${hook.stdout}`);
   }

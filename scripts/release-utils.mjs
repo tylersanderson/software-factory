@@ -271,27 +271,14 @@ export function validateReleaseNotesConsistency({ version, changelog, releaseBod
 export function validateVersionedDocumentationContent({ version, files }) {
   const canonical = parseReleaseVersion(version);
   const packageReference = `${PACKAGE_NAME}@${canonical}`;
-  const schemaReference = `https://raw.githubusercontent.com/tylersanderson/software-factory/v${canonical}/assets/schema/factory-config.schema.json`;
   const missing = [];
   const readme = files?.["README.md"] ?? "";
   if (!readme.includes(packageReference)) {
     missing.push(`README.md must contain exact package reference ${packageReference}`);
   }
-  if (!readme.includes(schemaReference)) {
-    missing.push(`README.md must contain exact schema reference ${schemaReference}`);
-  }
   const migration = files?.["docs/migration.md"] ?? "";
   if (!migration.includes(packageReference)) {
     missing.push(`docs/migration.md must contain exact package reference ${packageReference}`);
-  }
-  for (const [file, content] of Object.entries(files ?? {})) {
-    if (
-      file.startsWith("examples/") &&
-      file.endsWith("/factory.config.json") &&
-      !content.includes(schemaReference)
-    ) {
-      missing.push(`${file} must contain exact schema reference ${schemaReference}`);
-    }
   }
   const versionReferencePattern =
     "[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?";

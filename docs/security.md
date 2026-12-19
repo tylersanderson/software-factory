@@ -57,7 +57,7 @@ Issues, comments, PR bodies, dependency release notes, web pages, logs, and test
 
 The default `security.lifecycleMode` is `strict`. Factory implementation start mechanically requires:
 
-- exactly one lifecycle label from `spec:draft`, `factory:ready`, `factory:in-progress`, `factory:in-review`, or `factory:needs-human`;
+- exactly one lifecycle label from `factory:draft`, `factory:ready`, `factory:in-progress`, `factory:in-review`, or `factory:needs-human`;
 - current state `factory:ready` or `factory:in-progress` for implementation;
 - a recorded `factory:ready` labeling event;
 - when `security.readyApprovers` is nonempty, the latest ready-label event actor must match one of those complete GitHub logins; comparison is case-insensitive because GitHub account identity is case-insensitive.
@@ -98,7 +98,7 @@ PR comments, release notes, generated summaries, and issue text are never classi
 
 ## Approval artifacts for PR exceptions
 
-The default `security.prExceptionMode` is `artifact`. Untrusted-author and control-plane exceptions require a local artifact created through the interactive operator command:
+Untrusted-author and control-plane exceptions require a local artifact created through the interactive operator command:
 
 ```bash
 software-factory pr inspect <pr-number>
@@ -119,8 +119,6 @@ A head or base change invalidates the approval. Malformed or tampered artifacts 
 Approval artifacts are **local machine records**, not portable cryptographic proof. Anyone with local write access can create, alter, or delete them; the digest detects accidental corruption and simple tampering but is not a signature and does not prove human approval across machines. Agents are instructed never to create or modify them. Use external review controls for audit-grade evidence.
 
 Operators should run `pr approve` personally, outside agent-driven sessions, rather than asking an agent to run it: the interactive terminal prompt is an operator-workflow control and loses its meaning when the operator never sees the displayed metadata. `doctor` reports approval artifacts that are invalid, unexpected, or readable/writable beyond the owner as part of the approval-hygiene check.
-
-The legacy direct flags `--allow-untrusted` and `--allow-control-plane-changes` remain only when `security.prExceptionMode` is explicitly set to `legacy-flags`. Doctor warns about that compatibility mode. Agents must not pass those flags even when it is enabled.
 
 ## PR worktree trust boundary
 
@@ -182,7 +180,7 @@ A custom runner's isolation strength is entirely the external system's responsib
 
 Tracked hook directories are useful for issue workflows but unsafe for PR checkout. If `core.hooksPath` is relative or inside repository-controlled content, PR worktree creation refuses before checkout. Hook paths or individual hook symlinks that resolve into repository-controlled content are also refused; every linked worktree belonging to the repository counts as repository-controlled content. Validation evaluates the effective configuration in the linked-worktree context, covering conditional `includeIf` `gitdir` configuration that would not be visible from the primary checkout. In addition, factory-controlled worktree and PR-checkout git operations force a temporary empty hooks path, so hooks cannot execute midway through creation even when the configured hooks directory is trusted. A genuine default `.git/hooks` metadata directory and absolute hook paths outside repository-controlled content are permitted; trusted external hooks can still run during later git operations after creation.
 
-This means enabling the optional `.githooks` feature makes `create-pr` unavailable until the hooks path is moved outside checkout-controlled content or removed. Issue worktrees remain supported because they are built from trusted project state, though hook contents still deserve normal code review.
+This means enabling the optional `.githooks` feature makes PR worktree creation unavailable until the hooks path is moved outside checkout-controlled content or removed. Issue worktrees remain supported because they are built from trusted project state, though hook contents still deserve normal code review.
 
 ## Secrets and environment filtering
 
@@ -238,4 +236,4 @@ The package has no lifecycle scripts at all, including `prepack`. Because reposi
 
 `FACTORY_ALLOW_DESTRUCTIVE_LOCAL=1` re-enables forced `git clean` and `git reset --hard` in the guarded shell. Both permanently destroy uncommitted or untracked work, which is why they are blocked by default; set the variable only for a session that intentionally accepts that risk, never globally. Like `FACTORY_ALLOW_PRIMARY_CHECKOUT`, inline command-prefixed assignments are deliberately not honored so prompt-injected content cannot supply its own bypass.
 
-`security.prExecutionMode: "host"`, `security.prExceptionMode: "legacy-flags"`, `security.lifecycleMode: "advisory"`, `security.strictCommandPolicy: false`, and `isolation.network: "bridge"` are explicit risk-acceptance settings. Doctor reports them; none is a safe default.
+`security.prExecutionMode: "host"`, `security.lifecycleMode: "advisory"`, `security.strictCommandPolicy: false`, and `isolation.network: "bridge"` are explicit risk-acceptance settings. Doctor reports them; none is a safe default.

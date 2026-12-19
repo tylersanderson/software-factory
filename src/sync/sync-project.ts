@@ -14,7 +14,7 @@ import { withFactoryLock } from "../core/lock.js";
 import { ensureNoSymlinkPath, normalizeRelative } from "../core/fs-safety.js";
 import { githubRepoArgs } from "../core/github.js";
 import { packageName, packageRoot, packageVersion } from "../core/package-meta.js";
-import { inferCliCommands } from "./cli-invocation.js";
+import { inferCliPrefix } from "./cli-invocation.js";
 import { renderProjectContext } from "./context.js";
 import { loadManifest, writeManifest, type FactoryManifest } from "./manifest.js";
 import {
@@ -362,6 +362,16 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
     options,
   );
 
+  syncManagedGeneratedFile(
+    projectRoot,
+    ".factory/config.schema.json",
+    readAsset("schema", "factory-config.schema.json"),
+    oldFiles,
+    newFiles,
+    result,
+    options,
+  );
+
   const runtimeNeeded = hasHookTarget(config);
   if (runtimeNeeded) {
     syncManagedDirectory(
@@ -453,7 +463,7 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
     ".factory/context.md",
     renderProjectContext(
       config,
-      inferCliCommands(projectRoot, renderedPackage ?? undefined),
+      inferCliPrefix(projectRoot, renderedPackage ?? undefined),
       githubRepoArgs(projectRoot, config.provider.remote)[1],
     ),
     oldFiles,

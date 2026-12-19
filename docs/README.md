@@ -2,7 +2,7 @@
 
 Recommended reading order for a new adopter:
 
-1. [Project README](../README.md) — install and complete the first `spec:draft` to PR run.
+1. [Project README](../README.md) — install and complete the first `factory:draft` to PR run.
 2. [Factory workflow](workflow.md) — labels, skills, worktrees, verification, review, and human merge.
 3. [Configuration reference](configuration.md) — every `.factory/config.json` field.
 4. The page for your adoption path:
@@ -18,6 +18,7 @@ Additional references:
 - [Programmatic API](api.md) — pre-1.0 unstable TypeScript export surface and usage hazards.
 - [Migration](migration.md) — migration and adoption into an existing project.
 - [Compatibility](compatibility.md) — canonical pre-1.0 compatibility, deprecation, and versioning policy.
+- [Platform support](platform-support.md) — OS, shell, and filesystem compatibility matrix and boundaries.
 - [Publishing](publishing.md) — maintainer-only release process.
 - [Glossary](glossary.md) — workflow terminology.
 - [Examples](../examples/) — annotated project configurations.

@@ -3,16 +3,14 @@ import path from "node:path";
 import { isRecord } from "../core/json-util.js";
 
 export const FACTORY_PACKAGE_SCRIPTS: Record<string, string> = {
-  "factory:worktree": "software-factory worktree create",
-  "factory:worktree:clean": "software-factory worktree clean",
-  "factory:worktree:pr": "software-factory worktree create-pr",
-  "factory:worktree:pr:clean": "software-factory worktree clean-pr",
+  factory: "software-factory",
 };
 
 export interface PackageJsonScriptMerge {
   content: string;
   changed: boolean;
   conflicts: string[];
+  notes?: string[];
 }
 
 export function mergePackageJsonWithFactoryScripts(
@@ -132,5 +130,9 @@ export function removeFactoryScriptsFromPackageJson(
     content: `${JSON.stringify(merged, null, 2)}\n`,
     changed: true,
     conflicts: [],
+    notes: mismatched.map(
+      (name) =>
+        `package.json script '${name}' was customized and left in place; remove it manually if it is no longer needed`,
+    ),
   };
 }

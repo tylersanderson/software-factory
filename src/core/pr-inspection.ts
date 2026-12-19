@@ -39,7 +39,6 @@ export interface PrInspection {
     effectiveHighRisk: boolean;
   };
   approval: {
-    mode: FactoryConfig["security"]["prExceptionMode"];
     requiredExceptions: PrExceptionKind[];
     approved: boolean;
     artifactPath?: string;
@@ -102,7 +101,6 @@ export function inspectPrMetadata(
       effectiveHighRisk: risk.highRisk || executionSensitive.length > 0,
     },
     approval: {
-      mode: config.security.prExceptionMode,
       requiredExceptions,
       approved: requiredExceptions.length === 0 || approvalMatch.approved,
       ...(approvalMatch.artifactPath ? { artifactPath: approvalMatch.artifactPath } : {}),

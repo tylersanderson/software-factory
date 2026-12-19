@@ -1,7 +1,7 @@
 name: Factory bug report
 description: Report a bug for specification refinement and factory implementation
 title: "fix: "
-labels: ["spec:draft", "bug"]
+labels: ["factory:draft", "bug"]
 body:
   - type: markdown
     attributes:

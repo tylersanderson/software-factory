@@ -13,10 +13,7 @@ function packageWithFactoryAliases(packageManager?: string): string {
       name: "consumer",
       ...(packageManager ? { packageManager } : {}),
       scripts: {
-        "factory:worktree": "software-factory worktree create",
-        "factory:worktree:clean": "software-factory worktree clean",
-        "factory:worktree:pr": "software-factory worktree create-pr",
-        "factory:worktree:pr:clean": "software-factory worktree clean-pr",
+        factory: "software-factory",
       },
       devDependencies: { "@tylersanderson/software-factory": "0.1.0" },
     },
@@ -76,8 +73,8 @@ describe("package-manager-specific rendered CLI commands", () => {
     const result = syncProject(repo, { packageScripts: false });
     expect(result.conflicts).toEqual([]);
     const context = readFileSync(path.join(repo, ".factory/context.md"), "utf8");
-    expect(context).toContain("`yarn factory:worktree <issue-number>`");
-    expect(context).not.toContain("npm run factory:worktree");
+    expect(context).toContain("`yarn factory worktree create <issue-number>`");
+    expect(context).not.toContain("npm run factory");
   });
 
   test("renders bun aliases without npm run syntax", () => {
@@ -88,7 +85,7 @@ describe("package-manager-specific rendered CLI commands", () => {
     const result = syncProject(repo, { packageScripts: false });
     expect(result.conflicts).toEqual([]);
     const context = readFileSync(path.join(repo, ".factory/context.md"), "utf8");
-    expect(context).toContain("`bun run factory:worktree <issue-number>`");
-    expect(context).not.toContain("npm run factory:worktree");
+    expect(context).toContain("`bun run factory worktree create <issue-number>`");
+    expect(context).not.toContain("npm run factory");
   });
 });

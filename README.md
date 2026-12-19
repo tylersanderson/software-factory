@@ -5,7 +5,7 @@
 It packages a repeatable GitHub issue-to-PR workflow:
 
 ```text
-spec:draft → factory:ready → factory:in-progress → factory:in-review → human merge
+factory:draft → factory:ready → factory:in-progress → factory:in-review → human merge
 ```
 
 The workflow combines structured specifications, isolated git worktrees, deterministic verification gates, independent review, and mechanical guardrails against common accidents such as direct pushes to the base branch or agent-initiated PR merges.
@@ -34,28 +34,9 @@ Beta adapters generate host hook configuration from documented hook shapes and h
 
 Malformed guard input, missing shell-command payloads, and internal guard evaluation errors fail closed: the host receives an explicit deny/block response with a visible “guard unavailable” reason rather than silently losing mechanical protection. This intentionally favors prevention over convenience for misconfigured beta adapters.
 
-## OS and shell compatibility
+## Platform compatibility
 
-This matrix is distinct from the agent-host matrix above. “Supported” means the implementation is designed and continuously tested for that combination; beta host applications still require the live validation procedure in [docs/host-setup.md](docs/host-setup.md).
-
-| Area                                 | macOS                                                          | Linux                                                          | Windows                                                                                                                                                                                                                           |
-| ------------------------------------ | -------------------------------------------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Core CLI on Node 22/24               | Supported (zsh/bash-compatible operator workflow)              | Supported (bash/zsh/sh-compatible operator workflow)           | Supported from PowerShell, cmd, or Git Bash for normal npm/git CLI invocation                                                                                                                                                     |
-| Structured setup `executable`/`args` | Direct executable lookup, no shell interpretation              | Direct executable lookup, no shell interpretation              | Direct executables plus PATHEXT-aware `.cmd`/`.bat` resolution through cmd.exe; `.ps1` is deliberately not launched implicitly                                                                                                    |
-| Explicit setup `shellCommand`        | Interpreted by `/bin/sh`                                       | Interpreted by `/bin/sh`                                       | Interpreted by cmd.exe; commands are inherently shell-dialect-specific                                                                                                                                                            |
-| Generated host hook commands         | POSIX-shell compatible; Claude uses structured executable/args | POSIX-shell compatible; Claude uses structured executable/args | Devin/Gemini/Cursor use shell-neutral relative commands valid in cmd, PowerShell, and Git Bash syntax; Windsurf adds a PowerShell-specific exact-exit variant; Codex Windows hooks are PowerShell-specific and cmd is unsupported |
-| Optional `.githooks/pre-push`        | Requires `/bin/sh` (normally present)                          | Requires `/bin/sh` (normally present)                          | Uses the POSIX shell bundled with Git for Windows                                                                                                                                                                                 |
-
-Shell-string host hooks other than Claude and Codex are relative by design and must be executed with the project root as the current working directory. This is part of the host contract validated by `doctor` fixtures, but it cannot be proven for a third-party host until checked live.
-
-Filesystem and tooling boundaries:
-
-- git 2.36 or newer is required because worktree enumeration uses `git worktree list --porcelain -z`; older git versions fail with an explicit `GIT_VERSION_UNSUPPORTED` diagnostic rather than a misleading layout error. Scheduled compatibility CI exercises the exact git 2.36.6 floor in a network-isolated, checksum-pinned test container.
-- Config-controlled concrete paths must use portable filenames: Windows-invalid characters, ASCII control characters, reserved device names, and trailing spaces/dots are rejected. Copy destinations must also be unique after separator, Unicode NFC, and case normalization.
-- UNC checkouts are warned against on Windows because cmd.exe and some external tools are unreliable with UNC current directories; use a local or mapped checkout. Long paths should use Windows long-path support plus `git config --global core.longpaths true` where appropriate.
-- Symlinked or junctioned checkout entry points are canonicalized for safety and have regression coverage, but repository contents that replace managed paths with symlinks are rejected.
-- Case-insensitive filesystems and Unicode-normalization aliases are tolerated where the OS provides them. Project-owned configuration must not depend on case-only or normalization-only filename distinctions.
-- npm is primarily an installation/bin-shim dependency for consumers. The compatibility target is the npm versions bundled with supported Node releases, with scheduled pack/build smoke coverage for exact npm 10.9.11, 11.21.3, and 12.2.3 on Linux, macOS, and Windows. Maintainer release tooling and pack smoke use Windows-aware `.cmd` execution when run on Windows.
+The core CLI supports macOS, Linux, and Windows on Node 22/24; see [docs/platform-support.md](docs/platform-support.md) for the full OS/shell/filesystem compatibility matrix, including UNC path, long-path, Unicode normalization, and shell-dialect boundaries.
 
 ## Requirements
 
@@ -178,7 +159,7 @@ The first end-to-end run should exercise the specification gate, not bypass it:
 software-factory labels create   # once, after gh auth login and remote setup
 gh issue create \
   --title "Small test task" \
-  --label spec:draft \
+  --label factory:draft \
   --body "Rough idea: add a small, reversible improvement."
 ```
 
@@ -242,7 +223,6 @@ PR worktree creation is intentionally unavailable for a default installation unt
     "trustedPrAuthors": []
   },
   "security": {
-    "prExceptionMode": "artifact",
     "prExecutionMode": "isolated"
   },
   "isolation": {
@@ -288,16 +268,16 @@ software-factory sync [--check] [--dry-run] [--force] [--package-scripts]
 software-factory uninstall [--dry-run] [--force] [--include-config]
 software-factory recover [--force]
 software-factory worktree create <issue> [slug] [prefix] [--json] [--no-fetch] [--reuse-branch]
+software-factory worktree create --pr <pr> [--json] [--no-fetch]
 software-factory worktree clean <issue> [--force] [--if-exists] [--delete-branch]
-software-factory worktree create-pr <pr> [--json] [--no-fetch]
-software-factory worktree clean-pr <pr> [--force] [--if-exists]
-software-factory worktree status <issue> [--json]
-software-factory worktree status-pr <pr> [--json]
-software-factory worktree repair <issue> [--json]
-software-factory worktree repair-pr <pr> [--json]
+software-factory worktree clean --pr <pr> [--force] [--if-exists]
+software-factory worktree status <issue> [--pr] [--json]
+software-factory worktree repair <issue> [--pr] [--json]
+software-factory worktree list [--json]
 software-factory worktree verify <issue> [--json]
 software-factory worktree prune [--json]
 software-factory issue inspect <issue> [--json]
+software-factory issue list [--state <lifecycle-label>] [--limit <n>] [--json]
 software-factory issue mark-ready <issue>
 software-factory issue transition <issue> --to <lifecycle-label> [--json]
 software-factory pr inspect <pr> [--json]
@@ -305,7 +285,11 @@ software-factory pr approve <pr>
 software-factory pr verify <pr> [--json]
 software-factory pr exec <pr> --command <command> [--json]
 software-factory pr apply-risk-label <pr> [--json]
+software-factory pr approvals list [--json]
+software-factory pr approvals revoke <pr> [--json]
 software-factory labels create [--dry-run]
+software-factory labels check [--json]
+software-factory labels sync [--dry-run] [--json]
 software-factory port issue <number>
 software-factory port pr <number>
 ```
@@ -316,9 +300,9 @@ software-factory port pr <number>
 
 ### CLI invocation in Node projects
 
-When `package.json` is present, `init` adds `factory:worktree*` package script aliases unless `--skip-package-scripts` is used. `sync --package-scripts` performs the same conservative merge later. Existing aliases with different values are reported as conflicts rather than overwritten. If aliases are already correct, `package.json` is left byte-for-byte unchanged.
+When `package.json` is present, `init` adds a single `"factory": "software-factory"` package script alias unless `--skip-package-scripts` is used. `sync --package-scripts` performs the same conservative merge later. An existing `factory` script with a different value is reported as a conflict rather than overwritten. If the alias is already correct, `package.json` is left byte-for-byte unchanged.
 
-Generated `.factory/context.md` renders aliases for the detected package manager where possible (`npm`, `pnpm`, `yarn`, or `bun`). If aliases are skipped, consumers use the globally installed `software-factory` binary or an explicit exact-version scoped `npx --package` invocation. Never use bare `npx software-factory`: without an installed local bin, npm may resolve the unrelated unscoped `software-factory` package.
+Generated `.factory/context.md` renders one canonical CLI invocation prefix for every factory command — the `factory` package script for the detected package manager (`npm run factory --`, `pnpm factory`, `yarn factory`, or `bun run factory`), a package-manager exec form (`npm exec -- software-factory`, `pnpm exec`, `yarn`, `bunx`) when the package is a local dependency without the alias, or the globally installed `software-factory` binary. Agent skills are instructed to use that prefix for every CLI command. As a last resort, use an explicit exact-version scoped `npx --package @tylersanderson/software-factory@<version>` invocation. Never use bare `npx software-factory`: without an installed local bin, npm may resolve the unrelated unscoped `software-factory` package.
 
 By default worktrees are siblings of the primary checkout:
 
@@ -336,28 +320,17 @@ This layout, the templates, the remote name, fetching, and port ranges are confi
 
 ## Configuration
 
-The project adapter lives in `.factory/config.json`. A typical Node project:
+The project adapter lives in `.factory/config.json`. `init` writes a minimal config containing only the fields that differ from factory defaults. A typical Node project:
 
 ```json
 {
-  "$schema": "https://raw.githubusercontent.com/tylersanderson/software-factory/v0.1.0/assets/schema/factory-config.schema.json",
+  "$schema": "./config.schema.json",
+  "schemaVersion": 1,
   "agents": {
-    "targets": ["devin"],
-    "hooks": true,
-    "skills": true,
-    "instructions": true
+    "targets": ["devin"]
   },
-  "provider": { "type": "github", "remote": "origin", "fetch": true },
-  "layout": {
-    "worktreeParent": "..",
-    "issueName": "{repo}-wt-{number}",
-    "prName": "{repo}-wt-pr-{number}"
-  },
-  "ports": { "primary": 3100, "issueBase": 3101, "prBase": 3201, "modulo": 90 },
-  "baseBranch": "main",
   "verifyCommand": "npm run verify",
   "verificationGuidance": ["Run targeted tests for changed behavior."],
-  "projectDocs": ["AGENTS.md"],
   "worktree": {
     "copyFiles": [{ "from": ".env.example", "to": ".env.local", "ifMissing": true }],
     "setupCommands": [
@@ -367,37 +340,15 @@ The project adapter lives in `.factory/config.json`. A typical Node project:
         "ifFileExists": "package-lock.json",
         "ifMissing": "node_modules"
       }
-    ],
-    "prCheckout": "trusted-authors",
-    "prSetup": "never",
-    "trustedPrAuthors": []
+    ]
   },
-  "risk": { "label": "risk:high", "paths": [] },
-  "maintenance": {},
-  "review": { "required": true, "skill": "factory-review" },
-  "maxRepairCycles": 3,
-  "security": {
-    "lifecycleMode": "strict",
-    "readyApprovers": [],
-    "prExceptionMode": "artifact",
-    "prExecutionMode": "isolated",
-    "strictCommandPolicy": true
-  },
-  "isolation": {
-    "provider": "none",
-    "image": "",
-    "network": "none",
-    "pull": "missing",
-    "readOnlyRootfs": true,
-    "memory": "2g",
-    "pidsLimit": 256,
-    "timeoutSeconds": 1800,
-    "customRunner": { "executable": "", "args": [] }
+  "risk": {
+    "paths": ["next.config.js", "src/actions/"]
   }
 }
 ```
 
-Project config is not schema-versioned. Unknown or obsolete fields are rejected rather than silently migrated. See [docs/configuration.md](docs/configuration.md), [docs/migration.md](docs/migration.md), and [examples/](examples/) for details.
+`$schema` points at `.factory/config.schema.json`, a synced copy of the packaged `assets/schema/factory-config.schema.json` that always matches the installed version — editor validation works offline and never needs manual edits on upgrade. `"schemaVersion"` must be exactly `1`; unknown or obsolete fields are rejected rather than silently migrated. See [docs/configuration.md](docs/configuration.md), [docs/migration.md](docs/migration.md), and [examples/](examples/) for details.
 
 ## Upgrades, drift detection, disabling, and uninstall
 
@@ -407,7 +358,6 @@ Managed files are versioned and hashed in `.factory/manifest.json`.
 
 ```bash
 npm install --save-dev --save-exact @tylersanderson/software-factory@<new-version>
-# update the versioned $schema URL in .factory/config.json after reviewing release notes
 software-factory sync --check  # preview drift; also useful in CI
 software-factory sync          # update managed files after review
 software-factory sync --force  # overwrite user-modified managed files intentionally
@@ -449,6 +399,7 @@ See [SECURITY.md](SECURITY.md) and [docs/security.md](docs/security.md).
 Start here, then use the detailed references as needed:
 
 - [Documentation index](docs/README.md)
+- [Platform support](docs/platform-support.md)
 - [Factory workflow](docs/workflow.md)
 - [Configuration reference](docs/configuration.md)
 - [CLI reference](docs/cli.md)

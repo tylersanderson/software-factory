@@ -38,7 +38,9 @@ describe("uninstallProject", () => {
     expect(readFileSync(path.join(repo, ".devin/hooks.v1.json"), "utf8")).not.toContain(
       ".factory/runtime/hooks/",
     );
-    expect(readFileSync(path.join(repo, "package.json"), "utf8")).not.toContain("factory:worktree");
+    expect(readFileSync(path.join(repo, "package.json"), "utf8")).not.toContain(
+      '"factory": "software-factory"',
+    );
     expect(() => git(repo, ["config", "--get", "core.hooksPath"])).toThrow();
   });
 
@@ -51,7 +53,7 @@ describe("uninstallProject", () => {
     const customized = JSON.parse(readFileSync(packagePath, "utf8")) as {
       scripts: Record<string, string>;
     };
-    customized.scripts["factory:worktree"] = "custom-factory-command";
+    customized.scripts["factory"] = "custom-factory-command";
     writeFileSync(packagePath, `${JSON.stringify(customized, null, 2)}\n`);
 
     const result = uninstallProject(repo);
@@ -59,8 +61,7 @@ describe("uninstallProject", () => {
     const finalPackage = JSON.parse(readFileSync(packagePath, "utf8")) as {
       scripts?: Record<string, string>;
     };
-    expect(finalPackage.scripts?.["factory:worktree"]).toBe("custom-factory-command");
-    expect(finalPackage.scripts?.["factory:worktree:pr"]).toBeUndefined();
+    expect(finalPackage.scripts?.["factory"]).toBe("custom-factory-command");
   });
 
   test("refuses to remove an unmanaged user pre-push hook", () => {

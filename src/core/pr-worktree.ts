@@ -40,30 +40,11 @@ function assertPrCheckoutAllowed(
   config: FactoryConfig,
   metadata: PrMetadata,
   prNumber: number,
-  options: CreatePrWorktreeOptions,
   primaryRoot: string,
 ): void {
-  const artifactMode = config.security.prExceptionMode === "artifact";
-  if (
-    artifactMode &&
-    (options.allowUntrusted === true || options.allowControlPlaneChanges === true)
-  ) {
-    throw new FactoryError(
-      "PR_APPROVAL_REQUIRED",
-      "direct PR exception flags are disabled by secure configuration; a human operator must create a local approval artifact instead",
-    );
-  }
-
-  const legacyMode = config.security.prExceptionMode === "legacy-flags";
-  const decision = evaluatePrCheckout(
-    config,
-    {
-      ...(metadata.authorLogin ? { authorLogin: metadata.authorLogin } : {}),
-    },
-    {
-      allowUntrusted: legacyMode && options.allowUntrusted === true,
-    },
-  );
+  const decision = evaluatePrCheckout(config, {
+    ...(metadata.authorLogin ? { authorLogin: metadata.authorLogin } : {}),
+  });
   if (!decision.enabled && decision.reason === "prCheckout is never") {
     throw new FactoryError(
       "PR_TRUST_REFUSED",
@@ -77,31 +58,6 @@ function assertPrCheckoutAllowed(
   const controlPlanePaths = findControlPlanePaths(paths);
   if (metadata.filesIncomplete || controlPlanePaths.length > 0)
     requiredExceptions.push("control-plane");
-
-  if (legacyMode) {
-    if (
-      requiredExceptions.includes("untrusted") &&
-      options.allowUntrusted !== true &&
-      !decision.enabled
-    ) {
-      throw new FactoryError(
-        "PR_TRUST_REFUSED",
-        `PR #${prNumber} checkout refused: ${decision.reason}. A human operator must intentionally trust this author or approve this exception.`,
-      );
-    }
-    if (requiredExceptions.includes("control-plane") && options.allowControlPlaneChanges !== true) {
-      const reason = metadata.filesIncomplete
-        ? "the changed-file list is incomplete; control-plane changes cannot be ruled out"
-        : `it modifies agent/control-plane files:\n${controlPlanePaths
-            .map((file) => `- ${sanitizeProcessOutput(file, 500)}`)
-            .join("\n")}`;
-      throw new FactoryError(
-        "CONTROL_PLANE_REFUSED",
-        `PR #${prNumber} checkout refused because ${reason}. Explicit operator approval is required.`,
-      );
-    }
-    return;
-  }
 
   if (requiredExceptions.length === 0) return;
   const repository = githubRepoTarget(primaryRoot, config.provider.remote)?.spec;
@@ -191,7 +147,7 @@ export function createPrWorktreeInternal(
   }
   const { primaryRoot, config, worktreeDir } = target;
   const metadata = fetchPrMetadata(primaryRoot, target.number, config.provider.remote);
-  assertPrCheckoutAllowed(config, metadata, target.number, options, primaryRoot);
+  assertPrCheckoutAllowed(config, metadata, target.number, primaryRoot);
   const setupPolicy = evaluatePrSetup(config, {
     ...(metadata.authorLogin ? { authorLogin: metadata.authorLogin } : {}),
   });

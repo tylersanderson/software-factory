@@ -3,7 +3,7 @@
 ## Label lifecycle
 
 ```text
-spec:draft → factory:ready → factory:in-progress → factory:in-review → human merge
+factory:draft → factory:ready → factory:in-progress → factory:in-review → human merge
 ```
 
 `factory:needs-human` is an escalation state for ambiguity, missing authority, design sign-off, or repeated verification failure. `risk:high` marks work touching configured high-risk paths.
@@ -14,7 +14,7 @@ Lifecycle labels are deliberately fixed in the initial release. Consistency acro
 
 A normal implementation item must pass through the specification gate:
 
-1. create or select a `spec:draft` issue;
+1. create or select a `factory:draft` issue;
 2. invoke `factory-spec` in the configured host;
 3. inspect the actual code and resolve ambiguity;
 4. show the proposed specification to a human;
@@ -77,7 +77,7 @@ software-factory pr inspect <pr-number>
 software-factory pr approve <pr-number>
 ```
 
-The interactive approval binds the repository, PR number, exact head/base commits, and selected exception kinds. Head or base changes invalidate approval. Approval artifacts are local integrity-checked operator records, not portable cryptographic proof; agents never create or modify them. Direct legacy exception flags exist only in explicitly configured `legacy-flags` compatibility mode.
+The interactive approval binds the repository, PR number, exact head/base commits, and selected exception kinds. Head or base changes invalidate approval. Approval artifacts are local integrity-checked operator records, not portable cryptographic proof; agents never create or modify them. Approval artifacts are the only exception mechanism; there are no command-line bypass flags.
 
 Checkout-controlled git hooks fail closed. PRs are checked out with a detached HEAD rather than a factory-created local branch, so cleanup does not need to delete or reuse contributor branch names. Existing PR worktrees whose head commit no longer matches server metadata fail closed rather than being silently reused.
 
@@ -110,7 +110,7 @@ Type inference from issue labels:
 - `enhancement` → `feat`
 - otherwise → `chore`
 
-`software-factory labels create` intentionally bootstraps the `bug`, `enhancement`, and `maintenance` type labels in addition to the factory lifecycle labels because the optional issue templates apply those type labels. `maintenance` remains part of the normal `spec:draft` refinement lifecycle; maintenance branches use the fallback `chore` prefix.
+`software-factory labels create` intentionally bootstraps the `bug`, `enhancement`, and `maintenance` type labels in addition to the factory lifecycle labels because the optional issue templates apply those type labels. `maintenance` remains part of the normal `factory:draft` refinement lifecycle; maintenance branches use the fallback `chore` prefix.
 
 The slug is lowercase alphanumeric plus dashes, limited to 40 characters.
 

@@ -96,15 +96,15 @@ describe("community metadata contract", () => {
 
 describe("community intake template contract", () => {
   test("root issue templates dogfood factory lifecycle and type labels", () => {
-    expect(read(".github/ISSUE_TEMPLATE/bug.yml")).toContain('labels: ["spec:draft", "bug"]');
+    expect(read(".github/ISSUE_TEMPLATE/bug.yml")).toContain('labels: ["factory:draft", "bug"]');
     expect(read(".github/ISSUE_TEMPLATE/feature.yml")).toContain(
-      'labels: ["spec:draft", "enhancement"]',
+      'labels: ["factory:draft", "enhancement"]',
     );
     expect(read(".github/ISSUE_TEMPLATE/maintenance.yml")).toContain(
-      'labels: ["spec:draft", "maintenance"]',
+      'labels: ["factory:draft", "maintenance"]',
     );
     expect(read(".github/ISSUE_TEMPLATE/security-contact.yml")).toContain(
-      'labels: ["spec:draft", "maintenance"]',
+      'labels: ["factory:draft", "maintenance"]',
     );
     expect(read(".github/ISSUE_TEMPLATE/config.yml")).toContain("blank_issues_enabled: false");
     expect(read(".github/ISSUE_TEMPLATE/config.yml")).toContain("security/advisories/new");
@@ -154,13 +154,13 @@ describe("community intake template contract", () => {
 
   test("packaged templates apply lifecycle and type labels including maintenance", () => {
     expect(read("assets/templates/github/ISSUE_TEMPLATE/factory-bug.yml")).toContain(
-      'labels: ["spec:draft", "bug"]',
+      'labels: ["factory:draft", "bug"]',
     );
     expect(read("assets/templates/github/ISSUE_TEMPLATE/factory-feature.yml")).toContain(
-      'labels: ["spec:draft", "enhancement"]',
+      'labels: ["factory:draft", "enhancement"]',
     );
     expect(read("assets/templates/github/ISSUE_TEMPLATE/factory-maintenance.yml")).toContain(
-      'labels: ["spec:draft", "maintenance"]',
+      'labels: ["factory:draft", "maintenance"]',
     );
   });
 

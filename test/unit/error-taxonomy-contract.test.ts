@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
+import { FACTORY_ERROR_CODES } from "../../src/core/errors.js";
 import { FactoryError, factoryErrorCode } from "../../src/index.js";
 
-const errorsSource = readFileSync("src/core/errors.ts", "utf8");
-const exportedCodes = [...errorsSource.matchAll(/\| "([A-Z_]+)"/g)].map((match) => match[1]!);
+const exportedCodes = [...FACTORY_ERROR_CODES];
 
 describe("error taxonomy contract", () => {
   test("every exported error code is documented in the README error contract", () => {

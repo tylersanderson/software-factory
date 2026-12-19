@@ -21,6 +21,40 @@ function templatePattern(template: string, repoName: string): RegExp {
   return new RegExp(`^${escaped}$`);
 }
 
+export function factoryNamePattern(template: string, repoName: string): RegExp {
+  return templatePattern(template, repoName);
+}
+
+export function factoryWorktreeParent(primaryRoot: string, config: FactoryConfig): string {
+  return realPathSafe(path.resolve(primaryRoot, config.layout.worktreeParent));
+}
+
+export function isFactoryWorktreeBasename(
+  basename: string,
+  primaryRoot: string,
+  config: FactoryConfig,
+): boolean {
+  const repoName = path.basename(primaryRoot);
+  return (
+    templatePattern(config.layout.issueName, repoName).test(basename) ||
+    templatePattern(config.layout.prName, repoName).test(basename)
+  );
+}
+
+export function parseFactoryWorktreeName(
+  template: string,
+  repoName: string,
+  basename: string,
+): number | null {
+  const escaped = escapeRegExp(template)
+    .replaceAll(escapeRegExp("{repo}"), () => escapeRegExp(repoName))
+    .replaceAll(escapeRegExp("{number}"), () => "(\\d+)");
+  const match = new RegExp(`^${escaped}$`).exec(basename);
+  if (!match) return null;
+  const number = Number(match[1]);
+  return Number.isInteger(number) && number >= 1 ? number : null;
+}
+
 export function isFactoryPrWorktreePath(
   candidate: string,
   primaryRoot: string,

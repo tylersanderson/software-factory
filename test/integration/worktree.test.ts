@@ -15,7 +15,7 @@ import { validateConfig as validateConfigRaw } from "../../src/core/config.js";
 
 function validateConfig(input: unknown): ReturnType<typeof validateConfigRaw> {
   if (typeof input === "object" && input !== null && !Array.isArray(input)) {
-    return validateConfigRaw({ schemaVersion: 4, ...(input as Record<string, unknown>) });
+    return validateConfigRaw({ schemaVersion: 1, ...(input as Record<string, unknown>) });
   }
   return validateConfigRaw(input);
 }
@@ -28,6 +28,7 @@ import {
   repairWorktree,
   worktreeStatus,
 } from "../../src/core/worktree.js";
+import { writePrApprovalArtifact } from "../../src/core/pr-approvals.js";
 import { fakeGhPrHandler } from "../helpers/fake-gh-scripts.js";
 import {
   cleanupTempDirs,
@@ -37,6 +38,23 @@ import {
   makeTempDir,
   writeFactoryConfig,
 } from "../helpers/git-fixture.js";
+
+function approvePrHead(
+  repo: string,
+  prNumber: number,
+  kinds: Array<"untrusted" | "control-plane">,
+): void {
+  const oid = git(repo, ["rev-parse", "HEAD"]).trim();
+  writePrApprovalArtifact(repo, {
+    repository: "example/repo",
+    prNumber,
+    headRefOid: oid,
+    baseRefOid: oid,
+    exceptionKinds: kinds,
+    approvedBy: "human-operator",
+    approvedAt: "2026-01-01T00:00:00.000Z",
+  });
+}
 
 afterEach(() => cleanupTempDirs());
 
@@ -697,7 +715,7 @@ describe("PR worktrees", () => {
       expect(result.branch).toBeUndefined();
       expect(git(repo, ["branch", "--list", "dependabot/npm/x"]).trim()).toBe("");
       expect(result.nextAction).toMatchObject({ skill: "factory-triage", arguments: ["55"] });
-      expect(result.cleanupCommand).toBe("software-factory worktree clean-pr 55");
+      expect(result.cleanupCommand).toBe("software-factory worktree clean --pr 55");
       expect(result.setup?.status).toBe("skipped");
     } finally {
       restore();
@@ -762,7 +780,8 @@ describe("PR worktrees", () => {
     });
     const restore = installFakeGh(repo, { pr: fakeGhPrHandler("outside/change", "external-user") });
     try {
-      const result = createPrWorktree(repo, "57", { allowUntrusted: true });
+      approvePrHead(repo, 57, ["untrusted"]);
+      const result = createPrWorktree(repo, "57");
       expect(result.setup?.status).toBe("skipped");
       expect(result.setup?.reason).toBe("prSetup is never");
       expect(existsSync(path.join(result.path, "setup-ran"))).toBe(false);
@@ -808,7 +827,9 @@ describe("PR worktrees", () => {
     });
     const restore = installFakeGh(repo, { pr: fakeGhPrHandler("outside/change", "external-user") });
     try {
-      expect(() => createPrWorktree(repo, "58")).toThrow(/checkout refused/);
+      expect(() => createPrWorktree(repo, "58")).toThrow(
+        /requires explicit operator approval for untrusted/,
+      );
       expect(existsSync(path.join(path.dirname(repo), "repo-wt-pr-58"))).toBe(false);
     } finally {
       restore();
@@ -831,7 +852,8 @@ describe("PR worktrees", () => {
     });
     try {
       expect(() => createPrWorktree(repo, "59")).toThrow(/control-plane/);
-      const approved = createPrWorktree(repo, "59", { allowControlPlaneChanges: true });
+      approvePrHead(repo, 59, ["control-plane"]);
+      const approved = createPrWorktree(repo, "59");
       expect(approved.status).toBe("created");
     } finally {
       restore();
@@ -852,7 +874,9 @@ describe("PR worktrees", () => {
       pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot", "[]", 101),
     });
     try {
-      expect(() => createPrWorktree(repo, "60")).toThrow(/changed-file list is incomplete/);
+      expect(() => createPrWorktree(repo, "60")).toThrow(
+        /requires explicit operator approval for control-plane/,
+      );
     } finally {
       restore();
     }

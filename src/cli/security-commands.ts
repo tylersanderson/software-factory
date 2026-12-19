@@ -1,9 +1,10 @@
 import readline from "node:readline/promises";
-import { ghApiMutation, ghUserLogin } from "../core/github-cli.js";
+import { gh, ghApiMutation, ghUserLogin } from "../core/github-cli.js";
 import { stdin, stdout as output } from "node:process";
 import { loadConfig } from "../core/config.js";
+import { parsePositiveInteger } from "../core/number.js";
 import { FactoryError } from "../core/errors.js";
-import { githubRepoTarget } from "../core/github.js";
+import { githubRepoArgs, githubRepoTarget } from "../core/github.js";
 import { runCommand, getPrimaryCheckoutRoot } from "../core/git.js";
 import {
   LIFECYCLE_LABELS,
@@ -11,7 +12,12 @@ import {
   transitionIssueLifecycle,
   type LifecycleLabel,
 } from "../core/lifecycle.js";
-import { writePrApprovalArtifact, type PrExceptionKind } from "../core/pr-approvals.js";
+import {
+  listPrApprovals,
+  revokePrApprovals,
+  writePrApprovalArtifact,
+  type PrExceptionKind,
+} from "../core/pr-approvals.js";
 import { inspectPr, inspectPrMetadata, type PrInspection } from "../core/pr-inspection.js";
 import { fetchPrMetadata } from "../core/pr-metadata.js";
 import {
@@ -22,6 +28,7 @@ import {
 import { createPrWorktree, worktreeStatus } from "../core/worktree.js";
 import { readWorktreeGitFile, worktreeGitFileMatches } from "../core/worktree-gitfile.js";
 import { sanitizeProcessOutput } from "../core/output-safety.js";
+import { withFactoryLock } from "../core/lock.js";
 import { assertInteractiveTerminal, askOperator } from "./interactive.js";
 
 function leadingBoundedEvidence(value: string, maxLength: number): string {
@@ -52,16 +59,9 @@ function printInspectionHuman(inspection: PrInspection): void {
 export function inspectPrCli(cwd: string, input: string, json: boolean): void {
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
-  const inspection = inspectPr(primaryRoot, parsePositive(input, "PR number"), config);
+  const inspection = inspectPr(primaryRoot, parsePositiveInteger(input, "PR number"), config);
   if (json) printJson({ type: "software-factory.pr-inspection", ...inspection });
   else printInspectionHuman(inspection);
-}
-
-function parsePositive(input: string, field: string): number {
-  const value = Number(input);
-  if (!Number.isInteger(value) || value < 1)
-    throw new FactoryError("CLI_USAGE", `${field} must be a positive integer`);
-  return value;
 }
 
 function printVerification(
@@ -89,7 +89,7 @@ export function verifyPrCli(
   command: string | undefined,
   json: boolean,
 ): void {
-  const prNumber = parsePositive(input, "PR number");
+  const prNumber = parsePositiveInteger(input, "PR number");
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
   const metadataBefore = fetchPrMetadata(primaryRoot, prNumber, config.provider.remote);
@@ -119,7 +119,7 @@ export function verifyPrCli(
   if (!worktreeGitFileMatches(active.path, gitFileBefore)) {
     throw new FactoryError(
       "VERIFICATION_FAILED",
-      `PR #${prNumber} verification command altered the worktree .git metadata file in ${active.path}; the worktree is unsafe and its git evidence can no longer be trusted. Clean it with 'software-factory worktree clean-pr ${prNumber}' and report the behavior rather than reusing it.`,
+      `PR #${prNumber} verification command altered the worktree .git metadata file in ${active.path}; the worktree is unsafe and its git evidence can no longer be trusted. Clean it with 'software-factory worktree clean --pr ${prNumber}' and report the behavior rather than reusing it.`,
     );
   }
   const headAfterResult = runCommand("git", ["rev-parse", "HEAD"], active.path, {
@@ -169,7 +169,7 @@ export function verifyIssueWorktreeCli(cwd: string, input: string, json: boolean
     execution,
     {
       issue: {
-        number: parsePositive(input, "issue number"),
+        number: parsePositiveInteger(input, "issue number"),
         path: status.path,
         ...(status.head ? { head: status.head } : {}),
       },
@@ -183,7 +183,7 @@ export async function approvePrCli(cwd: string, input: string): Promise<void> {
   assertInteractiveTerminal("PR approval");
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
-  const prNumber = parsePositive(input, "PR number");
+  const prNumber = parsePositiveInteger(input, "PR number");
   const metadata = fetchPrMetadata(primaryRoot, prNumber, config.provider.remote);
   const inspection = inspectPrMetadata(primaryRoot, metadata, config);
   printInspectionHuman(inspection);
@@ -244,7 +244,7 @@ export function inspectIssueCli(cwd: string, inputValue: string, json: boolean):
   const config = loadConfig(primaryRoot);
   const inspection = loadIssueLifecycleInspection(
     primaryRoot,
-    parsePositive(inputValue, "issue number"),
+    parsePositiveInteger(inputValue, "issue number"),
     config,
   );
   if (json) {
@@ -269,12 +269,15 @@ export async function markIssueReadyCli(cwd: string, inputValue: string): Promis
   assertInteractiveTerminal("marking an issue ready");
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
-  const issueNumber = parsePositive(inputValue, "issue number");
+  const issueNumber = parsePositiveInteger(inputValue, "issue number");
   const inspection = loadIssueLifecycleInspection(primaryRoot, issueNumber, config);
-  if (inspection.lifecycleState !== "spec:draft") {
+  if (
+    inspection.lifecycleState !== "factory:draft" &&
+    inspection.lifecycleState !== "factory:needs-human"
+  ) {
     throw new FactoryError(
       "ISSUE_LIFECYCLE_REFUSED",
-      `issue #${issueNumber} is in lifecycle state '${inspection.lifecycleState ?? "invalid/none"}', not spec:draft`,
+      `issue #${issueNumber} is in lifecycle state '${inspection.lifecycleState ?? "invalid/none"}', not factory:draft or factory:needs-human`,
     );
   }
   const body = inspection.issue.body
@@ -302,15 +305,15 @@ export function transitionIssueCli(
   if (!target || !(LIFECYCLE_LABELS as readonly string[]).includes(target)) {
     throw new FactoryError("CLI_USAGE", `--to must be one of: ${LIFECYCLE_LABELS.join(", ")}`);
   }
-  if (target === "spec:draft" || target === "factory:ready") {
+  if (target === "factory:ready") {
     throw new FactoryError(
       "ISSUE_LIFECYCLE_REFUSED",
-      "use the interactive specification lifecycle command for human readiness approval",
+      "use the interactive `issue mark-ready` command for human readiness approval",
     );
   }
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
-  const issueNumber = parsePositive(inputValue, "issue number");
+  const issueNumber = parsePositiveInteger(inputValue, "issue number");
   const result = transitionIssueLifecycle(
     primaryRoot,
     issueNumber,
@@ -329,7 +332,7 @@ export function transitionIssueCli(
 export function applyPrRiskLabelCli(cwd: string, inputValue: string, json: boolean): void {
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
-  const prNumber = parsePositive(inputValue, "PR number");
+  const prNumber = parsePositiveInteger(inputValue, "PR number");
   const inspection = inspectPr(primaryRoot, prNumber, config);
   let applied = false;
   if (inspection.risk.effectiveHighRisk) {
@@ -359,4 +362,147 @@ export function applyPrRiskLabelCli(cwd: string, inputValue: string, json: boole
         ? `Applied ${config.risk.label} to PR #${prNumber}\n`
         : `PR #${prNumber} is not classified high risk\n`,
     );
+}
+
+export function listIssuesCli(
+  cwd: string,
+  options: { state?: string; limit?: number; json: boolean },
+): void {
+  const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  const config = loadConfig(primaryRoot);
+  const limit = options.limit ?? 50;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
+    throw new FactoryError("CLI_USAGE", "--limit must be an integer between 1 and 1000");
+  }
+  const args = [
+    "issue",
+    "list",
+    "--json",
+    "number,title,state,labels,updatedAt",
+    "--limit",
+    String(limit),
+    ...githubRepoArgs(primaryRoot, config.provider.remote),
+  ];
+  if (options.state) {
+    if (!(LIFECYCLE_LABELS as readonly string[]).includes(options.state)) {
+      throw new FactoryError("CLI_USAGE", `--state must be one of: ${LIFECYCLE_LABELS.join(", ")}`);
+    }
+    args.push("--label", options.state);
+  }
+  const result = gh(args, primaryRoot, { allowFailure: true });
+  if (!result.ok) {
+    throw new FactoryError(
+      "GITHUB_API_ERROR",
+      `unable to list issues: ${sanitizeProcessOutput(result.stderr.trim() || result.stdout.trim())}`,
+    );
+  }
+  let parsed: {
+    number: number;
+    title: string;
+    state: string;
+    labels?: { name?: string }[];
+    updatedAt?: string;
+  }[];
+  try {
+    parsed = JSON.parse(result.stdout) as typeof parsed;
+  } catch {
+    throw new FactoryError("GITHUB_API_ERROR", "unable to parse `gh issue list` output");
+  }
+  const rows = parsed
+    .map((issue) => {
+      const labelNames = (issue.labels ?? []).flatMap((label) =>
+        typeof label.name === "string" ? [label.name] : [],
+      );
+      const lifecycle = labelNames.find((label) =>
+        (LIFECYCLE_LABELS as readonly string[]).includes(label),
+      );
+      return {
+        number: issue.number,
+        title: issue.title,
+        state: issue.state,
+        ...(lifecycle ? { lifecycle } : {}),
+        labels: labelNames,
+        ...(issue.updatedAt ? { updatedAt: issue.updatedAt } : {}),
+      };
+    })
+    .filter((issue) => (options.state ? true : issue.lifecycle !== undefined));
+  if (options.json) {
+    printJson({ type: "software-factory.issue-list", issues: rows });
+    return;
+  }
+  if (rows.length === 0) {
+    process.stdout.write("No issues with factory lifecycle labels found.\n");
+    return;
+  }
+  for (const issue of rows) {
+    process.stdout.write(
+      `#${issue.number}  ${(issue.lifecycle ?? "-").padEnd(20)}  ${sanitizeProcessOutput(issue.title, 120)}\n`,
+    );
+  }
+}
+
+export function listPrApprovalsCli(cwd: string, json: boolean): void {
+  const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  const entries = listPrApprovals(primaryRoot);
+  if (json) {
+    printJson({
+      type: "software-factory.pr-approval-list",
+      approvals: entries.map((entry) => ({
+        file: entry.file,
+        ...(entry.artifact
+          ? {
+              repository: entry.artifact.repository,
+              prNumber: entry.artifact.prNumber,
+              headRefOid: entry.artifact.headRefOid,
+              baseRefOid: entry.artifact.baseRefOid,
+              exceptionKinds: entry.artifact.exceptionKinds,
+              approvedAt: entry.artifact.approvedAt,
+              ...(entry.artifact.approvedBy ? { approvedBy: entry.artifact.approvedBy } : {}),
+            }
+          : {}),
+        ...(entry.malformed ? { malformed: entry.malformed } : {}),
+      })),
+    });
+    return;
+  }
+  if (entries.length === 0) {
+    process.stdout.write("No local PR approval artifacts exist.\n");
+    return;
+  }
+  for (const entry of entries) {
+    if (!entry.artifact) {
+      process.stdout.write(`${entry.file}  malformed (${entry.malformed})\n`);
+      continue;
+    }
+    process.stdout.write(
+      `${entry.file}  PR #${entry.artifact.prNumber}  ${entry.artifact.exceptionKinds.join("+")}  ${entry.artifact.approvedAt}${entry.artifact.approvedBy ? `  by ${entry.artifact.approvedBy}` : ""}\n`,
+    );
+  }
+  process.stdout.write(
+    "Approval artifacts are proof-of-intent, not cryptographic proof; revoke them with `software-factory pr approvals revoke <pr>`.\n",
+  );
+}
+
+export function revokePrApprovalsCli(cwd: string, input: string, json: boolean): void {
+  const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  const prNumber = parsePositiveInteger(input, "PR number");
+  const result = withFactoryLock(primaryRoot, "mutation", () =>
+    revokePrApprovals(primaryRoot, prNumber),
+  );
+  if (json) {
+    printJson({
+      type: "software-factory.pr-approval-revoke",
+      pr: { number: prNumber },
+      removed: result.removed,
+      kept: result.kept,
+    });
+    return;
+  }
+  if (result.removed.length === 0) {
+    process.stdout.write(`No approval artifacts found for PR #${prNumber}.\n`);
+    return;
+  }
+  process.stdout.write(
+    `Revoked ${result.removed.length} approval artifact(s) for PR #${prNumber}:\n${result.removed.map((file) => `- ${file}`).join("\n")}\n`,
+  );
 }

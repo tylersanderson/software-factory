@@ -14,7 +14,7 @@ Before use:
 6. optionally configure exact `security.readyApprovers` logins; the empty example keeps strict lifecycle state but makes actor provenance optional;
 7. run `software-factory doctor`.
 
-The `$schema` URL is version-specific and must be updated with the package version.
+`$schema` points at the sibling `./config.schema.json` copy that `software-factory sync` keeps aligned with the installed package version; no manual edits are needed on upgrade.
 
 ## Validate this exact configuration
 
@@ -33,7 +33,7 @@ When GitHub lifecycle validation is desired:
 
 ```bash
 software-factory labels create
-gh issue create --title "Small test task" --label spec:draft --body "Rough idea"
+gh issue create --title "Small test task" --label factory:draft --body "Rough idea"
 ```
 
 Then invoke `factory-spec`, confirm the specification, run interactive `software-factory issue mark-ready <issue>`, and invoke `factory-run` only after the issue is actually `factory:ready`. Agents do not mutate lifecycle labels directly.

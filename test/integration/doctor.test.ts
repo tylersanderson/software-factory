@@ -124,31 +124,27 @@ describe("doctor security checks", () => {
     expect(check(report, "windows long paths").ok).toBe(true);
   });
 
-  test("warns explicitly for legacy flags, host execution, and advisory lifecycle compatibility posture", () => {
+  test("warns explicitly for host execution and advisory lifecycle posture", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
       security: {
         lifecycleMode: "advisory",
-        prExceptionMode: "legacy-flags",
         prExecutionMode: "host",
         strictCommandPolicy: true,
       },
     });
     const report = runDoctor(repo);
     expect(check(report, "lifecycle enforcement").detail).toContain("advisory");
-    expect(check(report, "PR exception mode").detail).toContain("legacy direct");
     expect(check(report, "PR execution mode").detail).toContain("host execution");
-    expect(check(report, "PR exception mode").ok).toBe(false);
     expect(check(report, "PR execution mode").ok).toBe(false);
   });
 
-  test("reports strict lifecycle, artifact approval, isolation posture, and sensitive env names without values", () => {
+  test("reports strict lifecycle, approval, isolation posture, and sensitive env names without values", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
       security: {
         lifecycleMode: "strict",
         readyApprovers: ["human-operator"],
-        prExceptionMode: "artifact",
         prExecutionMode: "isolated",
         strictCommandPolicy: true,
       },
@@ -162,7 +158,6 @@ describe("doctor security checks", () => {
       const report = runDoctor(repo);
       expect(check(report, "lifecycle enforcement").detail).toContain("strict");
       expect(check(report, "lifecycle actor provenance").detail).toContain("human-operator");
-      expect(check(report, "PR exception mode").detail).toContain("artifact");
       expect(check(report, "PR execution mode").detail).toContain("isolation");
       expect(check(report, "isolation provider").detail).toContain("none");
       const ambient = check(report, "ambient sensitive environment");

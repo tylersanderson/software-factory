@@ -128,7 +128,5 @@ export interface CleanWorktreeOptions {
 }
 
 export interface CreatePrWorktreeOptions {
-  allowUntrusted?: boolean;
-  allowControlPlaneChanges?: boolean;
   noFetch?: boolean;
 }

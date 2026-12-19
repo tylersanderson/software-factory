@@ -226,3 +226,51 @@ export function findMatchingPrApproval(
   }
   return { approved: false, problems };
 }
+
+export interface ListedPrApproval {
+  artifact?: PrApprovalArtifact;
+  path: string;
+  file: string;
+  malformed?: string;
+}
+
+export function listPrApprovals(primaryRoot: string): ListedPrApproval[] {
+  const directory = prApprovalDirectory(primaryRoot);
+  if (!existsSync(directory)) return [];
+  const results: ListedPrApproval[] = [];
+  for (const file of readdirSync(directory).sort()) {
+    if (!file.endsWith(".json")) continue;
+    const filePath = path.join(directory, file);
+    try {
+      results.push({
+        artifact: parsePrApprovalArtifact(JSON.parse(readFileSync(filePath, "utf8")) as unknown),
+        path: filePath,
+        file,
+      });
+    } catch (error) {
+      results.push({
+        path: filePath,
+        file,
+        malformed: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  return results;
+}
+
+export function revokePrApprovals(
+  primaryRoot: string,
+  prNumber: number,
+): { removed: string[]; kept: number } {
+  const removed: string[] = [];
+  let kept = 0;
+  for (const entry of listPrApprovals(primaryRoot)) {
+    if (entry.artifact && entry.artifact.prNumber === prNumber) {
+      rmSync(entry.path, { force: true });
+      removed.push(entry.path);
+    } else {
+      kept += 1;
+    }
+  }
+  return { removed, kept };
+}

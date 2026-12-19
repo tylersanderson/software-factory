@@ -4,9 +4,9 @@ This guide migrates an existing repository to Software Factory or replaces a pre
 
 ## Current configuration model
 
-`.factory/config.json` requires exactly `"schemaVersion": 4`. Unknown or obsolete fields hard-fail rather than being silently interpreted. The versioned `$schema` URL is editor/validator metadata that should match the installed package release.
+`.factory/config.json` requires exactly `"schemaVersion": 1`. Unknown or obsolete fields hard-fail rather than being silently interpreted. The `$schema` reference points to `.factory/config.schema.json`, a synced copy of the packaged schema that always matches the installed version.
 
-The schema v1/v2/v3 formats and the unversioned shape seen during unreleased development are not supported compatibility inputs; there is no automatic migration. If an old development fixture is missing `schemaVersion` or contains an older value, compare its fields manually with [configuration.md](configuration.md), set `"schemaVersion": 4`, and run `software-factory sync --check` before syncing.
+There is no automatic config migration: if you are adopting Software Factory into a repository that has hand-written factory configuration or scripts, compare your existing fields manually with [configuration.md](configuration.md), write a minimal config with `"schemaVersion": 1`, and run `software-factory sync --check` before syncing.
 
 ## Fresh migration
 
@@ -45,7 +45,7 @@ The schema v1/v2/v3 formats and the unversioned shape seen during unreleased dev
 
 5. Review and commit all generated files together with the package/config changes.
 
-6. Validate the actual lifecycle with a small issue: create it with `--label spec:draft`, invoke `factory-spec`, confirm the specification, run interactive `software-factory issue mark-ready <issue>`, and invoke `factory-run` only after the issue is actually labeled `factory:ready`.
+6. Validate the actual lifecycle with a small issue: create it with `--label factory:draft`, invoke `factory-spec`, confirm the specification, run interactive `software-factory issue mark-ready <issue>`, and invoke `factory-run` only after the issue is actually labeled `factory:ready`.
 
 7. Add `software-factory sync --check` to CI if you want managed-drift detection.
 
@@ -87,7 +87,7 @@ If shell behavior is genuinely required, make that choice visible with `shellCom
 
 ## PR checkout and control-plane policy
 
-`worktree.prCheckout` defaults to `trusted-authors`. `trustedPrAuthors` controls checkout eligibility as well as setup eligibility. PRs that modify agent/control-plane files — including dependency/build control files — require explicit human review. The default exception mechanism is an artifact written by interactive `software-factory pr approve <pr>` after reviewing `software-factory pr inspect <pr>`; artifacts bind exact head/base commits and are local operator records, not portable cryptographic proof. Direct `--allow-untrusted`/`--allow-control-plane-changes` flags exist only when `security.prExceptionMode: "legacy-flags"` is intentionally configured. Do not put either mechanism in generated automation as a blanket bypass; agents must never create artifacts or pass legacy flags.
+`worktree.prCheckout` defaults to `trusted-authors`. `trustedPrAuthors` controls checkout eligibility as well as setup eligibility. PRs that modify agent/control-plane files — including dependency/build control files — require explicit human review. The default exception mechanism is an artifact written by interactive `software-factory pr approve <pr>` after reviewing `software-factory pr inspect <pr>`; artifacts bind exact head/base commits and are local operator records, not portable cryptographic proof. Approval artifacts are the only exception mechanism; there are no command-line bypass flags. Agents must never create, modify, or delete approval artifacts.
 
 Dynamic dependency/build/test/verification commands in PR worktrees use `software-factory pr verify` or `software-factory pr exec` and require configured isolation by default. `isolation.provider: "none"` fails closed. Configure a trusted image for Docker/Podman or an external custom runner; treat `security.prExecutionMode: "host"` as unsafe compatibility posture rather than a migration convenience.
 
@@ -103,19 +103,16 @@ A relative or checkout-controlled `core.hooksPath` (including tracked `.githooks
 
 ```json
 {
-  "factory:worktree": "software-factory worktree create",
-  "factory:worktree:clean": "software-factory worktree clean",
-  "factory:worktree:pr": "software-factory worktree create-pr",
-  "factory:worktree:pr:clean": "software-factory worktree clean-pr"
+  "factory": "software-factory"
 }
 ```
 
-This preserves familiar command shapes while centralizing implementation in the package.
+so every factory command is available as `npm run factory -- <args>` (or `pnpm factory`, `yarn factory`, `bun run factory`). This centralizes implementation in the package while keeping invocation familiar for contributors.
 
 The merge is conservative:
 
-- if the aliases are already correct, `package.json` is left byte-for-byte unchanged;
-- if one of these names already has a different value — including a legacy command such as `bash scripts/factory/worktree.sh` — sync reports a conflict and does not overwrite it, even with `--force`;
+- if the alias is already correct, `package.json` is left byte-for-byte unchanged;
+- if `factory` already has a different value — including a legacy command such as `bash scripts/factory/worktree.sh` — sync reports a conflict and does not overwrite it, even with `--force`;
 - migrate legacy/custom scripts manually, then rerun sync;
 - when only missing aliases need to be added, `package.json` is serialized as JSON. Review that diff because unrelated formatting may be normalized in the file.
 
@@ -126,6 +123,6 @@ The merge is conservative:
 - **PR setup did not install dependencies**: this is the safe default. Configure `prSetup` only intentionally.
 - **A skill was locally customized**: move project-specific knowledge into `AGENTS.md` or configured project docs rather than editing managed skill files.
 - **sync reports user modification**: either keep the file as unmanaged custom content outside managed paths or intentionally run `sync --force` after review.
-- **config is rejected after upgrade**: check that `schemaVersion` is exactly `4`, remove obsolete fields, compare the current reference, and do not assume legacy development shapes are migrated.
+- **config is rejected after upgrade**: check that `schemaVersion` is exactly `1`, remove obsolete fields, and compare the current reference — obsolete fields are never migrated silently.
 
 For operating procedures after migration, see [manual-operator.md](manual-operator.md), [host-setup.md](host-setup.md), [upgrading.md](upgrading.md), and [troubleshooting.md](troubleshooting.md).

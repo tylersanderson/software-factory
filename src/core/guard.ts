@@ -515,7 +515,7 @@ function isLifecycleLabelMutation(tokens: string[]): boolean {
   });
   const text = `${tokens.join(" ")} ${decodedTokens.join(" ")}`;
   if (
-    !/(?:spec:draft|factory:ready|factory:in-progress|factory:in-review|factory:needs-human)/.test(
+    !/(?:factory:draft|factory:ready|factory:in-progress|factory:in-review|factory:needs-human)/.test(
       text,
     )
   )

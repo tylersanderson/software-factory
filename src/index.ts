@@ -20,6 +20,7 @@ export {
   cleanPrWorktree,
   createIssueWorktree,
   createPrWorktree,
+  listFactoryWorktrees,
   pruneFactoryWorktrees,
   repairWorktree,
   worktreeStatus,
@@ -37,6 +38,7 @@ export type {
   WorktreeResult,
   WorktreeStatusResult,
 } from "./core/worktree.js";
+export type { WorktreeListEntry, WorktreeListResult } from "./core/worktree.js";
 export { resolveFactoryPort } from "./core/ports.js";
 export type { FactoryWorkspace } from "./core/ports.js";
 export { syncProject } from "./sync/sync-project.js";
@@ -51,3 +53,7 @@ export type { PrInspection } from "./core/pr-inspection.js";
 export { runVerificationCommand } from "./core/verification.js";
 export type { VerificationExecution } from "./core/verification.js";
 export type { PrApprovalArtifact, PrExceptionKind } from "./core/pr-approvals.js";
+export { listPrApprovals, revokePrApprovals } from "./core/pr-approvals.js";
+export { FACTORY_CONFIG_SCHEMA_REF, FACTORY_CONFIG_SCHEMA_VERSION } from "./core/config.js";
+export { FACTORY_LIFECYCLE_LABELS } from "./core/config.js";
+export type { FactoryLifecycleLabel } from "./core/config.js";

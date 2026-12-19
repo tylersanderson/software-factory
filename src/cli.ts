@@ -3,9 +3,10 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { initProject, type InitResult } from "./cli/init.js";
-import { runDoctor } from "./cli/doctor.js";
-import { createLabels } from "./cli/labels.js";
+import { runDoctor, formatDoctorReport } from "./cli/doctor.js";
+import { checkLabels, createLabels, syncLabels } from "./cli/labels.js";
 import {
+  printWorktreeList,
   printWorktreePrune,
   printWorktreeRepair,
   printWorktreeResult,
@@ -23,12 +24,11 @@ import {
   cleanPrWorktree,
   createIssueWorktree,
   createPrWorktree,
+  listFactoryWorktrees,
   pruneFactoryWorktrees,
   repairWorktree,
   worktreeStatus,
 } from "./core/worktree.js";
-import { runGuardExecCli } from "./hooks/guard-exec.js";
-import { runSessionStartCli } from "./hooks/session-start.js";
 import { syncProject } from "./sync/sync-project.js";
 import { uninstallProject } from "./sync/uninstall.js";
 import { recoverProject } from "./sync/recover.js";
@@ -37,65 +37,110 @@ import {
   approvePrCli,
   inspectIssueCli,
   inspectPrCli,
+  listIssuesCli,
+  listPrApprovalsCli,
   markIssueReadyCli,
+  revokePrApprovalsCli,
   transitionIssueCli,
   verifyIssueWorktreeCli,
   verifyPrCli,
 } from "./cli/security-commands.js";
 import { readOperationJournal } from "./sync/journal.js";
 
-function help(): string {
-  return `software-factory ${packageVersion()}
-
-Usage:
-  software-factory init [--yes] [--dry-run] [--force] [--verify-command <command>]
+const COMMAND_HELP: Record<string, string> = {
+  init: `software-factory init [--yes] [--dry-run] [--force] [--verify-command <command>]
                         [--skip-package-scripts] [--install-git-hooks|--no-install-git-hooks]
                         [--templates|--no-templates] [--copy-config|--no-copy-config]
                         [--setup-commands|--no-setup-commands] [--agents <targets>]
                         [--agent-hooks|--no-agent-hooks] [--agent-skills|--no-agent-skills]
                         [--agent-instructions|--no-agent-instructions]
-                        [--remote <name>] [--no-fetch]
-  software-factory doctor [--json]
-  software-factory sync [--check] [--dry-run] [--force] [--package-scripts]
-  software-factory uninstall [--dry-run] [--force] [--include-config]
-  software-factory recover [--force]
-  software-factory worktree create <issue-number> [slug] [prefix] [--json] [--no-fetch] [--reuse-branch]
-  software-factory worktree clean <issue-number> [--force] [--if-exists] [--delete-branch]
-  software-factory worktree create-pr <pr-number> [--json] [--no-fetch] [--allow-untrusted]
-                                                  [--allow-control-plane-changes]
-  software-factory worktree clean-pr <pr-number> [--force] [--if-exists]
-  software-factory worktree status <issue-number> [--json]
-  software-factory worktree status-pr <pr-number> [--json]
-  software-factory worktree repair <issue-number> [--json]
-  software-factory worktree repair-pr <pr-number> [--json]
+                        [--remote <name>] [--no-fetch] [--advanced]
+
+Initialize software-factory in the current repository. Interactive by default;
+--yes accepts detected defaults. --advanced additionally prompts for container
+isolation and git pre-push hook installation.`,
+  doctor: `software-factory doctor [--json]
+
+Audit environment, configuration, managed files, security posture, and GitHub
+readiness. Warnings do not fail doctor but can block parts of the workflow.`,
+  sync: `software-factory sync [--check] [--dry-run] [--force] [--package-scripts]
+
+Install or update factory-managed files. --package-scripts also merges the
+"factory": "software-factory" script alias into package.json.`,
+  uninstall: `software-factory uninstall [--dry-run] [--force] [--include-config]
+
+Remove factory-managed files. Config is preserved unless --include-config is
+passed (the config is backed up before removal).`,
+  recover: `software-factory recover [--force]
+
+Inspect and recover from an interrupted sync/init/uninstall operation.`,
+  worktree: `software-factory worktree create <issue-number> [slug] [prefix] [--json] [--no-fetch] [--reuse-branch]
+  software-factory worktree create --pr <pr-number> [--json] [--no-fetch]
+  software-factory worktree clean <issue-number> [--force] [--if-exists] [--delete-branch] [--json]
+  software-factory worktree clean --pr <pr-number> [--force] [--if-exists] [--json]
+  software-factory worktree status <issue-number> [--pr] [--json]
+  software-factory worktree repair <issue-number> [--pr] [--json]
+  software-factory worktree list [--json]
   software-factory worktree verify <issue-number> [--json]
   software-factory worktree prune [--json]
-  software-factory issue inspect <issue-number> [--json]
+
+Create, inspect, repair, verify, and clean factory issue and PR worktrees.
+Pass --pr to target PR worktrees instead of issue worktrees. Issue-only flags
+(--reuse-branch, --delete-branch) are rejected together with --pr.`,
+  issue: `software-factory issue inspect <issue-number> [--json]
+  software-factory issue list [--state <lifecycle-label>] [--limit <n>] [--json]
   software-factory issue mark-ready <issue-number>
   software-factory issue transition <issue-number> --to <lifecycle-label> [--json]
-  software-factory pr inspect <pr-number> [--json]
+
+Inspect and drive the issue lifecycle. mark-ready is the only way to apply
+factory:ready and is interactive by design; transition may move an issue to
+factory:draft, factory:in-progress, factory:in-review, or factory:needs-human.`,
+  pr: `software-factory pr inspect <pr-number> [--json]
   software-factory pr approve <pr-number>
   software-factory pr verify <pr-number> [--json]
   software-factory pr exec <pr-number> --command <command> [--json]
   software-factory pr apply-risk-label <pr-number> [--json]
-  software-factory labels create [--dry-run]
-  software-factory port issue <number>
+  software-factory pr approvals list [--json]
+  software-factory pr approvals revoke <pr-number> [--json]
+
+Inspect, approve, and verify pull requests. approve is interactive and writes a
+local approval artifact; approvals list/revoke manage those artifacts.`,
+  labels: `software-factory labels create [--dry-run]
+  software-factory labels check [--json]
+  software-factory labels sync [--dry-run] [--json]
+
+Manage the factory label set on GitHub. create only adds missing labels;
+check reports missing or drifted labels; sync creates missing labels and
+repairs drifted colors/descriptions.`,
+  port: `software-factory port issue <number>
   software-factory port pr <number>
-  software-factory guard-exec
-  software-factory session-start
+
+Print the deterministic factory port for an issue or PR number.`,
+};
+
+function help(): string {
+  return `software-factory ${packageVersion()}
+
+Usage:
+${Object.values(COMMAND_HELP)
+  .map((block) => `  ${block.split("\n")[0]}`)
+  .join("\n")}
+
+Run \`software-factory <command> --help\` or \`software-factory help <command>\` for
+command-specific usage.
 
 Global options:
   --cwd <path>       Run against another repository checkout
-  --help             Show help
-  --version          Show version
+  -h, --help         Show help
+  -v, --version      Show version
 `;
 }
 
 const cliOptions = {
   cwd: { type: "string" },
-  help: { type: "boolean" },
-  version: { type: "boolean" },
-  yes: { type: "boolean" },
+  help: { type: "boolean", short: "h" },
+  version: { type: "boolean", short: "v" },
+  yes: { type: "boolean", short: "y" },
   "dry-run": { type: "boolean" },
   force: { type: "boolean" },
   "verify-command": { type: "string" },
@@ -121,13 +166,15 @@ const cliOptions = {
   check: { type: "boolean" },
   "package-scripts": { type: "boolean" },
   json: { type: "boolean" },
-  "allow-untrusted": { type: "boolean" },
-  "allow-control-plane-changes": { type: "boolean" },
+  pr: { type: "boolean" },
   "if-exists": { type: "boolean" },
   "reuse-branch": { type: "boolean" },
   "delete-branch": { type: "boolean" },
   command: { type: "string" },
   to: { type: "string" },
+  state: { type: "string" },
+  limit: { type: "string" },
+  advanced: { type: "boolean" },
 } as const;
 
 type CliValues = Record<string, string | boolean | undefined>;
@@ -240,8 +287,8 @@ function printInitResult(result: InitResult, projectCwd: string): void {
   }
   nextSteps.push(
     result.config.agents.skills && result.config.agents.targets.length > 0
-      ? "create or refine a `spec:draft` issue with `factory-spec` before running `factory-run`"
-      : "create or refine a `spec:draft` issue manually and mark it `factory:ready` before implementation",
+      ? "create or refine a `factory:draft` issue with `factory-spec` before running `factory-run`"
+      : "create or refine a `factory:draft` issue manually and mark it `factory:ready` before implementation",
   );
   process.stdout.write(`Next steps:\n${nextSteps.map((step) => `- ${step}`).join("\n")}\n`);
 }
@@ -254,20 +301,48 @@ function hasRecordedOperation(projectCwd: string): boolean {
   }
 }
 
+const WORKTREE_SUBCOMMAND_FLAGS: Record<string, string[]> = {
+  create: ["json", "no-fetch", "pr", "reuse-branch"],
+  clean: ["json", "force", "if-exists", "pr", "delete-branch"],
+  status: ["json", "pr"],
+  repair: ["json", "pr"],
+  list: ["json"],
+  verify: ["json"],
+  prune: ["json"],
+};
+
 async function main(): Promise<void> {
   const { values, positional } = parseCliArgs(process.argv.slice(2));
   if (bool(values, "version")) {
     process.stdout.write(`${packageVersion()}\n`);
     return;
   }
-  if (bool(values, "help") || positional.length === 0) {
+  const [command, subcommand, ...rest] = positional;
+
+  if (command === "help") {
+    const target = subcommand ?? "";
+    if (target && COMMAND_HELP[target]) {
+      process.stdout.write(`${COMMAND_HELP[target]}\n`);
+    } else {
+      process.stdout.write(help());
+    }
+    return;
+  }
+  if (bool(values, "help")) {
+    if (command && COMMAND_HELP[command]) {
+      process.stdout.write(`${COMMAND_HELP[command]}\n`);
+    } else {
+      process.stdout.write(help());
+    }
+    return;
+  }
+  if (positional.length === 0) {
     process.stdout.write(help());
     return;
   }
 
   const cwd = path.resolve(stringFlag(values, "cwd") ?? process.cwd());
   const projectCwd = getRepositoryRoot(cwd) ?? cwd;
-  const [command, subcommand, ...rest] = positional;
 
   if (command === "init") {
     assertAllowedFlags(values, "init", [
@@ -293,6 +368,7 @@ async function main(): Promise<void> {
       "no-agent-instructions",
       "remote",
       "no-fetch",
+      "advanced",
     ]);
     assertNoConflictingFlags(values, [
       ["install-git-hooks", "no-install-git-hooks"],
@@ -333,6 +409,7 @@ async function main(): Promise<void> {
         ? { remote: stringFlag(values, "remote") }
         : {}),
       noFetch: bool(values, "no-fetch"),
+      advanced: bool(values, "advanced"),
     });
     if (result.conflicts.length > 0) {
       throw new FactoryError(
@@ -352,16 +429,7 @@ async function main(): Promise<void> {
         `${JSON.stringify({ schemaVersion: 1, type: "software-factory.doctor-report", ...result }, null, 2)}\n`,
       );
     } else {
-      for (const check of result.checks) {
-        process.stdout.write(
-          `${check.ok ? "ok" : check.required ? "fail" : "warn"} ${check.name}: ${check.detail}\n`,
-        );
-      }
-      const failures = result.checks.filter((check) => !check.ok && check.required).length;
-      const warnings = result.checks.filter((check) => !check.ok && !check.required).length;
-      process.stdout.write(
-        `Summary: ${failures} required failure(s), ${warnings} readiness warning(s); warnings do not fail doctor but can block parts of the GitHub or PR workflow.\n`,
-      );
+      process.stdout.write(formatDoctorReport(result));
     }
     if (!result.ok) process.exitCode = 1;
     return;
@@ -447,89 +515,60 @@ async function main(): Promise<void> {
   }
 
   if (command === "worktree") {
-    assertAllowedFlags(values, "worktree", [
-      "json",
-      "allow-untrusted",
-      "allow-control-plane-changes",
-      "force",
-      "if-exists",
-      "no-fetch",
-      "reuse-branch",
-      "delete-branch",
-      "command",
-    ]);
-    if (
-      subcommand !== "create-pr" &&
-      (bool(values, "allow-untrusted") || bool(values, "allow-control-plane-changes"))
-    ) {
+    const subcommandFlags = subcommand ? WORKTREE_SUBCOMMAND_FLAGS[subcommand] : undefined;
+    if (!subcommandFlags) {
       throw new FactoryError(
         "CLI_USAGE",
-        "--allow-untrusted and --allow-control-plane-changes apply only to create-pr",
+        `invalid worktree subcommand: ${subcommand ?? "(none)"}\n\n${COMMAND_HELP.worktree}`,
       );
     }
-    if (subcommand !== "create" && bool(values, "reuse-branch")) {
-      throw new FactoryError("CLI_USAGE", "--reuse-branch applies only to worktree create");
+    assertAllowedFlags(values, `worktree ${subcommand}`, subcommandFlags);
+    const isPr = bool(values, "pr");
+    if (isPr && bool(values, "reuse-branch")) {
+      throw new FactoryError("CLI_USAGE", "--reuse-branch cannot be combined with --pr");
     }
-    if (subcommand !== "clean" && bool(values, "delete-branch")) {
-      throw new FactoryError("CLI_USAGE", "--delete-branch applies only to worktree clean");
+    if (isPr && bool(values, "delete-branch")) {
+      throw new FactoryError("CLI_USAGE", "--delete-branch cannot be combined with --pr");
     }
     const json = bool(values, "json");
     if (subcommand === "create" && rest[0]) {
       printWorktreeResult(
-        createIssueWorktree(cwd, rest[0], rest[1], rest[2], {
-          noFetch: bool(values, "no-fetch"),
-          reuseBranch: bool(values, "reuse-branch"),
-        }),
+        isPr
+          ? createPrWorktree(cwd, rest[0], { noFetch: bool(values, "no-fetch") })
+          : createIssueWorktree(cwd, rest[0], rest[1], rest[2], {
+              noFetch: bool(values, "no-fetch"),
+              reuseBranch: bool(values, "reuse-branch"),
+            }),
         json,
       );
       return;
     }
     if (subcommand === "clean" && rest[0]) {
       printWorktreeResult(
-        cleanIssueWorktree(cwd, rest[0], {
-          force: bool(values, "force"),
-          ifExists: bool(values, "if-exists"),
-          deleteBranch: bool(values, "delete-branch"),
-        }),
-        json,
-      );
-      return;
-    }
-    if (subcommand === "create-pr" && rest[0]) {
-      printWorktreeResult(
-        createPrWorktree(cwd, rest[0], {
-          allowUntrusted: bool(values, "allow-untrusted"),
-          allowControlPlaneChanges: bool(values, "allow-control-plane-changes"),
-          noFetch: bool(values, "no-fetch"),
-        }),
-        json,
-      );
-      return;
-    }
-    if (subcommand === "clean-pr" && rest[0]) {
-      printWorktreeResult(
-        cleanPrWorktree(cwd, rest[0], {
-          force: bool(values, "force"),
-          ifExists: bool(values, "if-exists"),
-        }),
+        isPr
+          ? cleanPrWorktree(cwd, rest[0], {
+              force: bool(values, "force"),
+              ifExists: bool(values, "if-exists"),
+            })
+          : cleanIssueWorktree(cwd, rest[0], {
+              force: bool(values, "force"),
+              ifExists: bool(values, "if-exists"),
+              deleteBranch: bool(values, "delete-branch"),
+            }),
         json,
       );
       return;
     }
     if (subcommand === "status" && rest[0]) {
-      printWorktreeStatus(worktreeStatus(cwd, rest[0], "issue"), json);
-      return;
-    }
-    if (subcommand === "status-pr" && rest[0]) {
-      printWorktreeStatus(worktreeStatus(cwd, rest[0], "pr"), json);
+      printWorktreeStatus(worktreeStatus(cwd, rest[0], isPr ? "pr" : "issue"), json);
       return;
     }
     if (subcommand === "repair" && rest[0]) {
-      printWorktreeRepair(repairWorktree(cwd, rest[0], "issue"), json);
+      printWorktreeRepair(repairWorktree(cwd, rest[0], isPr ? "pr" : "issue"), json);
       return;
     }
-    if (subcommand === "repair-pr" && rest[0]) {
-      printWorktreeRepair(repairWorktree(cwd, rest[0], "pr"), json);
+    if (subcommand === "list") {
+      printWorktreeList(listFactoryWorktrees(cwd), json);
       return;
     }
     if (subcommand === "verify" && rest[0]) {
@@ -540,13 +579,25 @@ async function main(): Promise<void> {
       printWorktreePrune(pruneFactoryWorktrees(cwd), json);
       return;
     }
-    throw new FactoryError("CLI_USAGE", "invalid worktree command; run software-factory --help");
+    throw new FactoryError(
+      "CLI_USAGE",
+      `worktree ${subcommand} requires a number argument\n\n${COMMAND_HELP.worktree}`,
+    );
   }
 
   if (command === "issue") {
-    assertAllowedFlags(values, "issue", ["json", "to"]);
+    assertAllowedFlags(values, "issue", ["json", "to", "state", "limit"]);
     if (subcommand === "inspect" && rest[0]) {
       inspectIssueCli(cwd, rest[0], bool(values, "json"));
+      return;
+    }
+    if (subcommand === "list") {
+      const limitValue = stringFlag(values, "limit");
+      listIssuesCli(cwd, {
+        ...(stringFlag(values, "state") ? { state: stringFlag(values, "state") } : {}),
+        ...(limitValue !== undefined ? { limit: parsePositiveInteger(limitValue, "--limit") } : {}),
+        json: bool(values, "json"),
+      });
       return;
     }
     if (subcommand === "mark-ready" && rest[0]) {
@@ -559,7 +610,7 @@ async function main(): Promise<void> {
       transitionIssueCli(cwd, rest[0], stringFlag(values, "to"), bool(values, "json"));
       return;
     }
-    throw new FactoryError("CLI_USAGE", "invalid issue command; run software-factory --help");
+    throw new FactoryError("CLI_USAGE", `invalid issue command\n\n${COMMAND_HELP.issue}`);
   }
 
   if (command === "pr") {
@@ -588,14 +639,66 @@ async function main(): Promise<void> {
       applyPrRiskLabelCli(cwd, rest[0], bool(values, "json"));
       return;
     }
-    throw new FactoryError("CLI_USAGE", "invalid pr command; run software-factory --help");
+    if (subcommand === "approvals") {
+      const action = rest[0];
+      if (action === "list") {
+        listPrApprovalsCli(cwd, bool(values, "json"));
+        return;
+      }
+      if (action === "revoke" && rest[1]) {
+        revokePrApprovalsCli(cwd, rest[1], bool(values, "json"));
+        return;
+      }
+      throw new FactoryError("CLI_USAGE", `invalid pr approvals command\n\n${COMMAND_HELP.pr}`);
+    }
+    throw new FactoryError("CLI_USAGE", `invalid pr command\n\n${COMMAND_HELP.pr}`);
   }
 
-  if (command === "labels" && subcommand === "create") {
-    assertAllowedFlags(values, "labels", ["dry-run"]);
-    for (const action of createLabels(projectCwd, bool(values, "dry-run")))
-      process.stdout.write(`${action}\n`);
-    return;
+  if (command === "labels") {
+    if (subcommand === "create") {
+      assertAllowedFlags(values, "labels create", ["dry-run"]);
+      for (const action of createLabels(projectCwd, bool(values, "dry-run")))
+        process.stdout.write(`${action}\n`);
+      return;
+    }
+    if (subcommand === "check") {
+      assertAllowedFlags(values, "labels check", ["json"]);
+      const result = checkLabels(projectCwd);
+      if (bool(values, "json")) {
+        process.stdout.write(
+          `${JSON.stringify({ schemaVersion: 1, type: "software-factory.labels-check", ...result }, null, 2)}\n`,
+        );
+      } else if (result.error) {
+        process.stdout.write(`${result.error}\n`);
+      } else {
+        for (const label of result.labels) {
+          process.stdout.write(
+            `${label.state === "present" ? "ok" : label.state} ${label.name}${label.state === "drifted" ? ` (color/description drift)` : ""}\n`,
+          );
+        }
+        process.stdout.write(
+          result.ok
+            ? "All factory labels exist with matching colors and descriptions.\n"
+            : "Run `software-factory labels sync` to create missing labels and repair drift.\n",
+        );
+      }
+      if (!result.ok) process.exitCode = 1;
+      return;
+    }
+    if (subcommand === "sync") {
+      assertAllowedFlags(values, "labels sync", ["dry-run", "json"]);
+      const result = syncLabels(projectCwd, bool(values, "dry-run"));
+      if (bool(values, "json")) {
+        process.stdout.write(
+          `${JSON.stringify({ schemaVersion: 1, type: "software-factory.labels-sync", ...result }, null, 2)}\n`,
+        );
+      } else {
+        for (const action of result.actions) process.stdout.write(`${action}\n`);
+      }
+      if (!result.ok) process.exitCode = 1;
+      return;
+    }
+    throw new FactoryError("CLI_USAGE", `invalid labels command\n\n${COMMAND_HELP.labels}`);
   }
 
   if (command === "port" && (subcommand === "issue" || subcommand === "pr") && rest[0]) {
@@ -603,17 +706,6 @@ async function main(): Promise<void> {
     const number = parsePositiveInteger(rest[0], "port number argument");
     const config = loadConfig(projectCwd);
     process.stdout.write(`${resolveFactoryPort(subcommand, number, config.ports)}\n`);
-    return;
-  }
-
-  if (command === "guard-exec") {
-    assertAllowedFlags(values, "guard-exec", []);
-    process.exitCode = await runGuardExecCli();
-    return;
-  }
-  if (command === "session-start") {
-    assertAllowedFlags(values, "session-start", []);
-    await runSessionStartCli();
     return;
   }
 

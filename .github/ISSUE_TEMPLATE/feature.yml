@@ -1,7 +1,7 @@
 name: Feature request
 description: Propose a software-factory improvement for specification refinement
 title: "feat: "
-labels: ["spec:draft", "enhancement"]
+labels: ["factory:draft", "enhancement"]
 body:
   - type: textarea
     id: problem

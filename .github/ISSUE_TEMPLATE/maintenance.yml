@@ -1,7 +1,7 @@
 name: Maintenance task
 description: Propose bounded maintenance, dependency, CI, or documentation upkeep
 title: "chore: "
-labels: ["spec:draft", "maintenance"]
+labels: ["factory:draft", "maintenance"]
 body:
   - type: textarea
     id: task

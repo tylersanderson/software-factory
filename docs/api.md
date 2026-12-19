@@ -28,11 +28,12 @@ Example:
 import { validateConfig } from "@tylersanderson/software-factory";
 
 const config = validateConfig({
+  schemaVersion: 1,
   verifyCommand: "npm run verify",
 });
 ```
 
-Project config requires exactly `"schemaVersion": 4`; missing, historical, and future versions are rejected with migration guidance. Unknown or obsolete fields are rejected. Treat the returned object as read-only policy input; do not mutate it and assume dependent defaults will be recomputed.
+Project config requires exactly `"schemaVersion": 1`; missing and future versions are rejected with migration guidance. Unknown or obsolete fields are rejected. Treat the returned object as read-only policy input; do not mutate it and assume dependent defaults will be recomputed.
 
 ## Errors
 
@@ -80,7 +81,7 @@ Exports include:
 
 These functions perform real filesystem and git mutations. They resolve repository layout, invoke `git` and sometimes `gh`, acquire factory mutation locks, and may run configured copy/setup commands. Do not invoke them inside attacker-controlled checkouts or with attacker-controlled configuration without the same trust analysis documented in [security.md](security.md).
 
-In the default artifact exception mode, untrusted-author/control-plane exceptions require a valid local approval artifact created through the interactive CLI. Programmatically supplied legacy exception options matter only when the project explicitly configures `security.prExceptionMode: "legacy-flags"`. Neither mechanism makes untrusted code safe, and library callers must not treat artifact files as agent-writable authority.
+Untrusted-author/control-plane exceptions require a valid local approval artifact created through the interactive CLI. Neither artifacts nor any other mechanism makes untrusted code safe, and library callers must not treat artifact files as agent-writable authority.
 
 ## PR inspection and verification primitives
 

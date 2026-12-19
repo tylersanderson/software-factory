@@ -229,7 +229,6 @@ export function validateReleaseTarball(gzipBuffer, { expectedName, expectedVersi
     "package/CHANGELOG.md",
     "package/dist/cli.js",
     "package/dist/index.js",
-    "package/dist/hooks/guard-exec.js",
     "package/dist/hooks/host-hook.js",
     "package/assets/skills/factory-run/SKILL.md",
     "package/assets/schema/factory-config.schema.json",

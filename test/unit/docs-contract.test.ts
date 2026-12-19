@@ -1,8 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
-import { FACTORY_CONFIG_SCHEMA_URL, validateConfig } from "../../src/core/config.js";
-import { packageVersion } from "../../src/core/package-meta.js";
+import { FACTORY_CONFIG_SCHEMA_REF, validateConfig } from "../../src/core/config.js";
+import { FACTORY_ERROR_CODES } from "../../src/core/errors.js";
 import { expectCliSuccess, runCli } from "../helpers/cli.js";
 
 function readme(): string {
@@ -50,9 +50,20 @@ function expectRelativeMarkdownLinksExist(file: string): void {
 }
 
 function cliHelp(): string {
-  const result = runCli(["--help"], process.cwd());
-  expectCliSuccess(result);
-  return result.stdout;
+  const sections = [];
+  for (const args of [
+    ["--help"],
+    ["help", "worktree"],
+    ["help", "issue"],
+    ["help", "pr"],
+    ["help", "labels"],
+    ["help", "port"],
+  ]) {
+    const result = runCli(args, process.cwd());
+    expectCliSuccess(result);
+    sections.push(result.stdout);
+  }
+  return sections.join("\n");
 }
 
 describe("documentation and example contracts", () => {
@@ -66,16 +77,16 @@ describe("documentation and example contracts", () => {
       "uninstall [--dry-run]",
       "recover [--force]",
       "worktree create <issue>",
+      "worktree create --pr <pr>",
       "worktree clean <issue>",
-      "worktree create-pr <pr>",
-      "worktree clean-pr <pr>",
-      "worktree status <issue>",
-      "worktree status-pr <pr>",
-      "worktree repair <issue>",
-      "worktree repair-pr <pr>",
+      "worktree clean --pr <pr>",
+      "worktree status",
+      "worktree repair",
+      "worktree list [--json]",
       "worktree verify <issue> [--json]",
       "worktree prune [--json]",
       "issue inspect <issue> [--json]",
+      "issue list",
       "issue mark-ready <issue>",
       "issue transition <issue> --to <lifecycle-label> [--json]",
       "pr inspect <pr> [--json]",
@@ -83,7 +94,11 @@ describe("documentation and example contracts", () => {
       "pr verify <pr> [--json]",
       "pr exec <pr> --command <command> [--json]",
       "pr apply-risk-label <pr> [--json]",
+      "pr approvals list",
+      "pr approvals revoke <pr>",
       "labels create [--dry-run]",
+      "labels check",
+      "labels sync",
       "port issue <number>",
       "port pr <number>",
     ]) {
@@ -134,15 +149,12 @@ describe("documentation and example contracts", () => {
     expect(pullRequestTemplate).toContain("Skill/prompt workflow impact explicitly considered");
   });
 
-  test("generated config schema URL is version-immutable and the packaged schema has no mutable identity", () => {
+  test("config schema is a local synced reference and the packaged schema has no mutable identity", () => {
     const schema = JSON.parse(
       readFileSync(path.resolve("assets/schema/factory-config.schema.json"), "utf8"),
     ) as { $id?: string };
     expect(schema.$id).toBeUndefined();
-    expect(FACTORY_CONFIG_SCHEMA_URL).toBe(
-      `https://raw.githubusercontent.com/tylersanderson/software-factory/v${packageVersion()}/assets/schema/factory-config.schema.json`,
-    );
-    expect(FACTORY_CONFIG_SCHEMA_URL).not.toContain("/main/");
+    expect(FACTORY_CONFIG_SCHEMA_REF).toBe("./config.schema.json");
     expect(readme()).toContain("factory-config.schema.json");
   });
 
@@ -161,9 +173,9 @@ describe("documentation and example contracts", () => {
   });
 
   test("cross-platform support boundaries stay documented", () => {
-    const docs = readme();
+    const platform = readFileSync(path.resolve("docs/platform-support.md"), "utf8");
+    expect(readme(), "README missing platform-support link").toContain("docs/platform-support.md");
     for (const text of [
-      "OS and shell compatibility",
       "PowerShell, cmd, or Git Bash",
       "PATHEXT-aware `.cmd`/`.bat` resolution",
       "cmd is unsupported",
@@ -171,7 +183,7 @@ describe("documentation and example contracts", () => {
       "core.longpaths true",
       "GIT_VERSION_UNSUPPORTED",
     ]) {
-      expect(docs, `README missing ${text}`).toContain(text);
+      expect(platform, `platform-support missing ${text}`).toContain(text);
     }
     const hostSetup = readFileSync(path.resolve("docs/host-setup.md"), "utf8");
     expect(hostSetup).toContain("project root as the current working directory");
@@ -187,7 +199,7 @@ describe("documentation and example contracts", () => {
 
   test("quick start teaches specification before implementation", () => {
     const docs = readme();
-    const draft = docs.indexOf("--label spec:draft");
+    const draft = docs.indexOf("--label factory:draft");
     const spec = docs.indexOf("/factory-spec");
     const run = docs.indexOf("/factory-run <issue>");
     expect(draft).toBeGreaterThanOrEqual(0);
@@ -213,15 +225,15 @@ describe("documentation and example contracts", () => {
       "software-factory recover",
       "worktree create",
       "worktree clean",
-      "worktree create-pr",
-      "worktree clean-pr",
+      "worktree create --pr",
+      "worktree clean --pr",
       "worktree status",
-      "worktree status-pr",
       "worktree repair",
-      "worktree repair-pr",
+      "worktree list",
       "worktree verify",
       "worktree prune",
       "issue inspect",
+      "issue list",
       "issue mark-ready",
       "issue transition",
       "pr inspect",
@@ -229,11 +241,14 @@ describe("documentation and example contracts", () => {
       "pr verify",
       "pr exec",
       "pr apply-risk-label",
+      "pr approvals list",
+      "pr approvals revoke",
       "labels create",
+      "labels check",
+      "labels sync",
       "port issue",
       "port pr",
-      "guard-exec",
-      "session-start",
+      "host-hook",
     ]) {
       expect(reference, `docs/cli.md missing ${command}`).toContain(command);
     }
@@ -280,7 +295,6 @@ describe("documentation and example contracts", () => {
       expect(config.worktree.prCheckout).toBe("trusted-authors");
       expect(Array.isArray(config.worktree.trustedPrAuthors)).toBe(true);
       expect(config.security.lifecycleMode).toBe("strict");
-      expect(config.security.prExceptionMode).toBe("artifact");
       expect(config.security.prExecutionMode).toBe("isolated");
       expect(config.security.strictCommandPolicy).toBe(true);
       expect(config.isolation.provider).toBe("none");
@@ -291,4 +305,33 @@ describe("documentation and example contracts", () => {
       expect(config.verifyCommand).not.toBe("");
     },
   );
+
+  test("JSON config examples in README and docs validate against the real schema", () => {
+    const files = [path.resolve("README.md"), ...markdownFiles("docs")];
+    let checked = 0;
+    for (const file of files) {
+      const content = readFileSync(file, "utf8");
+      for (const match of content.matchAll(/```json\n(.*?)```/gs)) {
+        const block = match[1]!;
+        if (!block.includes('"schemaVersion"')) continue;
+        checked += 1;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(block);
+        } catch (error) {
+          throw new Error(`${file} contains an unparseable JSON config block`, { cause: error });
+        }
+        const config = validateConfig(parsed);
+        expect(config.schemaVersion, `${file} config block schemaVersion`).toBe(1);
+      }
+    }
+    expect(checked, "expected at least one complete config example in docs").toBeGreaterThan(0);
+  });
+
+  test("every structured error code is documented in the CLI reference", () => {
+    const reference = readFileSync(path.resolve("docs/cli.md"), "utf8");
+    for (const code of FACTORY_ERROR_CODES) {
+      expect(reference, `docs/cli.md missing error code ${code}`).toContain(code);
+    }
+  });
 });

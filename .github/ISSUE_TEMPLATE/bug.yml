@@ -1,7 +1,7 @@
 name: Bug report
 description: Report a software-factory defect for specification refinement
 title: "fix: "
-labels: ["spec:draft", "bug"]
+labels: ["factory:draft", "bug"]
 body:
   - type: markdown
     attributes:

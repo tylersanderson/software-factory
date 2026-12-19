@@ -6,9 +6,9 @@
 
 The exact version is not published or not visible to your npm registry/account. Do not substitute the unscoped `software-factory` package; it is unrelated. Use a published exact version or a reviewed source checkout built with `npm ci`, `npm run verify`, and `npm pack` as shown in the README.
 
-### `software-factory: command not found` from `npm run factory:worktree`
+### `software-factory: command not found` from `npm run factory`
 
-The package aliases invoke the `software-factory` bin. Install the package as a project dependency, install it globally, or remove the aliases and use the exact pinned invocation shown in `.factory/context.md`:
+The `factory` package script alias invokes the `software-factory` bin. Install the package as a project dependency, install it globally, or use the exact pinned invocation shown in `.factory/context.md`:
 
 ```bash
 npx --package @tylersanderson/software-factory@<version> software-factory worktree create <issue>
@@ -39,9 +39,9 @@ Missing labels are a warning for core CLI use but block the packaged issue lifec
 
 Doctor warnings do not affect the exit code. Check PR trust and security posture output. With the default `trusted-authors` policy, `trustedPrAuthors` must contain complete GitHub author login forms such as `app/dependabot` and, where surfaced that way, `dependabot[bot]`; casing differences are ignored because GitHub account identity is case-insensitive. Dynamic verification also requires an explicit isolation provider/image or custom runner. `isolation.provider: "none"` means dynamic PR execution is intentionally disabled, not that host execution is safe. See [configuration.md](configuration.md) and [security.md](security.md).
 
-### Editor schema 404 or stale schema warning
+### Editor schema warning or stale schema
 
-The schema URL is immutable for a package version. A 404 usually means that version/tag is not published. After upgrading, review release notes and update `.factory/config.json` `$schema` to the new versioned URL shown in the README. Doctor reports this as `editor schema`; it is editor convenience, not runtime readiness.
+`.factory/config.json` normally references `./config.schema.json`, the synced copy that `software-factory sync` keeps aligned with the installed package version. If doctor reports an editor-schema warning, run `software-factory sync` to refresh the synced schema. A custom `$schema` reference pointing elsewhere is treated as an intentional editor choice and only reported when unreadable. Editor schema alignment is editor convenience, not runtime readiness.
 
 ## Sync, recovery, and ownership
 
@@ -109,7 +109,7 @@ A canonical issue branch already exists. Inspect it. Continue deliberately with 
 
 ### Stale metadata or preparation incomplete
 
-Run `software-factory worktree status <issue>` or `status-pr <pr>`. Use `repair` when factory-owned git metadata or preparation state is stale. Use `prune` to remove orphaned registrations after manually deleting worktrees.
+Run `software-factory worktree status <issue>` or `software-factory worktree status <pr> --pr`. Use `repair` when factory-owned git metadata or preparation state is stale. Use `prune` to remove orphaned registrations after manually deleting worktrees.
 
 ### `PR_TRUST_REFUSED`
 
@@ -125,7 +125,7 @@ No valid local approval artifact covers the required exception for the exact PR 
 
 ### `ISSUE_LIFECYCLE_REFUSED`
 
-The issue does not have valid strict lifecycle metadata: it may have zero or multiple lifecycle labels, be in `spec:draft`/`factory:in-review`/`factory:needs-human`, lack a recorded `factory:ready` labeling event, or have a ready actor outside `security.readyApprovers`. Inspect with:
+The issue does not have valid strict lifecycle metadata: it may have zero or multiple lifecycle labels, be in `factory:draft`/`factory:in-review`/`factory:needs-human`, lack a recorded `factory:ready` labeling event, or have a ready actor outside `security.readyApprovers`. Inspect with:
 
 ```bash
 software-factory issue inspect <issue>

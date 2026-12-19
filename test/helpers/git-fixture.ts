@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { FACTORY_CONFIG_SCHEMA_URL } from "../../src/core/config.js";
+import { FACTORY_CONFIG_SCHEMA_REF } from "../../src/core/config.js";
 
 const dirs: string[] = [];
 
@@ -75,13 +75,12 @@ export function writeFactoryConfig(repo: string, extra: Record<string, unknown> 
     path.join(repo, ".factory", "config.json"),
     `${JSON.stringify(
       {
-        $schema: FACTORY_CONFIG_SCHEMA_URL,
-        schemaVersion: 4,
+        $schema: FACTORY_CONFIG_SCHEMA_REF,
+        schemaVersion: 1,
         baseBranch: "main",
         verifyCommand: "npm run verify",
         security: {
           lifecycleMode: "advisory",
-          prExceptionMode: "legacy-flags",
           prExecutionMode: "host",
         },
         ...extra,

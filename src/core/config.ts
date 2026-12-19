@@ -2,17 +2,16 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { isRecord } from "./json-util.js";
 import { FactoryError } from "./errors.js";
-import { packageVersion } from "./package-meta.js";
 import {
   normalizedCollisionKey,
   validatePortableDirectoryName,
   validatePortablePathSegments,
 } from "./portable-path.js";
 
-export const FACTORY_CONFIG_SCHEMA_VERSION = 4;
+export const FACTORY_CONFIG_SCHEMA_VERSION = 1;
 
 export const FACTORY_LIFECYCLE_LABELS = [
-  "spec:draft",
+  "factory:draft",
   "factory:ready",
   "factory:in-progress",
   "factory:in-review",
@@ -77,7 +76,6 @@ export interface PortsConfig {
 export interface SecurityConfig {
   lifecycleMode: "strict" | "advisory";
   readyApprovers: string[];
-  prExceptionMode: "artifact" | "legacy-flags";
   prExecutionMode: "isolated" | "host";
   strictCommandPolicy: boolean;
 }
@@ -130,11 +128,13 @@ export interface FactoryConfig {
   isolation: IsolationConfig;
 }
 
-export function factoryConfigSchemaUrl(version = packageVersion()): string {
-  return `https://raw.githubusercontent.com/tylersanderson/software-factory/v${version}/assets/schema/factory-config.schema.json`;
-}
-
-export const FACTORY_CONFIG_SCHEMA_URL = factoryConfigSchemaUrl();
+/**
+ * Project-local `$schema` reference written into `.factory/config.json`.
+ * `sync` keeps `.factory/config.schema.json` in lockstep with the installed
+ * package, so editor validation works offline and never depends on a
+ * version-pinned remote URL.
+ */
+export const FACTORY_CONFIG_SCHEMA_REF = "./config.schema.json";
 
 export const DEFAULT_PORTS: PortsConfig = {
   primary: 3100,
@@ -186,7 +186,6 @@ export const DEFAULT_CONFIG: FactoryConfig = {
   security: {
     lifecycleMode: "strict",
     readyApprovers: [],
-    prExceptionMode: "artifact",
     prExecutionMode: "isolated",
     strictCommandPolicy: true,
   },
@@ -471,13 +470,7 @@ function validateEnum<T extends string>(
 function validateSecurity(input: Record<string, unknown>): SecurityConfig {
   assertAllowedKeys(
     input,
-    [
-      "lifecycleMode",
-      "readyApprovers",
-      "prExceptionMode",
-      "prExecutionMode",
-      "strictCommandPolicy",
-    ],
+    ["lifecycleMode", "readyApprovers", "prExecutionMode", "strictCommandPolicy"],
     "security",
   );
   const readyApprovers = readStringArray(input.readyApprovers, "security.readyApprovers");
@@ -507,12 +500,6 @@ function validateSecurity(input: Record<string, unknown>): SecurityConfig {
       DEFAULT_CONFIG.security.lifecycleMode,
     ),
     readyApprovers: normalized,
-    prExceptionMode: validateEnum(
-      input.prExceptionMode,
-      ["artifact", "legacy-flags"] as const,
-      "security.prExceptionMode",
-      DEFAULT_CONFIG.security.prExceptionMode,
-    ),
     prExecutionMode: validateEnum(
       input.prExecutionMode,
       ["isolated", "host"] as const,
@@ -921,13 +908,13 @@ export function validateConfig(input: unknown): FactoryConfig {
   if (input.schemaVersion === undefined) {
     throw new FactoryError(
       "CONFIG_SCHEMA_VERSION_UNSUPPORTED",
-      `factory config is missing schemaVersion; this package requires exactly schemaVersion: ${FACTORY_CONFIG_SCHEMA_VERSION}. Add "schemaVersion": ${FACTORY_CONFIG_SCHEMA_VERSION} after comparing the config with the current reference documentation; older unversioned shapes are not migrated automatically.`,
+      `factory config is missing schemaVersion; this package requires exactly schemaVersion: ${FACTORY_CONFIG_SCHEMA_VERSION}. Add "schemaVersion": ${FACTORY_CONFIG_SCHEMA_VERSION} after comparing the config with the current reference documentation.`,
     );
   }
   if (input.schemaVersion !== FACTORY_CONFIG_SCHEMA_VERSION) {
     throw new FactoryError(
       "CONFIG_SCHEMA_VERSION_UNSUPPORTED",
-      `unsupported factory config schemaVersion ${JSON.stringify(input.schemaVersion)}; this package requires exactly schemaVersion: ${FACTORY_CONFIG_SCHEMA_VERSION}. Historical v1-v3 and unversioned shapes are never migrated silently: compare the config with the current reference documentation, update it manually, and set "schemaVersion": ${FACTORY_CONFIG_SCHEMA_VERSION}.`,
+      `unsupported factory config schemaVersion ${JSON.stringify(input.schemaVersion)}; this package requires exactly schemaVersion: ${FACTORY_CONFIG_SCHEMA_VERSION}. Compare the config with the current reference documentation, update it manually, and set "schemaVersion": ${FACTORY_CONFIG_SCHEMA_VERSION}.`,
     );
   }
   for (const key of Object.keys(input)) {

@@ -142,61 +142,10 @@ ${denied.stderr}`,
 });
 
 describe("host hook command upgrades", () => {
-  test("original script-based Devin factory hooks upgrade without a modification conflict", () => {
+  test("unrecognized older Devin factory hook shapes fail closed and require force", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
       agents: { targets: ["devin"], hooks: true, skills: false },
-    });
-    mkdirSync(path.join(repo, ".devin"), { recursive: true });
-    writeFileSync(
-      path.join(repo, ".devin", "hooks.v1.json"),
-      `${JSON.stringify(
-        {
-          PreToolUse: [
-            {
-              matcher: "^exec$",
-              hooks: [
-                {
-                  type: "command",
-                  command: 'node "$DEVIN_PROJECT_DIR/.factory/runtime/hooks/guard-exec.js"',
-                },
-              ],
-            },
-            {
-              matcher: "^exec$",
-              hooks: [{ type: "command", command: "echo devin-user" }],
-            },
-          ],
-          SessionStart: [
-            {
-              hooks: [
-                {
-                  type: "command",
-                  command: 'node "$DEVIN_PROJECT_DIR/.factory/runtime/hooks/session-start.js"',
-                },
-              ],
-            },
-          ],
-        },
-        null,
-        2,
-      )}
-`,
-    );
-
-    const result = syncProject(repo, { packageScripts: false });
-    expect(result.conflicts).toEqual([]);
-    const devinHooks = readFileSync(path.join(repo, ".devin", "hooks.v1.json"), "utf8");
-    expect(devinHooks).toContain("node .factory/runtime/hooks/host-hook.js");
-    expect(devinHooks).not.toContain("guard-exec.js");
-    expect(devinHooks).not.toContain("session-start.js");
-    expect(devinHooks).toContain("echo devin-user");
-  });
-
-  test("canonical variable-based Devin and Gemini factory hooks upgrade without a modification conflict", () => {
-    const repo = createGitRepo();
-    writeFactoryConfig(repo, {
-      agents: { targets: ["devin", "gemini"], hooks: true, skills: false },
     });
     mkdirSync(path.join(repo, ".devin"), { recursive: true });
     writeFileSync(
@@ -215,17 +164,9 @@ describe("host hook command upgrades", () => {
                 },
               ],
             },
-          ],
-          SessionStart: [
             {
-              hooks: [
-                {
-                  type: "command",
-                  command:
-                    'node "$DEVIN_PROJECT_DIR/.factory/runtime/hooks/host-hook.js" devin session-start',
-                  timeout: 5,
-                },
-              ],
+              matcher: "^exec$",
+              hooks: [{ type: "command", command: "echo devin-user" }],
             },
           ],
         },
@@ -234,6 +175,23 @@ describe("host hook command upgrades", () => {
       )}
 `,
     );
+
+    expect(() => syncProject(repo, { packageScripts: false })).toThrow(
+      /modified factory hook entry/,
+    );
+    const result = syncProject(repo, { packageScripts: false, force: true });
+    expect(result.conflicts).toEqual([]);
+    const devinHooks = readFileSync(path.join(repo, ".devin", "hooks.v1.json"), "utf8");
+    expect(devinHooks).toContain("node .factory/runtime/hooks/host-hook.js");
+    expect(devinHooks).not.toContain("DEVIN_PROJECT_DIR");
+    expect(devinHooks).toContain("echo devin-user");
+  });
+
+  test("unrecognized older Gemini factory hook shapes fail closed and require force", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      agents: { targets: ["gemini"], hooks: true, skills: false },
+    });
     mkdirSync(path.join(repo, ".gemini"), { recursive: true });
     writeFileSync(
       path.join(repo, ".gemini", "settings.json"),
@@ -254,19 +212,6 @@ describe("host hook command upgrades", () => {
                 ],
               },
             ],
-            SessionStart: [
-              {
-                hooks: [
-                  {
-                    name: "software-factory-session-context",
-                    type: "command",
-                    command:
-                      'node "$GEMINI_PROJECT_DIR/.factory/runtime/hooks/host-hook.js" gemini session-start',
-                    timeout: 5000,
-                  },
-                ],
-              },
-            ],
           },
         },
         null,
@@ -275,17 +220,17 @@ describe("host hook command upgrades", () => {
 `,
     );
 
-    const result = syncProject(repo, { packageScripts: false });
+    expect(() => syncProject(repo, { packageScripts: false })).toThrow(
+      /modified factory hook entry/,
+    );
+    const result = syncProject(repo, { packageScripts: false, force: true });
     expect(result.conflicts).toEqual([]);
-    const devinHooks = readFileSync(path.join(repo, ".devin", "hooks.v1.json"), "utf8");
     const geminiHooks = readFileSync(path.join(repo, ".gemini", "settings.json"), "utf8");
-    for (const content of [devinHooks, geminiHooks]) {
-      expect(content).toContain("node .factory/runtime/hooks/host-hook.js");
-      expect(content).not.toContain("PROJECT_DIR/.factory/runtime/hooks/host-hook.js");
-    }
+    expect(geminiHooks).toContain("node .factory/runtime/hooks/host-hook.js");
+    expect(geminiHooks).not.toContain("GEMINI_PROJECT_DIR/.factory/runtime/hooks/host-hook.js");
   });
 
-  test("canonical pre-hardening Windsurf factory hooks upgrade without a modification conflict", () => {
+  test("unrecognized older Windsurf factory hook shapes fail closed and require force", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
       agents: { targets: ["windsurf"], hooks: true, skills: false },
@@ -311,7 +256,10 @@ describe("host hook command upgrades", () => {
 `,
     );
 
-    const result = syncProject(repo, { packageScripts: false });
+    expect(() => syncProject(repo, { packageScripts: false })).toThrow(
+      /modified factory hook entry/,
+    );
+    const result = syncProject(repo, { packageScripts: false, force: true });
     expect(result.conflicts).toEqual([]);
     expect(extractGeneratedGuardCommand(repo, "windsurf").powershell).toBe(
       "node .factory/runtime/hooks/host-hook.js windsurf guard; if ($null -eq $LASTEXITCODE) { exit 1 } else { exit $LASTEXITCODE }",
@@ -444,9 +392,6 @@ describe("non-Devin host hook preservation", () => {
       message = error instanceof Error ? error.message : String(error);
     }
     expect(message).toContain("modified factory hook entry");
-    expect(message).toContain(
-      "neither the current generated shape nor a registered legacy generated shape",
-    );
     expect(message).toContain("user customization or an unrecognized older generated shape");
     expect(message).toContain("--force");
     expect(existsSync(file)).toBe(true);

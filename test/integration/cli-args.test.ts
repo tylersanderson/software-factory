@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { packageVersion } from "../../src/core/package-meta.js";
+import { validateConfig as validateConfigRaw } from "../../src/core/config.js";
 import { runCli } from "../helpers/cli.js";
 import { afterEach, describe, expect, test } from "vitest";
 import { cleanupTempDirs, createGitRepo, writeFactoryConfig } from "../helpers/git-fixture.js";
@@ -100,7 +100,7 @@ describe("CLI worktree output", () => {
       repo,
     );
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("--delete-branch applies only");
+    expect(result.stderr).toContain("unknown option");
   });
 });
 
@@ -112,18 +112,10 @@ describe("init behavior", () => {
     "--skip-package-scripts",
   ];
 
-  function readConfig(repo: string): {
-    verifyCommand: string;
-    provider?: { remote: string; fetch: boolean };
-    projectDocs?: string[];
-    worktree: { copyFiles: unknown[]; setupCommands: unknown[] };
-  } {
-    return JSON.parse(readFileSync(path.join(repo, ".factory", "config.json"), "utf8")) as {
-      verifyCommand: string;
-      provider?: { remote: string; fetch: boolean };
-      projectDocs?: string[];
-      worktree: { copyFiles: unknown[]; setupCommands: unknown[] };
-    };
+  function readConfig(repo: string) {
+    return validateConfigRaw(
+      JSON.parse(readFileSync(path.join(repo, ".factory", "config.json"), "utf8")),
+    );
   }
 
   test("does not fall back to npm test when no verify script exists", { timeout: 15000 }, () => {
@@ -235,7 +227,7 @@ describe("init behavior", () => {
     const configPath = path.join(repo, ".factory", "config.json");
     writeFileSync(
       configPath,
-      `${JSON.stringify({ schemaVersion: 4, baseBranch: "main", verifyCommand: "custom verify" }, null, 2)}\n`,
+      `${JSON.stringify({ schemaVersion: 1, baseBranch: "main", verifyCommand: "custom verify" }, null, 2)}\n`,
     );
     const result = runCli(
       ["init", ...noninteractiveFlags, "--force", "--verify-command", "npm run verify"],
@@ -337,10 +329,8 @@ describe("init behavior", () => {
       $schema?: string;
       schemaVersion?: unknown;
     };
-    expect(config.schemaVersion).toBe(4);
-    expect(config.$schema).toBe(
-      `https://raw.githubusercontent.com/tylersanderson/software-factory/v${packageVersion()}/assets/schema/factory-config.schema.json`,
-    );
+    expect(config.schemaVersion).toBe(1);
+    expect(config.$schema).toBe("./config.schema.json");
   });
 
   test("dry-run output says what would happen without claiming initialization", () => {
@@ -378,7 +368,7 @@ describe("repo-root normalization", () => {
     expect(init.status).toBe(0);
     expect(existsSync(path.join(repo, ".factory/config.json"))).toBe(true);
     expect(existsSync(path.join(repo, ".factory", "operation-journal.json"))).toBe(false);
-    expect(existsSync(path.join(repo, ".factory/runtime/hooks/guard-exec.js"))).toBe(true);
+    expect(existsSync(path.join(repo, ".factory/runtime/hooks/host-hook.js"))).toBe(true);
     expect(existsSync(path.join(nested, ".factory/config.json"))).toBe(false);
 
     const doctor = runCli(["doctor", "--json"], nested);

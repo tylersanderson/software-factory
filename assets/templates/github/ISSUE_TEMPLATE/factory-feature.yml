@@ -1,7 +1,7 @@
 name: Factory feature request
 description: Propose a feature for specification refinement and factory implementation
 title: "feat: "
-labels: ["spec:draft", "enhancement"]
+labels: ["factory:draft", "enhancement"]
 body:
   - type: textarea
     id: goal

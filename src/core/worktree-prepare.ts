@@ -456,7 +456,7 @@ export function activeWorktreeResult(
   const skill = target.kind === "pr" ? ("factory-triage" as const) : ("factory-run" as const);
   const cleanupCommand =
     target.kind === "pr"
-      ? `software-factory worktree clean-pr ${target.number}`
+      ? `software-factory worktree clean --pr ${target.number}`
       : `software-factory worktree clean ${target.number}`;
   return {
     status,

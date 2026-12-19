@@ -320,11 +320,10 @@ describe("release notes consistency", () => {
 describe("versioned documentation content validation", () => {
   function files(version = "1.2.3"): Record<string, string> {
     const pkg = `@tylersanderson/software-factory@${version}`;
-    const schema = `https://raw.githubusercontent.com/tylersanderson/software-factory/v${version}/assets/schema/factory-config.schema.json`;
     return {
-      "README.md": `${pkg}\n"$schema": "${schema}"\n`,
+      "README.md": `${pkg}\n"$schema": "./config.schema.json"\n`,
       "docs/migration.md": `install ${pkg}\n`,
-      "examples/node-project/factory.config.json": `{ "$schema": "${schema}" }`,
+      "examples/node-project/factory.config.json": `{ "$schema": "./config.schema.json" }`,
     };
   }
 
@@ -336,9 +335,8 @@ describe("versioned documentation content validation", () => {
     const input = files();
     input["README.md"] = "";
     input["docs/migration.md"] = "";
-    input["examples/node-project/factory.config.json"] = "{}";
     expect(() => validateVersionedDocumentationContent({ version: "1.2.3", files: input })).toThrow(
-      /README\.md must contain exact package reference[\s\S]*docs\/migration\.md must contain exact package reference[\s\S]*examples\/node-project\/factory\.config\.json must contain exact schema reference/,
+      /README\.md must contain exact package reference[\s\S]*docs\/migration\.md must contain exact package reference/,
     );
   });
 

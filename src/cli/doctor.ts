@@ -5,7 +5,7 @@ import path from "node:path";
 import { AGENT_ADAPTERS } from "../agents/adapters.js";
 import {
   configPathFor,
-  FACTORY_CONFIG_SCHEMA_URL,
+  FACTORY_CONFIG_SCHEMA_REF,
   loadConfig,
   type FactoryConfig,
 } from "../core/config.js";
@@ -25,11 +25,62 @@ import { renderWorktreeName } from "../core/slug.js";
 import { probeIsolationProvider } from "../core/isolation.js";
 import { parsePrApprovalArtifact, prApprovalDirectory } from "../core/pr-approvals.js";
 
+export type DoctorCategory =
+  "environment" | "configuration" | "managed-files" | "security" | "github";
+
 export interface DoctorCheck {
   name: string;
   ok: boolean;
   detail: string;
   required: boolean;
+  category: DoctorCategory;
+}
+
+const CATEGORY_LABELS: Record<DoctorCategory, string> = {
+  environment: "Environment",
+  configuration: "Configuration",
+  "managed-files": "Managed files & hooks",
+  security: "Security posture",
+  github: "GitHub readiness",
+};
+
+function useColor(): boolean {
+  return process.stdout.isTTY && !("NO_COLOR" in process.env);
+}
+
+export function formatDoctorReport(result: { ok: boolean; checks: DoctorCheck[] }): string {
+  const color = useColor();
+  const paint = (text: string, code: string): string =>
+    color ? `\x1b[${code}m${text}\x1b[0m` : text;
+  const lines: string[] = [];
+  const order: DoctorCategory[] = [
+    "environment",
+    "configuration",
+    "managed-files",
+    "security",
+    "github",
+  ];
+  for (const category of order) {
+    const checks = result.checks.filter((check) => check.category === category);
+    if (checks.length === 0) continue;
+    lines.push(paint(`${CATEGORY_LABELS[category]}:`, "1"));
+    for (const check of checks) {
+      const status = check.ok ? "ok" : check.required ? "fail" : "warn";
+      const colored =
+        status === "ok"
+          ? paint(status, "32")
+          : status === "fail"
+            ? paint(status, "31")
+            : paint(status, "33");
+      lines.push(`  ${colored} ${check.name}: ${check.detail}`);
+    }
+  }
+  const failures = result.checks.filter((check) => !check.ok && check.required).length;
+  const warnings = result.checks.filter((check) => !check.ok && !check.required).length;
+  lines.push(
+    `Summary: ${failures} required failure(s), ${warnings} readiness warning(s); warnings do not fail doctor but can block parts of the GitHub or PR workflow.`,
+  );
+  return `${lines.join("\n")}\n`;
 }
 
 function commandAvailable(command: string, args: string[], cwd: string): boolean {
@@ -216,23 +267,32 @@ function inspectEditorSchema(cwd: string): { ok: boolean; detail: string } | nul
   if (schema === undefined) {
     return {
       ok: false,
-      detail: `config has no $schema; add ${FACTORY_CONFIG_SCHEMA_URL} for editor validation`,
+      detail: `config has no $schema; add "${FACTORY_CONFIG_SCHEMA_REF}" for editor validation`,
     };
   }
-  if (schema === FACTORY_CONFIG_SCHEMA_URL) {
-    return { ok: true, detail: "editor schema matches the installed package version" };
+  if (schema === FACTORY_CONFIG_SCHEMA_REF) {
+    const schemaPath = path.join(cwd, ".factory", "config.schema.json");
+    if (!existsSync(schemaPath)) {
+      return {
+        ok: false,
+        detail: `config references ${FACTORY_CONFIG_SCHEMA_REF} but .factory/config.schema.json is missing; run software-factory sync`,
+      };
+    }
+    return { ok: true, detail: "editor schema resolves to the synced local schema file" };
   }
   if (
     typeof schema === "string" &&
-    schema.startsWith("https://raw.githubusercontent.com/tylersanderson/software-factory/v") &&
-    schema.endsWith("/assets/schema/factory-config.schema.json")
+    /raw\.githubusercontent\.com\/[^/]+\/software-factory\//.test(schema)
   ) {
     return {
       ok: false,
-      detail: `editor schema points at ${schema}; installed package expects ${FACTORY_CONFIG_SCHEMA_URL}. Review release notes before updating it`,
+      detail: `config references a versioned remote schema URL; use the factory-managed local schema "${FACTORY_CONFIG_SCHEMA_REF}" and run software-factory sync`,
     };
   }
-  return { ok: true, detail: "custom editor schema configured" };
+  return {
+    ok: true,
+    detail: `custom editor schema configured (${typeof schema === "string" ? schema : "non-string value"}); the factory-managed default is "${FACTORY_CONFIG_SCHEMA_REF}"`,
+  };
 }
 
 export interface DoctorEnvironment {
@@ -269,8 +329,9 @@ export function runDoctor(
   environment: DoctorEnvironment = {},
 ): { ok: boolean; checks: DoctorCheck[] } {
   const checks: DoctorCheck[] = [];
+  let section: DoctorCategory = "environment";
   const add = (name: string, ok: boolean, detail: string, required = true): void => {
-    checks.push({ name, ok, detail, required });
+    checks.push({ name, ok, detail, required, category: section });
   };
 
   const nodeMajorMinor = process.version.slice(1).split(".").map(Number);
@@ -293,6 +354,7 @@ export function runDoctor(
       ? `${hookNode.stdout.trim()} on PATH${hookNodeOk ? "" : " (node 22.14 or newer required by generated hooks)"}`
       : "node executable unavailable on PATH for generated hooks",
     required: false,
+    category: "environment",
   };
   checks.push(hookNodeCheck);
   const gitVersion = runCommand("git", ["--version"], cwd, { allowFailure: true });
@@ -313,6 +375,7 @@ export function runDoctor(
   const inRepo = isGitRepository(cwd);
   add("git repository", inRepo, inRepo ? cwd : "not inside a git repository");
 
+  section = "configuration";
   const configPath = configPathFor(cwd);
   const hasConfig = existsSync(configPath);
   let projectConfig: FactoryConfig | undefined;
@@ -385,6 +448,7 @@ export function runDoctor(
           : "setup commands use structured executable/argv form",
         false,
       );
+      section = "security";
       add(
         "PR checkout trust",
         config.worktree.prCheckout !== "any-author",
@@ -431,14 +495,6 @@ export function runDoctor(
         config.security.readyApprovers.length > 0
           ? `factory:ready actors restricted to ${config.security.readyApprovers.join(", ")}`
           : "security.readyApprovers is empty; lifecycle labels are strict but actor provenance is optional",
-        false,
-      );
-      add(
-        "PR exception mode",
-        config.security.prExceptionMode === "artifact",
-        config.security.prExceptionMode === "artifact"
-          ? "PR exceptions require local interactive approval artifacts"
-          : "legacy direct PR exception flags are enabled; this is an explicit insecure compatibility mode",
         false,
       );
       add(
@@ -547,6 +603,7 @@ export function runDoctor(
     }
   }
 
+  section = "environment";
   const platform = environment.platform ?? process.platform;
   if (platform === "win32") {
     const readGitLongPaths = environment.readGitLongPaths ?? defaultGitLongPaths;
@@ -564,8 +621,11 @@ export function runDoctor(
     }
   }
 
+  section = "configuration";
   const editorSchema = inspectEditorSchema(cwd);
   if (editorSchema) add("editor schema", editorSchema.ok, editorSchema.detail, false);
+
+  section = "managed-files";
 
   add(
     "operation lock",
@@ -648,6 +708,7 @@ export function runDoctor(
       cwd,
       path.join(path.dirname(cwd), ".factory-doctor-pr-probe"),
     );
+    section = "security";
     add(
       "git hooks trust",
       hooksProblem === null,
@@ -658,6 +719,7 @@ export function runDoctor(
           : "default .git/hooks location",
       false,
     );
+    section = "github";
     if (!hasGitRemote(cwd, projectConfig?.provider.remote ?? "origin")) {
       add(
         "labels",
