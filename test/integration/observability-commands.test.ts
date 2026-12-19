@@ -1,0 +1,542 @@
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, test } from "vitest";
+import { writePrApprovalArtifact } from "../../src/core/pr-approvals.js";
+import { createIssueWorktree, createPrWorktree } from "../../src/core/worktree.js";
+import { expectCliFailure, expectCliSuccess, parseCliJson, runCli } from "../helpers/cli.js";
+import { fakeGhPrHandler } from "../helpers/fake-gh-scripts.js";
+import {
+  cleanupTempDirs,
+  createGitRepo,
+  git,
+  installFakeGh,
+  writeFactoryConfig,
+} from "../helpers/git-fixture.js";
+
+afterEach(() => cleanupTempDirs());
+
+function approvePrHead(repo: string, prNumber: number): void {
+  const oid = git(repo, ["rev-parse", "HEAD"]).trim();
+  writePrApprovalArtifact(repo, {
+    repository: "example/repo",
+    prNumber,
+    headRefOid: oid,
+    baseRefOid: oid,
+    exceptionKinds: ["untrusted"],
+    approvedBy: "human-operator",
+    approvedAt: "2026-01-01T00:00:00.000Z",
+  });
+}
+
+describe("worktree list", () => {
+  test("reports an empty registration set in human and JSON output", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const human = runCli(["worktree", "list"], repo);
+    expectCliSuccess(human);
+    expect(human.stdout).toContain("No factory worktrees are registered");
+
+    const json = parseCliJson<{ type: string; worktrees: unknown[] }>(
+      runCli(["worktree", "list", "--json"], repo),
+    );
+    expect(json.type).toBe("software-factory.worktree-list");
+    expect(json.worktrees).toEqual([]);
+  });
+
+  test("lists issue worktrees with branch, port, preparation, and dirty state", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const created = createIssueWorktree(repo, "42", "mobile drawer", "feat");
+
+    const json = parseCliJson<{
+      worktrees: {
+        kind: string;
+        number: number;
+        branch?: string;
+        port: number;
+        exists: boolean;
+        dirty: boolean;
+        preparation: string;
+      }[];
+    }>(runCli(["worktree", "list", "--json"], repo));
+    expect(json.worktrees).toHaveLength(1);
+    const entry = json.worktrees[0]!;
+    expect(entry.kind).toBe("issue");
+    expect(entry.number).toBe(42);
+    expect(entry.branch).toBe(created.branch);
+    expect(entry.port).toBe(created.port);
+    expect(entry.exists).toBe(true);
+    expect(entry.dirty).toBe(false);
+    expect(entry.preparation).toBe("complete");
+
+    const human = runCli(["worktree", "list"], repo);
+    expectCliSuccess(human);
+    expect(human.stdout).toContain("issue #42");
+    expect(human.stdout).toContain(`port ${created.port}`);
+    expect(human.stdout).not.toContain("[dirty]");
+
+    writeFileSync(path.join(created.path, "dirty.txt"), "dirty\n");
+    const dirtyJson = parseCliJson<{ worktrees: { dirty: boolean }[] }>(
+      runCli(["worktree", "list", "--json"], repo),
+    );
+    expect(dirtyJson.worktrees[0]!.dirty).toBe(true);
+    const dirtyHuman = runCli(["worktree", "list"], repo);
+    expectCliSuccess(dirtyHuman);
+    expect(dirtyHuman.stdout).toContain("dirty");
+  });
+
+  test("lists PR worktrees after issue worktrees with detached branch evidence", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    createIssueWorktree(repo, "7", "sample", "feat");
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+    });
+    try {
+      approvePrHead(repo, 55);
+      const created = createPrWorktree(repo, "55");
+      expect(existsSync(created.path)).toBe(true);
+    } finally {
+      restore();
+    }
+
+    const json = parseCliJson<{
+      worktrees: { kind: string; number: number; preparation: string }[];
+    }>(runCli(["worktree", "list", "--json"], repo));
+    expect(json.worktrees.map((entry) => `${entry.kind}-${entry.number}`)).toEqual([
+      "issue-7",
+      "pr-55",
+    ]);
+    const human = runCli(["worktree", "list"], repo);
+    expectCliSuccess(human);
+    expect(human.stdout).toContain("pr #55");
+    expect(human.stdout.indexOf("issue #7")).toBeLessThan(human.stdout.indexOf("pr #55"));
+  });
+});
+
+function fakeIssueListHandler(issues: unknown[]): string {
+  return `const args = process.argv.slice(2);
+if (args[0] !== "list") {
+  console.error("unexpected gh issue invocation: " + args.join(" "));
+  process.exit(1);
+}
+console.log(JSON.stringify(${JSON.stringify(issues)}));`;
+}
+
+describe("issue list", () => {
+  const issues = [
+    {
+      number: 12,
+      title: "Draft work item",
+      state: "open",
+      labels: [{ name: "factory:draft" }],
+      updatedAt: "2026-01-01T00:00:00Z",
+    },
+    {
+      number: 34,
+      title: "Ready work item",
+      state: "open",
+      labels: [{ name: "factory:ready" }, { name: "bug" }],
+      updatedAt: "2026-01-02T00:00:00Z",
+    },
+    {
+      number: 56,
+      title: "Unlabeled ordinary issue",
+      state: "open",
+      labels: [],
+      updatedAt: "2026-01-03T00:00:00Z",
+    },
+  ];
+
+  test("lists lifecycle-labeled issues in human output and omits unlabeled issues", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const restore = installFakeGh(repo, { issue: fakeIssueListHandler(issues) });
+    try {
+      const result = runCli(["issue", "list"], repo);
+      expectCliSuccess(result);
+      expect(result.stdout).toContain("#12");
+      expect(result.stdout).toContain("factory:draft");
+      expect(result.stdout).toContain("#34");
+      expect(result.stdout).toContain("Draft work item");
+      expect(result.stdout).not.toContain("Unlabeled ordinary issue");
+    } finally {
+      restore();
+    }
+  });
+
+  test("emits machine-readable issue rows with lifecycle classification", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const restore = installFakeGh(repo, { issue: fakeIssueListHandler(issues) });
+    try {
+      const json = parseCliJson<{
+        type: string;
+        issues: { number: number; lifecycle?: string; labels: string[] }[];
+      }>(runCli(["issue", "list", "--json"], repo));
+      expect(json.type).toBe("software-factory.issue-list");
+      expect(json.issues).toHaveLength(2);
+      expect(json.issues[0]).toMatchObject({ number: 12, lifecycle: "factory:draft" });
+      expect(json.issues[1]).toMatchObject({ number: 34, lifecycle: "factory:ready" });
+      expect(json.issues[1]!.labels).toContain("bug");
+    } finally {
+      restore();
+    }
+  });
+
+  test("passes --state through as a label filter and includes unlabeled matches", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const restore = installFakeGh(repo, {
+      issue: `const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (!args.includes("--label") || !args.includes("factory:ready")) {
+  console.error("missing label filter: " + args.join(" "));
+  process.exit(1);
+}
+console.log(JSON.stringify([{ number: 34, title: "Filtered", state: "open", labels: [] }]));`,
+    });
+    try {
+      const json = parseCliJson<{ issues: { number: number; lifecycle?: string }[] }>(
+        runCli(["issue", "list", "--state", "factory:ready", "--json"], repo),
+      );
+      expect(json.issues).toHaveLength(1);
+      expect(json.issues[0]!.number).toBe(34);
+    } finally {
+      restore();
+    }
+  });
+
+  test("reports the empty state distinctly", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const restore = installFakeGh(repo, { issue: fakeIssueListHandler([]) });
+    try {
+      const result = runCli(["issue", "list"], repo);
+      expectCliSuccess(result);
+      expect(result.stdout).toContain("No issues with factory lifecycle labels found.");
+    } finally {
+      restore();
+    }
+  });
+
+  test("rejects invalid --state and out-of-range --limit values", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expectCliFailure(runCli(["issue", "list", "--state", "bug"], repo), "CLI_USAGE");
+    expectCliFailure(runCli(["issue", "list", "--limit", "1001"], repo), "CLI_USAGE");
+    expectCliFailure(runCli(["issue", "list", "--limit", "0"], repo), "INVALID_INPUT");
+    expectCliFailure(runCli(["issue", "list", "--limit", "abc"], repo), "INVALID_INPUT");
+  });
+
+  test("fails with GITHUB_API_ERROR when gh fails or returns garbage", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    let restore = installFakeGh(repo, {
+      issue: 'console.error("boom");\nprocess.exit(1);',
+    });
+    try {
+      expectCliFailure(runCli(["issue", "list"], repo), "GITHUB_API_ERROR");
+    } finally {
+      restore();
+    }
+    restore = installFakeGh(repo, { issue: 'console.log("not json");' });
+    try {
+      expectCliFailure(runCli(["issue", "list"], repo), "GITHUB_API_ERROR");
+    } finally {
+      restore();
+    }
+  });
+});
+
+describe("pr approvals", () => {
+  test("reports the empty approval state in human and JSON output", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const human = runCli(["pr", "approvals", "list"], repo);
+    expectCliSuccess(human);
+    expect(human.stdout).toContain("No local PR approval artifacts exist.");
+
+    const json = parseCliJson<{ type: string; approvals: unknown[] }>(
+      runCli(["pr", "approvals", "list", "--json"], repo),
+    );
+    expect(json.type).toBe("software-factory.pr-approval-list");
+    expect(json.approvals).toEqual([]);
+  });
+
+  test("lists artifact details and malformed files", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    approvePrHead(repo, 55);
+    const approvalsDir = path.join(repo, ".factory", "approvals");
+    mkdirSync(approvalsDir, { recursive: true });
+    writeFileSync(path.join(approvalsDir, "broken.json"), "{not valid\n");
+
+    const human = runCli(["pr", "approvals", "list"], repo);
+    expectCliSuccess(human);
+    expect(human.stdout).toContain("PR #55");
+    expect(human.stdout).toContain("untrusted");
+    expect(human.stdout).toContain("human-operator");
+    expect(human.stdout).toContain("malformed");
+    expect(human.stdout).toContain("proof-of-intent");
+
+    const json = parseCliJson<{
+      approvals: {
+        file: string;
+        prNumber?: number;
+        exceptionKinds?: string[];
+        malformed?: string;
+      }[];
+    }>(runCli(["pr", "approvals", "list", "--json"], repo));
+    const valid = json.approvals.find((entry) => entry.prNumber === 55);
+    expect(valid).toBeDefined();
+    expect(valid!.exceptionKinds).toEqual(["untrusted"]);
+    const malformed = json.approvals.find((entry) => entry.malformed !== undefined);
+    expect(malformed).toBeDefined();
+  });
+
+  test("revoke removes matching artifacts and reports missing ones distinctly", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    approvePrHead(repo, 55);
+
+    const human = runCli(["pr", "approvals", "revoke", "55"], repo);
+    expectCliSuccess(human);
+    expect(human.stdout).toContain("Revoked 1 approval artifact(s) for PR #55");
+
+    const after = runCli(["pr", "approvals", "list"], repo);
+    expectCliSuccess(after);
+    expect(after.stdout).toContain("No local PR approval artifacts exist.");
+
+    const missing = runCli(["pr", "approvals", "revoke", "55"], repo);
+    expectCliSuccess(missing);
+    expect(missing.stdout).toContain("No approval artifacts found for PR #55.");
+  });
+
+  test("revoke emits machine-readable removal evidence", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    approvePrHead(repo, 55);
+    const json = parseCliJson<{
+      type: string;
+      pr: { number: number };
+      removed: string[];
+      kept: number;
+    }>(runCli(["pr", "approvals", "revoke", "55", "--json"], repo));
+    expect(json.type).toBe("software-factory.pr-approval-revoke");
+    expect(json.pr.number).toBe(55);
+    expect(json.removed).toHaveLength(1);
+    expect(json.kept).toBe(0);
+  });
+});
+
+function fakeLabelListHandler(labels: unknown[]): string {
+  return `const args = process.argv.slice(2);
+if (args[0] === "list") {
+  console.log(JSON.stringify(${JSON.stringify(labels)}));
+  process.exit(0);
+}
+console.error("unexpected gh label invocation: " + args.join(" "));
+process.exit(1);`;
+}
+
+const matchingLabels = [
+  { name: "bug", color: "d73a4a", description: "Something is not working as expected" },
+  { name: "enhancement", color: "a2eeef", description: "New feature or improvement request" },
+  {
+    name: "maintenance",
+    color: "6e7781",
+    description: "Bounded maintenance, dependency, CI, or documentation upkeep",
+  },
+  {
+    name: "factory:draft",
+    color: "c5def5",
+    description: "Idea or draft issue that needs specification refinement",
+  },
+  {
+    name: "factory:ready",
+    color: "0e8a16",
+    description: "Specification is ready for software-factory implementation",
+  },
+  {
+    name: "factory:in-progress",
+    color: "fbca04",
+    description: "A software-factory implementation session is actively working on this issue",
+  },
+  {
+    name: "factory:in-review",
+    color: "1d76db",
+    description: "Implementation PR is open and waiting for human review",
+  },
+  {
+    name: "factory:needs-human",
+    color: "d93f0b",
+    description: "Factory work is blocked and needs human input or decision",
+  },
+  {
+    name: "risk:high",
+    color: "b60205",
+    description: "Touches configured high-risk paths and requires explicit human review",
+  },
+];
+
+describe("labels check", () => {
+  test("passes when every factory label exists with matching metadata", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const restore = installFakeGh(repo, { label: fakeLabelListHandler(matchingLabels) });
+    try {
+      const result = runCli(["labels", "check"], repo);
+      expectCliSuccess(result);
+      expect(result.stdout).toContain("ok factory:ready");
+      expect(result.stdout).toContain("All factory labels exist with matching colors");
+    } finally {
+      restore();
+    }
+  });
+
+  test("reports missing and drifted labels with a nonzero exit and sync guidance", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const drifted = matchingLabels
+      .filter((label) => label.name !== "factory:needs-human")
+      .map((label) =>
+        label.name === "bug" ? { ...label, color: "ffffff", description: "custom" } : label,
+      );
+    const restore = installFakeGh(repo, { label: fakeLabelListHandler(drifted) });
+    try {
+      const result = runCli(["labels", "check"], repo);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain("drifted bug");
+      expect(result.stdout).toContain("missing factory:needs-human");
+      expect(result.stdout).toContain("labels sync");
+
+      const jsonResult = runCli(["labels", "check", "--json"], repo);
+      expect(jsonResult.status).toBe(1);
+      const json = JSON.parse(jsonResult.stdout) as {
+        type: string;
+        ok: boolean;
+        labels: {
+          name: string;
+          state: string;
+          expectedColor?: string;
+          actualColor?: string;
+        }[];
+      };
+      expect(json.type).toBe("software-factory.labels-check");
+      expect(json.ok).toBe(false);
+      const bug = json.labels.find((label) => label.name === "bug")!;
+      expect(bug.state).toBe("drifted");
+      expect(bug.expectedColor).toBe("d73a4a");
+      expect(bug.actualColor).toBe("ffffff");
+      expect(json.labels.find((label) => label.name === "factory:needs-human")!.state).toBe(
+        "missing",
+      );
+    } finally {
+      restore();
+    }
+  });
+
+  test("reports unknown remote state without throwing", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const restore = installFakeGh(repo, { label: "process.exit(1);" });
+    try {
+      const result = runCli(["labels", "check"], repo);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain("remote label state unknown");
+    } finally {
+      restore();
+    }
+  });
+});
+
+describe("labels sync", () => {
+  test("dry-run reports planned sync actions without mutating", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const partial = matchingLabels.filter((label) => label.name !== "factory:ready");
+    const restore = installFakeGh(repo, { label: fakeLabelListHandler(partial) });
+    try {
+      const result = runCli(["labels", "sync", "--dry-run"], repo);
+      expectCliSuccess(result);
+      expect(result.stdout).toContain("would sync factory:ready");
+      expect(result.stdout).toContain("ok bug");
+    } finally {
+      restore();
+    }
+  });
+
+  test("sync creates missing labels and force-updates drifted ones", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const drifted = matchingLabels
+      .filter((label) => label.name !== "factory:ready")
+      .map((label) => (label.name === "bug" ? { ...label, color: "ffffff" } : label));
+    const restore = installFakeGh(repo, {
+      label: `const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (args[0] === "list") {
+  console.log(JSON.stringify(${JSON.stringify(drifted)}));
+  process.exit(0);
+}
+if (args[0] === "create") {
+  console.log("[]");
+  process.exit(0);
+}
+console.error("unexpected: " + args.join(" "));
+process.exit(1);`,
+    });
+    try {
+      const result = runCli(["labels", "sync"], repo);
+      expectCliSuccess(result);
+      expect(result.stdout).toContain("sync factory:ready");
+      expect(result.stdout).toContain("sync bug (color/description drift)");
+      expect(result.stdout).toContain("ok enhancement");
+      const creations = restore
+        .invocations()
+        .filter((entry) => entry.argv[0] === "create")
+        .map((entry) => entry.argv[1]);
+      expect(creations).toContain("factory:ready");
+      expect(creations).toContain("bug");
+      expect(creations).not.toContain("enhancement");
+      const forced = restore
+        .invocations()
+        .filter((entry) => entry.argv[0] === "create")
+        .every((entry) => entry.argv.includes("--force"));
+      expect(forced).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  test("sync json output exposes the action list", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const restore = installFakeGh(repo, { label: fakeLabelListHandler(matchingLabels) });
+    try {
+      const json = parseCliJson<{ type: string; ok: boolean; actions: string[] }>(
+        runCli(["labels", "sync", "--json"], repo),
+      );
+      expect(json.type).toBe("software-factory.labels-sync");
+      expect(json.ok).toBe(true);
+      expect(json.actions.every((action) => action.startsWith("ok "))).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  test("non-dry-run sync fails structured when remote state is unknown", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const restore = installFakeGh(repo, { label: "process.exit(1);" });
+    try {
+      expectCliFailure(runCli(["labels", "sync"], repo), "GITHUB_API_ERROR");
+      const dryRun = runCli(["labels", "sync", "--dry-run"], repo);
+      expect(dryRun.status).toBe(1);
+      expect(dryRun.stdout).toContain("remote label state unknown");
+    } finally {
+      restore();
+    }
+  });
+});

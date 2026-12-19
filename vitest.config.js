@@ -21,7 +21,7 @@ export default defineConfig({
       // executing file before remapping; remapped entries report only
       // under their src paths. The enforced thresholds below form a
       // ratchet measured against the full-suite unified baseline
-      // (lines 87.4, statements 86.2, functions 87.3, branches 77.9)
+      // (lines 88.1, statements 86.8, functions 87.0, branches 77.9)
       // with headroom for subprocess-collection variance; the ratchet
       // should only be raised.
       include: ["src/**/*.ts", "dist/**/*.js"],
