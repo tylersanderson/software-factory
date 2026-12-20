@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
@@ -64,11 +64,22 @@ describe("resolveInstalledSchemaPath", () => {
     );
   });
 
-  test("derives the package root by walking to the sfactory package.json rather than assuming the dist layout", () => {
+  test("resolves through the symlinked node_modules path rather than the realpath", () => {
+    // Symlinked installs (npm link, pnpm): require.resolve realpaths out of
+    // the node_modules layout entirely, so a reference derived from it would
+    // point at a store path or foreign checkout — potentially a different
+    // Windows drive, where no relative reference exists at all. The reference
+    // must use the stable, editor-visible symlinked location instead.
     const root = projectRoot();
-    // A deeper hook layout than the current dist/hooks: the walk-up derivation
-    // must still locate the true package root.
-    installFakeSfactoryPackage(path.join(root, "node_modules"), "dist/deep/nested/hooks");
+    const elsewhere = realpathSync(mkdtempSync(path.join(tmpdir(), "sfactory-schema-real-")));
+    installFakeSfactoryPackage(path.join(elsewhere, "pkg-parent"));
+    const target = path.join(elsewhere, "pkg-parent", "sfactory");
+    mkdirSync(path.join(root, "node_modules"), { recursive: true });
+    symlinkSync(
+      target,
+      path.join(root, "node_modules", "sfactory"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
     expect(resolveInstalledSchemaPath(root)).toBe(
       path.join(root, "node_modules", "sfactory", "assets", "schema", "factory-config.schema.json"),
     );

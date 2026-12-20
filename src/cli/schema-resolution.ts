@@ -1,39 +1,24 @@
 import { existsSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import { FACTORY_CONFIG_LINKED_SCHEMA_REF } from "../core/config.js";
 
 const INSTALLED_SCHEMA_SUFFIX = "node_modules/sfactory/assets/schema/factory-config.schema.json";
 
 /**
- * Locates the installed sfactory package's schema through real Node module
- * resolution from the project root, so hoisted monorepo layouts (where the
- * package physically lives in a parent node_modules) resolve exactly the way
- * runtime imports do. Returns null when the package is not installed.
+ * Locates the installed sfactory package directory the way Node module
+ * resolution finds it — the first `node_modules/sfactory` walking up from the
+ * project root — but deliberately *without* realpathing. `require.resolve`
+ * resolves symlinks, which escapes the node_modules layout for linked or
+ * pnpm-installed packages: a corrected reference derived from the realpath
+ * would point into a store path or a foreign checkout (potentially on another
+ * Windows drive) instead of the stable, editor-visible `node_modules` path.
+ * Walking the ancestry preserves exactly the layout editors resolve.
  */
-export function resolveInstalledSchemaPath(cwd: string): string | null {
-  try {
-    const requireFromProject = createRequire(path.join(cwd, "package.json"));
-    const hookPath = requireFromProject.resolve("sfactory/hook");
-    const packageRoot = sfactoryPackageRoot(hookPath);
-    if (!packageRoot) return null;
-    const schemaPath = path.join(packageRoot, "assets", "schema", "factory-config.schema.json");
-    return existsSync(schemaPath) ? schemaPath : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Walks up from a resolved sfactory module file to the nearest package.json
- * naming `sfactory`. Layout-independent: future packaging changes that move
- * the hook entrypoint deeper or shallower still resolve to the true package
- * root instead of a hard-coded `../../` assumption.
- */
-function sfactoryPackageRoot(resolvedFile: string): string | null {
-  let dir = path.dirname(resolvedFile);
-  for (let depth = 0; depth < 8; depth += 1) {
-    const manifestPath = path.join(dir, "package.json");
+function installedPackageDir(cwd: string): string | null {
+  let dir = path.resolve(cwd);
+  for (;;) {
+    const candidate = path.join(dir, "node_modules", "sfactory");
+    const manifestPath = path.join(candidate, "package.json");
     if (existsSync(manifestPath)) {
       try {
         const parsed: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
@@ -42,17 +27,28 @@ function sfactoryPackageRoot(resolvedFile: string): string | null {
           parsed !== null &&
           (parsed as { name?: unknown }).name === "sfactory"
         ) {
-          return dir;
+          return candidate;
         }
       } catch {
-        // Unparseable package.json: keep walking up.
+        // Unparseable package.json: not a usable install; keep walking up.
       }
     }
     const parent = path.dirname(dir);
     if (parent === dir) return null;
     dir = parent;
   }
-  return null;
+}
+
+/**
+ * Locates the installed sfactory package's schema, following hoisted monorepo
+ * layouts exactly the way runtime imports do. Returns null when the package
+ * is not installed.
+ */
+export function resolveInstalledSchemaPath(cwd: string): string | null {
+  const packageDir = installedPackageDir(cwd);
+  if (!packageDir) return null;
+  const schemaPath = path.join(packageDir, "assets", "schema", "factory-config.schema.json");
+  return existsSync(schemaPath) ? schemaPath : null;
 }
 
 /**
