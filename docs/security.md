@@ -196,6 +196,8 @@ Factory git child processes never inherit `GIT_*` environment variables from the
 
 If your git remotes require a custom SSH command or similar environment-based configuration, move that setting into git configuration instead (for example `core.sshCommand` in `~/.gitconfig` or a conditional include), which is the standard documented location and is not stripped.
 
+Known limitation: the generated **Codex** host hook command resolves the hook entrypoint through shell-level command substitution (`$(git rev-parse …)`) because Codex does not guarantee a project-root working directory or a stable project-directory variable. That expansion runs in the host's shell before any factory code executes, so it cannot be environment-sanitized by sfactory; a hook execution environment carrying hostile `GIT_*` variables could in principle redirect which file is invoked. The other five hosts use direct relative invocations and are unaffected, and the linked-mode shim's own internal git resolution (used for primary-checkout fallback) is sanitized as described above. If you operate Codex hooks in high-assurance environments, ensure hook execution inherits a clean environment.
+
 ## Branch, tag, and release protection
 
 Configure GitHub branch protection for the base branch:

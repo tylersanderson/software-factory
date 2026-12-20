@@ -15,6 +15,14 @@ export interface FactoryManifest {
   version: string;
   schemaVersion: 1;
   files: Record<string, string>;
+  /**
+   * SHA-256 hashes of the canonical generated hook entries/groups written
+   * into each merged host hook file. Recorded so future sfactory versions can
+   * recognize unmodified factory hook entries after the generated shape
+   * changes and replace them without --force, while user-modified or
+   * unrecognized entries still fail closed.
+   */
+  hooks?: Record<string, string[]>;
 }
 
 export function manifestPath(projectRoot: string): string {
@@ -46,17 +54,19 @@ function validateManifest(parsed: unknown, filePath: string): FactoryManifest {
       `factory manifest is invalid: ${filePath} does not match schemaVersion 1; restore it from version control or rerun the last successful installer after review`,
     );
   }
-  const files: Record<string, string> = {};
-  for (const [relativePath, hash] of Object.entries(parsed.files)) {
-    if (
+  const validRelativePath = (relativePath: string): boolean =>
+    !(
       relativePath.length === 0 ||
       relativePath.includes("\0") ||
       relativePath.includes("\\") ||
       relativePath.startsWith("/") ||
-      relativePath.split("/").includes("..") ||
-      typeof hash !== "string" ||
-      !/^[a-f0-9]{64}$/i.test(hash)
-    ) {
+      relativePath.split("/").includes("..")
+    );
+  const validHash = (hash: unknown): hash is string =>
+    typeof hash === "string" && /^[a-f0-9]{64}$/i.test(hash);
+  const files: Record<string, string> = {};
+  for (const [relativePath, hash] of Object.entries(parsed.files)) {
+    if (!validRelativePath(relativePath) || !validHash(hash)) {
       throw new FactoryError(
         "MANIFEST_CORRUPT",
         `factory manifest is invalid: ${filePath} contains an invalid file entry for '${relativePath}'; restore it from version control or rerun the last successful installer after review`,
@@ -64,11 +74,35 @@ function validateManifest(parsed: unknown, filePath: string): FactoryManifest {
     }
     files[relativePath] = hash.toLowerCase();
   }
+  let hooks: Record<string, string[]> | undefined;
+  if (parsed.hooks !== undefined) {
+    if (!isRecord(parsed.hooks)) {
+      throw new FactoryError(
+        "MANIFEST_CORRUPT",
+        `factory manifest is invalid: ${filePath} has a non-object hooks field; restore it from version control or rerun the last successful installer after review`,
+      );
+    }
+    hooks = {};
+    for (const [relativePath, hashes] of Object.entries(parsed.hooks)) {
+      if (
+        !validRelativePath(relativePath) ||
+        !Array.isArray(hashes) ||
+        hashes.some((hash) => !validHash(hash))
+      ) {
+        throw new FactoryError(
+          "MANIFEST_CORRUPT",
+          `factory manifest is invalid: ${filePath} contains an invalid hook entry for '${relativePath}'; restore it from version control or rerun the last successful installer after review`,
+        );
+      }
+      hooks[relativePath] = (hashes as string[]).map((hash) => hash.toLowerCase());
+    }
+  }
   return {
     package: parsed.package,
     version: parsed.version,
     schemaVersion: 1,
     files,
+    ...(hooks ? { hooks } : {}),
   };
 }
 

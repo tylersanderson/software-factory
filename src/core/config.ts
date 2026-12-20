@@ -47,6 +47,8 @@ export type SetupCommandConfig =
 export type AgentTarget =
   "devin" | "claude" | "codex" | "cursor" | "windsurf" | "gemini" | "manual";
 
+export type InstallMode = "linked" | "vendored";
+
 export interface AgentsConfig {
   targets: AgentTarget[];
   hooks: boolean;
@@ -97,6 +99,7 @@ export interface IsolationConfig {
 
 export interface FactoryConfig {
   schemaVersion: typeof FACTORY_CONFIG_SCHEMA_VERSION;
+  installMode: InstallMode;
   agents: AgentsConfig;
   provider: ProviderConfig;
   layout: LayoutConfig;
@@ -129,12 +132,21 @@ export interface FactoryConfig {
 }
 
 /**
- * Project-local `$schema` reference written into `.factory/config.json`.
- * `sync` keeps `.factory/config.schema.json` in lockstep with the installed
- * package, so editor validation works offline and never depends on a
- * version-pinned remote URL.
+ * Project-local `$schema` reference written into `.factory/config.json` for
+ * vendored installations. `sync` keeps `.factory/config.schema.json` in
+ * lockstep with the installed package, so editor validation works offline and
+ * never depends on a version-pinned remote URL.
  */
 export const FACTORY_CONFIG_SCHEMA_REF = "./config.schema.json";
+
+/**
+ * `$schema` reference written into `.factory/config.json` for linked
+ * installations in Node projects. The schema resolves directly from the
+ * installed sfactory package, so editor validation follows `npm install`
+ * updates without requiring `sfactory sync`.
+ */
+export const FACTORY_CONFIG_LINKED_SCHEMA_REF =
+  "../node_modules/sfactory/assets/schema/factory-config.schema.json";
 
 export const DEFAULT_PORTS: PortsConfig = {
   primary: 3100,
@@ -145,6 +157,7 @@ export const DEFAULT_PORTS: PortsConfig = {
 
 export const DEFAULT_CONFIG: FactoryConfig = {
   schemaVersion: FACTORY_CONFIG_SCHEMA_VERSION,
+  installMode: "vendored",
   agents: {
     targets: ["devin"],
     hooks: true,
@@ -878,6 +891,7 @@ function validatePorts(input: Record<string, unknown>): PortsConfig {
 const ALLOWED_TOP_LEVEL = new Set([
   "$schema",
   "schemaVersion",
+  "installMode",
   "agents",
   "provider",
   "layout",
@@ -982,6 +996,12 @@ export function validateConfig(input: unknown): FactoryConfig {
 
   return {
     schemaVersion: FACTORY_CONFIG_SCHEMA_VERSION,
+    installMode: validateEnum(
+      input.installMode,
+      ["linked", "vendored"] as const,
+      "installMode",
+      DEFAULT_CONFIG.installMode,
+    ),
     agents: validateAgents(agentsInput),
     provider: validateProvider(providerInput),
     layout: validateLayout(layoutInput),

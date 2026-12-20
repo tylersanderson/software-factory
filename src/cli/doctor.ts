@@ -1,10 +1,17 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { gh } from "../core/github-cli.js";
-import { HOST_HOOK_CODECS, isHookHost } from "../agents/hook-codecs.js";
 import path from "node:path";
 import { AGENT_ADAPTERS } from "../agents/adapters.js";
+import { expectedHookMarker, probeHostGuard, probeHostSession } from "./hook-probes.js";
+import { hasFactoryDependency } from "../core/cli-invocation.js";
+import {
+  isInstalledSchemaReference,
+  posixRelativeReference,
+  resolveInstalledSchemaPath,
+} from "./schema-resolution.js";
 import {
   configPathFor,
+  FACTORY_CONFIG_LINKED_SCHEMA_REF,
   FACTORY_CONFIG_SCHEMA_REF,
   loadConfig,
   type FactoryConfig,
@@ -142,65 +149,6 @@ function contentLooksSecret(filePath: string): boolean {
   return false;
 }
 
-function guardProbePayload(target: string, cwd: string): Record<string, unknown> {
-  return isHookHost(target) ? HOST_HOOK_CODECS[target].probePayload(cwd) : { cwd };
-}
-
-function probeHostGuard(cwd: string, target: string): { ok: boolean; detail: string } {
-  const runtime = path.join(cwd, ".factory", "runtime", "hooks", "host-hook.js");
-  if (!existsSync(runtime)) return { ok: false, detail: "generated host-hook runtime is missing" };
-  const probe = runCommand(process.execPath, [runtime, target, "guard"], cwd, {
-    allowFailure: true,
-    input: JSON.stringify(guardProbePayload(target, cwd)),
-    timeoutMs: 5_000,
-  });
-  if (!probe.ok) {
-    return {
-      ok: false,
-      detail: `guard probe exited ${probe.status ?? "without a status"}: ${(probe.stderr || probe.stdout).trim() || "no output"}`,
-    };
-  }
-  if (probe.stdout.trim() || probe.stderr.trim()) {
-    return {
-      ok: false,
-      detail: `guard probe unexpectedly emitted output: ${(probe.stdout || probe.stderr).trim()}`,
-    };
-  }
-  return { ok: true, detail: "guard runtime accepted a benign shell command" };
-}
-
-function probeHostSession(cwd: string, target: string): { ok: boolean; detail: string } {
-  const runtime = path.join(cwd, ".factory", "runtime", "hooks", "host-hook.js");
-  if (!existsSync(runtime)) return { ok: false, detail: "generated host-hook runtime is missing" };
-  const probe = runCommand(process.execPath, [runtime, target, "session-start"], cwd, {
-    allowFailure: true,
-    input: JSON.stringify(guardProbePayload(target, cwd)),
-    timeoutMs: 5_000,
-  });
-  if (!probe.ok) {
-    return {
-      ok: false,
-      detail: `session-context probe exited ${probe.status ?? "without a status"}: ${(probe.stderr || probe.stdout).trim() || "no output"}`,
-    };
-  }
-  try {
-    const parsed = JSON.parse(probe.stdout.trim()) as {
-      additionalContext?: unknown;
-      hookSpecificOutput?: { additionalContext?: unknown };
-    };
-    const context = parsed.hookSpecificOutput?.additionalContext ?? parsed.additionalContext;
-    if (typeof context === "string" && context.includes("Checkout:")) {
-      return { ok: true, detail: "session-context runtime emitted the expected context shape" };
-    }
-    return {
-      ok: false,
-      detail: "session-context probe output did not contain the expected additionalContext shape",
-    };
-  } catch {
-    return { ok: false, detail: "session-context probe output was not valid JSON" };
-  }
-}
-
 function inspectExternalMergeEnforcement(cwd: string, config: FactoryConfig): string {
   const endpoint = `branches/${encodeURIComponent(config.baseBranch)}/protection`;
   const args = githubApiArgs(cwd, config.provider.remote, endpoint);
@@ -232,7 +180,10 @@ function inspectExternalMergeEnforcement(cwd: string, config: FactoryConfig): st
   }
 }
 
-function inspectManagedInstallProvenance(cwd: string): { ok: boolean; detail: string } | null {
+function inspectManagedInstallProvenance(
+  cwd: string,
+  contentDrift: boolean,
+): { ok: boolean; detail: string } | null {
   const filePath = manifestPath(cwd);
   if (!existsSync(filePath)) return null;
   try {
@@ -244,16 +195,25 @@ function inspectManagedInstallProvenance(cwd: string): { ok: boolean; detail: st
         detail: `managed files were installed by ${manifest.package} ${currentVersion}`,
       };
     }
+    if (!contentDrift) {
+      return {
+        ok: true,
+        detail: `managed files match the current package content (installed by ${manifest?.package ?? "unknown package"} ${manifest?.version ?? "unknown version"}; current package is ${currentVersion})`,
+      };
+    }
     return {
       ok: false,
-      detail: `managed files were installed by ${manifest?.package ?? "unknown package"} ${manifest?.version ?? "unknown version"}; current package is ${currentVersion}. Run sfactory sync after reviewing release notes`,
+      detail: `managed files were installed by ${manifest?.package ?? "unknown package"} ${manifest?.version ?? "unknown version"}; current package is ${currentVersion} and managed file content has drifted. Run sfactory sync after reviewing release notes`,
     };
   } catch (error) {
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };
   }
 }
 
-function inspectEditorSchema(cwd: string): { ok: boolean; detail: string } | null {
+function inspectEditorSchema(
+  cwd: string,
+  installMode: "linked" | "vendored" = "vendored",
+): { ok: boolean; detail: string } | null {
   const configPath = configPathFor(cwd);
   if (!existsSync(configPath)) return null;
   let parsed: unknown;
@@ -264,10 +224,57 @@ function inspectEditorSchema(cwd: string): { ok: boolean; detail: string } | nul
   }
   if (!isRecord(parsed)) return null;
   const schema = parsed.$schema;
+  const defaultRef =
+    installMode === "linked" ? FACTORY_CONFIG_LINKED_SCHEMA_REF : FACTORY_CONFIG_SCHEMA_REF;
   if (schema === undefined) {
     return {
       ok: false,
-      detail: `config has no $schema; add "${FACTORY_CONFIG_SCHEMA_REF}" for editor validation`,
+      detail: `config has no $schema; add "${defaultRef}" for editor validation`,
+    };
+  }
+  if (schema === FACTORY_CONFIG_LINKED_SCHEMA_REF) {
+    const schemaPath = path.join(cwd, ".factory", FACTORY_CONFIG_LINKED_SCHEMA_REF);
+    if (!existsSync(schemaPath)) {
+      const hoisted = resolveInstalledSchemaPath(cwd);
+      if (hoisted) {
+        const corrected = posixRelativeReference(path.join(cwd, ".factory"), hoisted);
+        return {
+          ok: false,
+          detail: corrected
+            ? `config references ${FACTORY_CONFIG_LINKED_SCHEMA_REF} but sfactory is not in the project-root node_modules (it resolves through hoisting); update $schema to "${corrected}"`
+            : `config references ${FACTORY_CONFIG_LINKED_SCHEMA_REF} but sfactory is not in the project-root node_modules (it resolves through hoisting); run npm install in the project root so the conventional reference resolves`,
+        };
+      }
+      return {
+        ok: false,
+        detail: `config references ${FACTORY_CONFIG_LINKED_SCHEMA_REF} but the installed sfactory package schema is missing; run npm install`,
+      };
+    }
+    return { ok: true, detail: "editor schema resolves to the installed sfactory package schema" };
+  }
+  if (isInstalledSchemaReference(schema)) {
+    // Hoisted-layout variant: a relative reference to the installed package
+    // schema other than the conventional project-root one.
+    const schemaPath = path.join(cwd, ".factory", schema);
+    if (!existsSync(schemaPath)) {
+      return {
+        ok: false,
+        detail: `config references ${schema} but no schema exists at that path; run npm install or correct the reference`,
+      };
+    }
+    return { ok: true, detail: "editor schema resolves to the installed sfactory package schema" };
+  }
+  if (schema === FACTORY_CONFIG_SCHEMA_REF && installMode === "linked") {
+    const schemaPath = path.join(cwd, ".factory", "config.schema.json");
+    if (!existsSync(schemaPath)) {
+      return {
+        ok: false,
+        detail: `linked mode does not copy the schema; update $schema to "${FACTORY_CONFIG_LINKED_SCHEMA_REF}"`,
+      };
+    }
+    return {
+      ok: true,
+      detail: `editor schema resolves to the synced local schema file; linked mode prefers "${FACTORY_CONFIG_LINKED_SCHEMA_REF}"`,
     };
   }
   if (schema === FACTORY_CONFIG_SCHEMA_REF) {
@@ -622,7 +629,7 @@ export function runDoctor(
   }
 
   section = "configuration";
-  const editorSchema = inspectEditorSchema(cwd);
+  const editorSchema = inspectEditorSchema(cwd, projectConfig?.installMode ?? "vendored");
   if (editorSchema) add("editor schema", editorSchema.ok, editorSchema.detail, false);
 
   section = "managed-files";
@@ -655,10 +662,10 @@ export function runDoctor(
   }
 
   if (inRepo && hasConfig) {
-    const provenance = inspectManagedInstallProvenance(cwd);
-    if (provenance) add("managed install provenance", provenance.ok, provenance.detail);
+    let contentDrift: boolean;
     try {
       const sync = syncProject(cwd, { check: true });
+      contentDrift = sync.changed.length > 0 || sync.conflicts.length > 0;
       add(
         "managed files",
         sync.changed.length === 0 && sync.conflicts.length === 0,
@@ -668,24 +675,28 @@ export function runDoctor(
             : "up to date"),
       );
     } catch (error) {
+      contentDrift = true;
       add("managed files", false, error instanceof Error ? error.message : String(error));
     }
+    const provenance = inspectManagedInstallProvenance(cwd, contentDrift);
+    if (provenance) add("managed install provenance", provenance.ok, provenance.detail);
     const hookTargets =
       projectConfig?.agents.targets.filter((target) => AGENT_ADAPTERS[target].supportsHooks) ?? [];
     if (projectConfig?.agents.hooks && hookTargets.length > 0) {
       hookNodeCheck.required = true;
+      const installMode = projectConfig.installMode ?? "vendored";
+      const marker = expectedHookMarker(installMode);
       for (const target of hookTargets) {
         const adapter = AGENT_ADAPTERS[target];
         const hookPath = adapter.hookPath ?? "";
         const absolute = path.join(cwd, hookPath);
-        const installed =
-          existsSync(absolute) && readFileSync(absolute, "utf8").includes("host-hook.js");
+        const installed = existsSync(absolute) && readFileSync(absolute, "utf8").includes(marker);
         add(`agent hooks: ${target}`, installed, hookPath, true);
         if (installed) {
-          const probe = probeHostGuard(cwd, target);
+          const probe = probeHostGuard(cwd, target, installMode);
           add(`agent hook probe: ${target}`, probe.ok, probe.detail, true);
           if (adapter.supportsSessionContext) {
-            const sessionProbe = probeHostSession(cwd, target);
+            const sessionProbe = probeHostSession(cwd, target, installMode);
             add(`agent hook session probe: ${target}`, sessionProbe.ok, sessionProbe.detail, false);
           } else {
             add(
@@ -700,7 +711,50 @@ export function runDoctor(
     } else {
       add("agent hooks", true, "disabled or no hook-capable agent target configured", false);
     }
-    add("context", existsSync(path.join(cwd, ".factory", "context.md")), ".factory/context.md");
+    if ((projectConfig?.installMode ?? "vendored") === "linked") {
+      let contextOk: boolean;
+      try {
+        loadConfig(cwd);
+        contextOk = true;
+      } catch {
+        contextOk = false;
+      }
+      add(
+        "context",
+        contextOk,
+        contextOk
+          ? "dynamic context via SessionStart and sfactory context"
+          : "unable to render dynamic context from .factory/config.json",
+      );
+    } else {
+      add("context", existsSync(path.join(cwd, ".factory", "context.md")), ".factory/context.md");
+      // Adoption hint: Node projects that already depend on sfactory gain
+      // npm-install-only upgrades from linked mode. Informational only —
+      // vendored remains a fully supported, sometimes preferable choice.
+      if ((projectConfig?.installMode ?? "vendored") === "vendored" && projectConfig) {
+        let dependencyPresent = false;
+        try {
+          const packageJsonPath = path.join(cwd, "package.json");
+          if (existsSync(packageJsonPath)) {
+            dependencyPresent = hasFactoryDependency(
+              JSON.parse(readFileSync(packageJsonPath, "utf8")) as Parameters<
+                typeof hasFactoryDependency
+              >[0],
+            );
+          }
+        } catch {
+          dependencyPresent = false;
+        }
+        add(
+          "install mode",
+          true,
+          dependencyPresent
+            ? 'vendored mode; this Node project depends on sfactory — consider "installMode": "linked" plus sfactory sync so runtime/skill/schema updates arrive with npm install'
+            : "vendored mode (self-contained managed files)",
+          false,
+        );
+      }
+    }
     const hooksPath = runGit(cwd, ["config", "--get", "core.hooksPath"], {
       allowFailure: true,
     }).stdout.trim();

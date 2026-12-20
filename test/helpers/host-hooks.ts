@@ -34,6 +34,10 @@ function hookFilePath(target: HookTarget): string {
   }
 }
 
+function isFactoryRuntimeRef(text: string): boolean {
+  return text.includes(".factory/runtime/hooks/host-hook.js") || text.includes(".factory/hook.mjs");
+}
+
 function findFactoryNestedCommand(entries: unknown): ExtractedHookCommand {
   if (!Array.isArray(entries)) throw new Error("nested hook entries are missing");
   for (const group of entries) {
@@ -42,7 +46,7 @@ function findFactoryNestedCommand(entries: unknown): ExtractedHookCommand {
       if (!isRecord(hook)) continue;
       if (
         typeof hook.command === "string" &&
-        hook.command.includes(".factory/runtime/hooks/host-hook.js") &&
+        isFactoryRuntimeRef(hook.command) &&
         hook.command.includes(" guard")
       ) {
         return {
@@ -55,7 +59,7 @@ function findFactoryNestedCommand(entries: unknown): ExtractedHookCommand {
       if (
         hook.command === "node" &&
         Array.isArray(hook.args) &&
-        hook.args.some((arg) => String(arg).includes(".factory/runtime/hooks/host-hook.js")) &&
+        hook.args.some((arg) => isFactoryRuntimeRef(String(arg))) &&
         hook.args.includes("guard")
       ) {
         return { command: hook.command, args: hook.args.map(String) };
@@ -69,7 +73,7 @@ function findFactoryDirectCommand(entries: unknown): ExtractedHookCommand {
   if (!Array.isArray(entries)) throw new Error("direct hook entries are missing");
   for (const entry of entries) {
     if (!isRecord(entry) || typeof entry.command !== "string") continue;
-    if (entry.command.includes(".factory/runtime/hooks/host-hook.js")) {
+    if (isFactoryRuntimeRef(entry.command)) {
       return {
         command: entry.command,
         ...(typeof entry.powershell === "string" ? { powershell: entry.powershell } : {}),

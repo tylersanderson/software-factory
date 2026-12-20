@@ -14,7 +14,7 @@ import {
 } from "./cli/worktree-output.js";
 import { configPathFor, loadConfig } from "./core/config.js";
 import { FactoryError, factoryErrorCode } from "./core/errors.js";
-import { getRepositoryRoot } from "./core/git.js";
+import { getPrimaryCheckoutRoot, getRepositoryRoot } from "./core/git.js";
 import { parsePositiveInteger } from "./core/number.js";
 import { JSON_TYPE_PREFIX, packageVersion } from "./core/package-meta.js";
 import { resolveFactoryPort } from "./core/ports.js";
@@ -46,6 +46,8 @@ import {
   verifyPrCli,
 } from "./cli/security-commands.js";
 import { readOperationJournal } from "./sync/journal.js";
+import { printContextCommand, printSkillCommand } from "./cli/context-commands.js";
+import { probeConfiguredHooks } from "./cli/hook-probes.js";
 
 const COMMAND_HELP: Record<string, string> = {
   init: `sfactory init [--yes] [--dry-run] [--force] [--verify-command <command>]
@@ -55,10 +57,14 @@ const COMMAND_HELP: Record<string, string> = {
                         [--agent-hooks|--no-agent-hooks] [--agent-skills|--no-agent-skills]
                         [--agent-instructions|--no-agent-instructions]
                         [--remote <name>] [--no-fetch] [--advanced]
+                        [--install-mode <linked|vendored>]
 
 Initialize sfactory in the current repository. Interactive by default;
 --yes accepts detected defaults. --advanced additionally prompts for container
-isolation and git pre-push hook installation.`,
+isolation and git pre-push hook installation. linked mode resolves runtime,
+skills, schema, and context from the installed sfactory package so npm install
+delivers updates; vendored copies them into the repository (the default for
+non-Node projects and global/npx usage).`,
   doctor: `sfactory doctor [--json]
 
 Audit environment, configuration, managed files, security posture, and GitHub
@@ -116,7 +122,51 @@ repairs drifted colors/descriptions.`,
   sfactory port pr <number>
 
 Print the deterministic factory port for an issue or PR number.`,
+  context: `sfactory context [--json]
+
+Print the project operating contract rendered live from .factory/config.json:
+CLI invocation prefix, verification gate, GitHub repository selector, security
+posture, high-risk paths, and workflow invocations. In linked install mode this
+is the canonical always-up-to-date replacement for .factory/context.md.`,
+  skill: `sfactory skill <name>
+  sfactory skill list [--json]
+
+Print the authoritative prompt for a factory skill (factory-spec, factory-run,
+factory-triage, factory-review) from the installed sfactory package. Linked-mode
+skill stubs invoke this command so prompt updates ship with npm install.`,
 };
+
+/**
+ * Rejects positional arguments a command does not use. Without this check a
+ * stray positional (for example `sfactory sync check`, missing the dashes)
+ * would be silently ignored while a mutating command runs — a dangerous
+ * surprise for repository-mutating operations.
+ */
+function assertNoUnexpectedPositionals(
+  command: keyof typeof COMMAND_HELP,
+  extras: (string | undefined)[],
+): void {
+  const unexpected = extras.filter((entry) => entry !== undefined);
+  if (unexpected.length > 0) {
+    throw new FactoryError(
+      "CLI_USAGE",
+      `sfactory ${command} received unexpected positional argument(s): ${unexpected.join(" ")}\n\n${COMMAND_HELP[command]}`,
+    );
+  }
+}
+
+/**
+ * Best-effort resolution of the trusted primary checkout. Falls back to the
+ * given directory outside git worktree layouts so `sfactory context` still
+ * renders for unlinked checkouts and non-worktree usage.
+ */
+function primaryCheckoutRoot(cwd: string): string {
+  try {
+    return getPrimaryCheckoutRoot(cwd);
+  } catch {
+    return cwd;
+  }
+}
 
 function help(): string {
   return `sfactory ${packageVersion()}
@@ -162,6 +212,7 @@ const cliOptions = {
   "no-agent-instructions": { type: "boolean" },
   "no-fetch": { type: "boolean" },
   remote: { type: "string" },
+  "install-mode": { type: "string" },
   "include-config": { type: "boolean" },
   check: { type: "boolean" },
   "package-scripts": { type: "boolean" },
@@ -374,6 +425,7 @@ async function main(): Promise<void> {
   const projectCwd = getRepositoryRoot(cwd) ?? cwd;
 
   if (command === "init") {
+    assertNoUnexpectedPositionals("init", [subcommand, ...rest]);
     assertAllowedFlags(values, "init", [
       "yes",
       "dry-run",
@@ -398,6 +450,7 @@ async function main(): Promise<void> {
       "remote",
       "no-fetch",
       "advanced",
+      "install-mode",
     ]);
     assertNoConflictingFlags(values, [
       ["install-git-hooks", "no-install-git-hooks"],
@@ -439,6 +492,9 @@ async function main(): Promise<void> {
         : {}),
       noFetch: bool(values, "no-fetch"),
       advanced: bool(values, "advanced"),
+      ...(stringFlag(values, "install-mode") !== undefined
+        ? { installMode: stringFlag(values, "install-mode") }
+        : {}),
     });
     if (result.conflicts.length > 0) {
       throw new FactoryError(
@@ -451,6 +507,7 @@ async function main(): Promise<void> {
   }
 
   if (command === "doctor") {
+    assertNoUnexpectedPositionals("doctor", [subcommand, ...rest]);
     assertAllowedFlags(values, "doctor", ["json"]);
     const result = runDoctor(projectCwd);
     if (bool(values, "json")) {
@@ -465,6 +522,7 @@ async function main(): Promise<void> {
   }
 
   if (command === "sync") {
+    assertNoUnexpectedPositionals("sync", [subcommand, ...rest]);
     assertAllowedFlags(values, "sync", ["check", "dry-run", "force", "package-scripts"]);
     const result = syncProject(projectCwd, {
       check: bool(values, "check"),
@@ -481,10 +539,33 @@ async function main(): Promise<void> {
       return;
     }
     if (bool(values, "check") && result.changed.length > 0) process.exitCode = 1;
+    if (!bool(values, "check") && !bool(values, "dry-run")) {
+      // Post-sync verification: a mutating sync is the one command users run
+      // after upgrades, so surface broken hook wiring immediately instead of
+      // requiring a separate doctor pass.
+      try {
+        const probes = probeConfiguredHooks(projectCwd, loadConfig(projectCwd));
+        const failed = probes.filter((probe) => probe.required && !probe.ok);
+        if (failed.length > 0) {
+          process.stderr.write(
+            `post-sync hook verification failed:\n${failed
+              .map((probe) => `- ${probe.target} (${probe.kind}): ${probe.detail}`)
+              .join("\n")}\n`,
+          );
+          process.stderr.write(
+            "run npm install if the sfactory package is missing, then sfactory doctor for a full audit\n",
+          );
+          process.exitCode = 1;
+        }
+      } catch {
+        // Config unreadable or no hook targets: doctor remains the audit path.
+      }
+    }
     return;
   }
 
   if (command === "uninstall") {
+    assertNoUnexpectedPositionals("uninstall", [subcommand, ...rest]);
     assertAllowedFlags(values, "uninstall", ["dry-run", "force", "include-config"]);
     const result = uninstallProject(projectCwd, {
       dryRun: bool(values, "dry-run"),
@@ -521,6 +602,7 @@ async function main(): Promise<void> {
   }
 
   if (command === "recover") {
+    assertNoUnexpectedPositionals("recover", [subcommand, ...rest]);
     assertAllowedFlags(values, "recover", ["force"]);
     const recovery = recoverProject(projectCwd, { force: bool(values, "force") });
     process.stdout.write(`${recovery.message}\n`);
@@ -561,6 +643,7 @@ async function main(): Promise<void> {
     }
     const json = bool(values, "json");
     if (subcommand === "create" && rest[0]) {
+      assertNoUnexpectedPositionals("worktree", rest.slice(isPr ? 1 : 3));
       printWorktreeResult(
         isPr
           ? createPrWorktree(cwd, rest[0], { noFetch: bool(values, "no-fetch") })
@@ -573,6 +656,7 @@ async function main(): Promise<void> {
       return;
     }
     if (subcommand === "clean" && rest[0]) {
+      assertNoUnexpectedPositionals("worktree", rest.slice(1));
       printWorktreeResult(
         isPr
           ? cleanPrWorktree(cwd, rest[0], {
@@ -589,22 +673,27 @@ async function main(): Promise<void> {
       return;
     }
     if (subcommand === "status" && rest[0]) {
+      assertNoUnexpectedPositionals("worktree", rest.slice(1));
       printWorktreeStatus(worktreeStatus(cwd, rest[0], isPr ? "pr" : "issue"), json);
       return;
     }
     if (subcommand === "repair" && rest[0]) {
+      assertNoUnexpectedPositionals("worktree", rest.slice(1));
       printWorktreeRepair(repairWorktree(cwd, rest[0], isPr ? "pr" : "issue"), json);
       return;
     }
     if (subcommand === "list") {
+      assertNoUnexpectedPositionals("worktree", rest);
       printWorktreeList(listFactoryWorktrees(cwd), json);
       return;
     }
     if (subcommand === "verify" && rest[0]) {
+      assertNoUnexpectedPositionals("worktree", rest.slice(1));
       verifyIssueWorktreeCli(cwd, rest[0], json);
       return;
     }
     if (subcommand === "prune") {
+      assertNoUnexpectedPositionals("worktree", rest);
       printWorktreePrune(pruneFactoryWorktrees(cwd), json);
       return;
     }
@@ -617,10 +706,12 @@ async function main(): Promise<void> {
   if (command === "issue") {
     assertSubcommandFlags(values, "issue", ISSUE_SUBCOMMAND_FLAGS, subcommand, COMMAND_HELP.issue!);
     if (subcommand === "inspect" && rest[0]) {
+      assertNoUnexpectedPositionals("issue", rest.slice(1));
       inspectIssueCli(cwd, rest[0], bool(values, "json"));
       return;
     }
     if (subcommand === "list") {
+      assertNoUnexpectedPositionals("issue", rest);
       const limitValue = stringFlag(values, "limit");
       listIssuesCli(cwd, {
         ...(stringFlag(values, "state") ? { state: stringFlag(values, "state") } : {}),
@@ -630,10 +721,12 @@ async function main(): Promise<void> {
       return;
     }
     if (subcommand === "mark-ready" && rest[0]) {
+      assertNoUnexpectedPositionals("issue", rest.slice(1));
       await markIssueReadyCli(cwd, rest[0]);
       return;
     }
     if (subcommand === "transition" && rest[0]) {
+      assertNoUnexpectedPositionals("issue", rest.slice(1));
       transitionIssueCli(cwd, rest[0], stringFlag(values, "to"), bool(values, "json"));
       return;
     }
@@ -643,34 +736,41 @@ async function main(): Promise<void> {
   if (command === "pr") {
     assertSubcommandFlags(values, "pr", PR_SUBCOMMAND_FLAGS, subcommand, COMMAND_HELP.pr!);
     if (subcommand === "inspect" && rest[0]) {
+      assertNoUnexpectedPositionals("pr", rest.slice(1));
       inspectPrCli(cwd, rest[0], bool(values, "json"));
       return;
     }
     if (subcommand === "approve" && rest[0]) {
+      assertNoUnexpectedPositionals("pr", rest.slice(1));
       await approvePrCli(cwd, rest[0]);
       return;
     }
     if (subcommand === "verify" && rest[0]) {
+      assertNoUnexpectedPositionals("pr", rest.slice(1));
       verifyPrCli(cwd, rest[0], undefined, bool(values, "json"));
       return;
     }
     if (subcommand === "exec" && rest[0]) {
+      assertNoUnexpectedPositionals("pr", rest.slice(1));
       const execCommand = stringFlag(values, "command");
       if (!execCommand) throw new FactoryError("CLI_USAGE", "pr exec requires --command <command>");
       verifyPrCli(cwd, rest[0], execCommand, bool(values, "json"));
       return;
     }
     if (subcommand === "apply-risk-label" && rest[0]) {
+      assertNoUnexpectedPositionals("pr", rest.slice(1));
       applyPrRiskLabelCli(cwd, rest[0], bool(values, "json"));
       return;
     }
     if (subcommand === "approvals") {
       const action = rest[0];
       if (action === "list") {
+        assertNoUnexpectedPositionals("pr", rest.slice(1));
         listPrApprovalsCli(cwd, bool(values, "json"));
         return;
       }
       if (action === "revoke" && rest[1]) {
+        assertNoUnexpectedPositionals("pr", rest.slice(2));
         revokePrApprovalsCli(cwd, rest[1], bool(values, "json"));
         return;
       }
@@ -680,6 +780,7 @@ async function main(): Promise<void> {
   }
 
   if (command === "labels") {
+    assertNoUnexpectedPositionals("labels", rest);
     if (subcommand === "create") {
       assertAllowedFlags(values, "labels create", ["dry-run"]);
       for (const action of createLabels(projectCwd, bool(values, "dry-run")))
@@ -727,10 +828,25 @@ async function main(): Promise<void> {
   }
 
   if (command === "port" && (subcommand === "issue" || subcommand === "pr") && rest[0]) {
+    assertNoUnexpectedPositionals("port", rest.slice(1));
     assertAllowedFlags(values, "port", []);
     const number = parsePositiveInteger(rest[0], "port number argument");
     const config = loadConfig(projectCwd);
     process.stdout.write(`${resolveFactoryPort(subcommand, number, config.ports)}\n`);
+    return;
+  }
+
+  if (command === "context") {
+    assertNoUnexpectedPositionals("context", [subcommand, ...rest]);
+    assertAllowedFlags(values, "context", ["json"]);
+    printContextCommand(primaryCheckoutRoot(projectCwd), bool(values, "json"));
+    return;
+  }
+
+  if (command === "skill") {
+    assertNoUnexpectedPositionals("skill", rest);
+    assertAllowedFlags(values, "skill", ["json"]);
+    printSkillCommand(subcommand, bool(values, "json"));
     return;
   }
 

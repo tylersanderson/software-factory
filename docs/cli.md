@@ -24,7 +24,8 @@ Creates `.factory/config.json` and installs managed files. Important options:
 - `--copy-config` / `--no-copy-config` — opt in or out of the detected `.env.example` copy rule.
 - `--setup-commands` / `--no-setup-commands` — opt in or out of detected dependency-install setup.
 - `--remote <name>` and `--no-fetch` — configure provider remote and fetch behavior.
-- `--advanced` — additionally prompt for base branch, PR checkout policy, container isolation, and git pre-push hook installation.
+- `--install-mode <linked|vendored>` — choose how managed files reach the repository. `linked` installs thin shims that resolve the hook runtime, skill prompts, schema, and context from the installed sfactory package (so `npm install` delivers upgrades); `vendored` copies them into the repository. When the flag is omitted, interactive/`--yes` init auto-selects `linked` for Node projects that already depend on sfactory and `vendored` otherwise.
+- `--advanced` — additionally prompt for base branch, PR checkout policy, container isolation, git pre-push hook installation, and install mode.
 - `--dry-run` — preview without writing.
 - `--force` — overwrite an existing config after backup/review.
 
@@ -46,6 +47,8 @@ Reconciles managed files with `.factory/config.json` and the installed package v
 - `--dry-run` prints planned actions without writing.
 - `--force` deliberately replaces modified managed content after backup.
 - `--package-scripts` conservatively merges the `"factory": "sfactory"` script alias into `package.json`.
+
+A mutating sync (no `--check`/`--dry-run`) ends by probing every configured host hook end to end — the host hook file must reference the correct entrypoint for the configured `installMode` and the guard runtime must accept a benign command. Probe failures print actionable detail to stderr and exit nonzero so broken hook wiring surfaces at sync time rather than in the next agent session. In `linked` mode a probe failure usually means dependencies have not been installed yet; run `npm install` and re-check with `sfactory doctor`.
 
 ### `sfactory uninstall [--dry-run] [--force] [--include-config]`
 
@@ -168,13 +171,23 @@ Recomputes PR risk from server-side file metadata and deterministic path/configu
 - `labels check [--json]` — report missing labels and drifted colors/descriptions without making changes; exits nonzero when the label set is incomplete or drifted. JSON type: `sfactory.labels-check`.
 - `labels sync [--dry-run] [--json]` — create missing labels and repair drifted colors/descriptions so the label set matches the factory definitions. JSON type: `sfactory.labels-sync`.
 
+## Project contract and skill prompts
+
+### `sfactory context [--json]`
+
+Renders the project operating contract live from `.factory/config.json` in the trusted primary checkout: core rules, the canonical CLI invocation prefix, verification gate, GitHub repository selector, security posture, high-risk paths, agent workflow invocations, and verification guidance. In `linked` install mode this command is the canonical always-current replacement for the vendored `.factory/context.md` file, and SessionStart-capable hosts receive its key facts automatically. JSON type: `sfactory.context` with `installMode`, `cliPrefix`, `githubRepo`, and `markdown` fields.
+
+### `sfactory skill <name>` and `sfactory skill list [--json]`
+
+`sfactory skill <name>` prints the authoritative prompt for one factory skill (`factory-spec`, `factory-run`, `factory-triage`, `factory-review`) from the installed package. Thin `linked`-mode skill stubs invoke this command so prompt improvements ship with `npm install` and never require a sync. `sfactory skill list` prints the available skills with their frontmatter descriptions; `--json` emits a `sfactory.skill-list` envelope. An unknown skill name fails with `INVALID_INPUT`.
+
 ## Port hints
 
 `port issue <number>` and `port pr <number>` print deterministic suggested ports.
 
 ## Internal hook entrypoints
 
-`host-hook` is invoked by generated host hook files as `node .factory/runtime/hooks/host-hook.js <host> <guard|session-start>`. It is a public process entrypoint for packaging reasons but is not intended as a normal operator command.
+`host-hook` is invoked by generated host hook files. In `vendored` mode the invocation is `node .factory/runtime/hooks/host-hook.js <host> <guard|session-start>`; in `linked` mode hosts invoke the static shim `node .factory/hook.mjs <host> <guard|session-start>`, which delegates to the `sfactory/hook` package export in the installed dependency and fails closed with a host-valid deny encoding when the package cannot be loaded. It is a public process entrypoint for packaging reasons but is not intended as a normal operator command.
 
 ## Structured errors
 

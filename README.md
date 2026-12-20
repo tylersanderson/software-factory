@@ -290,6 +290,9 @@ sfactory labels check [--json]
 sfactory labels sync [--dry-run] [--json]
 sfactory port issue <number>
 sfactory port pr <number>
+sfactory context [--json]
+sfactory skill <name>
+sfactory skill list [--json]
 ```
 
 ### Machine-readable output
@@ -307,7 +310,7 @@ sfactory port pr <number>
 
 When `package.json` is present, `init` adds a single `"factory": "sfactory"` package script alias unless `--skip-package-scripts` is used. `sync --package-scripts` performs the same conservative merge later. An existing `factory` script with a different value is reported as a conflict rather than overwritten. If the alias is already correct, `package.json` is left byte-for-byte unchanged.
 
-Generated `.factory/context.md` renders one canonical CLI invocation prefix for every factory command — the `factory` package script for the detected package manager (`npm run factory --`, `pnpm factory`, `yarn factory`, or `bun run factory`), a package-manager exec form (`npm exec -- sfactory`, `pnpm exec`, `yarn`, `bunx`) when the package is a local dependency without the alias, or the globally installed `sfactory` binary. Agent skills are instructed to use that prefix for every CLI command. As a last resort, use an explicit exact-version `npx sfactory@<version>` invocation. Never use bare `npx sfactory` without an exact version pin: npm would resolve whatever the latest published version is instead of the project-pinned release.
+The project operating contract renders one canonical CLI invocation prefix for every factory command — the `factory` package script for the detected package manager (`npm run factory --`, `pnpm factory`, `yarn factory`, or `bun run factory`), a package-manager exec form (`npm exec -- sfactory`, `pnpm exec`, `yarn`, `bunx`) when the package is a local dependency without the alias, or the globally installed `sfactory` binary. In `vendored` install mode the contract is written to `.factory/context.md`; in `linked` mode it is rendered live by `sfactory context` and injected into SessionStart hook context. Agent skills are instructed to use that prefix for every CLI command. As a last resort, use an explicit exact-version `npx sfactory@<version>` invocation. Never use bare `npx sfactory` without an exact version pin: npm would resolve whatever the latest published version is instead of the project-pinned release.
 
 By default worktrees are siblings of the primary checkout:
 
@@ -353,7 +356,9 @@ The project adapter lives in `.factory/config.json`. `init` writes a minimal con
 }
 ```
 
-`$schema` points at `.factory/config.schema.json`, a synced copy of the packaged `assets/schema/factory-config.schema.json` that always matches the installed version — editor validation works offline and never needs manual edits on upgrade. `"schemaVersion"` must be exactly `1`; unknown or obsolete fields are rejected rather than silently migrated. See [docs/configuration.md](docs/configuration.md), [docs/migration.md](docs/migration.md), and [examples/](examples/) for details.
+`installMode` selects how managed files reach the repository. `"linked"` — auto-selected by `init` for Node projects that depend on sfactory, or forced with `init --install-mode linked` — installs only thin static shims: host hooks execute `.factory/hook.mjs`, which delegates to the installed package through Node module resolution; skill files are tiny stubs that load the authoritative prompts through `sfactory skill <name>`; the schema `$schema` reference points straight into `node_modules/sfactory`; and the operating contract is rendered live by `sfactory context` instead of a committed `.factory/context.md`. The vendored default (omit `installMode`, or pass `--install-mode vendored`) copies the hook runtime, schema, full skill prompts, and context into the repository, which suits non-Node projects, global/npx usage, and teams that want every runtime line reviewed in diffs. Switching modes later is a config edit plus `sfactory sync`; see [docs/upgrading.md](docs/upgrading.md).
+
+`$schema` points at `.factory/config.schema.json`, a synced copy of the packaged `assets/schema/factory-config.schema.json` that always matches the installed version — editor validation works offline and never needs manual edits on upgrade. In `linked` mode it points directly at `../node_modules/sfactory/assets/schema/factory-config.schema.json` instead. `"schemaVersion"` must be exactly `1`; unknown or obsolete fields are rejected rather than silently migrated. See [docs/configuration.md](docs/configuration.md), [docs/migration.md](docs/migration.md), and [examples/](examples/) for details.
 
 ## Upgrades, drift detection, disabling, and uninstall
 
@@ -361,12 +366,24 @@ Pre-1.0 minor releases may intentionally break CLI, config, generated-file, hook
 
 Managed files are versioned and hashed in `.factory/manifest.json`.
 
+In `linked` install mode, most upgrades are just the dependency bump — hook runtime, guard rules, skill prompts, schema, and context all resolve from the installed package, so they take effect immediately:
+
+```bash
+npm install --save-dev --save-exact sfactory@<new-version>
+```
+
+No `sfactory sync` is needed unless a release adds new skills or changes host hook shapes; SessionStart hook context surfaces a one-line drift advisory in that case, and `sfactory sync` self-heals unmodified factory hook entries without `--force`.
+
+In `vendored` mode (or when a sync is actually required):
+
 ```bash
 npm install --save-dev --save-exact sfactory@<new-version>
 sfactory sync --check  # preview drift; also useful in CI
-sfactory sync          # update managed files after review
+sfactory sync          # update managed files after review; verifies hook wiring afterwards
 sfactory sync --force  # overwrite user-modified managed files intentionally
 ```
+
+Version-only manifest differences are not drift: a package upgrade whose managed content is unchanged passes `sync --check` and `doctor` without any sync.
 
 To disable host integration while keeping the core CLI and config, edit `.factory/config.json` so `agents.targets` is empty (or rerun init with `--agents none` and `--force` after reviewing the overwrite), then run `sfactory sync`.
 

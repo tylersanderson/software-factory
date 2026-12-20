@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.0 — Unreleased
+
+### Added
+
+- `installMode` configuration (`"linked" | "vendored"`, defaulting to vendored when omitted) with `sfactory init --install-mode` and automatic linked-mode selection for Node projects that depend on sfactory. Linked mode installs only thin static shims — a version-agnostic `.factory/hook.mjs` delegating host hooks to the new `sfactory/hook` package export, skill stubs that load authoritative prompts through `sfactory skill <name>`, a `$schema` reference into `node_modules`, and live operating-contract rendering — so routine upgrades ship through `npm install` without `sfactory sync`.
+- `sfactory context [--json]` command rendering the project operating contract live from `.factory/config.json` (`sfactory.context` JSON envelope), plus dynamic operating-contract injection into SessionStart hook context in linked mode.
+- `sfactory skill <name>` and `sfactory skill list [--json]` commands printing authoritative skill prompts from the installed package (`sfactory.skill-list` JSON envelope).
+- self-healing host hook upgrades: `.factory/manifest.json` records SHA-256 fingerprints of generated hook entries, and sync recognizes both recorded fingerprints and exact cross-mode canonical shapes, so unmodified factory hooks upgrade cleanly without `--force` while user-modified entries still fail closed.
+- lightweight structural drift advisory in SessionStart hook context that points at `sync` only when hook entrypoints or skill files genuinely require it.
+- post-sync hook verification: a mutating `sfactory sync` now probes configured host hooks end to end and fails with actionable guidance when guard wiring is broken (for example, linked mode before `npm install`).
+- the linked-mode hook shim resolves `sfactory/hook` from the trusted primary checkout (located through git metadata) when ordinary resolution fails, so hooks in factory worktrees keep working before dependencies are installed inside the worktree; the shim is a packaged asset (`assets/hook-shim.mjs`) rather than generated template text. The shim's git subprocess sanitizes ambient `GIT_*` variables exactly like core git execution, so an untrusted session environment cannot redirect primary-checkout discovery toward attacker-controlled hook code.
+- `sfactory doctor` adoption and resolution guidance: vendored Node projects that depend on sfactory see an informational linked-mode hint, and linked `$schema` references that miss because of monorepo hoisting are reported with the corrected reference for the actual install location; `sfactory init` writes the hoisting-aware reference when the package is already installed.
+- positional CLI arguments are now validated: commands that accept none (for example `sfactory sync`, `sfactory doctor`, `sfactory context`) reject strays instead of silently ignoring them, and numbered subcommands (`worktree`, `issue`, `pr`, `port`) reject excess trailing positionals — validation errors show only the offending command's help.
+
+### Changed
+
+- content-based drift detection: `.factory/context.md` no longer embeds the generating package version, version-only manifest differences are not treated as drift, and doctor provenance is content-aware — package upgrades whose managed content is unchanged no longer require a sync.
+- workflow skill prompts and the generated AGENTS.md block refer to the mode-neutral project operating contract instead of only `.factory/context.md`.
+
 ## 0.1.0 — 2026-12-19
 
 Initial public release.

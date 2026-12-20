@@ -4,6 +4,7 @@ export type {
   AgentsConfig,
   CopyFileConfig,
   FactoryConfig,
+  InstallMode,
   LayoutConfig,
   PortsConfig,
   ProviderConfig,
@@ -54,6 +55,10 @@ export { runVerificationCommand } from "./core/verification.js";
 export type { VerificationExecution } from "./core/verification.js";
 export type { PrApprovalArtifact, PrExceptionKind } from "./core/pr-approvals.js";
 export { listPrApprovals, revokePrApprovals } from "./core/pr-approvals.js";
-export { FACTORY_CONFIG_SCHEMA_REF, FACTORY_CONFIG_SCHEMA_VERSION } from "./core/config.js";
+export {
+  FACTORY_CONFIG_SCHEMA_REF,
+  FACTORY_CONFIG_LINKED_SCHEMA_REF,
+  FACTORY_CONFIG_SCHEMA_VERSION,
+} from "./core/config.js";
 export { FACTORY_LIFECYCLE_LABELS } from "./core/config.js";
 export type { FactoryLifecycleLabel } from "./core/config.js";

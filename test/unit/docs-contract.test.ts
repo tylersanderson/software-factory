@@ -58,6 +58,8 @@ function cliHelp(): string {
     ["help", "pr"],
     ["help", "labels"],
     ["help", "port"],
+    ["help", "context"],
+    ["help", "skill"],
   ]) {
     const result = runCli(args, process.cwd());
     expectCliSuccess(result);
@@ -101,6 +103,9 @@ describe("documentation and example contracts", () => {
       "labels sync",
       "port issue <number>",
       "port pr <number>",
+      "context [--json]",
+      "skill <name>",
+      "skill list [--json]",
     ]) {
       expect(docs, `README missing ${command}`).toContain(command);
       expect(canonicalUsage(cli), `CLI missing ${command}`).toContain(canonicalUsage(command));
@@ -248,6 +253,8 @@ describe("documentation and example contracts", () => {
       "labels sync",
       "port issue",
       "port pr",
+      "sfactory context",
+      "sfactory skill",
       "host-hook",
     ]) {
       expect(reference, `docs/cli.md missing ${command}`).toContain(command);

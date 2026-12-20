@@ -2,7 +2,9 @@
 
 The canonical pre-1.0 compatibility and deprecation rules are in [compatibility.md](compatibility.md). Exact-version pinning is the supported consumer posture.
 
-## Normal npm project upgrade
+## Normal npm project upgrade (linked install mode)
+
+Projects with `"installMode": "linked"` (the auto-selected default for Node projects that depend on sfactory) resolve the hook runtime, skill prompts, schema, and operating contract from the installed package. Most upgrades are therefore just the dependency bump:
 
 1. Read the release notes/changelog for the target version.
 2. Install the exact version:
@@ -11,7 +13,22 @@ The canonical pre-1.0 compatibility and deprecation rules are in [compatibility.
    npm install --save-dev --save-exact sfactory@<new-version>
    ```
 
-3. Check provenance and drift before writing. Immediately after a package-only update, doctor may intentionally report that the manifest still records the prior generating package version:
+3. Done in most cases — guard fixes, hook runtime changes, skill prompt improvements, schema updates, and context rendering take effect immediately. Verify with `sfactory doctor` if you want positive confirmation.
+4. Run `sfactory sync` only when a release adds new skills or changes host hook shapes. SessionStart hook context prints a one-line drift advisory in exactly that situation, and unmodified factory hook entries upgrade cleanly without `--force` because `.factory/manifest.json` records their generated fingerprints.
+5. Commit the package lock and any config updates together.
+
+## Vendored-mode npm project upgrade
+
+Projects without `installMode` (the vendored default for non-Node projects, global/npx usage, and older installations) copy managed files into the repository, so upgrades need one sync:
+
+1. Read the release notes/changelog for the target version.
+2. Install the exact version:
+
+   ```bash
+   npm install --save-dev --save-exact sfactory@<new-version>
+   ```
+
+3. Check drift before writing. A version-only manifest difference is not drift: if no managed file content changed, `sync --check` and `doctor` pass without any sync:
 
    ```bash
    sfactory doctor
@@ -27,6 +44,10 @@ The canonical pre-1.0 compatibility and deprecation rules are in [compatibility.
 
 5. Review the diff, especially generated hook files, skills, `.factory/context.md`, and any backup entries.
 6. Commit the package lock, any config updates, and regenerated managed files (including `.factory/config.schema.json`) together.
+
+## Switching install modes
+
+Edit `"installMode"` in `.factory/config.json` to `"linked"` or `"vendored"` (updating `$schema` to match — `../node_modules/sfactory/assets/schema/factory-config.schema.json` for linked Node projects or `./config.schema.json` for vendored) and run `sfactory sync`. Sync removes the obsolete tree (`.factory/runtime/` and the copied schema/context in linked mode, or `.factory/hook.mjs` in vendored mode), rewrites host hook entries without `--force` when they are unmodified factory output, and installs the mode's files.
 
 ## Global or non-Node installation
 
@@ -48,7 +69,7 @@ sfactory sync --force
 
 The original content is copied under `.factory/backups/` before replacement. If project customizations conflict with new managed content, prefer moving project intent into `.factory/config.json` or project-owned files rather than editing managed output.
 
-Generated host hooks are reconciled by exact shape. Entries matching the current generated shape are owned by the package and updated automatically. Any factory-looking hook entry that does not match the current generated shape is treated as a user customization or an unrecognized older generated shape and fails rather than being overwritten silently.
+Generated host hooks are reconciled by shape and recorded fingerprint. Entries matching the current generated shape — or the exact shape `.factory/manifest.json` records as previously generated — are owned by the package and updated automatically, so routine hook-shape upgrades do not require `--force`. Any factory-looking hook entry that matches neither is treated as a user customization or an unrecognized older generated shape and fails rather than being overwritten silently.
 
 ## Downgrade and rollback
 

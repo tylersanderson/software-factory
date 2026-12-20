@@ -9,6 +9,11 @@ import {
   runGit,
 } from "../core/git.js";
 import { buildSessionContext, missingConfiguredFiles } from "../core/session-context.js";
+import { inferCliPrefix } from "../core/cli-invocation.js";
+import { githubRepoArgs } from "../core/github.js";
+import { FACTORY_SKILLS } from "../core/skills.js";
+import { HOST_HOOK_PATHS, HOST_SKILL_ROOTS } from "../core/host-paths.js";
+import type { FactoryConfig } from "../core/config.js";
 
 function contextIntegrityWarnings(configDir: string): string[] {
   const contextPath = path.join(configDir, ".factory", "context.md");
@@ -36,6 +41,109 @@ function contextIntegrityWarnings(configDir: string): string[] {
   return [];
 }
 
+type HookCapableTarget = keyof typeof HOST_HOOK_PATHS;
+
+function isHookCapableTarget(target: string): target is HookCapableTarget {
+  return Object.hasOwn(HOST_HOOK_PATHS, target);
+}
+
+/**
+ * Collects hook command strings from a parsed host hook file. Only values
+ * under hook-command keys (`command` and platform variants such as
+ * `commandWindows`, plus `powershell` and `args`) are inspected, so unrelated
+ * user settings that merely mention factory paths in notes or other fields
+ * cannot trigger false drift advisories.
+ */
+function hookCommandStrings(value: unknown, key?: string): string[] {
+  if (typeof value === "string") {
+    // Command-bearing keys across host hook shapes: `command` plus platform
+    // variants (`commandWindows`, and any future `command<Platform>`), and
+    // PowerShell-specific fields. Matching the `command` prefix rather than a
+    // closed list keeps extraction correct when adapters grow new variants.
+    return key !== undefined &&
+      (key.startsWith("command") || key === "powershell" || key === "args")
+      ? [value]
+      : [];
+  }
+  if (Array.isArray(value)) {
+    // Elements of an `args` array are command strings even though their
+    // positions have no keys.
+    return value.flatMap((entry) =>
+      typeof entry === "string" && key === "args" ? [entry] : hookCommandStrings(entry),
+    );
+  }
+  if (typeof value === "object" && value !== null) {
+    return Object.entries(value as Record<string, unknown>).flatMap(([childKey, child]) =>
+      hookCommandStrings(child, childKey),
+    );
+  }
+  return [];
+}
+
+/**
+ * Fast structural drift detection for SessionStart. Deliberately sync/-free:
+ * it only detects drift that genuinely requires `sfactory sync` (missing or
+ * wrong-mode hook entrypoints and missing skill files, which covers newly
+ * added skills in upgraded packages). It never warns on version-only manifest
+ * differences, because managed content — not provenance — determines drift.
+ */
+export function detectSessionDrift(configDir: string, config: FactoryConfig): string[] {
+  const reasons: string[] = [];
+  const installMode = config.installMode ?? "vendored";
+  const entrypoint =
+    installMode === "linked" ? ".factory/hook.mjs" : ".factory/runtime/hooks/host-hook.js";
+  const hookTargets = config.agents.targets.filter(isHookCapableTarget);
+  if (config.agents.hooks && hookTargets.length > 0) {
+    if (!existsSync(path.join(configDir, ...entrypoint.split("/")))) {
+      reasons.push("the factory hook entrypoint is missing");
+    } else {
+      for (const target of hookTargets) {
+        const hookPath = path.join(configDir, ...HOST_HOOK_PATHS[target].split("/"));
+        if (!existsSync(hookPath)) {
+          reasons.push(`${HOST_HOOK_PATHS[target]} is missing`);
+          continue;
+        }
+        try {
+          const content = readFileSync(hookPath, "utf8");
+          const alternate =
+            installMode === "linked" ? ".factory/runtime/hooks/host-hook.js" : ".factory/hook.mjs";
+          let commands: string[];
+          try {
+            commands = hookCommandStrings(JSON.parse(content));
+          } catch {
+            commands = [];
+          }
+          const referencesCorrect = commands.some((command) => command.includes(entrypoint));
+          const referencesAlternate = commands.some((command) => command.includes(alternate));
+          if (!referencesCorrect || referencesAlternate) {
+            reasons.push(
+              `${HOST_HOOK_PATHS[target]} does not reference the ${installMode} hook entrypoint`,
+            );
+          }
+        } catch {
+          reasons.push(`${HOST_HOOK_PATHS[target]} could not be read`);
+        }
+      }
+    }
+  }
+  if (config.agents.skills) {
+    const roots = new Set<string>();
+    for (const target of config.agents.targets) {
+      for (const root of HOST_SKILL_ROOTS[target]) {
+        roots.add(root);
+      }
+    }
+    for (const root of roots) {
+      for (const skill of FACTORY_SKILLS) {
+        if (!existsSync(path.join(configDir, ...root.split("/"), skill, "SKILL.md"))) {
+          reasons.push(`${root}/${skill}/SKILL.md is missing`);
+        }
+      }
+    }
+  }
+  return reasons;
+}
+
 export function buildSessionStartContext(invocationDir: string): string {
   const projectDir = getRepositoryRoot(invocationDir) ?? invocationDir;
   try {
@@ -44,6 +152,38 @@ export function buildSessionStartContext(invocationDir: string): string {
     const hooksPath = runGit(configDir, ["config", "--get", "core.hooksPath"], {
       allowFailure: true,
     }).stdout.trim();
+    const installMode = config.installMode ?? "vendored";
+    let cliPrefix: string | undefined;
+    let operatingNotes: string[] = [];
+    if (installMode === "linked") {
+      cliPrefix = inferCliPrefix(configDir);
+      const githubRepo = githubRepoArgs(configDir, config.provider.remote)[1];
+      operatingNotes = [
+        `Factory CLI prefix: \`${cliPrefix}\` — run every sfactory command through this exact prefix; never invoke a bare \`sfactory\` binary.`,
+        `Verification gate: ${config.verifyCommand ? `\`${config.verifyCommand}\`` : "not configured"}.`,
+        ...(githubRepo
+          ? [
+              `GitHub operations target \`${githubRepo}\`; pass \`--repo ${githubRepo}\` to \`gh\` commands that support it.`,
+            ]
+          : []),
+        ...(config.risk.paths.length > 0
+          ? [`High-risk paths: ${config.risk.paths.map((entry) => `\`${entry}\``).join(", ")}.`]
+          : []),
+        `Run \`${cliPrefix} context\` for the full project operating contract.`,
+      ];
+    }
+    const driftReasons = detectSessionDrift(configDir, config);
+    if (driftReasons.length > 0) {
+      const syncPrefix = cliPrefix ?? inferCliPrefix(configDir);
+      const summarized =
+        driftReasons.length > 3
+          ? `${driftReasons.slice(0, 3).join("; ")}; and ${driftReasons.length - 3} more`
+          : driftReasons.join("; ");
+      operatingNotes = [
+        ...operatingNotes,
+        `Factory setup drift detected (${summarized}); run \`${syncPrefix} sync\` to update shims, hooks, and skills.`,
+      ];
+    }
     return buildSessionContext({
       branch: getCurrentBranch(projectDir),
       isLinkedWorktree: isLinkedWorktree(projectDir),
@@ -52,8 +192,10 @@ export function buildSessionStartContext(invocationDir: string): string {
         ? hooksPath
         : ".githooks",
       missingFiles: missingConfiguredFiles(projectDir, config),
-      integrityWarnings: contextIntegrityWarnings(configDir),
+      integrityWarnings: installMode === "linked" ? [] : contextIntegrityWarnings(configDir),
       config,
+      ...(cliPrefix ? { cliPrefix } : {}),
+      operatingNotes,
     });
   } catch {
     return "";

@@ -2,7 +2,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { syncProjectWithInternalOptions, type SyncResult } from "./sync-project.js";
 import { uninstallProjectWithInternalOptions } from "./uninstall.js";
 import { readOperationJournal, type OperationJournal } from "./journal.js";
-import { FACTORY_CONFIG_SCHEMA_REF, configPathFor, validateConfig } from "../core/config.js";
+import {
+  FACTORY_CONFIG_LINKED_SCHEMA_REF,
+  FACTORY_CONFIG_SCHEMA_REF,
+  configPathFor,
+  validateConfig,
+} from "../core/config.js";
 import { FactoryError } from "../core/errors.js";
 import { compareProcessIdentity } from "../core/process-liveness.js";
 import { clearOperationJournal } from "./journal.js";
@@ -55,7 +60,12 @@ function restoreInitConfigIfNeeded(
   }
   let serialized: string;
   try {
-    serialized = `${JSON.stringify({ $schema: FACTORY_CONFIG_SCHEMA_REF, ...validateConfig(recordedConfig) }, null, 2)}\n`;
+    const validated = validateConfig(recordedConfig);
+    const schemaRef =
+      validated.installMode === "linked"
+        ? FACTORY_CONFIG_LINKED_SCHEMA_REF
+        : FACTORY_CONFIG_SCHEMA_REF;
+    serialized = `${JSON.stringify({ $schema: schemaRef, ...validated }, null, 2)}\n`;
   } catch (error) {
     throw new FactoryError(
       "JOURNAL_CORRUPT",

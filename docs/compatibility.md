@@ -38,13 +38,13 @@ Byte-for-byte generated output is not a stability promise. The compatibility pro
 - provenance visibility through `.factory/manifest.json` and `sfactory doctor`;
 - documented migration behavior for known prior generated shapes.
 
-Generated host hooks are owned only when they exactly match the current generated shape. Factory-looking but unrecognized entries are treated as possible user customization and require human review.
+Generated host hooks are owned when they exactly match the current generated shape or the fingerprint `.factory/manifest.json` recorded when they were generated. Factory-looking but unrecognized entries are treated as possible user customization and require human review.
 
 ## Project configuration model
 
 `.factory/config.json` requires exactly `"schemaVersion": 1` so format evolution fails with actionable errors instead of uncertain interpretation. Missing, non-integer, and future versions are all rejected with migration guidance; no automatic migration exists. The version field does not provide forward compatibility: older installed packages reject newly added fields regardless.
 
-Upgrade the package, project config, and generated files together:
+Upgrade the package, project config, and generated files together. In `linked` install mode most upgrades are just the dependency bump — hook runtime, skill prompts, schema, and the operating contract resolve live from the installed package, and `sfactory sync` is needed only when a release adds skills or changes host hook shapes (SessionStart prints a drift advisory in that case). In vendored mode:
 
 1. read the target release notes and changelog;
 2. install the exact package version;

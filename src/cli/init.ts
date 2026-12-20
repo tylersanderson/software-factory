@@ -5,12 +5,16 @@ import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import {
   DEFAULT_CONFIG,
+  FACTORY_CONFIG_LINKED_SCHEMA_REF,
   FACTORY_CONFIG_SCHEMA_REF,
   FACTORY_CONFIG_SCHEMA_VERSION,
   configPathFor,
   validateConfig,
   type FactoryConfig,
+  type InstallMode,
 } from "../core/config.js";
+import { hasFactoryDependency } from "../core/cli-invocation.js";
+import { linkedSchemaRefFor } from "./schema-resolution.js";
 import { getCurrentBranch, isGitRepository, runCommand, runGit } from "../core/git.js";
 import { withFactoryLock } from "../core/lock.js";
 import { syncProjectWithInternalOptions } from "../sync/sync-project.js";
@@ -47,6 +51,7 @@ export interface InitOptions {
   remote?: string;
   noFetch?: boolean;
   advanced?: boolean;
+  installMode?: string;
 }
 
 function detectBaseBranch(cwd: string, remote: string): string {
@@ -173,11 +178,19 @@ function diffDefaults(value: unknown, defaults: unknown): unknown {
  * defaults so newly initialized repositories commit a small, readable config
  * instead of a full serialization of every default.
  */
-export function minimalConfigJson(config: FactoryConfig): Record<string, unknown> {
+export function schemaRefForMode(installMode: InstallMode, cwd?: string): string {
+  if (installMode !== "linked") return FACTORY_CONFIG_SCHEMA_REF;
+  // When the package is already installed, compute the reference that matches
+  // real resolution (including hoisted monorepo layouts); otherwise fall back
+  // to the conventional project-root reference.
+  return cwd === undefined ? FACTORY_CONFIG_LINKED_SCHEMA_REF : linkedSchemaRefFor(cwd);
+}
+
+export function minimalConfigJson(config: FactoryConfig, cwd?: string): Record<string, unknown> {
   const projected = (diffDefaults(config, DEFAULT_CONFIG) ?? {}) as Record<string, unknown>;
   delete projected.schemaVersion;
   return {
-    $schema: FACTORY_CONFIG_SCHEMA_REF,
+    $schema: schemaRefForMode(config.installMode, cwd),
     schemaVersion: FACTORY_CONFIG_SCHEMA_VERSION,
     ...projected,
     verifyCommand: config.verifyCommand,
@@ -338,6 +351,34 @@ function parseAgentTargets(
   return targets;
 }
 
+export function parseInstallMode(value: string): InstallMode {
+  if (value === "linked" || value === "vendored") return value;
+  throw new FactoryError(
+    "CLI_USAGE",
+    `unsupported install mode '${value}'; expected 'linked' or 'vendored'`,
+  );
+}
+
+/**
+ * Linked installations resolve the hook runtime, skill prompts, schema, and
+ * context from the installed sfactory package, so they only make sense when
+ * the package is a local dependency of a Node project. Everything else
+ * (non-Node repositories, global or npx-only usage) defaults to the
+ * self-contained vendored layout.
+ */
+export function detectInstallMode(cwd: string): InstallMode {
+  const packagePath = path.join(cwd, "package.json");
+  if (!existsSync(packagePath)) return "vendored";
+  try {
+    const parsed = JSON.parse(readFileSync(packagePath, "utf8")) as Parameters<
+      typeof hasFactoryDependency
+    >[0];
+    return hasFactoryDependency(parsed) ? "linked" : "vendored";
+  } catch {
+    return "vendored";
+  }
+}
+
 function detectContainerProvider(cwd: string): "docker" | "podman" | undefined {
   for (const provider of ["docker", "podman"] as const) {
     const result = runCommand(provider, ["--version"], cwd, {
@@ -374,6 +415,10 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
   let includeSetupCommands = packageManagerSetup !== null && options.setupCommands === true;
   let agentTargets =
     parseAgentTargets(options.agents) ?? detectAgentTargets(cwd) ?? DEFAULT_CONFIG.agents.targets;
+  let installMode: InstallMode =
+    options.installMode !== undefined
+      ? parseInstallMode(options.installMode)
+      : detectInstallMode(cwd);
   const detectedContainerProvider = detectContainerProvider(cwd);
   let isolationProvider: FactoryConfig["isolation"]["provider"] = "none";
   let isolationImage = "";
@@ -419,6 +464,13 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
       }
       if (options.advanced === true) {
         baseBranch = await prompter.ask("Base branch", baseBranch);
+        if (options.installMode === undefined) {
+          const installModeAnswer = await prompter.ask(
+            "Install mode (linked resolves runtime/skills/schema from the installed sfactory package and updates on npm install; vendored copies them into the repository for non-Node or self-contained use)",
+            installMode,
+          );
+          installMode = parseInstallMode(installModeAnswer);
+        }
         const prCheckoutAnswer = await prompter.ask(
           "PR checkout policy (never, trusted-authors, any-author)",
           prCheckout,
@@ -494,6 +546,7 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
 
   const config: FactoryConfig = validateConfig({
     schemaVersion: FACTORY_CONFIG_SCHEMA_VERSION,
+    installMode,
     agents: {
       targets: agentTargets,
       hooks: options.noAgentHooks === true ? false : true,
@@ -583,7 +636,7 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
         options.force === true
           ? (backupProjectFile(cwd, ".factory/config.json") ?? undefined)
           : undefined;
-      writeFileAtomic(configPath, `${JSON.stringify(minimalConfigJson(config), null, 2)}\n`);
+      writeFileAtomic(configPath, `${JSON.stringify(minimalConfigJson(config, cwd), null, 2)}\n`);
     }
 
     const syncResult = dryRun ? preflight : syncProjectWithInternalOptions(cwd, sharedSyncOptions);
