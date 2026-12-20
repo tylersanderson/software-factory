@@ -14,7 +14,7 @@ Before use:
 6. optionally configure exact `security.readyApprovers` logins — the omitted `security` section uses strict lifecycle state by default with optional actor provenance;
 7. run `sfactory doctor`.
 
-`$schema` points at the sibling `./config.schema.json` copy that `sfactory sync` keeps aligned with the installed package version; no manual edits are needed on upgrade.
+This example uses `"installMode": "linked"`: hooks resolve the sfactory runtime from the installed package through a static `.factory/hook.mjs` shim, skill prompts are served by `sfactory skill <name>`, and the project operating contract is rendered live by `sfactory context` (or injected at SessionStart). Upgrading sfactory is then just `npm install` — no `sfactory sync` is needed unless a release adds new skills or changes host hook shapes (the SessionStart advisory tells you). `$schema` points directly at the schema inside the installed package (`../node_modules/sfactory/assets/schema/factory-config.schema.json`), so editor validation follows `npm install` updates automatically. Non-Node projects should omit `installMode` (the vendored default copies the runtime, schema, skills, and context into the repository instead).
 
 ## Validate this exact configuration
 

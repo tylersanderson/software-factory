@@ -1,6 +1,7 @@
 {
-  "$schema": "./config.schema.json",
+  "$schema": "../node_modules/sfactory/assets/schema/factory-config.schema.json",
   "schemaVersion": 1,
+  "installMode": "linked",
   "agents": {
     "targets": ["devin"]
   },

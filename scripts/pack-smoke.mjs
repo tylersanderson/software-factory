@@ -168,6 +168,10 @@ const config = api.validateConfig({ schemaVersion: 1 });
 if (config.baseBranch !== "main" || typeof api.evaluateExecCommand !== "function") {
   throw new Error("packed programmatic API is incomplete");
 }
+const hookModule = await import("sfactory/hook");
+if (typeof hookModule.runHostHookCli !== "function") {
+  throw new Error("packed sfactory/hook export does not expose runHostHookCli");
+}
 `,
   );
   run(process.execPath, [path.join(consumer, "api-smoke.mjs")], consumer);
@@ -370,6 +374,91 @@ void (null as unknown as ResultTypes | null);
   });
   if (hook.status !== 2 || !hook.stdout.includes('"decision":"block"')) {
     throw new Error(`packed guard hook failed: status=${hook.status} stdout=${hook.stdout}`);
+  }
+
+  // Linked-mode fixture: a Node consumer project nested inside the consumer
+  // directory, so node_modules/sfactory resolves through hoisted parent
+  // resolution exactly like a real installed dependency.
+  const linked = path.join(consumer, "linked-fixture");
+  mkdirSync(linked);
+  run("git", ["init", "-q", "-b", "main"], linked);
+  run("git", ["config", "user.email", "factory@example.com"], linked);
+  run("git", ["config", "user.name", "Factory Test"], linked);
+  writeFileSync(
+    path.join(linked, "package.json"),
+    JSON.stringify(
+      {
+        name: "linked-fixture",
+        private: true,
+        type: "module",
+        devDependencies: { [packageJson.name]: packageJson.version },
+      },
+      null,
+      2,
+    ),
+  );
+  writeFileSync(path.join(linked, "README.md"), "# linked fixture\n");
+  run("git", ["add", "README.md", "package.json"], linked);
+  run("git", ["commit", "-qm", "initial"], linked);
+  run(
+    binPath,
+    [
+      "init",
+      "--yes",
+      "--install-mode",
+      "linked",
+      "--verify-command",
+      "npm run verify",
+      "--no-install-git-hooks",
+      "--no-templates",
+      "--skip-package-scripts",
+    ],
+    linked,
+  );
+  const linkedShim = path.join(linked, ".factory", "hook.mjs");
+  if (!existsSync(linkedShim)) throw new Error("linked fixture did not receive .factory/hook.mjs");
+  for (const absent of [".factory/runtime", ".factory/context.md", ".factory/config.schema.json"]) {
+    if (existsSync(path.join(linked, ...absent.split("/")))) {
+      throw new Error(`linked fixture unexpectedly contains ${absent}`);
+    }
+  }
+  const linkedHook = spawnSync(process.execPath, [linkedShim, "devin", "guard"], {
+    input: JSON.stringify({ tool_input: { command: "gh pr merge 1", workdir: linked } }),
+    encoding: "utf8",
+    env: { ...process.env, DEVIN_PROJECT_DIR: linked },
+  });
+  if (linkedHook.status !== 2 || !linkedHook.stdout.includes('"decision":"block"')) {
+    throw new Error(
+      `linked guard shim failed: status=${linkedHook.status} stdout=${linkedHook.stdout} stderr=${linkedHook.stderr}`,
+    );
+  }
+  const linkedAllow = spawnSync(process.execPath, [linkedShim, "devin", "guard"], {
+    input: JSON.stringify({ tool_input: { command: "git status --short", workdir: linked } }),
+    encoding: "utf8",
+    env: { ...process.env, DEVIN_PROJECT_DIR: linked },
+  });
+  if (linkedAllow.status !== 0) {
+    throw new Error(
+      `linked guard shim rejected a benign command: status=${linkedAllow.status} stdout=${linkedAllow.stdout} stderr=${linkedAllow.stderr}`,
+    );
+  }
+  const contextOutput = run(binPath, ["context"], linked);
+  if (!contextOutput.includes("# Software Factory Project Context")) {
+    throw new Error("sfactory context did not render the project contract");
+  }
+  const skillOutput = run(binPath, ["skill", "factory-run"], linked);
+  if (!skillOutput.includes("name: factory-run")) {
+    throw new Error("sfactory skill factory-run did not print the authoritative prompt");
+  }
+  const linkedDoctor = run(binPath, ["doctor", "--json"], linked);
+  const linkedDoctorPayload = JSON.parse(linkedDoctor);
+  if (!linkedDoctorPayload.ok) throw new Error(`doctor failed in linked fixture: ${linkedDoctor}`);
+  const skillStub = readFileSync(
+    path.join(linked, ".agents", "skills", "factory-run", "SKILL.md"),
+    "utf8",
+  );
+  if (!skillStub.includes("thin linked-mode stub")) {
+    throw new Error("linked fixture skill stub missing");
   }
 
   console.log(`pack smoke passed: ${tarball}`);

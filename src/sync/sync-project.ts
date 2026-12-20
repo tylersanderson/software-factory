@@ -7,6 +7,10 @@ import {
   FACTORY_SKILLS,
   renderAgentHookFile,
   renderGeminiCommand,
+  renderLinkedGeminiCommand,
+  renderLinkedHookShim,
+  renderLinkedSkillStub,
+  renderLinkedWindsurfWorkflow,
   renderWindsurfWorkflow,
 } from "../agents/adapters.js";
 import { loadConfig, type FactoryConfig, type AgentTarget } from "../core/config.js";
@@ -344,7 +348,12 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
   const oldFiles = manifest?.files ?? {};
   const newFiles: Record<string, string> = {};
   const currentPackageVersion = packageVersion();
-  if (manifest && manifest.version !== currentPackageVersion) {
+  // Content-based drift: a version-only manifest mismatch is not drift. Check
+  // and dry-run modes must not require a sync after a package upgrade whose
+  // managed file content is unchanged. A mutating sync opportunistically
+  // refreshes the provenance stamp because the current package just verified
+  // the managed tree.
+  if (!options.check && !options.dryRun && manifest && manifest.version !== currentPackageVersion) {
     const metadataPath = ".factory/manifest.json";
     if (!result.changed.includes(metadataPath)) result.changed.push(metadataPath);
     result.actions.push(
@@ -362,18 +371,35 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
     options,
   );
 
-  syncManagedGeneratedFile(
-    projectRoot,
-    ".factory/config.schema.json",
-    readAsset("schema", "factory-config.schema.json"),
-    oldFiles,
-    newFiles,
-    result,
-    options,
-  );
+  const installMode = config.installMode ?? "vendored";
+  if (installMode === "linked") {
+    removeManagedFile(projectRoot, ".factory/config.schema.json", oldFiles, result, options);
+  } else {
+    syncManagedGeneratedFile(
+      projectRoot,
+      ".factory/config.schema.json",
+      readAsset("schema", "factory-config.schema.json"),
+      oldFiles,
+      newFiles,
+      result,
+      options,
+    );
+  }
 
   const runtimeNeeded = hasHookTarget(config);
-  if (runtimeNeeded) {
+  if (runtimeNeeded && installMode === "linked") {
+    syncManagedGeneratedFile(
+      projectRoot,
+      ".factory/hook.mjs",
+      renderLinkedHookShim(),
+      oldFiles,
+      newFiles,
+      result,
+      options,
+      true,
+    );
+    removeManagedDirectory(projectRoot, ".factory/runtime", oldFiles, result, options);
+  } else if (runtimeNeeded) {
     syncManagedDirectory(
       projectRoot,
       path.join(packageRoot(), "dist"),
@@ -384,9 +410,24 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
       options,
       { includeFile: isRuntimeDistFile, extraUnmanagedFiles: ["package.json"] },
     );
+    removeManagedFile(projectRoot, ".factory/hook.mjs", oldFiles, result, options);
   } else {
     removeManagedDirectory(projectRoot, ".factory/runtime", oldFiles, result, options);
+    removeManagedFile(projectRoot, ".factory/hook.mjs", oldFiles, result, options);
   }
+
+  let renderedPackage: string | null = null;
+  if (options.packageScripts) {
+    const packageMerge = mergePackageJsonWithFactoryScripts(projectRoot);
+    if (packageMerge) {
+      renderedPackage = packageMerge.content;
+      for (const conflict of packageMerge.conflicts) addConflict(result, conflict);
+      if (packageMerge.changed && packageMerge.conflicts.length === 0) {
+        writeGeneratedFile(projectRoot, "package.json", packageMerge.content, result, options);
+      }
+    }
+  }
+  const cliPrefix = inferCliPrefix(projectRoot, renderedPackage ?? undefined);
 
   const allSkillRoots = dedupe(
     Object.values(AGENT_ADAPTERS).flatMap((adapter) => adapter.skillRoots),
@@ -396,15 +437,36 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
     for (const skillRoot of allSkillRoots) {
       const destination = path.join(skillRoot, skill);
       if (activeSkillRoots.includes(skillRoot)) {
-        syncManagedDirectory(
-          projectRoot,
-          path.join(packageRoot(), "assets", "skills", skill),
-          destination,
-          oldFiles,
-          newFiles,
-          result,
-          options,
-        );
+        if (installMode === "linked") {
+          const normalizedDestination = normalizeRelative(destination);
+          const skillMdRel = normalizeRelative(path.join(destination, "SKILL.md"));
+          // Drop any other previously managed files inside the skill tree so
+          // migrating from vendored mode leaves only the thin stub.
+          for (const rel of Object.keys(oldFiles)) {
+            if (rel.startsWith(`${normalizedDestination}/`) && rel !== skillMdRel) {
+              removeManagedFile(projectRoot, rel, oldFiles, result, options);
+            }
+          }
+          syncManagedGeneratedFile(
+            projectRoot,
+            skillMdRel,
+            renderLinkedSkillStub(skill, readAsset("skills", skill, "SKILL.md"), cliPrefix),
+            oldFiles,
+            newFiles,
+            result,
+            options,
+          );
+        } else {
+          syncManagedDirectory(
+            projectRoot,
+            path.join(packageRoot(), "assets", "skills", skill),
+            destination,
+            oldFiles,
+            newFiles,
+            result,
+            options,
+          );
+        }
       } else {
         removeManagedDirectory(projectRoot, destination, oldFiles, result, options);
       }
@@ -420,7 +482,9 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
       syncManagedGeneratedFile(
         projectRoot,
         workflowPath,
-        renderWindsurfWorkflow(skill, skillSource),
+        installMode === "linked"
+          ? renderLinkedWindsurfWorkflow(skill, cliPrefix)
+          : renderWindsurfWorkflow(skill, skillSource),
         oldFiles,
         newFiles,
         result,
@@ -435,7 +499,9 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
       syncManagedGeneratedFile(
         projectRoot,
         commandPath,
-        renderGeminiCommand(skill),
+        installMode === "linked"
+          ? renderLinkedGeminiCommand(skill, cliPrefix)
+          : renderGeminiCommand(skill),
         oldFiles,
         newFiles,
         result,
@@ -446,32 +512,24 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
     }
   }
 
-  let renderedPackage: string | null = null;
-  if (options.packageScripts) {
-    const packageMerge = mergePackageJsonWithFactoryScripts(projectRoot);
-    if (packageMerge) {
-      renderedPackage = packageMerge.content;
-      for (const conflict of packageMerge.conflicts) addConflict(result, conflict);
-      if (packageMerge.changed && packageMerge.conflicts.length === 0) {
-        writeGeneratedFile(projectRoot, "package.json", packageMerge.content, result, options);
-      }
-    }
+  if (installMode === "linked") {
+    removeManagedFile(projectRoot, ".factory/context.md", oldFiles, result, options);
+  } else {
+    syncManagedGeneratedFile(
+      projectRoot,
+      ".factory/context.md",
+      renderProjectContext(
+        config,
+        cliPrefix,
+        githubRepoArgs(projectRoot, config.provider.remote)[1],
+      ),
+      oldFiles,
+      newFiles,
+      result,
+      options,
+    );
   }
-
-  syncManagedGeneratedFile(
-    projectRoot,
-    ".factory/context.md",
-    renderProjectContext(
-      config,
-      inferCliPrefix(projectRoot, renderedPackage ?? undefined),
-      githubRepoArgs(projectRoot, config.provider.remote)[1],
-    ),
-    oldFiles,
-    newFiles,
-    result,
-    options,
-  );
-  if (runtimeNeeded) {
+  if (runtimeNeeded && installMode === "vendored") {
     syncManagedGeneratedFile(
       projectRoot,
       ".factory/runtime/package.json",
@@ -483,22 +541,39 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
     );
   }
 
+  const hookHashes: Record<string, string[]> = {};
   for (const target of Object.keys(AGENT_ADAPTERS) as AgentTarget[]) {
+    const hookPath = AGENT_ADAPTERS[target].hookPath;
     const rendered = renderAgentHookFile(
       target,
       projectRoot,
       config.agents.hooks && config.agents.targets.includes(target),
-      { force: options.force === true },
+      {
+        force: options.force === true,
+        installMode,
+        recordedHookHashes: new Set(hookPath ? (manifest?.hooks?.[hookPath] ?? []) : []),
+      },
     );
     if (rendered) {
       writeGeneratedFile(projectRoot, rendered.relativePath, rendered.content, result, options);
+      if (rendered.factoryHookHashes.length > 0) {
+        hookHashes[rendered.relativePath] = rendered.factoryHookHashes;
+      }
     }
   }
 
-  const agentsBody = readAsset("templates", "AGENTS.factory.md").replaceAll(
-    "{{baseBranch}}",
-    config.baseBranch,
-  );
+  const agentsBody = readAsset("templates", "AGENTS.factory.md")
+    .replaceAll("{{baseBranch}}", config.baseBranch)
+    .replaceAll(
+      "{{worktreeCommandSource}}",
+      installMode === "linked" ? `the output of \`${cliPrefix} context\`` : "`.factory/context.md`",
+    )
+    .replaceAll(
+      "{{contextReadInstruction}}",
+      installMode === "linked"
+        ? `Run \`${cliPrefix} context\` in the trusted primary checkout (or use the SessionStart context when present) for project-specific verification commands, high-risk paths, documentation, and maintenance notes.`
+        : "Read `.factory/context.md` in the trusted primary checkout for project-specific verification commands, high-risk paths, documentation, and maintenance notes.",
+    );
   const agentsPath = path.join(projectRoot, "AGENTS.md");
   const existingAgents = existsSync(agentsPath) ? readFileSync(agentsPath, "utf8") : null;
   const instructionsEnabled = config.agents.instructions && config.agents.targets.length > 0;
@@ -560,6 +635,7 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
       version: currentPackageVersion,
       schemaVersion: 1,
       files: newFiles,
+      ...(Object.keys(hookHashes).length > 0 ? { hooks: hookHashes } : {}),
     };
     writeManifest(projectRoot, nextManifest);
   }

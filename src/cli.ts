@@ -14,7 +14,7 @@ import {
 } from "./cli/worktree-output.js";
 import { configPathFor, loadConfig } from "./core/config.js";
 import { FactoryError, factoryErrorCode } from "./core/errors.js";
-import { getRepositoryRoot } from "./core/git.js";
+import { getPrimaryCheckoutRoot, getRepositoryRoot } from "./core/git.js";
 import { parsePositiveInteger } from "./core/number.js";
 import { JSON_TYPE_PREFIX, packageVersion } from "./core/package-meta.js";
 import { resolveFactoryPort } from "./core/ports.js";
@@ -46,6 +46,8 @@ import {
   verifyPrCli,
 } from "./cli/security-commands.js";
 import { readOperationJournal } from "./sync/journal.js";
+import { printContextCommand, printSkillCommand } from "./cli/context-commands.js";
+import { probeConfiguredHooks } from "./cli/hook-probes.js";
 
 const COMMAND_HELP: Record<string, string> = {
   init: `sfactory init [--yes] [--dry-run] [--force] [--verify-command <command>]
@@ -55,10 +57,14 @@ const COMMAND_HELP: Record<string, string> = {
                         [--agent-hooks|--no-agent-hooks] [--agent-skills|--no-agent-skills]
                         [--agent-instructions|--no-agent-instructions]
                         [--remote <name>] [--no-fetch] [--advanced]
+                        [--install-mode <linked|vendored>]
 
 Initialize sfactory in the current repository. Interactive by default;
 --yes accepts detected defaults. --advanced additionally prompts for container
-isolation and git pre-push hook installation.`,
+isolation and git pre-push hook installation. linked mode resolves runtime,
+skills, schema, and context from the installed sfactory package so npm install
+delivers updates; vendored copies them into the repository (the default for
+non-Node projects and global/npx usage).`,
   doctor: `sfactory doctor [--json]
 
 Audit environment, configuration, managed files, security posture, and GitHub
@@ -116,7 +122,32 @@ repairs drifted colors/descriptions.`,
   sfactory port pr <number>
 
 Print the deterministic factory port for an issue or PR number.`,
+  context: `sfactory context [--json]
+
+Print the project operating contract rendered live from .factory/config.json:
+CLI invocation prefix, verification gate, GitHub repository selector, security
+posture, high-risk paths, and workflow invocations. In linked install mode this
+is the canonical always-up-to-date replacement for .factory/context.md.`,
+  skill: `sfactory skill <name>
+  sfactory skill list [--json]
+
+Print the authoritative prompt for a factory skill (factory-spec, factory-run,
+factory-triage, factory-review) from the installed sfactory package. Linked-mode
+skill stubs invoke this command so prompt updates ship with npm install.`,
 };
+
+/**
+ * Best-effort resolution of the trusted primary checkout. Falls back to the
+ * given directory outside git worktree layouts so `sfactory context` still
+ * renders for unlinked checkouts and non-worktree usage.
+ */
+function primaryCheckoutRoot(cwd: string): string {
+  try {
+    return getPrimaryCheckoutRoot(cwd);
+  } catch {
+    return cwd;
+  }
+}
 
 function help(): string {
   return `sfactory ${packageVersion()}
@@ -162,6 +193,7 @@ const cliOptions = {
   "no-agent-instructions": { type: "boolean" },
   "no-fetch": { type: "boolean" },
   remote: { type: "string" },
+  "install-mode": { type: "string" },
   "include-config": { type: "boolean" },
   check: { type: "boolean" },
   "package-scripts": { type: "boolean" },
@@ -398,6 +430,7 @@ async function main(): Promise<void> {
       "remote",
       "no-fetch",
       "advanced",
+      "install-mode",
     ]);
     assertNoConflictingFlags(values, [
       ["install-git-hooks", "no-install-git-hooks"],
@@ -439,6 +472,9 @@ async function main(): Promise<void> {
         : {}),
       noFetch: bool(values, "no-fetch"),
       advanced: bool(values, "advanced"),
+      ...(stringFlag(values, "install-mode") !== undefined
+        ? { installMode: stringFlag(values, "install-mode") }
+        : {}),
     });
     if (result.conflicts.length > 0) {
       throw new FactoryError(
@@ -481,6 +517,28 @@ async function main(): Promise<void> {
       return;
     }
     if (bool(values, "check") && result.changed.length > 0) process.exitCode = 1;
+    if (!bool(values, "check") && !bool(values, "dry-run")) {
+      // Post-sync verification: a mutating sync is the one command users run
+      // after upgrades, so surface broken hook wiring immediately instead of
+      // requiring a separate doctor pass.
+      try {
+        const probes = probeConfiguredHooks(projectCwd, loadConfig(projectCwd));
+        const failed = probes.filter((probe) => probe.required && !probe.ok);
+        if (failed.length > 0) {
+          process.stderr.write(
+            `post-sync hook verification failed:\n${failed
+              .map((probe) => `- ${probe.target} (${probe.kind}): ${probe.detail}`)
+              .join("\n")}\n`,
+          );
+          process.stderr.write(
+            "run npm install if the sfactory package is missing, then sfactory doctor for a full audit\n",
+          );
+          process.exitCode = 1;
+        }
+      } catch {
+        // Config unreadable or no hook targets: doctor remains the audit path.
+      }
+    }
     return;
   }
 
@@ -731,6 +789,18 @@ async function main(): Promise<void> {
     const number = parsePositiveInteger(rest[0], "port number argument");
     const config = loadConfig(projectCwd);
     process.stdout.write(`${resolveFactoryPort(subcommand, number, config.ports)}\n`);
+    return;
+  }
+
+  if (command === "context") {
+    assertAllowedFlags(values, "context", ["json"]);
+    printContextCommand(primaryCheckoutRoot(projectCwd), bool(values, "json"));
+    return;
+  }
+
+  if (command === "skill") {
+    assertAllowedFlags(values, "skill", ["json"]);
+    printSkillCommand(subcommand, bool(values, "json"));
     return;
   }
 

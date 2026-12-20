@@ -147,6 +147,7 @@ function uninstallProjectInternal(projectRoot: string, options: UninstallOptions
   }
 
   removeTrackedFile(projectRoot, ".factory/context.md", result, options);
+  removeTrackedFile(projectRoot, ".factory/hook.mjs", result, options);
   removeTrackedFile(projectRoot, ".factory/.gitignore", result, options);
   removeTrackedFile(projectRoot, ".factory/config.schema.json", result, options);
   removeTrackedFile(projectRoot, ".githooks/pre-push", result, options);

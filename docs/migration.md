@@ -58,7 +58,7 @@ If a repository already has local scripts such as `scripts/factory/worktree.sh`,
 3. move framework/test/architecture rules into project docs listed in `projectDocs`;
 4. configure equivalent copy/setup behavior in `.factory/config.json`;
 5. run `sfactory sync`;
-6. update hook references to `.factory/runtime/hooks/` through the generated host hook configuration (`.devin/hooks.v1.json`, `.claude/settings.json`, `.codex/hooks.json`, `.cursor/hooks.json`, `.windsurf/hooks.json`, or `.gemini/settings.json`); entries matching the current generated shape are reconciled by sync, while unrecognized factory-looking entries require human review;
+6. update hook references to the mode-appropriate entrypoint (`.factory/runtime/hooks/` in vendored mode, `.factory/hook.mjs` in linked mode) through the generated host hook configuration (`.devin/hooks.v1.json`, `.claude/settings.json`, `.codex/hooks.json`, `.cursor/hooks.json`, `.windsurf/hooks.json`, or `.gemini/settings.json`); entries matching the current generated shape or a manifest-recorded fingerprint are reconciled by sync, while unrecognized factory-looking entries require human review;
 7. preserve existing npm script names as aliases if contributors know them;
 8. compare generated skills with local copies and move only project-specific additions into project-owned docs;
 9. remove legacy copies only after the package-backed worktree, hook, and verification flows pass;

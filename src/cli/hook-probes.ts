@@ -1,0 +1,134 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { AGENT_ADAPTERS } from "../agents/adapters.js";
+import { HOST_HOOK_CODECS, isHookHost } from "../agents/hook-codecs.js";
+import type { FactoryConfig } from "../core/config.js";
+import { runCommand } from "../core/git.js";
+
+export function hookEntrypoint(cwd: string, installMode: "linked" | "vendored"): string {
+  return installMode === "linked"
+    ? path.join(cwd, ".factory", "hook.mjs")
+    : path.join(cwd, ".factory", "runtime", "hooks", "host-hook.js");
+}
+
+export function expectedHookMarker(installMode: "linked" | "vendored"): string {
+  return installMode === "linked" ? ".factory/hook.mjs" : ".factory/runtime/hooks/host-hook.js";
+}
+
+function missingRuntimeDetail(installMode: "linked" | "vendored"): string {
+  return installMode === "linked"
+    ? "generated .factory/hook.mjs shim is missing; run sfactory sync"
+    : "generated host-hook runtime is missing";
+}
+
+function guardProbePayload(target: string, cwd: string): Record<string, unknown> {
+  return isHookHost(target) ? HOST_HOOK_CODECS[target].probePayload(cwd) : { cwd };
+}
+
+export function probeHostGuard(
+  cwd: string,
+  target: string,
+  installMode: "linked" | "vendored" = "vendored",
+): { ok: boolean; detail: string } {
+  const runtime = hookEntrypoint(cwd, installMode);
+  if (!existsSync(runtime)) return { ok: false, detail: missingRuntimeDetail(installMode) };
+  const probe = runCommand(process.execPath, [runtime, target, "guard"], cwd, {
+    allowFailure: true,
+    input: JSON.stringify(guardProbePayload(target, cwd)),
+    timeoutMs: 5_000,
+  });
+  if (!probe.ok) {
+    return {
+      ok: false,
+      detail: `guard probe exited ${probe.status ?? "without a status"}: ${(probe.stderr || probe.stdout).trim() || "no output"}`,
+    };
+  }
+  if (probe.stdout.trim() || probe.stderr.trim()) {
+    return {
+      ok: false,
+      detail: `guard probe unexpectedly emitted output: ${(probe.stdout || probe.stderr).trim()}`,
+    };
+  }
+  return { ok: true, detail: "guard runtime accepted a benign shell command" };
+}
+
+export function probeHostSession(
+  cwd: string,
+  target: string,
+  installMode: "linked" | "vendored" = "vendored",
+): { ok: boolean; detail: string } {
+  const runtime = hookEntrypoint(cwd, installMode);
+  if (!existsSync(runtime)) return { ok: false, detail: missingRuntimeDetail(installMode) };
+  const probe = runCommand(process.execPath, [runtime, target, "session-start"], cwd, {
+    allowFailure: true,
+    input: JSON.stringify(guardProbePayload(target, cwd)),
+    timeoutMs: 5_000,
+  });
+  if (!probe.ok) {
+    return {
+      ok: false,
+      detail: `session-context probe exited ${probe.status ?? "without a status"}: ${(probe.stderr || probe.stdout).trim() || "no output"}`,
+    };
+  }
+  try {
+    const parsed = JSON.parse(probe.stdout.trim()) as {
+      additionalContext?: unknown;
+      hookSpecificOutput?: { additionalContext?: unknown };
+    };
+    const context = parsed.hookSpecificOutput?.additionalContext ?? parsed.additionalContext;
+    if (typeof context === "string" && context.includes("Checkout:")) {
+      return { ok: true, detail: "session-context runtime emitted the expected context shape" };
+    }
+    return {
+      ok: false,
+      detail: "session-context probe output did not contain the expected additionalContext shape",
+    };
+  } catch {
+    return { ok: false, detail: "session-context probe output was not valid JSON" };
+  }
+}
+
+export interface ConfiguredHookProbe {
+  target: string;
+  kind: "installed" | "guard" | "session";
+  ok: boolean;
+  detail: string;
+  required: boolean;
+}
+
+/**
+ * Verifies installed host hooks end to end for every configured hook-capable
+ * target: the host hook file references the correct mode entrypoint and the
+ * guard runtime accepts a benign command. Shared by `sfactory doctor` and the
+ * post-`sfactory sync` verification pass.
+ */
+export function probeConfiguredHooks(cwd: string, config: FactoryConfig): ConfiguredHookProbe[] {
+  const results: ConfiguredHookProbe[] = [];
+  if (!config.agents.hooks) return results;
+  const installMode = config.installMode ?? "vendored";
+  const marker = expectedHookMarker(installMode);
+  const hookTargets = config.agents.targets.filter(
+    (target) => AGENT_ADAPTERS[target].supportsHooks,
+  );
+  for (const target of hookTargets) {
+    const adapter = AGENT_ADAPTERS[target];
+    const hookPath = adapter.hookPath ?? "";
+    const absolute = path.join(cwd, hookPath);
+    const installed = existsSync(absolute) && readFileSync(absolute, "utf8").includes(marker);
+    results.push({ target, kind: "installed", ok: installed, detail: hookPath, required: true });
+    if (!installed) continue;
+    const guard = probeHostGuard(cwd, target, installMode);
+    results.push({ target, kind: "guard", ok: guard.ok, detail: guard.detail, required: true });
+    if (adapter.supportsSessionContext) {
+      const session = probeHostSession(cwd, target, installMode);
+      results.push({
+        target,
+        kind: "session",
+        ok: session.ok,
+        detail: session.detail,
+        required: false,
+      });
+    }
+  }
+  return results;
+}

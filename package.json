@@ -1,7 +1,7 @@
 {
   "name": "sfactory",
   "version": "0.1.0",
-  "description": "sfactory, the satisfactory software factory — a human-in-the-loop harness for coding agents: specs, isolated git worktrees, verification, independent review, and PRs.",
+  "description": "sfactory, the satisfactory software factory \u2014 a human-in-the-loop harness for coding agents: specs, isolated git worktrees, verification, independent review, and PRs.",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -14,6 +14,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./hook": {
+      "types": "./dist/hooks/host-hook.d.ts",
+      "import": "./dist/hooks/host-hook.js"
     }
   },
   "types": "dist/index.d.ts",

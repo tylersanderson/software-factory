@@ -18,7 +18,7 @@ Missing optional fields use safe defaults. `verifyCommand` is required by `docto
 
 ### Config versioning
 
-`.factory/config.json` requires exactly `"schemaVersion": 1`. The version field exists so format evolution produces controlled, actionable errors instead of uncertain interpretation; it is not a compatibility promise — missing, non-integer, and future versions all fail closed with migration guidance, and no automatic migration exists. Unknown or obsolete fields are rejected rather than silently ignored, because silently dropping security-relevant configuration is unsafe. The optional `$schema` reference points to `.factory/config.schema.json`, a synced copy of the packaged schema that always matches the installed version; editor validation works offline and never needs manual edits on upgrade. Note that `schemaVersion` does not make older installed packages understand newer fields: older binaries reject unknown fields regardless.
+`.factory/config.json` requires exactly `"schemaVersion": 1`. The version field exists so format evolution produces controlled, actionable errors instead of uncertain interpretation; it is not a compatibility promise — missing, non-integer, and future versions all fail closed with migration guidance, and no automatic migration exists. Unknown or obsolete fields are rejected rather than silently ignored, because silently dropping security-relevant configuration is unsafe. The optional `$schema` reference points to `.factory/config.schema.json`, a synced copy of the packaged schema that always matches the installed version; editor validation works offline and never needs manual edits on upgrade. In `linked` install mode the reference instead points directly at `../node_modules/sfactory/assets/schema/factory-config.schema.json` inside the installed package, so editor validation follows `npm install` updates with no sync at all. Note that `schemaVersion` does not make older installed packages understand newer fields: older binaries reject unknown fields regardless.
 
 ### `agents.targets`, `agents.hooks`, `agents.skills`, and `agents.instructions`
 
@@ -85,6 +85,15 @@ Default: `main`
 The protected integration branch. The guard blocks direct commits and pushes to this branch. Worktrees are created from `<provider.remote>/<baseBranch>` when available, falling back to the local branch with a visible warning when refresh or metadata lookup is unavailable.
 
 Use GitHub branch protection too; the local guard is accident prevention, not a complete security control.
+
+### `installMode`
+
+Optional `"linked" | "vendored"`; omitting it means `vendored` for backward compatibility. `sfactory init` auto-selects `linked` for Node projects that already depend on sfactory (override with `--install-mode`).
+
+- `vendored` copies the hook runtime (`.factory/runtime/`), schema, full skill prompts, and a generated `.factory/context.md` into the repository. Hooks work before `npm install` and every implementation line is visible in code review. This is the right choice for non-Node projects, global/npx usage, and high-scrutiny environments.
+- `linked` installs only thin static shims: `.factory/hook.mjs` delegates host hooks to the `sfactory/hook` export of the installed package; skill files are small stubs that load authoritative prompts through `sfactory skill <name>`; `$schema` and the operating contract (`sfactory context`, injected into SessionStart hook context) resolve live from the installed package. Upgrades then ship through `npm install` with no `sfactory sync` unless a release adds new skills or changes host hook shapes — SessionStart surfaces a drift advisory in exactly that case.
+
+Switching modes is a config edit plus `sfactory sync`; sync removes the obsolete tree and rewrites unmodified factory hook entries without `--force`.
 
 ### `verifyCommand`
 

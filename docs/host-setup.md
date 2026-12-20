@@ -34,6 +34,12 @@ Devin, Gemini, Cursor, and Windsurf shell-string hooks use the relative command 
 node .factory/runtime/hooks/host-hook.js <host> <guard|session-start>
 ```
 
+In `linked` install mode the entrypoint is the version-agnostic shim instead:
+
+```text
+node .factory/hook.mjs <host> <guard|session-start>
+```
+
 That command is intentionally shell-neutral syntax: it is valid in POSIX shells, cmd.exe, PowerShell, and Git Bash **provided the host executes hooks with the project root as the current working directory**. If the host uses another cwd, the runtime may not resolve or the guard may fail closed. Validate this explicitly in each host/version before relying on enforcement.
 
 Windsurf's PowerShell-specific hook field explicitly exits with `$LASTEXITCODE` because PowerShell otherwise collapses a native command's nonzero exit status to `1`; preserving exit `2` is required for Cascade's blocking contract. If the native runtime never starts, the generated wrapper exits nonzero instead of allowing the guarded command.
@@ -44,7 +50,7 @@ On Windows, hook execution additionally requires a `node` executable on `PATH`; 
 
 ## What doctor does and does not prove
 
-`sfactory doctor` verifies that expected hook files exist and directly executes `.factory/runtime/hooks/host-hook.js` with a benign fabricated payload. It does **not** prove that Claude, Codex, Cursor, Windsurf, Gemini, or any other host application actually loaded its hook file. Beta host behavior depends on host version, workspace trust, and host-specific enablement.
+`sfactory doctor` verifies that expected hook files exist and directly executes the mode-appropriate entrypoint (`.factory/runtime/hooks/host-hook.js` in vendored mode, `.factory/hook.mjs` in linked mode) with a benign fabricated payload. It does **not** prove that Claude, Codex, Cursor, Windsurf, Gemini, or any other host application actually loaded its hook file. Beta host behavior depends on host version, workspace trust, and host-specific enablement.
 
 ## Safe live validation protocol
 

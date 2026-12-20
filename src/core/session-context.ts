@@ -10,6 +10,14 @@ export interface SessionContextInput {
   missingFiles?: string[];
   integrityWarnings?: string[];
   config?: FactoryConfig;
+  /**
+   * Linked-mode CLI invocation prefix. When present, worktree guidance points
+   * at the dynamic `<cliPrefix> context` command instead of the vendored
+   * `.factory/context.md` file.
+   */
+  cliPrefix?: string;
+  /** Extra dynamic operating-contract notes injected in linked mode. */
+  operatingNotes?: string[];
 }
 
 export function buildSessionContext(input: SessionContextInput): string {
@@ -23,8 +31,11 @@ export function buildSessionContext(input: SessionContextInput): string {
         projectName ? `Checkout: linked worktree (${projectName}).` : "Checkout: linked worktree.",
       );
     } else if (input.isLinkedWorktree === false) {
+      const contractSource = input.cliPrefix
+        ? `the output of \`${input.cliPrefix} context\``
+        : ".factory/context.md";
       notes.push(
-        `Checkout: primary worktree (keep on '${config.baseBranch}'; use the issue/PR worktree commands shown in .factory/context.md for factory-run or factory-triage).`,
+        `Checkout: primary worktree (keep on '${config.baseBranch}'; use the issue/PR worktree commands shown in ${contractSource} for factory-run or factory-triage).`,
       );
     }
 
@@ -80,6 +91,7 @@ export function buildSessionContext(input: SessionContextInput): string {
   if (!config.security.strictCommandPolicy) {
     notes.push("Security warning: strict command-policy guard heuristics are disabled.");
   }
+  notes.push(...(input.operatingNotes ?? []));
   notes.push(...(input.integrityWarnings ?? []));
   return notes.join(" ");
 }

@@ -24,9 +24,11 @@ The package intentionally has zero runtime dependencies. Benefits:
 
 Use Node built-ins where practical. Development-only tooling may use dependencies.
 
-## Hook runtime copying
+## Hook runtime delivery: vendored copying and linked shims
 
-Consumers commit `.factory/runtime/`, containing only the compiled core/hook JavaScript needed at runtime. This means hooks work even before `npm install` in the consuming repository and behavior is visible in code review.
+`installMode` selects how the hook runtime reaches consumers. In the vendored default, consumers commit `.factory/runtime/`, containing only the compiled core/hook JavaScript needed at runtime. This means hooks work even before `npm install` in the consuming repository and behavior is visible in code review — the right trade-off for non-Node projects and self-contained installs.
+
+In `linked` mode, consumers instead commit a single static `.factory/hook.mjs` shim. The shim never changes across sfactory versions: host hook entries invoke `node .factory/hook.mjs <host> <kind>`, and the shim dynamically imports the `sfactory/hook` package export. Node module resolution walks up from the shim, so hoisted monorepo `node_modules` layouts resolve correctly. Because the implementation lives in the installed package, guard and session-hook updates ship with `npm install` and never require a resync. The shim fails closed when the package cannot be loaded: guard invocations emit the host's deny wire encoding with a `run npm install` operator message, and session-start emits a warning context instead of crashing. The vendored tree (`.factory/runtime/`) is removed when switching to linked mode and vice versa.
 
 `.factory/runtime/package.json` contains:
 
@@ -60,7 +62,7 @@ For the operator-facing ownership matrix, see [ownership.md](ownership.md).
 
 `sync` treats `.factory/runtime/` and each installed `factory-*` skill directory as exact managed directories. Depending on `agents.targets`, skill roots can include `.agents/skills`, `.claude/skills`, `.windsurf/skills`, and `.gemini/skills`. Generated Windsurf workflows and Gemini command wrappers are managed files.
 
-Hashes are recorded in `.factory/manifest.json`. `.factory/.gitignore` is managed so local locks, operation journals, backups, and worktree preparation state do not become accidental project content. A file modified after installation conflicts rather than being silently overwritten. `--force` is an explicit override. When a target is removed from `agents.targets`, previously managed files for that target are removed when their hashes still match; user-modified or unrecognized content conflicts rather than being silently deleted.
+Hashes are recorded in `.factory/manifest.json`, alongside SHA-256 fingerprints of the generated hook entries written into each merged host hook file. Those fingerprints let later sfactory versions recognize unmodified factory hook output after the generated shape changes — upgrades replace them without `--force`, while entries matching neither the current shape nor a recorded fingerprint still fail closed as possible user customizations. `.factory/.gitignore` is managed so local locks, operation journals, backups, and worktree preparation state do not become accidental project content. A file modified after installation conflicts rather than being silently overwritten. `--force` is an explicit override. When a target is removed from `agents.targets`, previously managed files for that target are removed when their hashes still match; user-modified or unrecognized content conflicts rather than being silently deleted.
 
 Merged files are different:
 

@@ -6,6 +6,7 @@ import { packageVersion } from "../../src/core/package-meta.js";
 import { writeOperationJournal } from "../../src/sync/journal.js";
 import { cleanupTempDirs, createGitRepo, writeFactoryConfig } from "../helpers/git-fixture.js";
 import {
+  injectManagedFile,
   installManagedProject,
   readManagedManifest,
   setManifestVersion,
@@ -176,6 +177,21 @@ describe("doctor readiness matrix", () => {
     setManifestVersion(repo, "0.0.0");
     const stale = runDoctor(repo);
     const provenance = check(stale, "managed install provenance");
+    expect(provenance.ok).toBe(true);
+    expect(provenance.detail).toContain("0.0.0");
+    expect(provenance.detail).toContain(packageVersion());
+    expect(provenance.detail).toContain("match the current package content");
+  });
+
+  test("managed install provenance fails when content drifted after a version change", () => {
+    const repo = createGitRepo("repo-provenance-drift");
+    installManagedProject(repo);
+    injectManagedFile(repo, ".factory/runtime/core/obsolete.js", "old managed runtime\n", {
+      version: "0.0.0",
+    });
+
+    const report = runDoctor(repo);
+    const provenance = check(report, "managed install provenance");
     expect(provenance.ok).toBe(false);
     expect(provenance.required).toBe(true);
     expect(provenance.detail).toContain("0.0.0");
