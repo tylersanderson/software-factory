@@ -80,6 +80,48 @@ describe("process output sanitization", () => {
     expect(output).not.toContain("PRIVATE KEY");
     expect(output).toContain("[redacted]");
   });
+
+  test("redacts complete PEM private key blocks including the body", () => {
+    const pem = [
+      "before",
+      "-----BEGIN RSA PRIVATE KEY-----",
+      "MIIBogIBAAJBAK7plussecretmaterial000",
+      "moresecretbase64material111111",
+      "-----END RSA PRIVATE KEY-----",
+      "after",
+    ].join("\n");
+    const output = sanitizeProcessOutput(pem);
+    expect(output).not.toContain("MIIBogIBAAJBAK7plussecretmaterial000");
+    expect(output).not.toContain("moresecretbase64material111111");
+    expect(output).not.toContain("PRIVATE KEY");
+    expect(output).toContain("before");
+    expect(output).toContain("after");
+  });
+
+  test("redacts truncated PEM bodies that never reach a footer", () => {
+    const truncated =
+      "log start\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAsecret\nAAAAsecret2";
+    const output = sanitizeProcessOutput(truncated);
+    expect(output).not.toContain("b3BlbnNzaC1rZXktdjEAAAAsecret");
+    expect(output).not.toContain("AAAAsecret2");
+    expect(output).toContain("log start");
+  });
+
+  test("redacts URL basic-auth passwords while retaining the username", () => {
+    const output = sanitizeProcessOutput(
+      "fatal: unable to access https://deploy:ghp_secretvalue123456@github.com/example/repo.git/",
+    );
+    expect(output).not.toContain("ghp_secretvalue123456");
+    expect(output).toContain("https://deploy:[redacted]@github.com");
+  });
+
+  test("redacts quoted multiword secret values", () => {
+    const doubleQuoted = sanitizeProcessOutput('PASSWORD="my secret phrase" trailing');
+    expect(doubleQuoted).not.toContain("my secret phrase");
+    expect(doubleQuoted).not.toContain("secret");
+    const singleQuoted = sanitizeProcessOutput("API_KEY='multi word token' trailing");
+    expect(singleQuoted).not.toContain("multi word token");
+  });
 });
 
 describe("Windows batch command quoting", () => {

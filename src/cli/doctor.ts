@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { gh } from "../core/github-cli.js";
 import path from "node:path";
 import { AGENT_ADAPTERS } from "../agents/adapters.js";
@@ -30,7 +30,11 @@ import { operationJournalPath, readOperationJournal } from "../sync/journal.js";
 import { factoryLabelsForProject, listLabelNames } from "./labels.js";
 import { renderWorktreeName } from "../core/slug.js";
 import { probeIsolationProvider } from "../core/isolation.js";
-import { parsePrApprovalArtifact, prApprovalDirectory } from "../core/pr-approvals.js";
+import {
+  DEFAULT_PR_APPROVAL_TTL_MS,
+  parsePrApprovalArtifact,
+  prApprovalDirectory,
+} from "../core/pr-approvals.js";
 
 export type DoctorCategory =
   "environment" | "configuration" | "managed-files" | "security" | "github";
@@ -533,6 +537,28 @@ export function runDoctor(
       const approvalProblems: string[] = [];
       let approvalEntries: string[] = [];
       let approvalsDirPresent = false;
+      const isSymlink = (target: string): boolean => {
+        try {
+          return lstatSync(target).isSymbolicLink();
+        } catch {
+          return false;
+        }
+      };
+      if (isSymlink(path.dirname(approvalsDir)) || isSymlink(approvalsDir)) {
+        approvalProblems.push("approval artifact path contains a symlink and cannot be trusted");
+      }
+      if (process.platform !== "win32" && existsSync(approvalsDir) && !isSymlink(approvalsDir)) {
+        try {
+          const dirMode = statSync(approvalsDir).mode & 0o777;
+          if (dirMode & 0o077) {
+            approvalProblems.push(
+              `approvals directory permissions ${dirMode.toString(8)} are broader than owner-only`,
+            );
+          }
+        } catch {
+          // Surfaced through the unreadable-path diagnostic below if listing also fails.
+        }
+      }
       if (existsSync(approvalsDir)) {
         approvalsDirPresent = true;
         try {
@@ -548,8 +574,20 @@ export function runDoctor(
             continue;
           }
           const artifactPath = path.join(approvalsDir, file);
+          if (isSymlink(artifactPath)) {
+            approvalProblems.push(`${file}: symlinked approval artifacts are never trusted`);
+            continue;
+          }
           try {
-            parsePrApprovalArtifact(JSON.parse(readFileSync(artifactPath, "utf8")));
+            const parsedArtifact = parsePrApprovalArtifact(
+              JSON.parse(readFileSync(artifactPath, "utf8")),
+            );
+            if (file !== `${parsedArtifact.digest}.json`) {
+              approvalProblems.push(`${file}: filename does not match its digest`);
+            }
+            if (Date.now() - Date.parse(parsedArtifact.approvedAt) > DEFAULT_PR_APPROVAL_TTL_MS) {
+              approvalProblems.push(`${file}: approval is older than 7 days and no longer valid`);
+            }
           } catch (error) {
             approvalProblems.push(
               `${file}: unreadable or invalid artifact (${error instanceof Error ? error.message : String(error)})`,

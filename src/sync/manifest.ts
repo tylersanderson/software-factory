@@ -60,6 +60,7 @@ function validateManifest(parsed: unknown, filePath: string): FactoryManifest {
       relativePath.includes("\0") ||
       relativePath.includes("\\") ||
       relativePath.startsWith("/") ||
+      /^[A-Za-z]:/.test(relativePath) ||
       relativePath.split("/").includes("..")
     );
   const validHash = (hash: unknown): hash is string =>

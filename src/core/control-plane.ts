@@ -21,6 +21,10 @@ const CONTROLLED_PREFIXES = [
   ".config/",
   ".mcp/",
   ".mcpb/",
+  ".cargo/",
+  ".github/instructions/",
+  ".github/prompts/",
+  ".github/agents/",
 ];
 
 const CONTROLLED_EXACT = new Set([
@@ -108,9 +112,39 @@ const CONTROLLED_EXACT = new Set([
   "gnumakefile",
   "justfile",
   "mcp.json",
+  ".mcp.json",
+  "codeowners",
+  "docs/codeowners",
+  ".gitmodules",
+  ".gitattributes",
+  ".npmrc",
+  ".yarnrc",
+  ".yarnrc.yml",
+  ".pnpmrc",
+  "pnpm-workspace.yaml",
+  ".bunfig.toml",
+  ".envrc",
+  ".mise.toml",
+  "mise.toml",
+  ".bazelrc",
+  "workspace",
+  "workspace.bazel",
+  "module.bazel",
+  "cmakelists.txt",
+  "meson.build",
+  "build.rs",
+  "rakefile",
+  ".clinerules",
+  ".roorules",
 ]);
 
-const INSTRUCTION_BASENAMES = new Set(["agents.md", "claude.md", "gemini.md"]);
+const INSTRUCTION_BASENAMES = new Set([
+  "agents.md",
+  "claude.md",
+  "gemini.md",
+  "claude.local.md",
+  "agents.override.md",
+]);
 
 const CONTROLLED_BASENAMES = new Set([
   "package.json",
@@ -171,6 +205,24 @@ const CONTROLLED_BASENAMES = new Set([
   "gnumakefile",
   "justfile",
   "mcp.json",
+  ".mcp.json",
+  ".gitmodules",
+  ".gitattributes",
+  ".npmrc",
+  ".yarnrc",
+  ".yarnrc.yml",
+  ".pnpmrc",
+  ".bunfig.toml",
+  ".envrc",
+  ".mise.toml",
+  "mise.toml",
+  ".bazelrc",
+  "cmakelists.txt",
+  "meson.build",
+  "build.rs",
+  "rakefile",
+  ".clinerules",
+  ".roorules",
 ]);
 
 export function normalizeControlPlanePath(filePath: string): string {
@@ -185,6 +237,7 @@ export function isControlPlanePath(filePath: string): boolean {
   if (!normalized) return false;
   if (CONTROLLED_EXACT.has(normalized)) return true;
   if (CONTROLLED_PREFIXES.some((prefix) => normalized.startsWith(prefix))) return true;
+  if (/(?:^|\/)\.cargo\/config(?:\.toml)?$/.test(normalized)) return true;
   const basename = normalized.split("/").pop() ?? normalized;
   return INSTRUCTION_BASENAMES.has(basename) || CONTROLLED_BASENAMES.has(basename);
 }

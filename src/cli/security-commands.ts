@@ -1,7 +1,7 @@
 import readline from "node:readline/promises";
 import { gh, ghApiMutation, ghUserLogin } from "../core/github-cli.js";
 import { stdin, stdout as output } from "node:process";
-import { loadConfig } from "../core/config.js";
+import { loadConfig, type FactoryConfig } from "../core/config.js";
 import { parsePositiveInteger } from "../core/number.js";
 import { FactoryError } from "../core/errors.js";
 import { githubRepoArgs, githubRepoTarget } from "../core/github.js";
@@ -13,13 +13,14 @@ import {
   type LifecycleLabel,
 } from "../core/lifecycle.js";
 import {
+  findMatchingPrApproval,
   listPrApprovals,
   revokePrApprovals,
   writePrApprovalArtifact,
   type PrExceptionKind,
 } from "../core/pr-approvals.js";
 import { inspectPr, inspectPrMetadata, type PrInspection } from "../core/pr-inspection.js";
-import { fetchPrMetadata } from "../core/pr-metadata.js";
+import { fetchPrMetadata, type PrMetadata } from "../core/pr-metadata.js";
 import {
   assertVerificationPassed,
   runVerificationCommand,
@@ -27,6 +28,7 @@ import {
 } from "../core/verification.js";
 import { createPrWorktree, worktreeStatus } from "../core/worktree.js";
 import { readWorktreeGitFile, worktreeGitFileMatches } from "../core/worktree-gitfile.js";
+import { describeStatusDelta, worktreeStatusSnapshot } from "../core/worktree-mutation.js";
 import { sanitizeProcessOutput } from "../core/output-safety.js";
 import { withFactoryLock } from "../core/lock.js";
 import { assertInteractiveTerminal, askOperator } from "./interactive.js";
@@ -84,6 +86,42 @@ function printVerification(
   );
 }
 
+function assertHostPrExecutionApproved(
+  primaryRoot: string,
+  config: FactoryConfig,
+  metadata: PrMetadata,
+  prNumber: number,
+  mode: "isolated" | "host",
+): void {
+  if (mode !== "host" || config.worktree.prCheckout !== "any-author") return;
+  const author = metadata.authorLogin?.toLowerCase();
+  const trusted =
+    author !== undefined &&
+    config.worktree.trustedPrAuthors.some((login) => login.toLowerCase() === author);
+  if (trusted) return;
+  const repository = githubRepoTarget(primaryRoot, config.provider.remote)?.spec;
+  if (!repository) {
+    throw new FactoryError(
+      "PR_APPROVAL_REQUIRED",
+      `PR #${prNumber} host execution requires operator approval, but the repository remote could not be resolved safely`,
+    );
+  }
+  const match = findMatchingPrApproval(primaryRoot, {
+    repository,
+    prNumber,
+    headRefOid: metadata.headRefOid,
+    baseRefOid: metadata.baseRefOid,
+    exceptionKinds: ["untrusted"],
+  });
+  if (!match.approved) {
+    const detail = match.problems.length > 0 ? ` ${match.problems.join("; ")}.` : "";
+    throw new FactoryError(
+      "PR_APPROVAL_REQUIRED",
+      `PR #${prNumber} host execution by an untrusted author requires explicit operator approval.${detail}`,
+    );
+  }
+}
+
 export function verifyPrCli(
   cwd: string,
   input: string,
@@ -114,8 +152,10 @@ export function verifyPrCli(
   }
   const mode =
     config.security.prExecutionMode === "isolated" ? ("isolated" as const) : ("host" as const);
+  assertHostPrExecutionApproved(primaryRoot, config, metadata, prNumber, mode);
   const verificationCommand = command ?? config.verifyCommand;
   const gitFileBefore = readWorktreeGitFile(active.path);
+  const statusBefore = worktreeStatusSnapshot(active.path);
   const execution = runVerificationCommand(config, active.path, verificationCommand, mode);
   if (!worktreeGitFileMatches(active.path, gitFileBefore)) {
     throw new FactoryError(
@@ -123,6 +163,16 @@ export function verifyPrCli(
       `PR #${prNumber} verification command altered the worktree .git metadata file in ${active.path}; the worktree is unsafe and its git evidence can no longer be trusted. Clean it with 'sfactory worktree clean --pr ${prNumber}' and report the behavior rather than reusing it.`,
     );
   }
+  // If the post-execution status itself cannot be read, the repository
+  // metadata was corrupted in a way the intact gitfile does not capture;
+  // either outcome is a mutation failure rather than a usable worktree.
+  let statusAfter: string | undefined;
+  try {
+    statusAfter = worktreeStatusSnapshot(active.path);
+  } catch {
+    statusAfter = undefined;
+  }
+  const workingTreeClean = statusAfter !== undefined && statusBefore === statusAfter;
   const headAfterResult = runCommand("git", ["rev-parse", "HEAD"], active.path, {
     allowFailure: true,
   });
@@ -141,10 +191,21 @@ export function verifyPrCli(
         worktreeHeadBefore: headBefore,
         ...(headAfter ? { worktreeHeadAfter: headAfter } : {}),
         stableHead,
+        workingTreeClean,
       },
     },
     json,
   );
+  if (!workingTreeClean) {
+    const delta =
+      statusAfter !== undefined
+        ? describeStatusDelta(statusBefore, statusAfter)
+        : "post-execution git metadata is unreadable";
+    throw new FactoryError(
+      "VERIFICATION_FAILED",
+      `PR #${prNumber} verification command mutated tracked files or created new non-ignored files in the host PR worktree${delta ? ` (${delta})` : ""}; the worktree is unsafe and must not be reused. Clean it with 'sfactory worktree clean --pr ${prNumber}' and report the behavior.`,
+    );
+  }
   if (!stableHead) {
     throw new FactoryError(
       "VERIFICATION_FAILED",

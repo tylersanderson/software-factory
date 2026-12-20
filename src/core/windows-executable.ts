@@ -90,11 +90,15 @@ export function resolveWindowsExecutable(
   if (explicitPath) {
     candidateBases.push(path.win32.resolve(cwd, executable));
   } else {
-    candidateBases.push(path.win32.join(cwd, executable));
     const pathValue = environmentValueCaseInsensitive(env, "PATH") ?? "";
     for (const entry of pathValue.split(";")) {
-      const directory = entry === "" ? cwd : entry;
-      candidateBases.push(path.win32.join(directory, executable));
+      // Empty PATH entries mean the process current directory to Windows
+      // CreateProcess resolution. Factory-controlled execution must never
+      // resolve a bare command through a potentially untrusted worktree, so
+      // they are ignored here; repository-local tools must be invoked through
+      // an explicit relative path instead.
+      if (!entry.trim()) continue;
+      candidateBases.push(path.win32.join(entry, executable));
     }
   }
 

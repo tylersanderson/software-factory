@@ -70,10 +70,13 @@ export function resolveScriptWindowsExecutable(executable, cwd, env = process.en
   if (explicitPath) {
     candidateBases.push(path.win32.resolve(cwd, executable));
   } else {
-    candidateBases.push(path.win32.join(cwd, executable));
     const pathValue = environmentValueCaseInsensitive(env, "PATH") ?? "";
     for (const entry of pathValue.split(";")) {
-      candidateBases.push(path.win32.join(entry === "" ? cwd : entry, executable));
+      // Empty PATH entries denote the process current directory in Windows
+      // resolution. Never use the caller-controlled cwd for bare command
+      // names; explicit relative paths remain supported above.
+      if (!entry.trim()) continue;
+      candidateBases.push(path.win32.join(entry, executable));
     }
   }
 
@@ -166,7 +169,7 @@ export function runCrossPlatformProcess(command, args, options = {}) {
   const resolution = resolveScriptWindowsExecutable(command, cwd, env);
   if (!resolution) {
     throw new Error(
-      `${command} could not be resolved as a Windows executable in ${cwd} or PATH using PATHEXT`,
+      `${command} could not be resolved as a Windows executable using PATHEXT${hasPathSeparator(command) ? ` in ${cwd}` : " on PATH"}`,
     );
   }
   if (resolution.kind === "unsupported") {

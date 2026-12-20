@@ -141,7 +141,7 @@ JSON type: `sfactory.pr-inspection`. Use this before `pr approve` or `worktree c
 
 ### `sfactory pr approve <pr-number>`
 
-Interactive operator command. It requires a terminal, displays the same inspection evidence, and asks the operator to select required exception kinds. It writes a local artifact under `.factory/approvals/` binding the repository, PR number, exact head/base commits, exception kinds, approval time, and best-effort local `gh` actor.
+Interactive operator command. It requires a terminal, displays the same inspection evidence, and asks the operator to select required exception kinds. It writes a local artifact under `.factory/approvals/` binding the repository, PR number, exact head/base commits, exception kinds, approval time, and best-effort local `gh` actor. Artifacts expire 7 days after their recorded approval time, are only trusted when owner-only permissions and a digest-matching filename are intact, and are never read through symlinked paths.
 
 Artifacts are local integrity-checked records, not cryptographic portable proof. Anyone with local write access can alter them; agents must never create or edit them. A head/base change invalidates them.
 
@@ -155,11 +155,11 @@ Deletes the local approval artifact for a PR. The artifact is a local record, so
 
 ### `sfactory pr verify <pr-number> [--json]`
 
-Creates or safely reuses the PR worktree and runs the configured `verifyCommand` for that PR. With the default `security.prExecutionMode: "isolated"`, execution requires configured Docker/Podman/custom isolation. `host` mode is explicit unsafe compatibility configuration. JSON includes exact PR head/base commit SHAs tied to the evidence plus `worktreeHeadBefore`, `worktreeHeadAfter` when readable, and boolean `stableHead`; nonzero/timeout results fail with `VERIFICATION_FAILED`, as does a command that changes the worktree HEAD. JSON type: `sfactory.pr-verification`.
+Creates or safely reuses the PR worktree and runs the configured `verifyCommand` for that PR. With the default `security.prExecutionMode: "isolated"`, execution requires configured Docker/Podman/custom isolation. `host` mode is explicit unsafe compatibility configuration; for `any-author` projects it additionally requires a valid `untrusted` approval artifact when the PR author is not trusted. JSON includes exact PR head/base commit SHAs tied to the evidence plus `worktreeHeadBefore`, `worktreeHeadAfter` when readable, boolean `stableHead`, and boolean `workingTreeClean`; nonzero/timeout results fail with `VERIFICATION_FAILED`, as does a command that changes the worktree HEAD, mutates tracked files, or creates new non-ignored files in the host worktree. Dirty existing PR worktrees are refused rather than reused. JSON type: `sfactory.pr-verification`.
 
 ### `sfactory pr exec <pr-number> --command <command> [--json]`
 
-Creates or safely reuses the PR worktree and runs one operator-specified dynamic command through the same isolation policy. Use it for targeted diagnostics such as `npm test -- specific`. Do not use it to bypass review of the command being executed. JSON includes exact head/base commit SHAs and the same stable-head evidence as `pr verify`; a command that changes the worktree HEAD fails verification. JSON type: `sfactory.pr-command-result`.
+Creates or safely reuses the PR worktree and runs one operator-specified dynamic command through the same isolation policy. Use it for targeted diagnostics such as `npm test -- specific`. Do not use it to bypass review of the command being executed. JSON includes exact head/base commit SHAs and the same stable-head and working-tree-clean evidence as `pr verify`; a command that changes the worktree HEAD or mutates the host worktree fails verification. JSON type: `sfactory.pr-command-result`.
 
 ### `sfactory pr apply-risk-label <pr-number> [--json]`
 

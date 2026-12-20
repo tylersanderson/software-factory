@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { FactoryError } from "./errors.js";
 import {
+  chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -11,6 +13,15 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { isRecord } from "./json-util.js";
+import { ensureNoSymlinkPath, normalizeRelative } from "./fs-safety.js";
+
+/**
+ * Approvals are evidence of a point-in-time human review, not a standing
+ * authorization. A fixed read-time TTL bounds the window in which a stale or
+ * tampered local artifact can authorize execution; operators re-approve after
+ * expiry. Injectable clock parameters keep tests deterministic.
+ */
+export const DEFAULT_PR_APPROVAL_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type PrExceptionKind = "untrusted" | "control-plane";
 
@@ -160,7 +171,15 @@ export function writePrApprovalArtifact(
     digest: approvalDigest(base),
   });
   const filePath = prApprovalPath(primaryRoot, artifact);
-  mkdirSync(path.dirname(filePath), { recursive: true });
+  const relativeFile = normalizeRelative(path.relative(primaryRoot, filePath));
+  // Never write through a symlinked .factory/approvals chain: a symlinked
+  // parent would silently redirect the approval evidence outside the trust
+  // boundary of the primary checkout.
+  ensureNoSymlinkPath(primaryRoot, relativeFile);
+  mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
+  if (process.platform !== "win32") {
+    chmodSync(path.dirname(filePath), 0o700);
+  }
   const temporary = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
   try {
     writeFileSync(temporary, `${JSON.stringify(artifact, null, 2)}\n`, {
@@ -187,19 +206,65 @@ export interface PrApprovalRequirement {
   exceptionKinds: PrExceptionKind[];
 }
 
+function pathIsSymlink(target: string): boolean {
+  try {
+    return lstatSync(target).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+function groupOrOtherPermitted(target: string): boolean {
+  if (process.platform === "win32") return false;
+  try {
+    return (lstatSync(target).mode & 0o077) !== 0;
+  } catch {
+    return false;
+  }
+}
+
 export function findMatchingPrApproval(
   primaryRoot: string,
   requirement: PrApprovalRequirement,
+  options: { nowMs?: number; ttlMs?: number } = {},
 ): { approved: boolean; problems: string[]; artifactPath?: string } {
+  const nowMs = options.nowMs ?? Date.now();
+  const ttlMs = options.ttlMs ?? DEFAULT_PR_APPROVAL_TTL_MS;
   const directory = prApprovalDirectory(primaryRoot);
   if (!existsSync(directory)) {
     return { approved: false, problems: ["no local approval artifacts exist"] };
+  }
+  // Approval evidence is only trustworthy when its containment path is exactly
+  // what the factory wrote: no symlinks redirecting reads elsewhere, and no
+  // group/other permissions that would let another local principal replace or
+  // plant artifacts.
+  if (pathIsSymlink(path.dirname(directory)) || pathIsSymlink(directory)) {
+    return {
+      approved: false,
+      problems: ["approval artifact path contains a symlink; refusing to trust it"],
+    };
+  }
+  if (groupOrOtherPermitted(directory)) {
+    return {
+      approved: false,
+      problems: [
+        "approval artifact directory permissions are too broad; re-create approvals through the factory approval command",
+      ],
+    };
   }
   const problems: string[] = [];
   const required = new Set(requirement.exceptionKinds);
   for (const file of readdirSync(directory).sort()) {
     if (!file.endsWith(".json")) continue;
     const filePath = path.join(directory, file);
+    if (pathIsSymlink(filePath)) {
+      problems.push(`ignoring symlinked approval artifact ${file}`);
+      continue;
+    }
+    if (groupOrOtherPermitted(filePath)) {
+      problems.push(`ignoring approval artifact ${file} with group/other permissions`);
+      continue;
+    }
     let artifact: PrApprovalArtifact;
     try {
       artifact = parsePrApprovalArtifact(JSON.parse(readFileSync(filePath, "utf8")) as unknown);
@@ -207,6 +272,15 @@ export function findMatchingPrApproval(
       problems.push(
         `ignoring malformed approval artifact ${file}: ${error instanceof Error ? error.message : String(error)}`,
       );
+      continue;
+    }
+    if (file !== `${artifact.digest}.json`) {
+      problems.push(`ignoring approval artifact ${file}: filename does not match its digest`);
+      continue;
+    }
+    const ageMs = nowMs - Date.parse(artifact.approvedAt);
+    if (ageMs > ttlMs) {
+      problems.push(`ignoring expired approval artifact ${file}`);
       continue;
     }
     if (

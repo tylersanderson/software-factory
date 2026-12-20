@@ -24,7 +24,6 @@ function approvePrHead(repo: string, prNumber: number): void {
     baseRefOid: oid,
     exceptionKinds: ["untrusted"],
     approvedBy: "human-operator",
-    approvedAt: "2026-01-01T00:00:00.000Z",
   });
 }
 
