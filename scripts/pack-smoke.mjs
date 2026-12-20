@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { validatePackagedRelativePath } from "./release-artifact-utils.mjs";
 import { runCrossPlatformProcess } from "./windows-process-utils.mjs";
 
@@ -98,6 +98,7 @@ try {
     "assets/skills/factory-run/SKILL.md",
     "assets/schema/factory-config.schema.json",
     "dist/hooks/host-hook.js",
+    "dist/core/setup-process-runner.js",
   ]) {
     if (!existsSync(path.join(installedRoot, required))) {
       throw new Error(`packed artifact missing ${required}`);
@@ -175,6 +176,29 @@ if (typeof hookModule.runHostHookCli !== "function") {
 `,
   );
   run(process.execPath, [path.join(consumer, "api-smoke.mjs")], consumer);
+
+  const managedTarget = path.join(consumer, "managed-target.mjs");
+  writeFileSync(managedTarget, 'process.stdout.write("managed smoke ok");\n');
+  const managedSetupModule = pathToFileURL(
+    path.join(installedRoot, "dist/core/setup-process.js"),
+  ).href;
+  writeFileSync(
+    path.join(consumer, "managed-smoke.mjs"),
+    `import { runManagedProcess } from ${JSON.stringify(managedSetupModule)};
+const result = runManagedProcess({
+  command: process.execPath,
+  args: [${JSON.stringify(managedTarget)}],
+  cwd: ${JSON.stringify(consumer)},
+  env: {},
+  timeoutMs: 5000,
+});
+if (result.error) throw result.error;
+if (result.status !== 0 || result.stdout !== "managed smoke ok" || result.stderr !== "" || result.timedOut) {
+  throw new Error("managed process smoke failed: " + JSON.stringify(result));
+}
+`,
+  );
+  run(process.execPath, [path.join(consumer, "managed-smoke.mjs")], consumer);
 
   writeFileSync(
     path.join(consumer, "api-smoke.ts"),
