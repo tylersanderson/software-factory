@@ -44,6 +44,17 @@ describe("execution-sensitive classification", () => {
       "services/api/Taskfile.yml",
       "gradlew",
       ".github/renovate.json",
+      ".npmrc",
+      "packages/app/.yarnrc.yml",
+      ".cargo/config.toml",
+      ".envrc",
+      ".mise.toml",
+      "CMakeLists.txt",
+      "build.rs",
+      "Rakefile",
+      ".gitmodules",
+      ".gitattributes",
+      ".mcp.json",
     ]);
     expect(matches.map((match) => match.path)).toEqual([
       "package.json",
@@ -56,6 +67,17 @@ describe("execution-sensitive classification", () => {
       "services/api/Taskfile.yml",
       "gradlew",
       ".github/renovate.json",
+      ".npmrc",
+      "packages/app/.yarnrc.yml",
+      ".cargo/config.toml",
+      ".envrc",
+      ".mise.toml",
+      "CMakeLists.txt",
+      "build.rs",
+      "Rakefile",
+      ".gitmodules",
+      ".gitattributes",
+      ".mcp.json",
     ]);
   });
 

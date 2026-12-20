@@ -114,7 +114,6 @@ function approveCurrentHead(repo: string, kinds: Array<"untrusted" | "control-pl
     baseRefOid: oid,
     exceptionKinds: kinds,
     approvedBy: "human-operator",
-    approvedAt: "2026-01-01T00:00:00.000Z",
   });
 }
 
@@ -609,6 +608,116 @@ execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@e
       const payload = JSON.parse(result.stdout) as { setup?: { status?: string } };
       expect(payload.setup?.status).toBe("skipped");
       expect(existsSync(marker)).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  test("pr verify fails closed when the command creates non-ignored files in the worktree", () => {
+    const repo = createGitRepo();
+    const runnerDir = makeTempDir("sfactory-runner-");
+    const runnerScript = path.join(runnerDir, "runner.cjs");
+    writeFileSync(
+      runnerScript,
+      `require("node:fs").writeFileSync(require("node:path").join(process.argv[2], "injected.txt"), "x");\n`,
+    );
+    customRunnerConfig(repo, runnerScript);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({ prFiles: [] }),
+    });
+    try {
+      const result = runCli(["pr", "verify", "55", "--json"], repo);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("VERIFICATION_FAILED");
+      expect(result.stderr).toContain("mutated tracked files or created new non-ignored files");
+      const payload = JSON.parse(result.stdout) as { pr: { workingTreeClean: boolean } };
+      expect(payload.pr.workingTreeClean).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  test("pr verify tolerates gitignored dependency directories created inside the worktree", () => {
+    const repo = createGitRepo();
+    writeFileSync(path.join(repo, ".gitignore"), "node_modules/\n");
+    git(repo, ["add", ".gitignore"]);
+    git(repo, ["commit", "-qm", "ignore dependencies"]);
+    const runnerDir = makeTempDir("sfactory-runner-");
+    const runnerScript = path.join(runnerDir, "runner.cjs");
+    writeFileSync(
+      runnerScript,
+      `const fs = require("node:fs");
+const path = require("node:path");
+fs.mkdirSync(path.join(process.argv[2], "node_modules", "dep"), { recursive: true });
+fs.writeFileSync(path.join(process.argv[2], "node_modules", "dep", "index.js"), "");
+`,
+    );
+    customRunnerConfig(repo, runnerScript);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({ prFiles: [] }),
+    });
+    try {
+      const result = runCli(["pr", "verify", "55", "--json"], repo);
+      expectCliSuccess(result);
+      const payload = JSON.parse(result.stdout) as { pr: { workingTreeClean: boolean } };
+      expect(payload.pr.workingTreeClean).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  test("dirty PR worktrees are refused rather than reused", () => {
+    const repo = createGitRepo();
+    const runnerDir = makeTempDir("sfactory-runner-");
+    const runnerScript = path.join(runnerDir, "runner.cjs");
+    writeFileSync(runnerScript, "// no-op runner\n");
+    customRunnerConfig(repo, runnerScript);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({ prFiles: [] }),
+    });
+    try {
+      expectCliSuccess(runCli(["pr", "verify", "55", "--json"], repo));
+      const worktree = path.join(path.dirname(repo), "repo-wt-pr-55");
+      writeFileSync(path.join(worktree, "leftover.txt"), "untracked mutation");
+      const result = runCli(["pr", "verify", "55", "--json"], repo);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("WORKTREE_INVALID");
+      expect(result.stderr).toContain("rather than reusing unverifiable state");
+    } finally {
+      restore();
+    }
+  });
+
+  test("host-mode pr verify requires untrusted approval for any-author checkout", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      verifyCommand: "node --version",
+      security: {
+        lifecycleMode: "strict",
+        prExecutionMode: "host",
+        strictCommandPolicy: true,
+      },
+      worktree: {
+        prCheckout: "any-author",
+        prSetup: "never",
+        trustedPrAuthors: [],
+      },
+    });
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({ prFiles: [] }),
+    });
+    try {
+      const refused = runCli(["pr", "verify", "55", "--json"], repo);
+      expect(refused.status).toBe(1);
+      expect(refused.stderr).toContain("PR_APPROVAL_REQUIRED");
+      expect(refused.stderr).toContain("untrusted author");
+      approveCurrentHead(repo, ["untrusted"]);
+      const approved = runCli(["pr", "verify", "55", "--json"], repo);
+      expectCliSuccess(approved);
     } finally {
       restore();
     }

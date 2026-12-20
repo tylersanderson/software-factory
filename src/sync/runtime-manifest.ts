@@ -22,6 +22,7 @@ export const RUNTIME_DIST_FILES: readonly string[] = [
   "core/portable-path.js",
   "core/session-context.js",
   "core/skills.js",
+  "core/windows-executable.js",
   "core/worktree-paths.js",
   "hooks/entrypoint.js",
   "hooks/host-hook.js",

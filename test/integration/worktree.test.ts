@@ -52,7 +52,6 @@ function approvePrHead(
     baseRefOid: oid,
     exceptionKinds: kinds,
     approvedBy: "human-operator",
-    approvedAt: "2026-01-01T00:00:00.000Z",
   });
 }
 
@@ -585,7 +584,7 @@ describe("issue worktrees", () => {
       writeFactoryConfig(repo, {
         worktree: {
           copyFiles: [],
-          setupCommands: [{ executable: "setup" }],
+          setupCommands: [{ executable: "./setup" }],
         },
       });
       const result = createIssueWorktree(repo, "20", "windows bat setup", "fix");
@@ -605,7 +604,7 @@ describe("issue worktrees", () => {
       writeFactoryConfig(repo, {
         worktree: {
           copyFiles: [],
-          setupCommands: [{ executable: "setup" }],
+          setupCommands: [{ executable: "./setup" }],
         },
       });
       const result = createIssueWorktree(repo, "23", "windows npm-style setup", "fix");
@@ -625,7 +624,7 @@ describe("issue worktrees", () => {
       writeFactoryConfig(repo, {
         worktree: {
           copyFiles: [],
-          setupCommands: [{ executable: "setup" }],
+          setupCommands: [{ executable: "./setup" }],
         },
       });
       const originalPathExt = process.env.PATHEXT;
@@ -653,7 +652,7 @@ describe("issue worktrees", () => {
       writeFactoryConfig(repo, {
         worktree: {
           copyFiles: [],
-          setupCommands: [{ executable: "setup.ps1" }],
+          setupCommands: [{ executable: "./setup.ps1" }],
         },
       });
       expect(() => createIssueWorktree(repo, "22", "windows ps1 setup", "fix")).toThrow(
@@ -677,7 +676,10 @@ describe("issue worktrees", () => {
           copyFiles: [],
           setupCommands: [
             {
-              executable: "setup",
+              // Repository-local scripts must use an explicit relative
+              // spelling: bare names are deliberately resolved only through
+              // PATH so worktree contents cannot hijack trusted tools.
+              executable: "./setup",
               args: ["value with spaces & percent%"],
             },
           ],
