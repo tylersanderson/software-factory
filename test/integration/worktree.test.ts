@@ -676,7 +676,10 @@ describe("issue worktrees", () => {
           copyFiles: [],
           setupCommands: [
             {
-              executable: "setup",
+              // Repository-local scripts must use an explicit relative
+              // spelling: bare names are deliberately resolved only through
+              // PATH so worktree contents cannot hijack trusted tools.
+              executable: "./setup",
               args: ["value with spaces & percent%"],
             },
           ],

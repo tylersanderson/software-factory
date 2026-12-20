@@ -82,7 +82,13 @@ export function resolveWindowsExecutable(
   probe: WindowsExecutableProbe = {},
 ): WindowsExecutableResolution | undefined {
   const isFile = probe.isFile ?? defaultIsFile;
+  // CreateProcess unconditionally tries `<name>.exe` for extensionless
+  // invocations regardless of PATHEXT — PATHEXT ordering is a cmd.exe shell
+  // concept layered on top. Always probe .EXE as a fallback so trusted tools
+  // like git.exe remain resolvable even under an unusual operator PATHEXT,
+  // while honoring the operator's ordering for every extension it does list.
   const extensions = pathExtensions(env);
+  if (!extensions.includes(".EXE")) extensions.push(".EXE");
   const explicitPath = hasPathSeparator(executable);
   const extension = extensionOf(executable);
 

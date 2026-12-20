@@ -86,6 +86,29 @@ describe("resolveWindowsExecutable", () => {
     expect(batFirst?.executable).toBe("C:\\tools\\setup.bat");
   });
 
+  test("falls back to .EXE when PATHEXT omits it, matching CreateProcess", () => {
+    // CreateProcess unconditionally appends .exe for extensionless invocations
+    // regardless of PATHEXT; resolution must keep trusted tools like git.exe
+    // resolvable even when the operator's PATHEXT lists only batch extensions.
+    const result = resolveWindowsExecutable(
+      "git",
+      "C:\\repo",
+      { PATH: "C:\\tools", PATHEXT: ".BAT;.CMD" },
+      probe(["C:\\tools\\git.exe"]),
+    );
+    expect(result).toMatchObject({ executable: "C:\\tools\\git.exe", kind: "direct" });
+  });
+
+  test("operator PATHEXT ordering still wins over the .EXE fallback", () => {
+    const result = resolveWindowsExecutable(
+      "setup",
+      "C:\\repo",
+      { PATH: "C:\\tools", PATHEXT: ".BAT;.CMD" },
+      probe(["C:\\tools\\setup.bat", "C:\\tools\\setup.exe"]),
+    );
+    expect(result).toMatchObject({ executable: "C:\\tools\\setup.bat", kind: "batch" });
+  });
+
   test("searches PATH entries", () => {
     const result = resolveWindowsExecutable(
       "tool",

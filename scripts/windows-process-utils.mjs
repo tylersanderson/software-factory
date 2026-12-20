@@ -63,7 +63,12 @@ function resolutionFor(executable) {
 
 export function resolveScriptWindowsExecutable(executable, cwd, env = process.env, probe = {}) {
   const isFile = probe.isFile ?? defaultIsFile;
+  // CreateProcess unconditionally tries `<name>.exe` for extensionless
+  // invocations regardless of PATHEXT; probe .EXE as a fallback so trusted
+  // tools stay resolvable under an unusual operator PATHEXT while still
+  // honoring the operator's ordering for the extensions it lists.
   const extensions = pathExtensions(env);
+  if (!extensions.includes(".EXE")) extensions.push(".EXE");
   const explicitPath = hasPathSeparator(executable);
   const extension = extensionOf(executable);
   const candidateBases = [];
