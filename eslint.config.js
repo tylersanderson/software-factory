@@ -26,7 +26,13 @@ export default tseslint.config(
     },
   },
   {
-    files: ["test/**/*.ts", "scripts/**/*.mjs", "**/*.config.js", "examples/**/*.js"],
+    files: [
+      "test/**/*.ts",
+      "scripts/**/*.mjs",
+      "assets/**/*.mjs",
+      "**/*.config.js",
+      "examples/**/*.js",
+    ],
     ...tseslint.configs.disableTypeChecked,
     rules: {
       ...tseslint.configs.disableTypeChecked.rules,

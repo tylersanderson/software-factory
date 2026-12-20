@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { runDoctor } from "../../src/cli/doctor.js";
@@ -10,6 +10,7 @@ import {
   installManagedProject,
   readManagedManifest,
   setManifestVersion,
+  linkLocalSfactoryPackage,
 } from "../helpers/managed-fixture.js";
 
 afterEach(() => cleanupTempDirs());
@@ -242,5 +243,68 @@ describe("doctor readiness matrix", () => {
     expect(schema.required).toBe(false);
     expect(schema.detail).toContain("config has no $schema");
     expect(report.ok).toBe(true);
+  });
+});
+
+describe("install-mode doctor coverage", () => {
+  test("vendored Node project with sfactory dependency gets a linked-mode adoption hint", () => {
+    const repo = createGitRepo();
+    installManagedProject(repo);
+    writeFileSync(
+      path.join(repo, "package.json"),
+      JSON.stringify({ name: "consumer", devDependencies: { sfactory: "0.1.0" } }),
+    );
+    const report = runDoctor(repo);
+    const hint = check(report, "install mode");
+    expect(hint.ok).toBe(true);
+    expect(hint.required).toBe(false);
+    expect(hint.detail).toContain('consider "installMode": "linked"');
+  });
+
+  test("vendored project without sfactory dependency gets no adoption hint", () => {
+    const repo = createGitRepo();
+    installManagedProject(repo);
+    const report = runDoctor(repo);
+    expect(check(report, "install mode").detail).toBe(
+      "vendored mode (self-contained managed files)",
+    );
+  });
+
+  test("linked project with hoisted-only package resolution gets a corrected schema reference", () => {
+    const repo = createGitRepo();
+    installManagedProject(repo, {
+      installMode: "linked",
+      agents: { targets: ["devin"], hooks: false, skills: false, instructions: false },
+    });
+    // Config uses the conventional project-root reference (as init writes it).
+    const configPath = path.join(repo, ".factory", "config.json");
+    const config = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
+    config.$schema = "../node_modules/sfactory/assets/schema/factory-config.schema.json";
+    writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+    // Simulate hoisting: sfactory exists only in a PARENT node_modules, not
+    // the project root's — real resolution still finds it.
+    linkLocalSfactoryPackage(repo, path.dirname(repo));
+    const report = runDoctor(repo);
+    const schema = check(report, "editor schema");
+    expect(schema.ok).toBe(false);
+    expect(schema.detail).toContain("resolves through hoisting");
+    expect(schema.detail).toContain("update $schema to");
+  });
+
+  test("linked project with conventional install passes editor schema validation", () => {
+    const repo = createGitRepo();
+    installManagedProject(repo, {
+      installMode: "linked",
+      agents: { targets: ["devin"], hooks: false, skills: false, instructions: false },
+    });
+    linkLocalSfactoryPackage(repo);
+    const configPath = path.join(repo, ".factory", "config.json");
+    const config = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
+    config.$schema = "../node_modules/sfactory/assets/schema/factory-config.schema.json";
+    writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+    const report = runDoctor(repo);
+    const schema = check(report, "editor schema");
+    expect(schema.ok).toBe(true);
+    expect(schema.detail).toContain("installed sfactory package schema");
   });
 });

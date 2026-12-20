@@ -14,6 +14,7 @@ import {
   type InstallMode,
 } from "../core/config.js";
 import { hasFactoryDependency } from "../core/cli-invocation.js";
+import { linkedSchemaRefFor } from "./schema-resolution.js";
 import { getCurrentBranch, isGitRepository, runCommand, runGit } from "../core/git.js";
 import { withFactoryLock } from "../core/lock.js";
 import { syncProjectWithInternalOptions } from "../sync/sync-project.js";
@@ -177,15 +178,19 @@ function diffDefaults(value: unknown, defaults: unknown): unknown {
  * defaults so newly initialized repositories commit a small, readable config
  * instead of a full serialization of every default.
  */
-export function schemaRefForMode(installMode: InstallMode): string {
-  return installMode === "linked" ? FACTORY_CONFIG_LINKED_SCHEMA_REF : FACTORY_CONFIG_SCHEMA_REF;
+export function schemaRefForMode(installMode: InstallMode, cwd?: string): string {
+  if (installMode !== "linked") return FACTORY_CONFIG_SCHEMA_REF;
+  // When the package is already installed, compute the reference that matches
+  // real resolution (including hoisted monorepo layouts); otherwise fall back
+  // to the conventional project-root reference.
+  return cwd === undefined ? FACTORY_CONFIG_LINKED_SCHEMA_REF : linkedSchemaRefFor(cwd);
 }
 
-export function minimalConfigJson(config: FactoryConfig): Record<string, unknown> {
+export function minimalConfigJson(config: FactoryConfig, cwd?: string): Record<string, unknown> {
   const projected = (diffDefaults(config, DEFAULT_CONFIG) ?? {}) as Record<string, unknown>;
   delete projected.schemaVersion;
   return {
-    $schema: schemaRefForMode(config.installMode),
+    $schema: schemaRefForMode(config.installMode, cwd),
     schemaVersion: FACTORY_CONFIG_SCHEMA_VERSION,
     ...projected,
     verifyCommand: config.verifyCommand,
@@ -631,7 +636,7 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
         options.force === true
           ? (backupProjectFile(cwd, ".factory/config.json") ?? undefined)
           : undefined;
-      writeFileAtomic(configPath, `${JSON.stringify(minimalConfigJson(config), null, 2)}\n`);
+      writeFileAtomic(configPath, `${JSON.stringify(minimalConfigJson(config, cwd), null, 2)}\n`);
     }
 
     const syncResult = dryRun ? preflight : syncProjectWithInternalOptions(cwd, sharedSyncOptions);

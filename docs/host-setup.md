@@ -40,6 +40,8 @@ In `linked` install mode the entrypoint is the version-agnostic shim instead:
 node .factory/hook.mjs <host> <guard|session-start>
 ```
 
+The shim resolves `sfactory/hook` through ordinary Node module resolution, with a fallback that locates the trusted primary checkout through git metadata and resolves the package there. The fallback matters because factory worktrees are siblings of the primary checkout: before dependencies are installed inside a worktree, ordinary resolution cannot see the primary checkout's `node_modules`, while the fallback can.
+
 That command is intentionally shell-neutral syntax: it is valid in POSIX shells, cmd.exe, PowerShell, and Git Bash **provided the host executes hooks with the project root as the current working directory**. If the host uses another cwd, the runtime may not resolve or the guard may fail closed. Validate this explicitly in each host/version before relying on enforcement.
 
 Windsurf's PowerShell-specific hook field explicitly exits with `$LASTEXITCODE` because PowerShell otherwise collapses a native command's nonzero exit status to `1`; preserving exit `2` is required for Cascade's blocking contract. If the native runtime never starts, the generated wrapper exits nonzero instead of allowing the guarded command.

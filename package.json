@@ -17,11 +17,13 @@
     },
     "./hook": {
       "types": "./dist/hooks/host-hook.d.ts",
-      "import": "./dist/hooks/host-hook.js"
+      "import": "./dist/hooks/host-hook.js",
+      "default": "./dist/hooks/host-hook.js"
     }
   },
   "types": "dist/index.d.ts",
   "files": [
+    "assets/hook-shim.mjs",
     "assets/schema/factory-config.schema.json",
     "assets/skills/factory-review/SKILL.md",
     "assets/skills/factory-run/SKILL.md",

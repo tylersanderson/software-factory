@@ -3,6 +3,12 @@ import { gh } from "../core/github-cli.js";
 import path from "node:path";
 import { AGENT_ADAPTERS } from "../agents/adapters.js";
 import { expectedHookMarker, probeHostGuard, probeHostSession } from "./hook-probes.js";
+import { hasFactoryDependency } from "../core/cli-invocation.js";
+import {
+  isInstalledSchemaReference,
+  posixRelativeReference,
+  resolveInstalledSchemaPath,
+} from "./schema-resolution.js";
 import {
   configPathFor,
   FACTORY_CONFIG_LINKED_SCHEMA_REF,
@@ -229,9 +235,31 @@ function inspectEditorSchema(
   if (schema === FACTORY_CONFIG_LINKED_SCHEMA_REF) {
     const schemaPath = path.join(cwd, ".factory", FACTORY_CONFIG_LINKED_SCHEMA_REF);
     if (!existsSync(schemaPath)) {
+      const hoisted = resolveInstalledSchemaPath(cwd);
+      if (hoisted) {
+        const corrected = posixRelativeReference(path.join(cwd, ".factory"), hoisted);
+        return {
+          ok: false,
+          detail: corrected
+            ? `config references ${FACTORY_CONFIG_LINKED_SCHEMA_REF} but sfactory is not in the project-root node_modules (it resolves through hoisting); update $schema to "${corrected}"`
+            : `config references ${FACTORY_CONFIG_LINKED_SCHEMA_REF} but sfactory is not in the project-root node_modules (it resolves through hoisting); run npm install in the project root so the conventional reference resolves`,
+        };
+      }
       return {
         ok: false,
         detail: `config references ${FACTORY_CONFIG_LINKED_SCHEMA_REF} but the installed sfactory package schema is missing; run npm install`,
+      };
+    }
+    return { ok: true, detail: "editor schema resolves to the installed sfactory package schema" };
+  }
+  if (isInstalledSchemaReference(schema)) {
+    // Hoisted-layout variant: a relative reference to the installed package
+    // schema other than the conventional project-root one.
+    const schemaPath = path.join(cwd, ".factory", schema);
+    if (!existsSync(schemaPath)) {
+      return {
+        ok: false,
+        detail: `config references ${schema} but no schema exists at that path; run npm install or correct the reference`,
       };
     }
     return { ok: true, detail: "editor schema resolves to the installed sfactory package schema" };
@@ -700,6 +728,32 @@ export function runDoctor(
       );
     } else {
       add("context", existsSync(path.join(cwd, ".factory", "context.md")), ".factory/context.md");
+      // Adoption hint: Node projects that already depend on sfactory gain
+      // npm-install-only upgrades from linked mode. Informational only —
+      // vendored remains a fully supported, sometimes preferable choice.
+      if ((projectConfig?.installMode ?? "vendored") === "vendored" && projectConfig) {
+        let dependencyPresent = false;
+        try {
+          const packageJsonPath = path.join(cwd, "package.json");
+          if (existsSync(packageJsonPath)) {
+            dependencyPresent = hasFactoryDependency(
+              JSON.parse(readFileSync(packageJsonPath, "utf8")) as Parameters<
+                typeof hasFactoryDependency
+              >[0],
+            );
+          }
+        } catch {
+          dependencyPresent = false;
+        }
+        add(
+          "install mode",
+          true,
+          dependencyPresent
+            ? 'vendored mode; this Node project depends on sfactory — consider "installMode": "linked" plus sfactory sync so runtime/skill/schema updates arrive with npm install'
+            : "vendored mode (self-contained managed files)",
+          false,
+        );
+      }
     }
     const hooksPath = runGit(cwd, ["config", "--get", "core.hooksPath"], {
       allowFailure: true,

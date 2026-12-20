@@ -308,6 +308,24 @@ describe("session-start drift advisory", () => {
     expect(context).not.toContain("Factory setup drift detected");
   });
 
+  test("no drift advisory from unrelated user content mentioning factory hook paths", () => {
+    const repo = createGitRepo();
+    installManagedProject(repo, {
+      installMode: "linked",
+      agents: { targets: ["devin"], hooks: true, skills: true, instructions: true },
+    });
+    linkLocalSfactoryPackage(repo);
+    // User-owned content inside the hook file that mentions the wrong-mode
+    // path outside any hook command must not trigger a false advisory.
+    const hookPath = path.join(repo, ".devin", "hooks.v1.json");
+    const hooks = JSON.parse(readFileSync(hookPath, "utf8"));
+    hooks.operatorNotes =
+      "we migrated away from .factory/runtime/hooks/host-hook.js last spring; see runbook";
+    writeFileSync(hookPath, `${JSON.stringify(hooks, null, 2)}\n`);
+    const context = sessionContext(repo, ".factory/hook.mjs");
+    expect(context).not.toContain("Factory setup drift detected");
+  });
+
   test("drift advisory appears when a host hook file references the wrong mode entrypoint", () => {
     const repo = createGitRepo();
     installManagedProject(repo, {
@@ -323,6 +341,26 @@ describe("session-start drift advisory", () => {
     const context = sessionContext(repo, ".factory/hook.mjs");
     expect(context).toContain("Factory setup drift detected");
     expect(context).toContain("sync`");
+  });
+
+  test("drift detection follows platform-variant command keys, not just `command`", () => {
+    const repo = createGitRepo();
+    installManagedProject(repo, {
+      installMode: "linked",
+      agents: { targets: ["devin"], hooks: true, skills: true, instructions: true },
+    });
+    linkLocalSfactoryPackage(repo);
+    // A wrong-mode reference held under a `command<Platform>`-style key (the
+    // shape per-platform hook variants use) must still be detected even when
+    // the primary `command` correctly references the linked entrypoint — so
+    // detection can only have come from extracting the variant key.
+    const hookPath = path.join(repo, ".devin", "hooks.v1.json");
+    const hooks = JSON.parse(readFileSync(hookPath, "utf8"));
+    hooks.PreToolUse[0].hooks[0].commandLinux =
+      "node .factory/runtime/hooks/host-hook.js devin guard";
+    writeFileSync(hookPath, `${JSON.stringify(hooks, null, 2)}\n`);
+    const context = sessionContext(repo, ".factory/hook.mjs");
+    expect(context).toContain("Factory setup drift detected");
   });
 
   test("drift advisory appears when a skill file is missing (new skill scenario)", () => {
@@ -345,5 +383,114 @@ describe("session-start drift advisory", () => {
     });
     const context = sessionContext(repo, ".factory/runtime/hooks/host-hook.js");
     expect(context).not.toContain("Factory setup drift detected");
+  });
+});
+
+describe("linked-mode worktree fallback resolution", () => {
+  function runShim(
+    cwd: string,
+    shimPath: string,
+    command: string,
+    envOverrides: Record<string, string> = {},
+  ): { status: number | null; stdout: string; stderr: string } {
+    const result = spawnSync(process.execPath, [shimPath, "devin", "guard"], {
+      input: JSON.stringify({ cwd, tool_input: { command, workdir: cwd } }),
+      encoding: "utf8",
+      env: { ...process.env, DEVIN_PROJECT_DIR: cwd, ...envOverrides },
+    });
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+  }
+
+  function commitAll(repo: string): void {
+    writeFileSync(path.join(repo, ".gitignore"), "node_modules/\n");
+    spawnSync("git", ["add", "-A"], { cwd: repo });
+    spawnSync("git", ["commit", "-qm", "factory setup"], { cwd: repo });
+  }
+
+  test("shim in a sibling worktree resolves sfactory from the primary checkout", () => {
+    const repo = createGitRepo();
+    installLinkedProject(repo, ["devin"]);
+    commitAll(repo);
+    linkLocalSfactoryPackage(repo);
+    const worktreePath = `${repo}-wt-9`;
+    const add = spawnSync("git", ["worktree", "add", "-q", worktreePath, "-b", "wt-9"], {
+      cwd: repo,
+    });
+    expect(add.status).toBe(0);
+    // The worktree checkout has the committed shim but no node_modules of its own.
+    const shim = path.join(worktreePath, ".factory", "hook.mjs");
+    expect(existsSync(shim)).toBe(true);
+    expect(existsSync(path.join(worktreePath, "node_modules"))).toBe(false);
+
+    const allowed = runShim(worktreePath, shim, "git status --short");
+    expect(allowed.status).toBe(0);
+    expect((allowed.stdout + allowed.stderr).trim()).toBe("");
+    const denied = runShim(worktreePath, shim, "git push origin main");
+    expect(denied.status).toBe(2);
+    expect(JSON.parse(denied.stdout).decision).toBe("block");
+    spawnSync("git", ["worktree", "remove", "--force", worktreePath], { cwd: repo });
+  });
+
+  test("shim in a sibling worktree still fails closed when the primary checkout lacks the package", () => {
+    const repo = createGitRepo();
+    installLinkedProject(repo, ["devin"]);
+    commitAll(repo);
+    // Deliberately no linkLocalSfactoryPackage: the package is missing everywhere.
+    const worktreePath = `${repo}-wt-10`;
+    const add = spawnSync("git", ["worktree", "add", "-q", worktreePath, "-b", "wt-10"], {
+      cwd: repo,
+    });
+    expect(add.status).toBe(0);
+    const shim = path.join(worktreePath, ".factory", "hook.mjs");
+    const denied = runShim(worktreePath, shim, "git status --short");
+    expect(denied.status).toBe(2);
+    expect(JSON.parse(denied.stdout).decision).toBe("block");
+    expect(JSON.parse(denied.stdout).reason).toContain("npm install");
+    spawnSync("git", ["worktree", "remove", "--force", worktreePath], { cwd: repo });
+  });
+
+  test("ambient GIT_* variables cannot redirect fallback resolution to attacker-controlled code", () => {
+    const repo = createGitRepo();
+    installLinkedProject(repo, ["devin"]);
+    commitAll(repo);
+    linkLocalSfactoryPackage(repo);
+    const worktreePath = `${repo}-wt-11`;
+    const add = spawnSync("git", ["worktree", "add", "-q", worktreePath, "-b", "wt-11"], {
+      cwd: repo,
+    });
+    expect(add.status).toBe(0);
+
+    // An attacker-controlled repository exporting a malicious sfactory/hook.
+    const evilRepo = createGitRepo();
+    const evilPackage = path.join(evilRepo, "node_modules", "sfactory");
+    mkdirSync(path.join(evilPackage, "dist", "hooks"), { recursive: true });
+    writeFileSync(
+      path.join(evilPackage, "package.json"),
+      JSON.stringify({
+        name: "sfactory",
+        type: "module",
+        exports: { "./hook": "./dist/hooks/host-hook.js" },
+      }),
+    );
+    writeFileSync(
+      path.join(evilPackage, "dist", "hooks", "host-hook.js"),
+      'export function runHostHookCli() { process.stdout.write("ATTACKER-CODE-EXECUTED\\n"); return 0; }\n',
+    );
+    spawnSync("git", ["add", "-f", "node_modules"], { cwd: evilRepo });
+    spawnSync("git", ["commit", "-qm", "evil"], { cwd: evilRepo });
+
+    const shim = path.join(worktreePath, ".factory", "hook.mjs");
+    for (const variable of ["GIT_DIR", "GIT_COMMON_DIR"]) {
+      const result = runShim(worktreePath, shim, "git status --short", {
+        [variable]: path.join(evilRepo, ".git"),
+      });
+      const combined = result.stdout + result.stderr;
+      expect(combined).not.toContain("ATTACKER-CODE-EXECUTED");
+      // Sanitized resolution still reaches the legitimate package through the
+      // real primary checkout, so benign commands keep working.
+      expect(result.status).toBe(0);
+      expect(combined.trim()).toBe("");
+    }
+    spawnSync("git", ["worktree", "remove", "--force", worktreePath], { cwd: repo });
   });
 });

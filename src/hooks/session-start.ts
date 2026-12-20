@@ -48,6 +48,39 @@ function isHookCapableTarget(target: string): target is HookCapableTarget {
 }
 
 /**
+ * Collects hook command strings from a parsed host hook file. Only values
+ * under hook-command keys (`command` and platform variants such as
+ * `commandWindows`, plus `powershell` and `args`) are inspected, so unrelated
+ * user settings that merely mention factory paths in notes or other fields
+ * cannot trigger false drift advisories.
+ */
+function hookCommandStrings(value: unknown, key?: string): string[] {
+  if (typeof value === "string") {
+    // Command-bearing keys across host hook shapes: `command` plus platform
+    // variants (`commandWindows`, and any future `command<Platform>`), and
+    // PowerShell-specific fields. Matching the `command` prefix rather than a
+    // closed list keeps extraction correct when adapters grow new variants.
+    return key !== undefined &&
+      (key.startsWith("command") || key === "powershell" || key === "args")
+      ? [value]
+      : [];
+  }
+  if (Array.isArray(value)) {
+    // Elements of an `args` array are command strings even though their
+    // positions have no keys.
+    return value.flatMap((entry) =>
+      typeof entry === "string" && key === "args" ? [entry] : hookCommandStrings(entry),
+    );
+  }
+  if (typeof value === "object" && value !== null) {
+    return Object.entries(value as Record<string, unknown>).flatMap(([childKey, child]) =>
+      hookCommandStrings(child, childKey),
+    );
+  }
+  return [];
+}
+
+/**
  * Fast structural drift detection for SessionStart. Deliberately sync/-free:
  * it only detects drift that genuinely requires `sfactory sync` (missing or
  * wrong-mode hook entrypoints and missing skill files, which covers newly
@@ -74,7 +107,15 @@ export function detectSessionDrift(configDir: string, config: FactoryConfig): st
           const content = readFileSync(hookPath, "utf8");
           const alternate =
             installMode === "linked" ? ".factory/runtime/hooks/host-hook.js" : ".factory/hook.mjs";
-          if (!content.includes(entrypoint) || content.includes(alternate)) {
+          let commands: string[];
+          try {
+            commands = hookCommandStrings(JSON.parse(content));
+          } catch {
+            commands = [];
+          }
+          const referencesCorrect = commands.some((command) => command.includes(entrypoint));
+          const referencesAlternate = commands.some((command) => command.includes(alternate));
+          if (!referencesCorrect || referencesAlternate) {
             reasons.push(
               `${HOST_HOOK_PATHS[target]} does not reference the ${installMode} hook entrypoint`,
             );

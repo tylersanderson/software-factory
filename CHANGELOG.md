@@ -10,6 +10,9 @@
 - self-healing host hook upgrades: `.factory/manifest.json` records SHA-256 fingerprints of generated hook entries, and sync recognizes both recorded fingerprints and exact cross-mode canonical shapes, so unmodified factory hooks upgrade cleanly without `--force` while user-modified entries still fail closed.
 - lightweight structural drift advisory in SessionStart hook context that points at `sync` only when hook entrypoints or skill files genuinely require it.
 - post-sync hook verification: a mutating `sfactory sync` now probes configured host hooks end to end and fails with actionable guidance when guard wiring is broken (for example, linked mode before `npm install`).
+- the linked-mode hook shim resolves `sfactory/hook` from the trusted primary checkout (located through git metadata) when ordinary resolution fails, so hooks in factory worktrees keep working before dependencies are installed inside the worktree; the shim is a packaged asset (`assets/hook-shim.mjs`) rather than generated template text. The shim's git subprocess sanitizes ambient `GIT_*` variables exactly like core git execution, so an untrusted session environment cannot redirect primary-checkout discovery toward attacker-controlled hook code.
+- `sfactory doctor` adoption and resolution guidance: vendored Node projects that depend on sfactory see an informational linked-mode hint, and linked `$schema` references that miss because of monorepo hoisting are reported with the corrected reference for the actual install location; `sfactory init` writes the hoisting-aware reference when the package is already installed.
+- positional CLI arguments are now validated: commands that accept none (for example `sfactory sync`, `sfactory doctor`, `sfactory context`) reject strays instead of silently ignoring them, and numbered subcommands (`worktree`, `issue`, `pr`, `port`) reject excess trailing positionals — validation errors show only the offending command's help.
 
 ### Changed
 

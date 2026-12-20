@@ -76,6 +76,98 @@ describe("CLI argument validation", () => {
   });
 });
 
+describe("CLI positional argument validation", () => {
+  test("rejects stray positionals on zero-positional commands", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    for (const args of [
+      ["sync", "extra"],
+      ["sync", "check"],
+      ["doctor", "json"],
+      ["uninstall", "now"],
+      ["recover", "extra"],
+      ["context", "extra"],
+    ]) {
+      const result = runCli(args, repo);
+      expect(result.status, args.join(" ")).toBe(1);
+      expect(result.stderr, args.join(" ")).toContain("[CLI_USAGE]");
+      expect(result.stderr, args.join(" ")).toContain("unexpected positional");
+    }
+  });
+
+  test("`sfactory sync check` does not perform a mutating sync", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const result = runCli(["sync", "check"], repo);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("unexpected positional");
+    // The historically dangerous case: nothing may be written.
+    expect(existsSync(path.join(repo, ".factory", "manifest.json"))).toBe(false);
+  });
+
+  test("rejects excess positionals on numbered subcommands", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    for (const args of [
+      ["worktree", "clean", "5", "extra-junk"],
+      ["worktree", "status", "5", "extra"],
+      ["worktree", "verify", "5", "extra"],
+      ["worktree", "repair", "5", "extra"],
+      ["worktree", "create", "5", "slug", "prefix", "fourth"],
+      ["worktree", "create", "5", "extra", "--pr"],
+      ["worktree", "list", "extra"],
+      ["worktree", "prune", "extra"],
+      ["issue", "inspect", "5", "extra"],
+      ["issue", "list", "extra"],
+      ["issue", "mark-ready", "5", "extra"],
+      ["issue", "transition", "5", "extra"],
+      ["pr", "inspect", "5", "extra"],
+      ["pr", "approve", "5", "extra"],
+      ["pr", "verify", "5", "extra"],
+      ["pr", "apply-risk-label", "5", "extra"],
+      ["pr", "approvals", "list", "extra"],
+      ["pr", "approvals", "revoke", "5", "extra"],
+      ["port", "issue", "3", "trailing"],
+      ["port", "pr", "3", "trailing"],
+      ["skill", "factory-run", "extra"],
+      ["labels", "create", "extra"],
+    ]) {
+      const result = runCli(args, repo);
+      expect(result.status, args.join(" ")).toBe(1);
+      expect(result.stderr, args.join(" ")).toContain("[CLI_USAGE]");
+      expect(result.stderr, args.join(" ")).toContain("unexpected positional");
+    }
+  });
+
+  test("positional validation errors show only the offending command's help", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const result = runCli(["sync", "extra"], repo);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("sfactory sync [--check]");
+    // The full CLI help would include unrelated command usage lines.
+    expect(result.stderr).not.toContain("sfactory worktree create");
+  });
+
+  test("legitimate positional arguments still parse", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    // These fail for environmental reasons (no gh / no remote), never with
+    // an unexpected-positional usage error.
+    for (const args of [
+      ["worktree", "status", "5"],
+      ["issue", "inspect", "5"],
+      ["pr", "verify", "5"],
+      ["port", "issue", "42"],
+    ]) {
+      const result = runCli(args, repo);
+      expect(result.stderr, args.join(" ")).not.toContain("unexpected positional");
+    }
+    const skill = runCli(["skill", "factory-run"], repo);
+    expect(skill.status).toBe(0);
+  });
+});
+
 describe("CLI structured failure codes", () => {
   test("surfaces malformed config with CONFIG_INVALID", () => {
     const repo = createGitRepo();

@@ -4,6 +4,7 @@ import { FactoryError } from "../core/errors.js";
 import path from "node:path";
 import type { AgentTarget, InstallMode } from "../core/config.js";
 import { isRecord } from "../core/json-util.js";
+import { packageRoot } from "../core/package-meta.js";
 import { FACTORY_SKILLS, type FactorySkillName } from "../core/skills.js";
 import { HOST_HOOK_PATHS, HOST_SKILL_ROOTS } from "../core/host-paths.js";
 
@@ -534,110 +535,16 @@ function renderWindsurfHookFile(
 
 /**
  * Static, version-agnostic `.factory/hook.mjs` shim installed in linked mode.
- * The shim never changes across sfactory versions: it delegates to the
- * installed package via Node module resolution (which also resolves hoisted
- * monorepo node_modules) and fails closed with per-host deny encodings when
- * the package cannot be loaded, so a missing `npm install` can never silently
- * disable the guard.
+ * The shim is a real packaged asset (`assets/hook-shim.mjs`) rather than an
+ * inline template literal, so it is syntax-checkable, lintable, and testable
+ * as ordinary JavaScript. It never changes across sfactory versions: host
+ * hooks invoke `node .factory/hook.mjs <host> <kind>`, and the shim delegates
+ * to the `sfactory/hook` export of the installed package, falling back to
+ * resolution from the trusted primary checkout for sibling factory worktrees
+ * whose own dependencies are not installed yet.
  */
 export function renderLinkedHookShim(): string {
-  return `#!/usr/bin/env node
-// Managed by sfactory. Static version-agnostic shim; do not edit.
-// Delegates to the installed sfactory package and fails closed when it is missing.
-const [host, kind] = process.argv.slice(2);
-
-function writeJson(value) {
-  process.stdout.write(JSON.stringify(value) + "\\n");
-}
-
-function denyEncoding(host, reason) {
-  switch (host) {
-    case "devin":
-      return { json: { decision: "block", reason }, exitCode: 2 };
-    case "claude":
-    case "codex":
-      return {
-        json: {
-          hookSpecificOutput: {
-            hookEventName: "PreToolUse",
-            permissionDecision: "deny",
-            permissionDecisionReason: reason,
-          },
-        },
-        exitCode: 0,
-      };
-    case "cursor":
-      return {
-        json: { permission: "deny", user_message: reason, agent_message: reason },
-        exitCode: 0,
-      };
-    case "gemini":
-      return { json: { decision: "deny", reason }, exitCode: 0 };
-    default:
-      return { stderrText: reason, exitCode: 2 };
-  }
-}
-
-function sessionEncoding(host, additionalContext) {
-  if (host === "gemini") {
-    return {
-      additionalContext,
-      hookSpecificOutput: { hookEventName: "SessionStart", additionalContext },
-    };
-  }
-  return { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext } };
-}
-
-const validHosts = new Set(["devin", "claude", "codex", "cursor", "windsurf", "gemini"]);
-if (!validHosts.has(host) || (kind !== "guard" && kind !== "session-start")) {
-  process.stderr.write("usage: hook.mjs <host> <guard|session-start>\\n");
-  process.exitCode = 64;
-} else {
-  let runHostHookCli;
-  let loadError;
-  try {
-    const mod = await import("sfactory/hook");
-    if (typeof mod.runHostHookCli === "function") {
-      runHostHookCli = mod.runHostHookCli;
-    } else {
-      loadError = new Error("sfactory/hook does not export runHostHookCli");
-    }
-  } catch (error) {
-    loadError = error;
-  }
-  if (runHostHookCli) {
-    try {
-      process.exitCode = await runHostHookCli(process.argv.slice(2));
-    } catch (error) {
-      runHostHookCli = undefined;
-      loadError = error;
-    }
-  }
-  if (!runHostHookCli) {
-    const detail = loadError instanceof Error ? loadError.message : String(loadError);
-    if (kind === "guard") {
-      const reason =
-        "sfactory guard unavailable: failed to load sfactory/hook (" +
-        detail +
-        "). Run npm install before executing shell commands.";
-      const encoded = denyEncoding(host, reason);
-      if (encoded.json !== undefined) writeJson(encoded.json);
-      if (encoded.stderrText !== undefined) process.stderr.write(encoded.stderrText + "\\n");
-      process.exitCode = encoded.exitCode;
-    } else {
-      if (host !== "windsurf" && host !== "cursor") {
-        writeJson(
-          sessionEncoding(
-            host,
-            "sfactory is not installed in node_modules; run npm install so sfactory hooks and commands can load.",
-          ),
-        );
-      }
-      process.exitCode = 0;
-    }
-  }
-}
-`;
+  return readFileSync(path.join(packageRoot(), "assets", "hook-shim.mjs"), "utf8");
 }
 
 export function renderAgentHookFile(

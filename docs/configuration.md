@@ -93,6 +93,8 @@ Optional `"linked" | "vendored"`; omitting it means `vendored` for backward comp
 - `vendored` copies the hook runtime (`.factory/runtime/`), schema, full skill prompts, and a generated `.factory/context.md` into the repository. Hooks work before `npm install` and every implementation line is visible in code review. This is the right choice for non-Node projects, global/npx usage, and high-scrutiny environments.
 - `linked` installs only thin static shims: `.factory/hook.mjs` delegates host hooks to the `sfactory/hook` export of the installed package; skill files are small stubs that load authoritative prompts through `sfactory skill <name>`; `$schema` and the operating contract (`sfactory context`, injected into SessionStart hook context) resolve live from the installed package. Upgrades then ship through `npm install` with no `sfactory sync` unless a release adds new skills or changes host hook shapes — SessionStart surfaces a drift advisory in exactly that case.
 
+  In hoisted monorepos the package may physically live in a parent `node_modules` rather than the project root's. Hook and skill resolution handle this automatically through Node resolution (plus a git-metadata fallback to the primary checkout for factory worktrees). The `$schema` editor reference is a static relative path, though: `sfactory init` computes the correct reference for the actual install location when the package is already installed, and `sfactory doctor` reports the corrected reference when a project-root-relative one does not resolve.
+
 Switching modes is a config edit plus `sfactory sync`; sync removes the obsolete tree and rewrites unmodified factory hook entries without `--force`.
 
 ### `verifyCommand`
