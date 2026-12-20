@@ -7,5 +7,15 @@
   "verifyCommand": "make verify",
   "verificationGuidance": [
     "Validate Claude hook behavior in a live installation before relying on it."
-  ]
+  ],
+  "verify": {
+    "timeoutSeconds": 1800,
+    "passEnv": []
+  },
+  "isolation": {
+    "provider": "none",
+    "image": "",
+    "network": "none",
+    "tmpfsSize": "256m"
+  }
 }

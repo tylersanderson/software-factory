@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { AGENT_ADAPTERS } from "../agents/adapters.js";
-import { HOST_HOOK_CODECS, isHookHost } from "../agents/hook-codecs.js";
+import { HOST_HOOK_CODECS, isHookHost, verifyGuardDenyOutput } from "../agents/hook-codecs.js";
 import type { FactoryConfig } from "../core/config.js";
 import { runCommand } from "../core/git.js";
 
@@ -21,8 +21,8 @@ function missingRuntimeDetail(installMode: "linked" | "vendored"): string {
     : "generated host-hook runtime is missing";
 }
 
-function guardProbePayload(target: string, cwd: string): Record<string, unknown> {
-  return isHookHost(target) ? HOST_HOOK_CODECS[target].probePayload(cwd) : { cwd };
+function guardProbePayload(target: string, cwd: string, command?: string): Record<string, unknown> {
+  return isHookHost(target) ? HOST_HOOK_CODECS[target].probePayload(cwd, command) : { cwd };
 }
 
 export function probeHostGuard(
@@ -49,7 +49,25 @@ export function probeHostGuard(
       detail: `guard probe unexpectedly emitted output: ${(probe.stdout || probe.stderr).trim()}`,
     };
   }
-  return { ok: true, detail: "guard runtime accepted a benign shell command" };
+  if (!isHookHost(target)) {
+    return { ok: false, detail: `unsupported hook target for guard probe: ${target}` };
+  }
+  const denyProbe = runCommand(process.execPath, [runtime, target, "guard"], cwd, {
+    allowFailure: true,
+    input: JSON.stringify(guardProbePayload(target, cwd, "gh pr merge 0")),
+    timeoutMs: 5_000,
+  });
+  const denied = verifyGuardDenyOutput(
+    target,
+    denyProbe.status,
+    denyProbe.stdout,
+    denyProbe.stderr,
+  );
+  if (!denied.ok) return { ok: false, detail: denied.detail };
+  return {
+    ok: true,
+    detail: "guard runtime accepted a benign command and blocked a protected command",
+  };
 }
 
 export function probeHostSession(

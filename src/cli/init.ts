@@ -14,8 +14,10 @@ import {
   type InstallMode,
 } from "../core/config.js";
 import { hasFactoryDependency } from "../core/cli-invocation.js";
-import { linkedSchemaRefFor } from "./schema-resolution.js";
+import { findInstalledFactoryPackage, linkedSchemaRefFor } from "./schema-resolution.js";
 import { getCurrentBranch, isGitRepository, runCommand, runGit } from "../core/git.js";
+import { githubRepoTarget } from "../core/github.js";
+import { gh } from "../core/github-cli.js";
 import { withFactoryLock } from "../core/lock.js";
 import { syncProjectWithInternalOptions } from "../sync/sync-project.js";
 import {
@@ -25,6 +27,7 @@ import {
 } from "../sync/journal.js";
 import { writeFileAtomic } from "../sync/write-files.js";
 import { backupProjectFile } from "../sync/backup.js";
+import { createLabels } from "./labels.js";
 
 export interface InitOptions {
   cwd: string;
@@ -90,7 +93,7 @@ function detectVerifyCommand(cwd: string, packageManager: PackageManagerSetup | 
           ? (parsed.packageManager.match(/^([a-z]+)@/)?.[1] ?? "")
           : "";
       const runner = verifyRunnerForPackageManager(declared || packageManager?.executable || "npm");
-      for (const script of ["verify"]) {
+      for (const script of ["verify", "check", "ci"]) {
         if (parsed.scripts?.[script]) return `${runner} ${script}`;
       }
     } catch {
@@ -99,15 +102,19 @@ function detectVerifyCommand(cwd: string, packageManager: PackageManagerSetup | 
   }
   const has = (file: string) => existsSync(path.join(cwd, file));
   try {
-    if (has("Makefile") && /^verify\s*:/m.test(readFileSync(path.join(cwd, "Makefile"), "utf8"))) {
-      return "make verify";
+    if (has("Makefile")) {
+      const content = readFileSync(path.join(cwd, "Makefile"), "utf8");
+      if (/^verify\s*:/m.test(content)) return "make verify";
+      if (/^check\s*:/m.test(content)) return "make check";
     }
   } catch {
     // Ignore unreadable Makefile.
   }
   try {
-    if (has("Justfile") && /^verify\s*:/m.test(readFileSync(path.join(cwd, "Justfile"), "utf8"))) {
-      return "just verify";
+    if (has("Justfile")) {
+      const content = readFileSync(path.join(cwd, "Justfile"), "utf8");
+      if (/^verify\s*:/m.test(content)) return "just verify";
+      if (/^check\s*:/m.test(content)) return "just check";
     }
   } catch {
     // Ignore unreadable Justfile.
@@ -116,6 +123,48 @@ function detectVerifyCommand(cwd: string, packageManager: PackageManagerSetup | 
     if (has(candidate)) return `./${candidate}`;
   }
   return "";
+}
+
+/**
+ * Lower-confidence verification suggestions shown to an interactive operator.
+ * Unlike detectVerifyCommand these are not blindly selected by --yes because
+ * test/lint/build subsets often do not form a complete merge gate by themselves.
+ */
+export function detectVerifyCandidates(
+  cwd: string,
+  packageManager: PackageManagerSetup | null,
+): string[] {
+  const candidates: string[] = [];
+  const add = (command: string): void => {
+    if (command && !candidates.includes(command)) candidates.push(command);
+  };
+  const packagePath = path.join(cwd, "package.json");
+  if (existsSync(packagePath)) {
+    try {
+      const parsed = JSON.parse(readFileSync(packagePath, "utf8")) as {
+        packageManager?: unknown;
+        scripts?: Record<string, string>;
+      };
+      const declared =
+        typeof parsed.packageManager === "string"
+          ? (parsed.packageManager.match(/^([a-z]+)@/)?.[1] ?? "")
+          : "";
+      const runner = verifyRunnerForPackageManager(declared || packageManager?.executable || "npm");
+      for (const script of ["test", "lint", "typecheck", "build"]) {
+        if (parsed.scripts?.[script]) add(`${runner} ${script}`);
+      }
+    } catch {
+      // Non-Node suggestions below still apply.
+    }
+  }
+  const has = (file: string) => existsSync(path.join(cwd, file));
+  if (has("pyproject.toml") || has("pytest.ini")) add("pytest");
+  if (has("Cargo.toml")) add("cargo test");
+  if (has("go.mod")) add("go test ./...");
+  if (has("gradlew")) add("./gradlew check");
+  if (has("pom.xml")) add("mvn test");
+  const detected = detectVerifyCommand(cwd, packageManager);
+  return candidates.filter((candidate) => candidate !== detected);
 }
 
 const HOST_DIRECTORY_BY_TARGET: [FactoryConfig["agents"]["targets"][number], string][] = [
@@ -315,6 +364,7 @@ function createPrompter(): Prompter {
 export interface InitResult {
   configPath: string;
   syncChanged: string[];
+  actions: string[];
   conflicts: string[];
   config: FactoryConfig;
   dryRun: boolean;
@@ -373,9 +423,11 @@ export function detectInstallMode(cwd: string): InstallMode {
     const parsed = JSON.parse(readFileSync(packagePath, "utf8")) as Parameters<
       typeof hasFactoryDependency
     >[0];
-    return hasFactoryDependency(parsed) ? "linked" : "vendored";
+    return hasFactoryDependency(parsed) || findInstalledFactoryPackage(cwd) !== null
+      ? "linked"
+      : "vendored";
   } catch {
-    return "vendored";
+    return findInstalledFactoryPackage(cwd) !== null ? "linked" : "vendored";
   }
 }
 
@@ -415,10 +467,9 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
   let includeSetupCommands = packageManagerSetup !== null && options.setupCommands === true;
   let agentTargets =
     parseAgentTargets(options.agents) ?? detectAgentTargets(cwd) ?? DEFAULT_CONFIG.agents.targets;
+  const detectedInstallMode = detectInstallMode(cwd);
   let installMode: InstallMode =
-    options.installMode !== undefined
-      ? parseInstallMode(options.installMode)
-      : detectInstallMode(cwd);
+    options.installMode !== undefined ? parseInstallMode(options.installMode) : detectedInstallMode;
   const detectedContainerProvider = detectContainerProvider(cwd);
   let isolationProvider: FactoryConfig["isolation"]["provider"] = "none";
   let isolationImage = "";
@@ -440,6 +491,21 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
   if (!options.yes) {
     const prompter = createPrompter();
     try {
+      const installModeReason =
+        installMode === "linked"
+          ? detectedInstallMode === "linked"
+            ? "detected an installed sfactory package; runtime, prompts, schema, and context update with package installation"
+            : "explicitly selected; runtime, prompts, schema, and context resolve from the installed sfactory package"
+          : detectedInstallMode === "linked"
+            ? "explicitly selected; self-contained managed files are copied into the repository"
+            : "no usable local sfactory package was detected; self-contained managed files are copied into the repository";
+      output.write(`Install mode: ${installMode} (${installModeReason})\n`);
+      const verifyCandidates = detectVerifyCandidates(cwd, packageManagerSetup);
+      if (options.verifyCommand === undefined && verifyCandidates.length > 0) {
+        output.write(
+          `Detected verification candidates (review before choosing one as the complete gate): ${verifyCandidates.join(", ")}\n`,
+        );
+      }
       if (options.verifyCommand === undefined) {
         verifyCommand = await prompter.ask(
           "Verification command (examples: npm run verify, make verify, ./scripts/verify)",
@@ -499,14 +565,16 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
           false,
         );
       }
-      const approverAnswer = await prompter.ask(
-        "GitHub logins allowed to approve factory:ready, comma-separated (empty means label state is strict but actor provenance is optional)",
-        "",
-      );
-      readyApprovers = approverAnswer
-        .split(/[,\s]+/)
-        .map((login) => login.trim())
-        .filter(Boolean);
+      if (options.advanced === true) {
+        const approverAnswer = await prompter.ask(
+          "GitHub logins allowed to approve factory:ready, comma-separated (empty means label state is strict but actor provenance is optional)",
+          "",
+        );
+        readyApprovers = approverAnswer
+          .split(/[,\s]+/)
+          .map((login) => login.trim())
+          .filter(Boolean);
+      }
       if (options.advanced === true && detectedContainerProvider) {
         const enableIsolation = await prompter.askYesNo(
           `Configure ${detectedContainerProvider} isolation for dynamic PR verification? PR-controlled install/build/test commands will not run on the host by default`,
@@ -524,6 +592,9 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
           }
         }
       }
+      output.write(
+        `Planned initialization: installMode=${installMode}, baseBranch=${baseBranch}, verifyCommand=${verifyCommand || "(not configured)"}, agentTargets=${agentTargets.join(",") || "none"}, package factory script=${options.skipPackageScripts ? "no" : "yes"}\n`,
+      );
     } finally {
       prompter.close();
     }
@@ -604,13 +675,14 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
     templates,
   };
   const dryRun = options.dryRun === true;
-  return withFactoryLock(cwd, "mutation", () => {
+  const result = withFactoryLock(cwd, "mutation", () => {
     if (!dryRun) assertNoInterruptedOperation(cwd);
     const preflight = syncProjectWithInternalOptions(cwd, { ...sharedSyncOptions, dryRun: true });
     if (preflight.conflicts.length > 0) {
       return {
         configPath,
         syncChanged: preflight.changed,
+        actions: preflight.actions,
         conflicts: preflight.conflicts,
         config,
         dryRun,
@@ -649,10 +721,41 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
     return {
       configPath,
       syncChanged: syncResult.changed,
+      actions: syncResult.actions,
       conflicts: syncResult.conflicts,
       config,
       dryRun,
       ...(backupPath ? { backupPath } : {}),
     };
   });
+
+  if (!options.yes && !dryRun && result.conflicts.length === 0) {
+    const ghAvailable = gh(["--version"], cwd, {
+      allowFailure: true,
+      timeoutMs: 5000,
+    }).ok;
+    if (ghAvailable && githubRepoTarget(cwd, remote)) {
+      const labelPrompter = createPrompter();
+      try {
+        const createNow = await labelPrompter.askYesNo(
+          "Create the factory label set on GitHub now?",
+          false,
+        );
+        if (createNow) {
+          try {
+            for (const action of createLabels(cwd, false)) output.write(`${action}\n`);
+          } catch (error) {
+            output.write(
+              `Label creation did not complete: ${error instanceof Error ? error.message : String(error)}. Run 'sfactory labels create' after checking gh authentication.\n`,
+            );
+          }
+        }
+      } catch {
+        // EOF or a non-interactive input stream simply skips the optional handoff.
+      } finally {
+        labelPrompter.close();
+      }
+    }
+  }
+  return result;
 }

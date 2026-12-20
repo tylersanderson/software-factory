@@ -48,3 +48,7 @@ sfactory doctor
 ```
 
 That fresh config will not include this example's high-risk paths, maintenance notes, or verification guidance unless you add them afterward.
+
+## Verification controls in this example
+
+The annotated config sets `verify.timeoutSeconds` and passes only the non-secret `CI` environment variable through `verify.passEnv`. Environment filtering otherwise remains denylisted by default. The isolation block keeps dynamic PR execution disabled while showing the `tmpfsSize` control that applies when a trusted Docker/Podman/custom provider is configured.

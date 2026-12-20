@@ -4,6 +4,8 @@
 
 ### Security
 
+- local machine overrides are bounded to non-policy preferences: `.factory/config.local.json` is gitignored, rejects security/workflow/agent/verification keys and `isolation.provider: "none"`, revalidates cross-field constraints after merging, and is reported with provenance by `sfactory config show` and `doctor`; sync/uninstall continue to use committed base config so local preferences cannot create repository drift;
+- verification-specific environment forwarding is explicit through `verify.passEnv` rather than implicit inheritance, and doctor warns when configured names look secret-like;
 - managed setup and verification process supervision now runs through a static packaged Node helper instead of dynamically evaluated embedded script text, reducing dynamic-code analysis surface; timeout escalation now remains active long enough to kill POSIX process-group descendants that ignore `SIGTERM` after the direct child exits, and bounded output capture preserves UTF-8 characters split across pipe chunks;
 - Windows bare executable resolution no longer searches the process current directory before `PATH` for `git`, `gh`, container runtimes, or setup-command executables, so executables committed into an untrusted worktree cannot hijack trusted tool invocations; empty `PATH` entries are ignored, and repo-local Windows setup scripts must use explicit relative spellings such as `./setup.bat` (matching POSIX);
 - control-plane detection now covers package-manager/toolchain configuration (`.npmrc`, `.yarnrc`, `.pnpmrc`, `.bunfig.toml`, `.cargo/`, mise/direnv), build-system control files (Bazel, CMake, Meson, `build.rs`, `Rakefile`), `.mcp.json`, `.gitmodules`, `.gitattributes`, root/docs `CODEOWNERS`, additional agent instruction/rules files, and `.github/instructions`/`prompts`/`agents` content — PRs touching these paths require explicit operator approval;
@@ -19,6 +21,16 @@
 
 ### Added
 
+- `verify.timeoutSeconds` and `verify.passEnv` configuration for canonical verification, plus `isolation.tmpfsSize` bounding generated noexec container temporary filesystems;
+- bounded gitignored `.factory/config.local.json` machine overrides with packaged main/local JSON schemas, editor schema references, strict validation, effective-config provenance, and `sfactory config show [--json]`;
+- `sfactory pr approvals prune [--dry-run] [--include-malformed] [--json]` for clean removal of expired approval artifacts, with doctor remediation and conservative malformed-artifact handling;
+- negative-path hook probes in `doctor` and post-sync verification that validate each host adapter's actual protected-command denial wire format in addition to benign-command execution;
+- CLI automation parity: `--json` for `sync`, `uninstall`, `recover`, `init --yes`, `labels create`, and `port`, plus stderr `sfactory.error` envelopes for fatal errors whenever `--json` is active;
+- `sfactory worktree clean --dry-run` planned-action previews and `sfactory sync --fix-schema` for deliberate project-owned `$schema` reference reconciliation after install-mode changes;
+- `labels check/sync --include-type-labels`; by default only factory lifecycle labels and the configured risk label are exact-managed, while stock `bug`/`enhancement`/`maintenance` labels are existence-only;
+- linked-mode `.factory/context.md` fallback rendering whenever a selected host lacks SessionStart support (`cursor`, `windsurf`, or `manual`);
+- categorized `pr inspect` control-plane output grouping CI/agent control, build/dependency control, and repository configuration, with explicit next-step approval remediation;
+- task-oriented onboarding guides: [first PR walkthrough](docs/first-pr-walkthrough.md), [polyglot adoption](docs/polyglot-adoption.md), and [team rollout](docs/team-rollout.md);
 - `installMode` configuration (`"linked" | "vendored"`, defaulting to vendored when omitted) with `sfactory init --install-mode` and automatic linked-mode selection for Node projects that depend on sfactory. Linked mode installs only thin static shims — a version-agnostic `.factory/hook.mjs` delegating host hooks to the new `sfactory/hook` package export, skill stubs that load authoritative prompts through `sfactory skill <name>`, a `$schema` reference into `node_modules`, and live operating-contract rendering — so routine upgrades ship through `npm install` without `sfactory sync`.
 - `sfactory context [--json]` command rendering the project operating contract live from `.factory/config.json` (`sfactory.context` JSON envelope), plus dynamic operating-contract injection into SessionStart hook context in linked mode.
 - `sfactory skill <name>` and `sfactory skill list [--json]` commands printing authoritative skill prompts from the installed package (`sfactory.skill-list` JSON envelope).
@@ -31,6 +43,9 @@
 
 ### Changed
 
+- `doctor` now uses explicit `ok`/`info`/`warn`/`fail` levels with remediation text and a summary count; external merge enforcement, external CI, optional unused PR-triage posture, and adoption hints are informational rather than warnings, and new checks cover verification environment risk, local config overlays, and schema-reference mode mismatches;
+- `init` detects more canonical verification entrypoints (verify/check/ci package scripts, Make/Just targets, and verify scripts), surfaces broader polyglot candidates as suggestions without silently selecting them, explains install-mode selection, supports optional label creation handoff, and keeps advanced readiness/isolation choices out of the minimal path;
+- `worktree status` no longer acquires the factory mutation lock for a read-only inspection, `labels check` diagnostics use stderr, install-mode detection accounts for hoisted monorepo `node_modules`, and generated setup guidance avoids POSIX-only copy instructions;
 - content-based drift detection: `.factory/context.md` no longer embeds the generating package version, version-only manifest differences are not treated as drift, and doctor provenance is content-aware — package upgrades whose managed content is unchanged no longer require a sync.
 - workflow skill prompts and the generated AGENTS.md block refer to the mode-neutral project operating contract instead of only `.factory/context.md`.
 

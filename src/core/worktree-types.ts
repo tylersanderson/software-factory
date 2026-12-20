@@ -24,11 +24,12 @@ export interface ActiveWorktreeResult {
 }
 
 export interface RemovedWorktreeResult {
-  status: "removed" | "missing";
+  status: "removed" | "missing" | "planned";
   kind: "issue" | "pr";
   number: number;
   path: string;
   deletedBranch?: string;
+  plannedActions?: string[];
 }
 
 export type WorktreeResult = ActiveWorktreeResult | RemovedWorktreeResult;
@@ -125,6 +126,7 @@ export interface CleanWorktreeOptions {
   force?: boolean;
   ifExists?: boolean;
   deleteBranch?: boolean;
+  dryRun?: boolean;
 }
 
 export interface CreatePrWorktreeOptions {

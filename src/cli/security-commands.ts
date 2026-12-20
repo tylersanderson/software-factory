@@ -15,6 +15,7 @@ import {
 import {
   findMatchingPrApproval,
   listPrApprovals,
+  prunePrApprovals,
   revokePrApprovals,
   writePrApprovalArtifact,
   type PrExceptionKind,
@@ -31,8 +32,10 @@ import { readWorktreeGitFile, worktreeGitFileMatches } from "../core/worktree-gi
 import { describeStatusDelta, worktreeStatusSnapshot } from "../core/worktree-mutation.js";
 import { sanitizeProcessOutput } from "../core/output-safety.js";
 import { withFactoryLock } from "../core/lock.js";
+import { isTrustedPrAuthor } from "../core/trust.js";
 import { assertInteractiveTerminal, askOperator } from "./interactive.js";
 import { JSON_TYPE_PREFIX } from "../core/package-meta.js";
+import { inferCliPrefix } from "../core/cli-invocation.js";
 
 function leadingBoundedEvidence(value: string, maxLength: number): string {
   const sanitized = sanitizeProcessOutput(value, Math.max(maxLength, value.length + 128));
@@ -44,7 +47,7 @@ function printJson(payload: object): void {
   process.stdout.write(`${JSON.stringify({ schemaVersion: 1, ...payload }, null, 2)}\n`);
 }
 
-function printInspectionHuman(inspection: PrInspection): void {
+function printInspectionHuman(inspection: PrInspection, cliPrefix = "sfactory"): void {
   process.stdout.write(
     `PR #${inspection.number}: ${sanitizeProcessOutput(inspection.title, 500)}\n` +
       `  Author: ${sanitizeProcessOutput(inspection.authorLogin ?? "unknown", 200)}\n` +
@@ -52,10 +55,28 @@ function printInspectionHuman(inspection: PrInspection): void {
       `  Base: ${sanitizeProcessOutput(inspection.baseRefName, 200)} ${inspection.baseRefOid}\n` +
       `  Files: ${inspection.files.length}${inspection.filesIncomplete ? " (list incomplete)" : ""}\n` +
       `  Trusted author: ${inspection.trust.authorTrusted ? "yes" : "no"}\n` +
-      `  Control plane: ${inspection.controlPlane.paths.length > 0 ? inspection.controlPlane.paths.map((item) => sanitizeProcessOutput(item, 300)).join(", ") : "none"}\n` +
+      `  Control plane: ${
+        inspection.controlPlane.paths.length > 0
+          ? (
+              Object.entries(inspection.controlPlane.categories) as [
+                keyof PrInspection["controlPlane"]["categories"],
+                string[],
+              ][]
+            )
+              .filter(([, paths]) => paths.length > 0)
+              .map(
+                ([category, paths]) =>
+                  `${category} (${paths.map((item) => sanitizeProcessOutput(item, 300)).join(", ")})`,
+              )
+              .join("; ")
+          : "none"
+      }\n` +
       `  Risk: ${inspection.risk.effectiveHighRisk ? "high" : "not classified high"}\n` +
       `  Required exceptions: ${inspection.approval.requiredExceptions.join(", ") || "none"}\n` +
-      `  Approval: ${inspection.approval.approved ? "satisfied" : "missing"}\n`,
+      `  Approval: ${inspection.approval.approved ? "satisfied" : "missing"}\n` +
+      (!inspection.approval.approved && inspection.approval.requiredExceptions.length > 0
+        ? `  Next: ${cliPrefix} pr approve ${inspection.number}\n`
+        : ""),
   );
 }
 
@@ -64,7 +85,7 @@ export function inspectPrCli(cwd: string, input: string, json: boolean): void {
   const config = loadConfig(primaryRoot);
   const inspection = inspectPr(primaryRoot, parsePositiveInteger(input, "PR number"), config);
   if (json) printJson({ type: `${JSON_TYPE_PREFIX}.pr-inspection`, ...inspection });
-  else printInspectionHuman(inspection);
+  else printInspectionHuman(inspection, inferCliPrefix(primaryRoot));
 }
 
 function printVerification(
@@ -94,11 +115,7 @@ function assertHostPrExecutionApproved(
   mode: "isolated" | "host",
 ): void {
   if (mode !== "host" || config.worktree.prCheckout !== "any-author") return;
-  const author = metadata.authorLogin?.toLowerCase();
-  const trusted =
-    author !== undefined &&
-    config.worktree.trustedPrAuthors.some((login) => login.toLowerCase() === author);
-  if (trusted) return;
+  if (isTrustedPrAuthor(config, metadata.authorLogin)) return;
   const repository = githubRepoTarget(primaryRoot, config.provider.remote)?.spec;
   if (!repository) {
     throw new FactoryError(
@@ -248,7 +265,7 @@ export async function approvePrCli(cwd: string, input: string): Promise<void> {
   const prNumber = parsePositiveInteger(input, "PR number");
   const metadata = fetchPrMetadata(primaryRoot, prNumber, config.provider.remote);
   const inspection = inspectPrMetadata(primaryRoot, metadata, config);
-  printInspectionHuman(inspection);
+  printInspectionHuman(inspection, inferCliPrefix(primaryRoot));
   if (inspection.approval.requiredExceptions.length === 0) {
     process.stdout.write("No approval exceptions are required for this PR.\n");
     return;
@@ -574,5 +591,46 @@ export function revokePrApprovalsCli(cwd: string, input: string, json: boolean):
   }
   process.stdout.write(
     `Revoked ${result.removed.length} approval artifact(s) for PR #${prNumber}:\n${result.removed.map((file) => `- ${file}`).join("\n")}\n`,
+  );
+}
+
+export function prunePrApprovalsCli(
+  cwd: string,
+  options: { dryRun: boolean; includeMalformed: boolean; json: boolean },
+): void {
+  const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  const execute = () =>
+    prunePrApprovals(primaryRoot, {
+      dryRun: options.dryRun,
+      includeMalformed: options.includeMalformed,
+    });
+  const result = options.dryRun ? execute() : withFactoryLock(primaryRoot, "mutation", execute);
+  if (options.json) {
+    printJson({
+      type: `${JSON_TYPE_PREFIX}.pr-approvals-prune`,
+      ...result,
+      removed: result.removed.map((entry) => ({
+        file: entry.file,
+        path: entry.path,
+        reason: entry.reason,
+        ...(entry.prNumber !== undefined ? { prNumber: entry.prNumber } : {}),
+        ...(entry.approvedAt ? { approvedAt: entry.approvedAt } : {}),
+      })),
+    });
+    return;
+  }
+  if (result.removed.length === 0) {
+    process.stdout.write(
+      `${options.dryRun ? "Dry run: no" : "No"} approval artifacts are eligible for pruning.\n`,
+    );
+    return;
+  }
+  process.stdout.write(
+    `${options.dryRun ? "Dry run: would prune" : "Pruned"} ${result.removed.length} approval artifact(s):\n${result.removed
+      .map(
+        (entry) =>
+          `- ${entry.file} (${entry.reason}${entry.prNumber !== undefined ? `, PR #${entry.prNumber}` : ""})`,
+      )
+      .join("\n")}\n`,
   );
 }

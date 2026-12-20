@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { findControlPlanePaths, isControlPlanePath } from "../../src/core/control-plane.js";
+import {
+  classifyControlPlanePaths,
+  findControlPlanePaths,
+  isControlPlanePath,
+} from "../../src/core/control-plane.js";
 
 describe("control-plane path detection", () => {
   test("detects agent instruction, hook, and automation paths", () => {
@@ -100,5 +104,34 @@ describe("control-plane path detection", () => {
     expect(
       findControlPlanePaths(["src/x.ts", ".devin/hooks.v1.json", ".devin/hooks.v1.json"]),
     ).toEqual([".devin/hooks.v1.json"]);
+  });
+
+  test("classifies matches into stable categories whose union exactly matches detection", () => {
+    const paths = [
+      "src/app.ts",
+      ".github/workflows/ci.yml",
+      "packages/app/AGENTS.md",
+      "package.json",
+      "packages/service/.cargo/config.toml",
+      ".github/dependabot.yml",
+      ".vscode/settings.json",
+    ];
+    const classified = classifyControlPlanePaths(paths);
+    expect(classified["ci-and-agent"]).toEqual([
+      ".github/workflows/ci.yml",
+      "packages/app/AGENTS.md",
+    ]);
+    expect(classified["build-and-dependency"]).toEqual([
+      "package.json",
+      "packages/service/.cargo/config.toml",
+    ]);
+    expect(classified["repo-config"]).toEqual([".github/dependabot.yml", ".vscode/settings.json"]);
+    expect(
+      [
+        ...classified["ci-and-agent"],
+        ...classified["build-and-dependency"],
+        ...classified["repo-config"],
+      ].sort(),
+    ).toEqual(findControlPlanePaths(paths));
   });
 });

@@ -6,13 +6,14 @@ Recommended reading order for a new adopter:
 
 1. [Project README](../README.md) — install and complete the first `factory:draft` to PR run.
 2. [Factory workflow](workflow.md) — labels, skills, worktrees, verification, review, and human merge.
-3. [Configuration reference](configuration.md) — every `.factory/config.json` field.
-4. The page for your adoption path:
+3. [Configuration reference](configuration.md) — every `.factory/config.json` field and the bounded local override.
+4. [First PR walkthrough](first-pr-walkthrough.md), [polyglot adoption](polyglot-adoption.md), or [team rollout](team-rollout.md) for task-oriented onboarding.
+5. The page for your adoption path:
    - [Agent host setup](host-setup.md) for Devin or another coding-agent host;
    - [Manual CLI operation](manual-operator.md) for humans and core-only use.
-5. [CLI reference](cli.md) when scripting or debugging commands.
-6. [Managed-file ownership](ownership.md) before editing generated files.
-7. [Compatibility and deprecation](compatibility.md), [upgrading](upgrading.md), [troubleshooting](troubleshooting.md), and [security guide](security.md) for operations and risk decisions.
+6. [CLI reference](cli.md) when scripting or debugging commands.
+7. [Managed-file ownership](ownership.md) before editing generated files.
+8. [Compatibility and deprecation](compatibility.md), [upgrading](upgrading.md), [troubleshooting](troubleshooting.md), and [security guide](security.md) for operations and risk decisions.
 
 Additional references:
 

@@ -397,7 +397,9 @@ describe("labels check", () => {
       const result = runCli(["labels", "check"], repo);
       expectCliSuccess(result);
       expect(result.stdout).toContain("ok factory:ready");
-      expect(result.stdout).toContain("All factory labels exist with matching colors");
+      expect(result.stdout).toContain(
+        "All factory labels exist; lifecycle and risk labels match factory colors and descriptions.",
+      );
     } finally {
       restore();
     }
@@ -415,7 +417,8 @@ describe("labels check", () => {
     try {
       const result = runCli(["labels", "check"], repo);
       expect(result.status).toBe(1);
-      expect(result.stdout).toContain("drifted bug");
+      expect(result.stdout).toContain("ok bug");
+      expect(result.stdout).not.toContain("drifted bug");
       expect(result.stdout).toContain("missing factory:needs-human");
       expect(result.stdout).toContain("labels sync");
 
@@ -434,12 +437,23 @@ describe("labels check", () => {
       expect(json.type).toBe("sfactory.labels-check");
       expect(json.ok).toBe(false);
       const bug = json.labels.find((label) => label.name === "bug")!;
-      expect(bug.state).toBe("drifted");
-      expect(bug.expectedColor).toBe("d73a4a");
-      expect(bug.actualColor).toBe("ffffff");
+      expect(bug.state).toBe("present");
+      expect(bug.expectedColor).toBeUndefined();
       expect(json.labels.find((label) => label.name === "factory:needs-human")!.state).toBe(
         "missing",
       );
+
+      const strictTypes = runCli(["labels", "check", "--include-type-labels"], repo);
+      expect(strictTypes.status).toBe(1);
+      expect(strictTypes.stdout).toContain("drifted bug");
+      const strictJsonResult = runCli(["labels", "check", "--json", "--include-type-labels"], repo);
+      const strictJson = JSON.parse(strictJsonResult.stdout) as {
+        labels: { name: string; state: string; expectedColor?: string; actualColor?: string }[];
+      };
+      const strictBug = strictJson.labels.find((label) => label.name === "bug")!;
+      expect(strictBug.state).toBe("drifted");
+      expect(strictBug.expectedColor).toBe("d73a4a");
+      expect(strictBug.actualColor).toBe("ffffff");
     } finally {
       restore();
     }
@@ -452,7 +466,8 @@ describe("labels check", () => {
     try {
       const result = runCli(["labels", "check"], repo);
       expect(result.status).toBe(1);
-      expect(result.stdout).toContain("remote label state unknown");
+      expect(result.stderr).toContain("remote label state unknown");
+      expect(result.stdout).toBe("");
     } finally {
       restore();
     }
@@ -499,8 +514,14 @@ process.exit(1);`,
       const result = runCli(["labels", "sync"], repo);
       expectCliSuccess(result);
       expect(result.stdout).toContain("sync factory:ready");
-      expect(result.stdout).toContain("sync bug (color/description drift)");
+      expect(result.stdout).toContain("ok bug");
+      expect(result.stdout).not.toContain("sync bug (color/description drift)");
       expect(result.stdout).toContain("ok enhancement");
+
+      const strictTypes = runCli(["labels", "sync", "--include-type-labels"], repo);
+      expectCliSuccess(strictTypes);
+      expect(strictTypes.stdout).toContain("sync bug (color/description drift)");
+
       const creations = restore
         .invocations()
         .filter((entry) => entry.argv[0] === "create")
@@ -508,6 +529,8 @@ process.exit(1);`,
       expect(creations).toContain("factory:ready");
       expect(creations).toContain("bug");
       expect(creations).not.toContain("enhancement");
+      const firstSyncBugIndex = creations.indexOf("bug");
+      expect(firstSyncBugIndex).toBeGreaterThan(creations.indexOf("factory:ready"));
       const forced = restore
         .invocations()
         .filter((entry) => entry.argv[0] === "create")

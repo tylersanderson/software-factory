@@ -431,8 +431,31 @@ describe("init behavior", () => {
     expect(result.stdout).not.toContain("Verification command");
     expect(result.stdout).toContain("Copy .env.example to .env.local");
     expect(result.stdout).toContain("Run npm ci");
+    expect(result.stdout).toContain("Planned initialization:");
+    expect(result.stdout).not.toContain("GitHub logins allowed to approve factory:ready");
     expect(readConfig(repo).worktree.copyFiles).toEqual([]);
     expect(readConfig(repo).worktree.setupCommands).toEqual([]);
+    expect(readConfig(repo).security.readyApprovers).toEqual([]);
+  });
+
+  test("interactive advanced init prompts for ready approvers and records them explicitly", () => {
+    const repo = createGitRepo();
+    const result = runCli(
+      [
+        "init",
+        "--advanced",
+        "--verify-command",
+        "npm run verify",
+        "--no-install-git-hooks",
+        "--no-templates",
+        "--skip-package-scripts",
+      ],
+      repo,
+      "devin\n\n\n\nhuman-operator\nn\nn\n",
+    );
+    expect(result.status, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`).toBe(0);
+    expect(result.stdout).toContain("GitHub logins allowed to approve factory:ready");
+    expect(readConfig(repo).security.readyApprovers).toEqual(["human-operator"]);
   });
 
   test("interactive init fails clearly when input ends before answers are complete", () => {

@@ -225,6 +225,151 @@ const CONTROLLED_BASENAMES = new Set([
   ".roorules",
 ]);
 
+export type ControlPlaneCategory = "ci-and-agent" | "build-and-dependency" | "repo-config";
+
+const CI_AND_AGENT_EXACT = new Set([
+  ".factory",
+  ".devin",
+  ".claude",
+  ".agents",
+  ".githooks",
+  ".windsurf",
+  ".cursor",
+  ".codex",
+  ".gemini",
+  ".kiro",
+  ".windsurfrules",
+  ".cursorrules",
+  ".github/copilot-instructions.md",
+  ".gitlab-ci.yml",
+  "azure-pipelines.yml",
+  "bitbucket-pipelines.yml",
+  "jenkinsfile",
+  ".travis.yml",
+  "mcp.json",
+  ".mcp.json",
+  ".clinerules",
+  ".roorules",
+]);
+
+const CI_AND_AGENT_PREFIXES = [
+  ".factory/",
+  ".devin/",
+  ".claude/",
+  ".agents/",
+  ".githooks/",
+  ".windsurf/",
+  ".cursor/",
+  ".codex/",
+  ".gemini/",
+  ".kiro/",
+  ".github/workflows/",
+  ".github/actions/",
+  ".circleci/",
+  ".buildkite/",
+  ".husky/",
+  ".github/codeql/",
+  ".mcp/",
+  ".mcpb/",
+  ".github/instructions/",
+  ".github/prompts/",
+  ".github/agents/",
+];
+
+const BUILD_AND_DEPENDENCY_BASENAMES = new Set([
+  "package.json",
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  "bun.lock",
+  "bun.lockb",
+  "requirements.txt",
+  "pyproject.toml",
+  "poetry.lock",
+  "uv.lock",
+  "cargo.toml",
+  "cargo.lock",
+  "go.mod",
+  "go.sum",
+  "pom.xml",
+  "build.gradle",
+  "build.gradle.kts",
+  "settings.gradle",
+  "settings.gradle.kts",
+  "gemfile",
+  "gemfile.lock",
+  "composer.json",
+  "composer.lock",
+  "go.work",
+  "go.work.sum",
+  "deno.json",
+  "deno.jsonc",
+  "deno.lock",
+  "pipfile",
+  "pipfile.lock",
+  "pdm.lock",
+  "setup.py",
+  "setup.cfg",
+  "taskfile.yml",
+  "taskfile.yaml",
+  "taskfile.dist.yml",
+  "taskfile.dist.yaml",
+  "gradlew",
+  "gradlew.bat",
+  "mvnw",
+  "mvnw.cmd",
+  "gradle-wrapper.properties",
+  "maven-wrapper.properties",
+  "dockerfile",
+  "docker-compose.yml",
+  "docker-compose.yaml",
+  "compose.yml",
+  "compose.yaml",
+  "makefile",
+  "gnumakefile",
+  "justfile",
+  "cmakelists.txt",
+  "meson.build",
+  "build.rs",
+  "rakefile",
+]);
+
+function controlPlaneCategory(normalized: string): ControlPlaneCategory {
+  const basename = normalized.split("/").pop() ?? normalized;
+  if (
+    CI_AND_AGENT_EXACT.has(normalized) ||
+    CI_AND_AGENT_PREFIXES.some((prefix) => normalized.startsWith(prefix)) ||
+    INSTRUCTION_BASENAMES.has(basename)
+  ) {
+    return "ci-and-agent";
+  }
+  if (
+    BUILD_AND_DEPENDENCY_BASENAMES.has(basename) ||
+    /(?:^|\/)\.cargo\/config(?:\.toml)?$/.test(normalized)
+  ) {
+    return "build-and-dependency";
+  }
+  return "repo-config";
+}
+
+/**
+ * Partitions control-plane paths into operator-actionable groups. The union
+ * of the three groups is exactly findControlPlanePaths(paths); classification
+ * is deterministic and uses the same normalized-path contract.
+ */
+export function classifyControlPlanePaths(paths: string[]): Record<ControlPlaneCategory, string[]> {
+  const result: Record<ControlPlaneCategory, string[]> = {
+    "ci-and-agent": [],
+    "build-and-dependency": [],
+    "repo-config": [],
+  };
+  for (const filePath of findControlPlanePaths(paths)) {
+    result[controlPlaneCategory(normalizeControlPlanePath(filePath))].push(filePath);
+  }
+  return result;
+}
+
 export function normalizeControlPlanePath(filePath: string): string {
   return filePath
     .replaceAll("\\", "/")

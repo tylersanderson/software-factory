@@ -348,3 +348,87 @@ export function revokePrApprovals(
   }
   return { removed, kept };
 }
+
+export interface PrunePrApprovalsEntry {
+  file: string;
+  path: string;
+  reason: "expired" | "malformed" | "digest-mismatch";
+  prNumber?: number;
+  approvedAt?: string;
+}
+
+export interface PrunePrApprovalsResult {
+  dryRun: boolean;
+  removed: PrunePrApprovalsEntry[];
+  kept: number;
+}
+
+export function prunePrApprovals(
+  primaryRoot: string,
+  options: {
+    dryRun?: boolean;
+    includeMalformed?: boolean;
+    nowMs?: number;
+    ttlMs?: number;
+  } = {},
+): PrunePrApprovalsResult {
+  const nowMs = options.nowMs ?? Date.now();
+  const ttlMs = options.ttlMs ?? DEFAULT_PR_APPROVAL_TTL_MS;
+  const dryRun = options.dryRun === true;
+  const includeMalformed = options.includeMalformed === true;
+  const directory = prApprovalDirectory(primaryRoot);
+  const removed: PrunePrApprovalsEntry[] = [];
+  let kept = 0;
+  if (!existsSync(directory)) return { dryRun, removed, kept };
+  for (const file of readdirSync(directory).sort()) {
+    if (!file.endsWith(".json")) {
+      kept += 1;
+      continue;
+    }
+    const filePath = path.join(directory, file);
+    let artifact: PrApprovalArtifact;
+    try {
+      artifact = parsePrApprovalArtifact(JSON.parse(readFileSync(filePath, "utf8")) as unknown);
+    } catch {
+      if (includeMalformed) {
+        removed.push({
+          file,
+          path: filePath,
+          reason: "malformed",
+        });
+        if (!dryRun) rmSync(filePath, { force: true });
+      } else {
+        kept += 1;
+      }
+      continue;
+    }
+    if (file !== `${artifact.digest}.json`) {
+      if (includeMalformed) {
+        removed.push({
+          file,
+          path: filePath,
+          reason: "digest-mismatch",
+          prNumber: artifact.prNumber,
+          approvedAt: artifact.approvedAt,
+        });
+        if (!dryRun) rmSync(filePath, { force: true });
+      } else {
+        kept += 1;
+      }
+      continue;
+    }
+    if (nowMs - Date.parse(artifact.approvedAt) > ttlMs) {
+      removed.push({
+        file,
+        path: filePath,
+        reason: "expired",
+        prNumber: artifact.prNumber,
+        approvedAt: artifact.approvedAt,
+      });
+      if (!dryRun) rmSync(filePath, { force: true });
+      continue;
+    }
+    kept += 1;
+  }
+  return { dryRun, removed, kept };
+}

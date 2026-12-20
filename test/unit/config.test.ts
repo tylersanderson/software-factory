@@ -4,8 +4,11 @@ import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import {
   DEFAULT_CONFIG,
+  loadBaseConfig,
   loadConfig,
+  loadConfigWithProvenance,
   validateConfig as validateConfigRaw,
+  validateLocalConfigOverride,
 } from "../../src/core/config.js";
 
 function validateConfig(input: unknown): ReturnType<typeof validateConfigRaw> {
@@ -362,5 +365,112 @@ describe("config validation", () => {
         from,
       ).toThrow(/relative path/);
     }
+  });
+});
+
+describe("local configuration overlay", () => {
+  function writeConfigs(
+    dir: string,
+    committed: Record<string, unknown>,
+    local: Record<string, unknown>,
+  ): void {
+    mkdirSync(path.join(dir, ".factory"), { recursive: true });
+    writeFileSync(
+      path.join(dir, ".factory", "config.json"),
+      `${JSON.stringify({ schemaVersion: 1, ...committed }, null, 2)}
+`,
+    );
+    writeFileSync(
+      path.join(dir, ".factory", "config.local.json"),
+      `${JSON.stringify({ schemaVersion: 1, ...local }, null, 2)}
+`,
+    );
+  }
+
+  test("merges bounded machine preferences and exposes override provenance", () => {
+    const dir = tempDir();
+    writeConfigs(
+      dir,
+      {
+        ports: { primary: 3100, issueBase: 3101, prBase: 3201, modulo: 90 },
+        provider: { fetch: true },
+      },
+      {
+        layout: { worktreeParent: "../factory-worktrees" },
+        ports: { primary: 4100 },
+        provider: { fetch: false },
+      },
+    );
+
+    const resolution = loadConfigWithProvenance(dir);
+    expect(resolution.config.layout.worktreeParent).toBe("../factory-worktrees");
+    expect(resolution.config.ports.primary).toBe(4100);
+    expect(resolution.config.provider.fetch).toBe(false);
+    expect(resolution.localConfigPath).toBe(path.join(dir, ".factory", "config.local.json"));
+    expect(resolution.localOverrides).toEqual([
+      "layout.worktreeParent",
+      "ports.primary",
+      "provider.fetch",
+    ]);
+    expect(resolution.explicitKeys).toContain("ports.primary");
+
+    const committedOnly = loadBaseConfig(dir);
+    expect(committedOnly.layout.worktreeParent).toBe(DEFAULT_CONFIG.layout.worktreeParent);
+    expect(committedOnly.ports.primary).toBe(3100);
+    expect(committedOnly.provider.fetch).toBe(true);
+  });
+
+  test("permits switching between viable non-none isolation providers", () => {
+    const dir = tempDir();
+    writeConfigs(
+      dir,
+      {
+        isolation: { provider: "docker", image: "node:22-bookworm-slim" },
+      },
+      { isolation: { provider: "podman" } },
+    );
+    expect(loadConfig(dir).isolation.provider).toBe("podman");
+    expect(loadBaseConfig(dir).isolation.provider).toBe("docker");
+  });
+
+  test("rejects policy keys, unknown keys, and disabling isolation locally", () => {
+    for (const input of [
+      { schemaVersion: 1, security: { prExecutionMode: "host" } },
+      { schemaVersion: 1, agents: { targets: ["devin"] } },
+      { schemaVersion: 1, verifyCommand: "npm test" },
+      { schemaVersion: 1, unknown: true },
+      { schemaVersion: 1, isolation: { provider: "none" } },
+    ]) {
+      expect(() => validateLocalConfigOverride(input), JSON.stringify(input)).toThrow(
+        /local config|unknown field|isolation\.provider/,
+      );
+    }
+  });
+
+  test("rejects provider switches that the committed configuration cannot support", () => {
+    const dir = tempDir();
+    writeConfigs(dir, {}, { isolation: { provider: "docker" } });
+    expect(() => loadConfig(dir)).toThrow(/cannot change isolation\.provider/);
+
+    const dockerWithoutImage = tempDir();
+    writeConfigs(
+      dockerWithoutImage,
+      {
+        isolation: {
+          provider: "custom",
+          customRunner: { executable: "runner", args: ["{worktree}", "{command}"] },
+        },
+      },
+      { isolation: { provider: "docker" } },
+    );
+    expect(() => loadConfig(dockerWithoutImage)).toThrow(/does not provide isolation\.image/);
+  });
+
+  test("revalidates cross-field port constraints after merging", () => {
+    const dir = tempDir();
+    writeConfigs(dir, {}, { ports: { prBase: 3150 } });
+    expect(() => loadConfig(dir)).toThrow(/combined committed and local factory configuration/);
+    expect(() => loadConfig(dir)).toThrow(/ranges must not overlap/);
+    expect(loadBaseConfig(dir).ports.prBase).toBe(DEFAULT_CONFIG.ports.prBase);
   });
 });

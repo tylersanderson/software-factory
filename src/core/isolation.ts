@@ -158,9 +158,9 @@ export function containerRunArgs(
     // tmpfs mounts to world-writable sticky; without it the non-root --user
     // mapping cannot write caches to these filesystems at all.
     "--tmpfs",
-    "/tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777",
+    `/tmp:rw,nosuid,nodev,noexec,size=${isolation.tmpfsSize},mode=1777`,
     "--tmpfs",
-    "/factory-tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777",
+    `/factory-tmp:rw,nosuid,nodev,noexec,size=${isolation.tmpfsSize},mode=1777`,
   ];
   if (isolation.readOnlyRootfs) args.push("--read-only");
   // Untrusted PR code must never default to UID 0 inside the container. When

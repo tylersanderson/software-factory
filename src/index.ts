@@ -1,4 +1,10 @@
-export { loadConfig, validateConfig } from "./core/config.js";
+export {
+  loadBaseConfig,
+  loadConfig,
+  loadConfigWithProvenance,
+  validateConfig,
+  validateLocalConfigOverride,
+} from "./core/config.js";
 export type {
   AgentTarget,
   AgentsConfig,
@@ -11,6 +17,9 @@ export type {
   SecurityConfig,
   IsolationConfig,
   SetupCommandConfig,
+  VerifyConfig,
+  LocalConfigOverride,
+  ConfigResolution,
 } from "./core/config.js";
 export { FactoryError, factoryErrorCode } from "./core/errors.js";
 export type { FactoryErrorCode } from "./core/errors.js";
@@ -59,6 +68,9 @@ export {
   FACTORY_CONFIG_SCHEMA_REF,
   FACTORY_CONFIG_LINKED_SCHEMA_REF,
   FACTORY_CONFIG_SCHEMA_VERSION,
+  FACTORY_LOCAL_CONFIG_PATH,
+  FACTORY_LOCAL_CONFIG_SCHEMA_REF,
+  FACTORY_LOCAL_CONFIG_LINKED_SCHEMA_REF,
 } from "./core/config.js";
 export { FACTORY_LIFECYCLE_LABELS } from "./core/config.js";
 export type { FactoryLifecycleLabel } from "./core/config.js";

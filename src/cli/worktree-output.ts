@@ -14,7 +14,13 @@ export function printWorktreeResult(result: WorktreeResult, json: boolean): void
     );
     return;
   }
-  if (result.status === "removed" || result.status === "missing") {
+  if (result.status === "removed" || result.status === "missing" || result.status === "planned") {
+    if (result.status === "planned") {
+      process.stdout.write(
+        `Dry run: would clean ${result.kind === "pr" ? "PR " : ""}worktree: ${result.path}\n${(result.plannedActions ?? []).map((action) => `- ${action}\n`).join("")}`,
+      );
+      return;
+    }
     process.stdout.write(
       result.status === "missing"
         ? `No ${result.kind === "pr" ? "PR " : ""}worktree existed: ${result.path}\n`

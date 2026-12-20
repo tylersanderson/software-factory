@@ -1,6 +1,6 @@
 # CLI reference
 
-`sfactory` is a Node CLI. It writes human output to stdout, fatal diagnostics to stderr, and uses a nonzero exit status for failure. `--json` is available where shown below. JSON payloads include `schemaVersion: 1` and a stable `type` discriminator.
+`sfactory` is a Node CLI. It writes human output to stdout, fatal diagnostics to stderr, and uses a nonzero exit status for failure. `--json` is available where shown below. Successful JSON payloads include `schemaVersion: 1` and a stable `type` discriminator. When `--json` is active, fatal errors are written to stderr as a `sfactory.error` JSON envelope rather than mixed into stdout.
 
 Global options:
 
@@ -25,21 +25,24 @@ Creates `.factory/config.json` and installs managed files. Important options:
 - `--setup-commands` / `--no-setup-commands` — opt in or out of detected dependency-install setup.
 - `--remote <name>` and `--no-fetch` — configure provider remote and fetch behavior.
 - `--install-mode <linked|vendored>` — choose how managed files reach the repository. `linked` installs thin shims that resolve the hook runtime, skill prompts, schema, and context from the installed sfactory package (so `npm install` delivers upgrades); `vendored` copies them into the repository. When the flag is omitted, interactive/`--yes` init auto-selects `linked` for Node projects that already depend on sfactory and `vendored` otherwise.
-- `--advanced` — additionally prompt for base branch, PR checkout policy, container isolation, git pre-push hook installation, and install mode.
+- `--advanced` — additionally prompt for base branch, PR checkout policy, ready-actor hardening, container isolation, git pre-push hook installation, and install mode. Basic interactive mode intentionally omits the advanced `readyApprovers` hardening prompt.
 - `--dry-run` — preview without writing.
 - `--force` — overwrite an existing config after backup/review.
+- `--json` — emit an `sfactory.init` result envelope; because prompts cannot be represented in automation output, this requires `--yes`.
 
-Interactive input that ends early fails with instructions to pass `--yes` plus explicit flags. The written config is minimal: only fields that differ from factory defaults are persisted.
+Interactive init explains the selected install mode, prints high-confidence verification detection and lower-confidence candidates, shows a concise pre-write plan, and offers a final labels-create handoff when `gh` and a GitHub remote are available. High-confidence detection checks package scripts `verify`/`check`/`ci`, Makefile or Justfile `verify:`/`check:`, and `scripts/verify(.sh)`. If `--yes` still leaves `verifyCommand` empty, the result includes a prominent `Action required` remediation line. Interactive input that ends early fails with instructions to pass `--yes` plus explicit flags. The written config is minimal: only fields that differ from factory defaults are persisted.
 
 ### `sfactory doctor [--json]`
 
-Checks runtime prerequisites, config validity, verification configuration, managed-file drift, hook files/runtime probes, copy/setup safety, lifecycle/approval/execution security posture, isolation provider availability, PR trust, git hook trust, labels, operation locks, journals, project documentation, editor schema alignment, and Windows UNC/long-path advisories where applicable. Human output is grouped by category: Environment, Configuration, Managed files & hooks, Security posture, and GitHub readiness.
+Checks runtime prerequisites, config validity, verification configuration, managed-file drift, hook files/runtime probes (both benign acceptance and protected-command denial), copy/setup safety, lifecycle/approval/execution security posture, isolation provider availability, PR trust, git hook trust, labels, operation locks, journals, project documentation, editor schema alignment, local config overlay provenance, and Windows UNC/long-path advisories where applicable. Human output is grouped by category: Environment, Configuration, Managed files & hooks, Security posture, and GitHub readiness.
 
-Security posture checks distinguish enforced defaults from explicit risk acceptance. They can report missing ready-actor provenance, host-mode PR execution, missing isolation configuration, permissive PR checkout/setup policy, bridge container networking, and secret-like `passEnv` names. Best-effort GitHub branch-protection visibility is reported as unknown when inaccessible; it is never treated as proof of external enforcement.
+Every check has a four-level severity: `ok`, `info`, `warn`, or `fail`. `info` is advisory context (for example external branch-protection/CI visibility, optional PR-triage configuration before PR workflows are enabled, install-mode adoption hints, or the default empty `readyApprovers` hardening note) and is **not** a warning. `warn` means an actionable readiness/security concern that does not make the CLI unusable. `fail` means a required prerequisite or configuration problem. JSON checks expose `level`, optional `remediation`, and the report includes `summary: { ok, info, warn, fail }`; human output ends with the same counts.
 
-Required failures make the exit status `1`. Warnings do not fail doctor, but they can mean part of the GitHub or PR workflow is unavailable. JSON type: `sfactory.doctor-report`.
+Security posture checks distinguish enforced defaults from explicit risk acceptance. They can report host-mode PR execution, missing or unavailable isolation configuration, permissive PR checkout/setup policy, bridge container networking, and secret-like setup or `verify.passEnv` names. Best-effort GitHub branch-protection visibility is reported as informational unknown/context when inaccessible; it is never treated as proof of external enforcement.
 
-### `sfactory sync [--check] [--dry-run] [--force] [--package-scripts]`
+Failures make the exit status `1`. Warnings do not fail doctor, but they can mean part of the GitHub or PR workflow is unavailable. JSON type: `sfactory.doctor-report`.
+
+### `sfactory sync [--check] [--dry-run] [--force] [--package-scripts] [--fix-schema] [--json]`
 
 Reconciles managed files with `.factory/config.json` and the installed package version.
 
@@ -47,16 +50,18 @@ Reconciles managed files with `.factory/config.json` and the installed package v
 - `--dry-run` prints planned actions without writing.
 - `--force` deliberately replaces modified managed content after backup.
 - `--package-scripts` conservatively merges the `"factory": "sfactory"` script alias into `package.json`.
+- `--fix-schema` explicitly updates the user-owned `.factory/config.json` `$schema` reference after an install-mode transition (backing it up first). Without this flag sync prints/reports a warning but does not mutate project-owned config.
+- `--json` emits `sfactory.sync` with `check`, `dryRun`, `changed`, `conflicts`, `actions`, hook `probes`, and schema-fix/warning details.
 
-A mutating sync (no `--check`/`--dry-run`) ends by probing every configured host hook end to end — the host hook file must reference the correct entrypoint for the configured `installMode` and the guard runtime must accept a benign command. Probe failures print actionable detail to stderr and exit nonzero so broken hook wiring surfaces at sync time rather than in the next agent session. In `linked` mode a probe failure usually means dependencies have not been installed yet; run `npm install` and re-check with `sfactory doctor`.
+A mutating sync (no `--check`/`--dry-run`) ends by probing every configured host hook end to end — the host hook file must reference the correct entrypoint for the configured `installMode`, the guard runtime must accept a benign command, and a protected command must produce the host-specific deny encoding. Probe failures print actionable detail to stderr and exit nonzero so broken hook wiring surfaces at sync time rather than in the next agent session. In `linked` mode a probe failure usually means dependencies have not been installed yet; run `npm install` and re-check with `sfactory doctor`.
 
-### `sfactory uninstall [--dry-run] [--force] [--include-config]`
+### `sfactory uninstall [--dry-run] [--force] [--include-config] [--json]`
 
-Removes generated integration while preserving project-owned content. `.factory/config.json` is preserved unless `--include-config` is passed; removed config content is backed up first. Local approval artifacts under `.factory/approvals/` are local operator records and are not treated as generated skill/hook assets. Merged host hook files may remain as structurally empty files because their pre-installation ownership cannot always be proven. Removing the npm dependency/global package is separate.
+Removes generated integration while preserving project-owned content. `.factory/config.json` is preserved unless `--include-config` is passed; removed config content is backed up first. Local approval artifacts under `.factory/approvals/` are local operator records and are not treated as generated skill/hook assets. Merged host hook files may remain as structurally empty files because their pre-installation ownership cannot always be proven. Removing the npm dependency/global package is separate. `--json` emits `sfactory.uninstall` with `dryRun`, `keepConfig`, `changed`, `conflicts`, and `actions`.
 
-### `sfactory recover [--force]`
+### `sfactory recover [--force] [--json]`
 
-Inspects an interrupted mutation journal. Without `--force`, prints recovery guidance and exits nonzero when recovery is required. With `--force`, performs conservative repair using forced sync/uninstall semantics and backs up modified content first.
+Inspects an interrupted mutation journal. Without `--force`, prints recovery guidance and exits nonzero when recovery is required. With `--force`, performs conservative repair using forced sync/uninstall semantics and backs up modified content first. `--json` emits `sfactory.recover` with `force`, `status`, journal details, actions, and any changed/conflict lists.
 
 ## Issue lifecycle commands
 
@@ -94,19 +99,19 @@ Issue worktrees are targeted by default; pass `--pr` to target PR worktrees inst
 ### Issue worktrees
 
 - `worktree create <issue-number> [slug] [prefix] [--json] [--no-fetch] [--reuse-branch]`
-- `worktree clean <issue-number> [--force] [--if-exists] [--delete-branch] [--json]`
+- `worktree clean <issue-number> [--dry-run] [--force] [--if-exists] [--delete-branch] [--json]`
 - `worktree status <issue-number> [--json]`
 - `worktree repair <issue-number> [--json]`
 - `worktree verify <issue-number> [--json]`
 
-`create` uses GitHub issue metadata when available. In the default strict lifecycle mode it mechanically validates implementation eligibility before creation; explicit slug/prefix values control naming only and are not a lifecycle bypass. In advisory mode it remains a git-layout primitive and can create a local worktree from explicit/fallback slug data when metadata is unavailable. Existing canonical branches fail closed unless `--reuse-branch` is deliberate. Cleanup does not delete branches unless `--delete-branch` is passed. JSON types: `sfactory.worktree-result` (`create`/`clean`), `sfactory.worktree-status` (`status`), and `sfactory.worktree-repair` (`repair`).
+`create` uses GitHub issue metadata when available. In the default strict lifecycle mode it mechanically validates implementation eligibility before creation; explicit slug/prefix values control naming only and are not a lifecycle bypass. In advisory mode it remains a git-layout primitive and can create a local worktree from explicit/fallback slug data when metadata is unavailable. Existing canonical branches fail closed unless `--reuse-branch` is deliberate. Cleanup does not delete branches unless `--delete-branch` is passed. `--dry-run` performs the same existence, ownership, dirty-worktree, and unmerged-branch validation but does not remove the worktree, delete the branch, or delete preparation state; the result uses `status: "planned"` plus `plannedActions`. JSON types: `sfactory.worktree-result` (`create`/`clean`), `sfactory.worktree-status` (`status`), and `sfactory.worktree-repair` (`repair`).
 
 `worktree verify` runs the configured `verifyCommand` in the trusted issue worktree on the host. It is for issue worktrees, not PR-controlled code. JSON type: `sfactory.worktree-verification`; failed gates use `VERIFICATION_FAILED`.
 
 ### PR worktrees
 
 - `worktree create --pr <pr-number> [--json] [--no-fetch]`
-- `worktree clean --pr <pr-number> [--force] [--if-exists] [--json]`
+- `worktree clean --pr <pr-number> [--dry-run] [--force] [--if-exists] [--json]`
 - `worktree status --pr <pr-number> [--json]`
 - `worktree repair --pr <pr-number> [--json]`
 
@@ -133,11 +138,11 @@ Reports server-side PR metadata and deterministic classification without executi
 - author and trust decision;
 - head/base refs and exact commit IDs;
 - changed file count, completeness, and rename-aware paths;
-- control-plane paths;
+- control-plane paths, partitioned into `ci-and-agent`, `build-and-dependency`, and `repo-config` categories so reviewers can focus on the most execution-relevant changes first;
 - configured and deterministic high-risk/execution-sensitive classification;
 - required approval exceptions and whether the local artifact is satisfied.
 
-JSON type: `sfactory.pr-inspection`. Use this before `pr approve` or `worktree create --pr` when risk is uncertain.
+When approval is missing, human output ends with the exact next command (`sfactory pr approve <n>` or the project-specific CLI prefix). JSON type: `sfactory.pr-inspection`. Use this before `pr approve` or `worktree create --pr` when risk is uncertain.
 
 ### `sfactory pr approve <pr-number>`
 
@@ -153,6 +158,10 @@ Lists local approval artifacts under `.factory/approvals/` with their PR numbers
 
 Deletes the local approval artifact for a PR. The artifact is a local record, so revocation is a local operation; in-flight worktrees already created are not removed. JSON type: `sfactory.pr-approval-revoke`.
 
+### `sfactory pr approvals prune [--dry-run] [--include-malformed] [--json]`
+
+Removes expired approval artifacts (older than their 7-day validity window). `--dry-run` reports what would be removed, and `--include-malformed` also removes malformed or digest-mismatched artifact files after explicit operator choice. JSON type: `sfactory.pr-approvals-prune` with per-artifact action details. Doctor points expired-artifact hygiene findings at this command.
+
 ### `sfactory pr verify <pr-number> [--json]`
 
 Creates or safely reuses the PR worktree and runs the configured `verifyCommand` for that PR. With the default `security.prExecutionMode: "isolated"`, execution requires configured Docker/Podman/custom isolation. `host` mode is explicit unsafe compatibility configuration; for `any-author` projects it additionally requires a valid `untrusted` approval artifact when the PR author is not trusted. JSON includes exact PR head/base commit SHAs tied to the evidence plus `worktreeHeadBefore`, `worktreeHeadAfter` when readable, boolean `stableHead`, and boolean `workingTreeClean`; nonzero/timeout results fail with `VERIFICATION_FAILED`, as does a command that changes the worktree HEAD, mutates tracked files, or creates new non-ignored files in the host worktree. Dirty existing PR worktrees are refused rather than reused. JSON type: `sfactory.pr-verification`.
@@ -167,15 +176,23 @@ Recomputes PR risk from server-side file metadata and deterministic path/configu
 
 ## Label commands
 
-- `labels create [--dry-run]` — create missing factory/type labels through `gh`. Never modifies existing labels.
-- `labels check [--json]` — report missing labels and drifted colors/descriptions without making changes; exits nonzero when the label set is incomplete or drifted. JSON type: `sfactory.labels-check`.
-- `labels sync [--dry-run] [--json]` — create missing labels and repair drifted colors/descriptions so the label set matches the factory definitions. JSON type: `sfactory.labels-sync`.
+- `labels create [--dry-run] [--json]` — create missing factory/type labels through `gh`. Never modifies existing labels. JSON type: `sfactory.labels-create`.
+- `labels check [--json] [--include-type-labels]` — report missing labels and drifted colors/descriptions without making changes; exits nonzero when the label set is incomplete or enforced labels are drifted. JSON type: `sfactory.labels-check`.
+- `labels sync [--dry-run] [--json] [--include-type-labels]` — create missing labels and repair drifted colors/descriptions for enforced labels. JSON type: `sfactory.labels-sync`.
+
+Factory lifecycle labels (`factory:*`) and the configured risk label are exact-managed: color and description drift is reported and repaired. The stock type labels `bug`, `enhancement`, and `maintenance` are required to exist but are existence-only by default so projects can keep customized descriptions/colors. Pass `--include-type-labels` to check or sync their factory-default metadata exactly. Label diagnostic errors are written to stderr rather than stdout.
+
+## Effective configuration
+
+### `sfactory config show [--json]`
+
+Prints the effective configuration after factory defaults and any `.factory/config.local.json` override are applied. Human output summarizes the canonical CLI invocation prefix, active agent targets, key security posture, explicit committed keys, and local override provenance. `--json` emits `sfactory.config` with the fully expanded `config`, `explicitKeys`, `localConfigPath`, and `localOverrides`. Use this before assuming that a teammate's committed config exactly matches your machine's effective behavior.
 
 ## Project contract and skill prompts
 
 ### `sfactory context [--json]`
 
-Renders the project operating contract live from `.factory/config.json` in the trusted primary checkout: core rules, the canonical CLI invocation prefix, verification gate, GitHub repository selector, security posture, high-risk paths, agent workflow invocations, and verification guidance. In `linked` install mode this command is the canonical always-current replacement for the vendored `.factory/context.md` file, and SessionStart-capable hosts receive its key facts automatically. JSON type: `sfactory.context` with `installMode`, `cliPrefix`, `githubRepo`, and `markdown` fields.
+Renders the project operating contract live from `.factory/config.json` in the trusted primary checkout: core rules, the canonical CLI invocation prefix, verification gate, GitHub repository selector, security posture, high-risk paths, agent workflow invocations, and verification guidance. In `linked` install mode this command is the canonical always-current operating contract for SessionStart-capable hosts; linked sync still writes `.factory/context.md` when a selected host lacks stable SessionStart support. JSON type: `sfactory.context` with `installMode`, `cliPrefix`, `githubRepo`, and `markdown` fields.
 
 ### `sfactory skill <name>` and `sfactory skill list [--json]`
 
@@ -183,7 +200,7 @@ Renders the project operating contract live from `.factory/config.json` in the t
 
 ## Port hints
 
-`port issue <number>` and `port pr <number>` print deterministic suggested ports.
+`port issue <number>` and `port pr <number>` print deterministic suggested ports. `--json` emits `sfactory.port` with `kind`, `number`, and `port`.
 
 ## Internal hook entrypoints
 
@@ -191,4 +208,18 @@ Renders the project operating contract live from `.factory/config.json` in the t
 
 ## Structured errors
 
-Fatal errors may be prefixed with bracketed codes: `CONFIG_INVALID`, `CONFIG_SCHEMA_VERSION_UNSUPPORTED`, `MANIFEST_CORRUPT`, `JOURNAL_CORRUPT`, `SYNC_CONFLICT`, `WORKTREE_STALE_METADATA`, `WORKTREE_BRANCH_EXISTS`, `PR_TRUST_REFUSED`, `CONTROL_PLANE_REFUSED`, `ISSUE_LIFECYCLE_REFUSED`, `PR_APPROVAL_REQUIRED`, `ISOLATION_UNAVAILABLE`, `VERIFICATION_FAILED`, `EXTERNAL_TOOL_MISSING`, `GIT_VERSION_UNSUPPORTED`, `OPERATION_IN_PROGRESS`, `RECOVERY_REQUIRED`, `CLI_USAGE`, `INVALID_INPUT`, `GITHUB_API_ERROR`, `GIT_OPERATION_FAILED`, `COMMAND_FAILED`, `WORKTREE_INVALID`, `SETUP_FAILED`, or `PR_APPROVAL_INVALID`. Automation should treat any nonzero exit as failure even if no code is present.
+In plain-text mode fatal errors may be prefixed with bracketed codes: `CONFIG_INVALID`, `CONFIG_SCHEMA_VERSION_UNSUPPORTED`, `MANIFEST_CORRUPT`, `JOURNAL_CORRUPT`, `SYNC_CONFLICT`, `WORKTREE_STALE_METADATA`, `WORKTREE_BRANCH_EXISTS`, `PR_TRUST_REFUSED`, `CONTROL_PLANE_REFUSED`, `ISSUE_LIFECYCLE_REFUSED`, `PR_APPROVAL_REQUIRED`, `ISOLATION_UNAVAILABLE`, `VERIFICATION_FAILED`, `EXTERNAL_TOOL_MISSING`, `GIT_VERSION_UNSUPPORTED`, `OPERATION_IN_PROGRESS`, `RECOVERY_REQUIRED`, `CLI_USAGE`, `INVALID_INPUT`, `GITHUB_API_ERROR`, `GIT_OPERATION_FAILED`, `COMMAND_FAILED`, `WORKTREE_INVALID`, `SETUP_FAILED`, or `PR_APPROVAL_INVALID`. Automation should treat any nonzero exit as failure even if no code is present.
+
+When `--json` is valid for the invoked command, fatal errors instead use this stderr envelope and stdout is left free of partial success output. An unsupported `--json` flag is itself a usage error and does not activate the machine-readable error contract:
+
+```json
+{
+  "schemaVersion": 1,
+  "type": "sfactory.error",
+  "code": "CLI_USAGE",
+  "message": "human-readable diagnostic",
+  "recoveryRequired": false
+}
+```
+
+Command-specific report exits are not necessarily fatal errors: for example `sync --check` can exit nonzero solely because drift exists, and `doctor` can exit nonzero because required readiness checks failed. Their JSON report payload remains the machine-readable result.

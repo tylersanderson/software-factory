@@ -1,4 +1,12 @@
-import { chmodSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -6,6 +14,7 @@ import {
   DEFAULT_PR_APPROVAL_TTL_MS,
   findMatchingPrApproval,
   parsePrApprovalArtifact,
+  prunePrApprovals,
   writePrApprovalArtifact,
 } from "../../src/core/pr-approvals.js";
 
@@ -249,5 +258,56 @@ describe("PR approval artifacts", () => {
         exceptionKinds: ["untrusted"],
       }),
     ).toThrow(/symlink/);
+  });
+  test("prunes expired artifacts by preview or mutation while malformed files require opt-in", () => {
+    const root = tempDir();
+    const nowMs = Date.parse("2026-02-01T00:00:00.000Z");
+    const current = writePrApprovalArtifact(root, {
+      repository: "example/repo",
+      prNumber: 7,
+      headRefOid: head,
+      baseRefOid: base,
+      exceptionKinds: ["untrusted"],
+      approvedAt: "2026-01-31T00:00:00.000Z",
+    });
+    const expired = writePrApprovalArtifact(root, {
+      repository: "example/repo",
+      prNumber: 8,
+      headRefOid: head,
+      baseRefOid: base,
+      exceptionKinds: ["untrusted"],
+      approvedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const malformedPath = path.join(root, ".factory", "approvals", "malformed.json");
+    writeFileSync(malformedPath, "{not json", { mode: 0o600 });
+
+    const preview = prunePrApprovals(root, { dryRun: true, nowMs });
+    expect(preview.removed).toEqual([
+      expect.objectContaining({
+        file: path.basename(expired.path),
+        reason: "expired",
+        prNumber: 8,
+      }),
+    ]);
+    expect(preview.kept).toBe(2);
+    expect(existsSync(expired.path)).toBe(true);
+
+    const pruned = prunePrApprovals(root, { nowMs });
+    expect(pruned.removed.map((entry) => entry.file)).toEqual([path.basename(expired.path)]);
+    expect(existsSync(expired.path)).toBe(false);
+    expect(existsSync(current.path)).toBe(true);
+    expect(existsSync(malformedPath)).toBe(true);
+
+    const malformedPreview = prunePrApprovals(root, {
+      dryRun: true,
+      includeMalformed: true,
+      nowMs,
+    });
+    expect(malformedPreview.removed).toEqual([
+      expect.objectContaining({ file: "malformed.json", reason: "malformed" }),
+    ]);
+    expect(existsSync(malformedPath)).toBe(true);
+    prunePrApprovals(root, { includeMalformed: true, nowMs });
+    expect(existsSync(malformedPath)).toBe(false);
   });
 });

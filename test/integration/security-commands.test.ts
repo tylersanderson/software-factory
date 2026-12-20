@@ -2,7 +2,13 @@ import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { writePrApprovalArtifact } from "../../src/core/pr-approvals.js";
-import { expectCliFailure, expectCliSuccess, parseCliJson, runCli } from "../helpers/cli.js";
+import {
+  expectCliFailure,
+  expectCliJsonFailure,
+  expectCliSuccess,
+  parseCliJson,
+  runCli,
+} from "../helpers/cli.js";
 import { fakeGhPrHandler } from "../helpers/fake-gh-scripts.js";
 import {
   cleanupTempDirs,
@@ -299,7 +305,7 @@ describe("artifact-based PR exception integration", () => {
     });
     try {
       const result = runCli(["worktree", "create", "--pr", "55", "--json"], repo);
-      expectCliFailure(result, "PR_APPROVAL_REQUIRED");
+      expectCliJsonFailure(result, "PR_APPROVAL_REQUIRED");
       expect(result.stderr).toContain("control-plane");
     } finally {
       restore();
@@ -509,7 +515,7 @@ execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@e
     });
     try {
       const result = runCli(["worktree", "create", "--pr", "55", "--json"], repo);
-      expectCliFailure(result, "PR_APPROVAL_REQUIRED");
+      expectCliJsonFailure(result, "PR_APPROVAL_REQUIRED");
       expect(result.stderr).toContain("does not match PR #55 head");
       expect(existsSync(path.join(path.dirname(repo), "repo-wt-pr-55"))).toBe(false);
     } finally {
@@ -563,7 +569,7 @@ execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@e
     git(repo, ["commit", "--allow-empty", "-qm", "move head after approval"]);
     try {
       const result = runCli(["worktree", "create", "--pr", "55", "--json"], repo);
-      expectCliFailure(result, "PR_APPROVAL_REQUIRED");
+      expectCliJsonFailure(result, "PR_APPROVAL_REQUIRED");
       expect(result.stderr).toContain("head commit, and base commit");
       expect(existsSync(path.join(path.dirname(repo), "repo-wt-pr-55"))).toBe(false);
     } finally {
@@ -768,6 +774,56 @@ fs.writeFileSync(path.join(process.argv[2], "node_modules", "dep", "index.js"), 
   });
 });
 
+describe("PR inspection operator output", () => {
+  test("pr inspect groups control-plane evidence and prints the approval next step", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        prCheckout: "trusted-authors",
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({
+        prFiles: [
+          { filename: ".github/workflows/ci.yml" },
+          { filename: "package.json" },
+          { filename: ".vscode/settings.json" },
+        ],
+      }),
+    });
+    try {
+      const human = runCli(["pr", "inspect", "55"], repo);
+      expectCliSuccess(human);
+      expect(human.stdout).toContain("ci-and-agent (.github/workflows/ci.yml)");
+      expect(human.stdout).toContain("build-and-dependency (package.json)");
+      expect(human.stdout).toContain("repo-config (.vscode/settings.json)");
+      expect(human.stdout).toContain("Next: sfactory pr approve 55");
+
+      const payload = parseCliJson<{
+        type: string;
+        controlPlane: {
+          categories: {
+            "ci-and-agent": string[];
+            "build-and-dependency": string[];
+            "repo-config": string[];
+          };
+        };
+      }>(runCli(["pr", "inspect", "55", "--json"], repo));
+      expect(payload.type).toBe("sfactory.pr-inspection");
+      expect(payload.controlPlane.categories).toEqual({
+        "ci-and-agent": [".github/workflows/ci.yml"],
+        "build-and-dependency": ["package.json"],
+        "repo-config": [".vscode/settings.json"],
+      });
+    } finally {
+      restore();
+    }
+  });
+});
+
 describe("canonical issue worktree verification", () => {
   test("worktree verify emits stable host execution evidence", () => {
     const repo = createGitRepo();
@@ -785,5 +841,56 @@ describe("canonical issue worktree verification", () => {
     expect(payload.execution.mode).toBe("host");
     expect(payload.execution.passed).toBe(true);
     expect(payload.execution.stdoutTail).toContain("verified");
+  });
+});
+
+describe("PR approval artifact maintenance CLI", () => {
+  test("pr approvals prune previews and removes only expired artifacts", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const headOid = "0123456789abcdef0123456789abcdef01234567";
+    const baseOid = "89abcdef0123456789abcdef0123456789abcdef";
+    const expired = writePrApprovalArtifact(repo, {
+      repository: "example/repo",
+      prNumber: 55,
+      headRefOid: headOid,
+      baseRefOid: baseOid,
+      exceptionKinds: ["untrusted"],
+      approvedAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString(),
+    });
+    const current = writePrApprovalArtifact(repo, {
+      repository: "example/repo",
+      prNumber: 56,
+      headRefOid: headOid,
+      baseRefOid: baseOid,
+      exceptionKinds: ["untrusted"],
+      approvedAt: new Date().toISOString(),
+    });
+
+    const preview = parseCliJson<{
+      type: string;
+      dryRun: boolean;
+      kept: number;
+      removed: { file: string; reason: string; prNumber?: number }[];
+    }>(runCli(["pr", "approvals", "prune", "--dry-run", "--json"], repo));
+    expect(preview.type).toBe("sfactory.pr-approvals-prune");
+    expect(preview.dryRun).toBe(true);
+    expect(preview.removed).toEqual([
+      expect.objectContaining({
+        file: path.basename(expired.path),
+        reason: "expired",
+        prNumber: 55,
+      }),
+    ]);
+    expect(preview.kept).toBe(1);
+    expect(existsSync(expired.path)).toBe(true);
+
+    const pruned = parseCliJson<{ kept: number; removed: { file: string }[] }>(
+      runCli(["pr", "approvals", "prune", "--json"], repo),
+    );
+    expect(pruned.removed.map((entry) => entry.file)).toEqual([path.basename(expired.path)]);
+    expect(pruned.kept).toBe(1);
+    expect(existsSync(expired.path)).toBe(false);
+    expect(existsSync(current.path)).toBe(true);
   });
 });

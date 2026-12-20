@@ -1,8 +1,9 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { syncProject } from "../../src/sync/sync-project.js";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { runDoctor } from "../../src/cli/doctor.js";
+import { formatDoctorReport, runDoctor } from "../../src/cli/doctor.js";
+import { writePrApprovalArtifact } from "../../src/core/pr-approvals.js";
 import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
 
 afterEach(() => cleanupTempDirs());
@@ -178,5 +179,65 @@ describe("doctor security checks", () => {
     const hooks = check(report, "git hooks trust");
     expect(hooks.ok).toBe(false);
     expect(hooks.detail).toContain("checkout-controlled");
+  });
+  test("exposes stable levels, summary counts, local overlay state, and actionable remediation", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      verify: { passEnv: ["NPM_TOKEN"] },
+    });
+    writeFileSync(
+      path.join(repo, ".factory", "config.local.json"),
+      `${JSON.stringify({ schemaVersion: 1, provider: { fetch: false } }, null, 2)}
+`,
+    );
+    const configPath = path.join(repo, ".factory", "config.json");
+    const parsed = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
+    parsed.$schema = "../node_modules/sfactory/assets/schema/factory-config.schema.json";
+    writeFileSync(
+      configPath,
+      `${JSON.stringify(parsed, null, 2)}
+`,
+    );
+
+    const report = runDoctor(repo);
+    const count = (level: "ok" | "info" | "warn" | "fail") =>
+      report.checks.filter((item) => item.level === level).length;
+    expect(report.summary).toEqual({
+      ok: count("ok"),
+      info: count("info"),
+      warn: count("warn"),
+      fail: count("fail"),
+    });
+    expect(check(report, "local config overlay").level).toBe("info");
+    expect(check(report, "local config overlay").detail).toContain("provider.fetch");
+    const verifyEnvironment = check(report, "verify environment");
+    expect(verifyEnvironment.level).toBe("warn");
+    expect(verifyEnvironment.detail).toContain("NPM_TOKEN");
+    expect(check(report, "external merge enforcement").level).toBe("info");
+    expect(check(report, "external CI requirement").level).toBe("info");
+    expect(check(report, "lifecycle actor provenance").level).toBe("info");
+    const schemaReference = check(report, "config schema reference");
+    expect(schemaReference.level).toBe("warn");
+    expect(schemaReference.remediation).toContain("sync --fix-schema");
+    expect(formatDoctorReport(report)).toContain(
+      `Doctor summary: ${report.summary.ok} ok, ${report.summary.info} info, ${report.summary.warn} warning(s), ${report.summary.fail} failure(s)`,
+    );
+  });
+
+  test("expired approval hygiene includes the prune command remediation", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    writePrApprovalArtifact(repo, {
+      repository: "example/repo",
+      prNumber: 55,
+      headRefOid: "0123456789abcdef0123456789abcdef01234567",
+      baseRefOid: "89abcdef0123456789abcdef0123456789abcdef",
+      exceptionKinds: ["untrusted"],
+      approvedAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString(),
+    });
+    const hygiene = check(runDoctor(repo), "approval artifact hygiene");
+    expect(hygiene.level).toBe("warn");
+    expect(hygiene.detail).toContain("older than 7 days");
+    expect(hygiene.remediation).toContain("pr approvals prune");
   });
 });

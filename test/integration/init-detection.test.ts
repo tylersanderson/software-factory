@@ -1,8 +1,9 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { expectCliSuccess, runCli } from "../helpers/cli.js";
-import { cleanupTempDirs, createGitRepo, git } from "../helpers/git-fixture.js";
+import { detectInstallMode, detectVerifyCandidates } from "../../src/cli/init.js";
+import { cleanupTempDirs, createGitRepo, git, makeTempDir } from "../helpers/git-fixture.js";
 
 afterEach(() => cleanupTempDirs());
 
@@ -136,5 +137,70 @@ describe("init package-manager and base-branch detection", () => {
     git(repo, ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"]);
     const config = initAndRead(repo);
     expect(config.baseBranch).toBe("trunk");
+  });
+  test("detects check and ci package scripts when verify is absent", () => {
+    const checkRepo = createGitRepo();
+    writePackage(checkRepo, { name: "check-script", scripts: { check: "node check.js" } });
+    expect(initAndRead(checkRepo).verifyCommand).toBe("npm run check");
+
+    const ciRepo = createGitRepo();
+    writePackage(ciRepo, { name: "ci-script", scripts: { ci: "node ci.js" } });
+    expect(initAndRead(ciRepo).verifyCommand).toBe("npm run ci");
+  });
+
+  test("detects Makefile, Justfile, and scripts/verify verification entrypoints", () => {
+    const makeRepo = createGitRepo();
+    writeFileSync(path.join(makeRepo, "Makefile"), "verify:\n\t@echo verify\n");
+    expect(initAndRead(makeRepo).verifyCommand).toBe("make verify");
+
+    const makeCheckRepo = createGitRepo();
+    writeFileSync(path.join(makeCheckRepo, "Makefile"), "check:\n\t@echo check\n");
+    expect(initAndRead(makeCheckRepo).verifyCommand).toBe("make check");
+
+    const justRepo = createGitRepo();
+    writeFileSync(path.join(justRepo, "Justfile"), "verify:\n\t@echo verify\n");
+    expect(initAndRead(justRepo).verifyCommand).toBe("just verify");
+
+    const scriptRepo = createGitRepo();
+    mkdirSync(path.join(scriptRepo, "scripts"), { recursive: true });
+    writeFileSync(path.join(scriptRepo, "scripts", "verify"), "#!/bin/sh\nexit 0\n");
+    expect(initAndRead(scriptRepo).verifyCommand).toBe("./scripts/verify");
+  });
+
+  test("offers lower-confidence Node and polyglot verification candidates without auto-selecting them", () => {
+    const repo = createGitRepo();
+    writePackage(repo, {
+      name: "candidate-project",
+      scripts: { test: "node test.js", lint: "node lint.js", typecheck: "node typecheck.js" },
+    });
+    writeFileSync(path.join(repo, "pyproject.toml"), "[project]\nname='x'\n");
+    writeFileSync(path.join(repo, "Cargo.toml"), "[package]\nname='x'\n");
+    writeFileSync(path.join(repo, "go.mod"), "module example.com/x\n");
+    writeFileSync(path.join(repo, "gradlew"), "#!/bin/sh\n");
+    writeFileSync(path.join(repo, "pom.xml"), "<project/>\n");
+    expect(detectVerifyCandidates(repo, null)).toEqual([
+      "npm run test",
+      "npm run lint",
+      "npm run typecheck",
+      "pytest",
+      "cargo test",
+      "go test ./...",
+      "./gradlew check",
+      "mvn test",
+    ]);
+    expect(initAndRead(repo).verifyCommand ?? "").toBe("");
+  });
+
+  test("detectInstallMode follows hoisted parent node_modules resolution", () => {
+    const workspace = makeTempDir("sfactory-hoisted-init-");
+    mkdirSync(path.join(workspace, "node_modules", "sfactory"), { recursive: true });
+    writeFileSync(
+      path.join(workspace, "node_modules", "sfactory", "package.json"),
+      JSON.stringify({ name: "sfactory", version: "0.1.0" }),
+    );
+    const nested = path.join(workspace, "packages", "repo");
+    mkdirSync(nested, { recursive: true });
+    writePackage(nested, { name: "nested-project" });
+    expect(detectInstallMode(nested)).toBe("linked");
   });
 });

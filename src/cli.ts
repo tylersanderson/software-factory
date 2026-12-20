@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { initProject, type InitResult } from "./cli/init.js";
@@ -40,6 +40,7 @@ import {
   listIssuesCli,
   listPrApprovalsCli,
   markIssueReadyCli,
+  prunePrApprovalsCli,
   revokePrApprovalsCli,
   transitionIssueCli,
   verifyIssueWorktreeCli,
@@ -48,9 +49,13 @@ import {
 import { readOperationJournal } from "./sync/journal.js";
 import { printContextCommand, printSkillCommand } from "./cli/context-commands.js";
 import { probeConfiguredHooks } from "./cli/hook-probes.js";
+import { showConfigCli } from "./cli/config-commands.js";
+import { fixConfigSchemaReference } from "./cli/schema-maintenance.js";
+import { linkedSchemaRefFor } from "./cli/schema-resolution.js";
+import { isRecord } from "./core/json-util.js";
 
 const COMMAND_HELP: Record<string, string> = {
-  init: `sfactory init [--yes] [--dry-run] [--force] [--verify-command <command>]
+  init: `sfactory init [--yes] [--dry-run] [--force] [--json] [--verify-command <command>]
                         [--skip-package-scripts] [--install-git-hooks|--no-install-git-hooks]
                         [--templates|--no-templates] [--copy-config|--no-copy-config]
                         [--setup-commands|--no-setup-commands] [--agents <targets>]
@@ -60,30 +65,56 @@ const COMMAND_HELP: Record<string, string> = {
                         [--install-mode <linked|vendored>]
 
 Initialize sfactory in the current repository. Interactive by default;
---yes accepts detected defaults. --advanced additionally prompts for container
-isolation and git pre-push hook installation. linked mode resolves runtime,
-skills, schema, and context from the installed sfactory package so npm install
-delivers updates; vendored copies them into the repository (the default for
-non-Node projects and global/npx usage).`,
+--yes accepts detected defaults.
+
+Core options:
+  --yes                     accept detected defaults without prompting
+  --dry-run                 preview the initialization without writing files
+  --force                   back up and replace an existing factory config
+  --json                    emit machine-readable output (requires --yes)
+  --verify-command <cmd>    set the canonical verification command
+
+Agent integration:
+  --agents <targets>        comma-separated agent targets, or none
+  --agent-hooks / --no-agent-hooks
+  --agent-skills / --no-agent-skills
+  --agent-instructions / --no-agent-instructions
+
+Worktree setup:
+  --copy-config / --no-copy-config
+  --setup-commands / --no-setup-commands
+  --templates / --no-templates
+
+Mode & advanced:
+  --install-mode <linked|vendored>
+  --install-git-hooks / --no-install-git-hooks
+  --skip-package-scripts
+  --remote <name>           choose the git remote used for GitHub operations
+  --no-fetch                disable remote fetching in generated workflows
+  --advanced                prompt for isolation, hooks, and hardening options
+
+linked mode resolves runtime, skills, schema, and context from the installed
+sfactory package so npm install delivers updates; vendored copies them into the
+repository (the default for non-Node projects and global/npx usage).`,
   doctor: `sfactory doctor [--json]
 
 Audit environment, configuration, managed files, security posture, and GitHub
 readiness. Warnings do not fail doctor but can block parts of the workflow.`,
-  sync: `sfactory sync [--check] [--dry-run] [--force] [--package-scripts]
+  sync: `sfactory sync [--check] [--dry-run] [--force] [--package-scripts] [--fix-schema] [--json]
 
 Install or update factory-managed files. --package-scripts also merges the
 "factory": "sfactory" script alias into package.json.`,
-  uninstall: `sfactory uninstall [--dry-run] [--force] [--include-config]
+  uninstall: `sfactory uninstall [--dry-run] [--force] [--include-config] [--json]
 
 Remove factory-managed files. Config is preserved unless --include-config is
 passed (the config is backed up before removal).`,
-  recover: `sfactory recover [--force]
+  recover: `sfactory recover [--force] [--json]
 
 Inspect and recover from an interrupted sync/init/uninstall operation.`,
   worktree: `sfactory worktree create <issue-number> [slug] [prefix] [--json] [--no-fetch] [--reuse-branch]
   sfactory worktree create --pr <pr-number> [--json] [--no-fetch]
-  sfactory worktree clean <issue-number> [--force] [--if-exists] [--delete-branch] [--json]
-  sfactory worktree clean --pr <pr-number> [--force] [--if-exists] [--json]
+  sfactory worktree clean <issue-number> [--dry-run] [--force] [--if-exists] [--delete-branch] [--json]
+  sfactory worktree clean --pr <pr-number> [--dry-run] [--force] [--if-exists] [--json]
   sfactory worktree status <issue-number> [--pr] [--json]
   sfactory worktree repair <issue-number> [--pr] [--json]
   sfactory worktree list [--json]
@@ -108,20 +139,26 @@ factory:draft, factory:in-progress, factory:in-review, or factory:needs-human.`,
   sfactory pr apply-risk-label <pr-number> [--json]
   sfactory pr approvals list [--json]
   sfactory pr approvals revoke <pr-number> [--json]
+  sfactory pr approvals prune [--dry-run] [--include-malformed] [--json]
 
 Inspect, approve, and verify pull requests. approve is interactive and writes a
-local approval artifact; approvals list/revoke manage those artifacts.`,
-  labels: `sfactory labels create [--dry-run]
-  sfactory labels check [--json]
-  sfactory labels sync [--dry-run] [--json]
+local approval artifact; approvals list/revoke/prune manage those artifacts.`,
+  labels: `sfactory labels create [--dry-run] [--json]
+  sfactory labels check [--json] [--include-type-labels]
+  sfactory labels sync [--dry-run] [--json] [--include-type-labels]
 
 Manage the factory label set on GitHub. create only adds missing labels;
 check reports missing or drifted labels; sync creates missing labels and
 repairs drifted colors/descriptions.`,
-  port: `sfactory port issue <number>
-  sfactory port pr <number>
+  port: `sfactory port issue <number> [--json]
+  sfactory port pr <number> [--json]
 
 Print the deterministic factory port for an issue or PR number.`,
+  config: `sfactory config show [--json]
+
+Print the effective resolved configuration, including default expansion, active
+agent integration targets, CLI invocation prefix, and any gitignored local
+override keys from .factory/config.local.json.`,
   context: `sfactory context [--json]
 
 Print the project operating contract rendered live from .factory/config.json:
@@ -226,6 +263,9 @@ const cliOptions = {
   state: { type: "string" },
   limit: { type: "string" },
   advanced: { type: "boolean" },
+  "include-malformed": { type: "boolean" },
+  "include-type-labels": { type: "boolean" },
+  "fix-schema": { type: "boolean" },
 } as const;
 
 type CliValues = Record<string, string | boolean | undefined>;
@@ -310,6 +350,11 @@ function printInitResult(result: InitResult, projectCwd: string): void {
     );
   }
 
+  if (!result.config.verifyCommand) {
+    process.stdout.write(
+      'Action required: set "verifyCommand" in .factory/config.json (or rerun with --force --verify-command "...") and run sfactory doctor.\n',
+    );
+  }
   const doctor = runDoctor(projectCwd);
   const gaps = doctor.checks.filter((check) => !check.ok);
   if (gaps.length > 0) {
@@ -350,7 +395,7 @@ function hasRecordedOperation(projectCwd: string): boolean {
 
 const WORKTREE_SUBCOMMAND_FLAGS: Record<string, string[]> = {
   create: ["json", "no-fetch", "pr", "reuse-branch"],
-  clean: ["json", "force", "if-exists", "pr", "delete-branch"],
+  clean: ["json", "dry-run", "force", "if-exists", "pr", "delete-branch"],
   status: ["json", "pr"],
   repair: ["json", "pr"],
   list: ["json"],
@@ -371,7 +416,7 @@ const PR_SUBCOMMAND_FLAGS: Record<string, string[]> = {
   verify: ["json"],
   exec: ["json", "command"],
   "apply-risk-label": ["json"],
-  approvals: ["json"],
+  approvals: ["json", "dry-run", "include-malformed"],
 };
 
 function assertSubcommandFlags(
@@ -389,6 +434,23 @@ function assertSubcommandFlags(
     );
   }
   assertAllowedFlags(values, `${command} ${subcommand}`, flags);
+}
+
+function configSchemaReferenceWarning(projectRoot: string): string | undefined {
+  const configPath = configPathFor(projectRoot);
+  if (!existsSync(configPath)) return undefined;
+  try {
+    const config = loadConfig(projectRoot);
+    const parsed: unknown = JSON.parse(readFileSync(configPath, "utf8"));
+    if (!isRecord(parsed)) return undefined;
+    const expected =
+      config.installMode === "linked" ? linkedSchemaRefFor(projectRoot) : "./config.schema.json";
+    return parsed.$schema === expected
+      ? undefined
+      : `schema warning: .factory/config.json $schema is ${JSON.stringify(parsed.$schema)} but ${config.installMode} mode expects "${expected}"; run 'sfactory sync --fix-schema' to update it`;
+  } catch {
+    return undefined;
+  }
 }
 
 async function main(): Promise<void> {
@@ -451,6 +513,7 @@ async function main(): Promise<void> {
       "no-fetch",
       "advanced",
       "install-mode",
+      "json",
     ]);
     assertNoConflictingFlags(values, [
       ["install-git-hooks", "no-install-git-hooks"],
@@ -461,6 +524,12 @@ async function main(): Promise<void> {
       ["agent-skills", "no-agent-skills"],
       ["agent-instructions", "no-agent-instructions"],
     ]);
+    if (bool(values, "json") && !bool(values, "yes")) {
+      throw new FactoryError(
+        "CLI_USAGE",
+        "init --json requires --yes because interactive prompts cannot be represented as automation output",
+      );
+    }
     const result = await initProject({
       cwd: projectCwd,
       yes: bool(values, "yes"),
@@ -502,7 +571,36 @@ async function main(): Promise<void> {
         `sync conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}`,
       );
     }
-    printInitResult(result, projectCwd);
+    if (bool(values, "json")) {
+      const doctor = runDoctor(projectCwd);
+      process.stdout.write(
+        `${JSON.stringify(
+          {
+            schemaVersion: 1,
+            type: `${JSON_TYPE_PREFIX}.init`,
+            dryRun: result.dryRun,
+            installMode: result.config.installMode,
+            configPath: result.configPath,
+            changed: result.syncChanged,
+            conflicts: result.conflicts,
+            actions: result.actions,
+            readinessGaps: doctor.checks
+              .filter((check) => !check.ok)
+              .map((check) => ({
+                name: check.name,
+                level: check.level,
+                detail: check.detail,
+                required: check.required,
+              })),
+          },
+          null,
+          2,
+        )}
+`,
+      );
+    } else {
+      printInitResult(result, projectCwd);
+    }
     return;
   }
 
@@ -523,14 +621,87 @@ async function main(): Promise<void> {
 
   if (command === "sync") {
     assertNoUnexpectedPositionals("sync", [subcommand, ...rest]);
-    assertAllowedFlags(values, "sync", ["check", "dry-run", "force", "package-scripts"]);
+    assertAllowedFlags(values, "sync", [
+      "check",
+      "dry-run",
+      "force",
+      "package-scripts",
+      "fix-schema",
+      "json",
+    ]);
+    const checkMode = bool(values, "check");
+    const dryRun = bool(values, "dry-run");
     const result = syncProject(projectCwd, {
-      check: bool(values, "check"),
-      dryRun: bool(values, "dry-run"),
+      check: checkMode,
+      dryRun,
       force: bool(values, "force"),
       packageScripts: bool(values, "package-scripts"),
     });
-    for (const action of result.actions) process.stdout.write(`${action}\n`);
+    let schemaFix: { changed: boolean; schemaRef: string; backupPath?: string } | undefined;
+    if (bool(values, "fix-schema") && result.conflicts.length === 0) {
+      schemaFix = fixConfigSchemaReference(projectCwd, { dryRun: checkMode || dryRun });
+      if (schemaFix.changed) {
+        result.actions.push(
+          `${checkMode || dryRun ? "would update" : "update"} .factory/config.json $schema to ${schemaFix.schemaRef}`,
+        );
+      }
+    }
+    const schemaWarning = bool(values, "fix-schema")
+      ? undefined
+      : configSchemaReferenceWarning(projectCwd);
+
+    if (result.conflicts.length > 0 && bool(values, "json")) {
+      throw new FactoryError(
+        "SYNC_CONFLICT",
+        `sync conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}`,
+      );
+    }
+
+    // Post-sync verification: a mutating sync is the one command users run
+    // after upgrades, so surface broken hook wiring immediately instead of
+    // requiring a separate doctor pass.
+    let probes: ReturnType<typeof probeConfiguredHooks> = [];
+    if (!checkMode && !dryRun) {
+      try {
+        probes = probeConfiguredHooks(projectCwd, loadConfig(projectCwd));
+      } catch {
+        // Config unreadable or no hook targets: doctor remains the audit path.
+      }
+    }
+
+    const failed = probes.filter((probe) => probe.required && !probe.ok);
+    if (failed.length > 0 && bool(values, "json")) {
+      throw new FactoryError(
+        "COMMAND_FAILED",
+        `post-sync hook verification failed:\n${failed
+          .map((probe) => `- ${probe.target} (${probe.kind}): ${probe.detail}`)
+          .join("\n")}`,
+      );
+    }
+
+    if (bool(values, "json")) {
+      process.stdout.write(
+        `${JSON.stringify(
+          {
+            schemaVersion: 1,
+            type: `${JSON_TYPE_PREFIX}.sync`,
+            check: checkMode,
+            dryRun,
+            changed: result.changed,
+            conflicts: result.conflicts,
+            actions: result.actions,
+            probes,
+            ...(schemaFix ? { schemaFix } : {}),
+            ...(schemaWarning ? { schemaWarning } : {}),
+          },
+          null,
+          2,
+        )}\n`,
+      );
+    } else {
+      for (const action of result.actions) process.stdout.write(`${action}\n`);
+      if (schemaWarning) process.stdout.write(`${schemaWarning}\n`);
+    }
     if (result.conflicts.length > 0) {
       process.stderr.write(
         `[SYNC_CONFLICT] conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}\n`,
@@ -538,59 +709,72 @@ async function main(): Promise<void> {
       process.exitCode = 1;
       return;
     }
-    if (bool(values, "check") && result.changed.length > 0) process.exitCode = 1;
-    if (!bool(values, "check") && !bool(values, "dry-run")) {
-      // Post-sync verification: a mutating sync is the one command users run
-      // after upgrades, so surface broken hook wiring immediately instead of
-      // requiring a separate doctor pass.
-      try {
-        const probes = probeConfiguredHooks(projectCwd, loadConfig(projectCwd));
-        const failed = probes.filter((probe) => probe.required && !probe.ok);
-        if (failed.length > 0) {
-          process.stderr.write(
-            `post-sync hook verification failed:\n${failed
-              .map((probe) => `- ${probe.target} (${probe.kind}): ${probe.detail}`)
-              .join("\n")}\n`,
-          );
-          process.stderr.write(
-            "run npm install if the sfactory package is missing, then sfactory doctor for a full audit\n",
-          );
-          process.exitCode = 1;
-        }
-      } catch {
-        // Config unreadable or no hook targets: doctor remains the audit path.
-      }
+    if (checkMode && result.changed.length > 0) process.exitCode = 1;
+    if (failed.length > 0) {
+      process.stderr.write(
+        `post-sync hook verification failed:\n${failed
+          .map((probe) => `- ${probe.target} (${probe.kind}): ${probe.detail}`)
+          .join("\n")}\n`,
+      );
+      process.stderr.write(
+        "run npm install if the sfactory package is missing, then sfactory doctor for a full audit\n",
+      );
+      process.exitCode = 1;
     }
     return;
   }
 
   if (command === "uninstall") {
     assertNoUnexpectedPositionals("uninstall", [subcommand, ...rest]);
-    assertAllowedFlags(values, "uninstall", ["dry-run", "force", "include-config"]);
+    assertAllowedFlags(values, "uninstall", ["dry-run", "force", "include-config", "json"]);
     const result = uninstallProject(projectCwd, {
       dryRun: bool(values, "dry-run"),
       force: bool(values, "force"),
       includeConfig: bool(values, "include-config"),
     });
-    for (const action of result.actions) process.stdout.write(`${action}\n`);
-    if (result.conflicts.length === 0) {
-      const configPath = configPathFor(projectCwd);
-      const preservingConfig = existsSync(configPath) && !bool(values, "include-config");
-      if (bool(values, "dry-run")) {
-        process.stdout.write("Dry run only; no files were changed by uninstall.\n");
-      }
-      if (preservingConfig) {
-        process.stdout.write(
-          `Config preserved at ${configPath}. Do not rerun doctor or sync unless reinstalling; doctor will report removed managed files and sync will recreate factory state. Use uninstall --include-config after review to back up and remove the config.\n`,
-        );
-      } else if (bool(values, "include-config")) {
-        process.stdout.write(
-          "Config removal was requested; any backed-up config remains under .factory/backups until cleaned manually.\n",
-        );
-      }
-      process.stdout.write(
-        "Removing the npm dependency or global sfactory installation is a separate package-manager step.\n",
+    if (result.conflicts.length > 0 && bool(values, "json")) {
+      throw new FactoryError(
+        "SYNC_CONFLICT",
+        `uninstall conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}`,
       );
+    }
+    if (bool(values, "json")) {
+      process.stdout.write(
+        `${JSON.stringify(
+          {
+            schemaVersion: 1,
+            type: `${JSON_TYPE_PREFIX}.uninstall`,
+            dryRun: bool(values, "dry-run"),
+            keepConfig: !bool(values, "include-config"),
+            changed: result.changed,
+            conflicts: result.conflicts,
+            actions: result.actions,
+          },
+          null,
+          2,
+        )}\n`,
+      );
+    } else {
+      for (const action of result.actions) process.stdout.write(`${action}\n`);
+      if (result.conflicts.length === 0) {
+        const configPath = configPathFor(projectCwd);
+        const preservingConfig = existsSync(configPath) && !bool(values, "include-config");
+        if (bool(values, "dry-run")) {
+          process.stdout.write("Dry run only; no files were changed by uninstall.\n");
+        }
+        if (preservingConfig) {
+          process.stdout.write(
+            `Config preserved at ${configPath}. Do not rerun doctor or sync unless reinstalling; doctor will report removed managed files and sync will recreate factory state. Use uninstall --include-config after review to back up and remove the config.\n`,
+          );
+        } else if (bool(values, "include-config")) {
+          process.stdout.write(
+            "Config removal was requested; any backed-up config remains under .factory/backups until cleaned manually.\n",
+          );
+        }
+        process.stdout.write(
+          "Removing the npm dependency or global sfactory installation is a separate package-manager step.\n",
+        );
+      }
     }
     if (result.conflicts.length > 0) {
       process.stderr.write(
@@ -603,23 +787,60 @@ async function main(): Promise<void> {
 
   if (command === "recover") {
     assertNoUnexpectedPositionals("recover", [subcommand, ...rest]);
-    assertAllowedFlags(values, "recover", ["force"]);
+    assertAllowedFlags(values, "recover", ["force", "json"]);
     const recovery = recoverProject(projectCwd, { force: bool(values, "force") });
-    process.stdout.write(`${recovery.message}\n`);
-    if (recovery.journal) {
-      process.stdout.write(
-        `Recorded operation: ${recovery.journal.operation} at ${recovery.journal.startedAt} (pid ${recovery.journal.pid})\n`,
+    if (recovery.result && recovery.result.conflicts.length > 0 && bool(values, "json")) {
+      throw new FactoryError(
+        "SYNC_CONFLICT",
+        `recovery conflicts:\n${recovery.result.conflicts.map((item) => `- ${item}`).join("\n")}`,
       );
     }
-    if (recovery.result) {
-      for (const action of recovery.result.actions) process.stdout.write(`${action}\n`);
-      if (recovery.result.conflicts.length > 0) {
-        process.stderr.write(
-          `[SYNC_CONFLICT] conflicts:\n${recovery.result.conflicts.map((item) => `- ${item}`).join("\n")}\n`,
+    if (bool(values, "json")) {
+      process.stdout.write(
+        `${JSON.stringify(
+          {
+            schemaVersion: 1,
+            type: `${JSON_TYPE_PREFIX}.recover`,
+            dryRun: false,
+            force: bool(values, "force"),
+            status: recovery.status,
+            message: recovery.message,
+            actions: recovery.result?.actions ?? [],
+            warnings: [],
+            ...(recovery.result
+              ? { changed: recovery.result.changed, conflicts: recovery.result.conflicts }
+              : {}),
+            ...(recovery.journal
+              ? {
+                  journal: {
+                    operation: recovery.journal.operation,
+                    startedAt: recovery.journal.startedAt,
+                    pid: recovery.journal.pid,
+                  },
+                }
+              : {}),
+          },
+          null,
+          2,
+        )}\n`,
+      );
+    } else {
+      process.stdout.write(`${recovery.message}\n`);
+      if (recovery.journal) {
+        process.stdout.write(
+          `Recorded operation: ${recovery.journal.operation} at ${recovery.journal.startedAt} (pid ${recovery.journal.pid})\n`,
         );
-        process.exitCode = 1;
-        return;
       }
+      if (recovery.result) {
+        for (const action of recovery.result.actions) process.stdout.write(`${action}\n`);
+      }
+    }
+    if (recovery.result && recovery.result.conflicts.length > 0) {
+      process.stderr.write(
+        `[SYNC_CONFLICT] conflicts:\n${recovery.result.conflicts.map((item) => `- ${item}`).join("\n")}\n`,
+      );
+      process.exitCode = 1;
+      return;
     }
     if (recovery.status === "requires-force") process.exitCode = 1;
     return;
@@ -662,11 +883,13 @@ async function main(): Promise<void> {
           ? cleanPrWorktree(cwd, rest[0], {
               force: bool(values, "force"),
               ifExists: bool(values, "if-exists"),
+              dryRun: bool(values, "dry-run"),
             })
           : cleanIssueWorktree(cwd, rest[0], {
               force: bool(values, "force"),
               ifExists: bool(values, "if-exists"),
               deleteBranch: bool(values, "delete-branch"),
+              dryRun: bool(values, "dry-run"),
             }),
         json,
       );
@@ -774,6 +997,15 @@ async function main(): Promise<void> {
         revokePrApprovalsCli(cwd, rest[1], bool(values, "json"));
         return;
       }
+      if (action === "prune") {
+        assertNoUnexpectedPositionals("pr", rest.slice(1));
+        prunePrApprovalsCli(cwd, {
+          dryRun: bool(values, "dry-run"),
+          includeMalformed: bool(values, "include-malformed"),
+          json: bool(values, "json"),
+        });
+        return;
+      }
       throw new FactoryError("CLI_USAGE", `invalid pr approvals command\n\n${COMMAND_HELP.pr}`);
     }
     throw new FactoryError("CLI_USAGE", `invalid pr command\n\n${COMMAND_HELP.pr}`);
@@ -782,20 +1014,37 @@ async function main(): Promise<void> {
   if (command === "labels") {
     assertNoUnexpectedPositionals("labels", rest);
     if (subcommand === "create") {
-      assertAllowedFlags(values, "labels create", ["dry-run"]);
-      for (const action of createLabels(projectCwd, bool(values, "dry-run")))
-        process.stdout.write(`${action}\n`);
+      assertAllowedFlags(values, "labels create", ["dry-run", "json"]);
+      const actions = createLabels(projectCwd, bool(values, "dry-run"));
+      if (bool(values, "json")) {
+        process.stdout.write(
+          `${JSON.stringify(
+            {
+              schemaVersion: 1,
+              type: `${JSON_TYPE_PREFIX}.labels-create`,
+              dryRun: bool(values, "dry-run"),
+              actions,
+            },
+            null,
+            2,
+          )}\n`,
+        );
+      } else {
+        for (const action of actions) process.stdout.write(`${action}\n`);
+      }
       return;
     }
     if (subcommand === "check") {
-      assertAllowedFlags(values, "labels check", ["json"]);
-      const result = checkLabels(projectCwd);
+      assertAllowedFlags(values, "labels check", ["json", "include-type-labels"]);
+      const result = checkLabels(projectCwd, {
+        includeTypeLabels: bool(values, "include-type-labels"),
+      });
       if (bool(values, "json")) {
         process.stdout.write(
           `${JSON.stringify({ schemaVersion: 1, type: `${JSON_TYPE_PREFIX}.labels-check`, ...result }, null, 2)}\n`,
         );
       } else if (result.error) {
-        process.stdout.write(`${result.error}\n`);
+        process.stderr.write(`${result.error}\n`);
       } else {
         for (const label of result.labels) {
           process.stdout.write(
@@ -804,16 +1053,20 @@ async function main(): Promise<void> {
         }
         process.stdout.write(
           result.ok
-            ? "All factory labels exist with matching colors and descriptions.\n"
-            : "Run `sfactory labels sync` to create missing labels and repair drift.\n",
+            ? bool(values, "include-type-labels")
+              ? "All factory labels exist with matching colors and descriptions.\n"
+              : "All factory labels exist; lifecycle and risk labels match factory colors and descriptions.\n"
+            : "Run `sfactory labels sync` to create missing labels and repair enforced drift.\n",
         );
       }
       if (!result.ok) process.exitCode = 1;
       return;
     }
     if (subcommand === "sync") {
-      assertAllowedFlags(values, "labels sync", ["dry-run", "json"]);
-      const result = syncLabels(projectCwd, bool(values, "dry-run"));
+      assertAllowedFlags(values, "labels sync", ["dry-run", "json", "include-type-labels"]);
+      const result = syncLabels(projectCwd, bool(values, "dry-run"), {
+        includeTypeLabels: bool(values, "include-type-labels"),
+      });
       if (bool(values, "json")) {
         process.stdout.write(
           `${JSON.stringify({ schemaVersion: 1, type: `${JSON_TYPE_PREFIX}.labels-sync`, ...result }, null, 2)}\n`,
@@ -829,10 +1082,37 @@ async function main(): Promise<void> {
 
   if (command === "port" && (subcommand === "issue" || subcommand === "pr") && rest[0]) {
     assertNoUnexpectedPositionals("port", rest.slice(1));
-    assertAllowedFlags(values, "port", []);
+    assertAllowedFlags(values, "port", ["json"]);
     const number = parsePositiveInteger(rest[0], "port number argument");
     const config = loadConfig(projectCwd);
-    process.stdout.write(`${resolveFactoryPort(subcommand, number, config.ports)}\n`);
+    const port = resolveFactoryPort(subcommand, number, config.ports);
+    if (bool(values, "json")) {
+      process.stdout.write(
+        `${JSON.stringify(
+          {
+            schemaVersion: 1,
+            type: `${JSON_TYPE_PREFIX}.port`,
+            kind: subcommand,
+            number,
+            port,
+          },
+          null,
+          2,
+        )}\n`,
+      );
+    } else {
+      process.stdout.write(`${port}\n`);
+    }
+    return;
+  }
+
+  if (command === "config") {
+    if (subcommand !== "show") {
+      throw new FactoryError("CLI_USAGE", `invalid config command\n\n${COMMAND_HELP.config}`);
+    }
+    assertNoUnexpectedPositionals("config", rest);
+    assertAllowedFlags(values, "config show", ["json"]);
+    showConfigCli(projectCwd, bool(values, "json"));
     return;
   }
 
@@ -853,21 +1133,90 @@ async function main(): Promise<void> {
   throw new FactoryError("CLI_USAGE", `unknown command: ${positional.join(" ")}\n\n${help()}`);
 }
 
+const VALUE_OPTIONS = new Set([
+  "cwd",
+  "verify-command",
+  "agents",
+  "remote",
+  "install-mode",
+  "command",
+  "to",
+  "state",
+  "limit",
+]);
+
+function positionalInvocationTokens(argv: string[]): string[] {
+  const positional: string[] = [];
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index]!;
+    if (token === "--") {
+      positional.push(...argv.slice(index + 1));
+      break;
+    }
+    if (token.startsWith("--")) {
+      const name = token.slice(2).split("=", 1)[0]!;
+      if (VALUE_OPTIONS.has(name) && !token.includes("=")) index += 1;
+      continue;
+    }
+    if (token.startsWith("-")) continue;
+    positional.push(token);
+  }
+  return positional;
+}
+
+function jsonModeActive(argv: string[]): boolean {
+  if (!argv.includes("--json")) return false;
+  const [command, subcommand, nested] = positionalInvocationTokens(argv);
+  if (
+    command === "init" ||
+    command === "doctor" ||
+    command === "sync" ||
+    command === "uninstall" ||
+    command === "recover" ||
+    command === "worktree" ||
+    command === "context"
+  ) {
+    return true;
+  }
+  if (command === "config") return subcommand === "show";
+  if (command === "issue") return ["inspect", "list", "transition"].includes(subcommand ?? "");
+  if (command === "labels") return ["create", "check", "sync"].includes(subcommand ?? "");
+  if (command === "port") return ["issue", "pr"].includes(subcommand ?? "");
+  if (command === "skill") return subcommand === "list";
+  if (command === "pr") {
+    if (["inspect", "verify", "exec", "apply-risk-label"].includes(subcommand ?? "")) return true;
+    return subcommand === "approvals" && ["list", "revoke", "prune"].includes(nested ?? "");
+  }
+  return false;
+}
+
 main().catch((error: unknown) => {
   const code = factoryErrorCode(error);
-  process.stderr.write(
-    `error: ${code ? `[${code}] ` : ""}${sanitizeProcessOutput(error instanceof Error ? error.message : String(error))}\n`,
-  );
   const argv = process.argv.slice(2);
   const cwdIndex = argv.indexOf("--cwd");
   const cwd = path.resolve(
     cwdIndex >= 0 && argv[cwdIndex + 1] ? argv[cwdIndex + 1]! : process.cwd(),
   );
   const projectCwd = getRepositoryRoot(cwd) ?? cwd;
-  if (hasRecordedOperation(projectCwd)) {
+  const recoveryRequired = hasRecordedOperation(projectCwd) || code === "RECOVERY_REQUIRED";
+  const message = sanitizeProcessOutput(error instanceof Error ? error.message : String(error));
+  if (jsonModeActive(argv)) {
     process.stderr.write(
-      "recovery: an interrupted factory operation is recorded; run `sfactory recover` for recovery instructions\n",
+      `${JSON.stringify({
+        schemaVersion: 1,
+        type: `${JSON_TYPE_PREFIX}.error`,
+        code: code ?? "COMMAND_FAILED",
+        message,
+        recoveryRequired,
+      })}\n`,
     );
+  } else {
+    process.stderr.write(`error: ${code ? `[${code}] ` : ""}${message}\n`);
+    if (recoveryRequired) {
+      process.stderr.write(
+        "recovery: an interrupted factory operation is recorded; run `sfactory recover` for recovery instructions\n",
+      );
+    }
   }
   process.exitCode = 1;
 });

@@ -33,7 +33,7 @@ describe("linked install mode", () => {
     expect(Object.keys(manifest.files).some((file) => file.startsWith(".factory/runtime/"))).toBe(
       false,
     );
-    expect(existsSync(path.join(repo, ".factory", "context.md"))).toBe(false);
+    expect(existsSync(path.join(repo, ".factory", "context.md"))).toBe(true);
     expect(existsSync(path.join(repo, ".factory", "config.schema.json"))).toBe(false);
     const skillStub = readFileSync(
       path.join(repo, ".agents", "skills", "factory-run", "SKILL.md"),
@@ -65,6 +65,20 @@ describe("linked install mode", () => {
       expect(hookFile).toContain(".factory/hook.mjs");
       expect(hookFile).not.toContain(".factory/runtime/hooks/host-hook.js");
     }
+  });
+
+  test("linked mode renders context.md only when a selected host lacks SessionStart support", () => {
+    const repo = createGitRepo();
+    installLinkedProject(repo, ["cursor"]);
+    expect(existsSync(path.join(repo, ".factory", "context.md"))).toBe(true);
+
+    writeFactoryConfig(repo, {
+      installMode: "linked",
+      agents: { targets: ["devin"], hooks: true, skills: true, instructions: true },
+    });
+    const result = syncProject(repo, { packageScripts: false });
+    expect(result.conflicts).toEqual([]);
+    expect(existsSync(path.join(repo, ".factory", "context.md"))).toBe(false);
   });
 
   test("generated linked guard commands execute against the installed package", () => {
@@ -140,6 +154,7 @@ describe("linked install mode", () => {
   test("linked session-start emits real session context when sfactory is installed", () => {
     const repo = createGitRepo();
     installLinkedProject(repo, ["devin"]);
+    expect(existsSync(path.join(repo, ".factory", "context.md"))).toBe(false);
     linkLocalSfactoryPackage(repo);
     const probe = spawnSync(
       process.execPath,
@@ -185,7 +200,7 @@ describe("linked install mode", () => {
     const devinHooks = readFileSync(path.join(repo, ".devin", "hooks.v1.json"), "utf8");
     expect(devinHooks).toContain(".factory/hook.mjs");
     expect(devinHooks).not.toContain(".factory/runtime/hooks/host-hook.js");
-    expect(existsSync(path.join(repo, ".factory", "context.md"))).toBe(false);
+    expect(existsSync(path.join(repo, ".factory", "context.md"))).toBe(true);
     expect(existsSync(path.join(repo, ".factory", "config.schema.json"))).toBe(false);
     const stub = readFileSync(
       path.join(repo, ".agents", "skills", "factory-run", "SKILL.md"),

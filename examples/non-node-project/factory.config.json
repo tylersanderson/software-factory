@@ -11,5 +11,15 @@
   "verificationGuidance": [
     "Run targeted tests for changed modules before the full verification gate."
   ],
-  "projectDocs": []
+  "projectDocs": [],
+  "verify": {
+    "timeoutSeconds": 1800,
+    "passEnv": []
+  },
+  "isolation": {
+    "provider": "none",
+    "image": "",
+    "network": "none",
+    "tmpfsSize": "256m"
+  }
 }

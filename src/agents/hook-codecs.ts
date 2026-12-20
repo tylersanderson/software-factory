@@ -35,7 +35,7 @@ export interface HostHookCodec {
   extractCommand(payload: HookPayload): string | undefined;
   encodeGuardDeny(reason: string): GuardDenyEncoding;
   encodeSessionContext(additionalContext: string): unknown;
-  probePayload(cwd: string): Record<string, unknown>;
+  probePayload(cwd: string, command?: string): Record<string, unknown>;
 }
 
 function stringField(value: unknown): string | undefined {
@@ -59,8 +59,8 @@ function claudeDeny(reason: string): GuardDenyEncoding {
   };
 }
 
-function genericProbe(cwd: string): Record<string, unknown> {
-  return { cwd, tool_input: { command: "git status --short", workdir: cwd } };
+function genericProbe(cwd: string, command = "git status --short"): Record<string, unknown> {
+  return { cwd, tool_input: { command, workdir: cwd } };
 }
 
 function sessionContextJson(additionalContext: string): unknown {
@@ -105,14 +105,16 @@ export const HOST_HOOK_CODECS: Record<HookHost, HostHookCodec> = {
       exitCode: 0,
     }),
     encodeSessionContext: sessionContextJson,
-    probePayload: (cwd) => ({ command: "git status --short", cwd }),
+    probePayload: (cwd, command = "git status --short") => ({ command, cwd }),
   },
   windsurf: {
     host: "windsurf",
     extractCommand: (payload) => stringField(payload.tool_info?.command_line),
     encodeGuardDeny: (reason) => ({ stderrText: reason, exitCode: 2 }),
     encodeSessionContext: sessionContextJson,
-    probePayload: (cwd) => ({ tool_info: { command_line: "git status --short", cwd } }),
+    probePayload: (cwd, command = "git status --short") => ({
+      tool_info: { command_line: command, cwd },
+    }),
   },
   gemini: {
     host: "gemini",
@@ -126,6 +128,63 @@ export const HOST_HOOK_CODECS: Record<HookHost, HostHookCodec> = {
     probePayload: genericProbe,
   },
 };
+
+function parseJsonOutput(stdout: string): Record<string, unknown> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(stdout.trim());
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Verifies the host-specific deny wire contract for a guard probe. This is a
+ * negative-path check: a broken shim that allows everything must not pass
+ * doctor merely because it accepts benign commands silently.
+ */
+export function verifyGuardDenyOutput(
+  host: HookHost,
+  status: number | null,
+  stdout: string,
+  stderr: string,
+): { ok: boolean; detail: string } {
+  const parsed = parseJsonOutput(stdout);
+  const fail = (expected: string) => ({
+    ok: false,
+    detail: `guard deny probe did not produce the expected ${host} deny encoding (${expected}); status=${status ?? "none"}, stdout=${stdout.trim() || "empty"}, stderr=${stderr.trim() || "empty"}`,
+  });
+  if (host === "devin") {
+    return status === 2 && parsed?.decision === "block"
+      ? { ok: true, detail: "guard runtime blocked a protected command" }
+      : fail('exit 2 with stdout decision="block"');
+  }
+  if (host === "windsurf") {
+    return status === 2 && stderr.trim().length > 0
+      ? { ok: true, detail: "guard runtime blocked a protected command" }
+      : fail("exit 2 with a stderr reason");
+  }
+  if (host === "claude" || host === "codex") {
+    const hookOutput = parsed?.hookSpecificOutput;
+    const permissionDecision =
+      typeof hookOutput === "object" && hookOutput !== null
+        ? (hookOutput as Record<string, unknown>).permissionDecision
+        : undefined;
+    return status === 0 && permissionDecision === "deny"
+      ? { ok: true, detail: "guard runtime blocked a protected command" }
+      : fail('exit 0 with hookSpecificOutput.permissionDecision="deny"');
+  }
+  if (host === "cursor") {
+    return status === 0 && parsed?.permission === "deny"
+      ? { ok: true, detail: "guard runtime blocked a protected command" }
+      : fail('exit 0 with stdout permission="deny"');
+  }
+  return status === 0 && parsed?.decision === "deny"
+    ? { ok: true, detail: "guard runtime blocked a protected command" }
+    : fail('exit 0 with stdout decision="deny"');
+}
 
 export function isHookHost(value: unknown): value is HookHost {
   return typeof value === "string" && Object.hasOwn(HOST_HOOK_CODECS, value);

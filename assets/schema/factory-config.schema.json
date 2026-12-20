@@ -202,6 +202,27 @@
     "verifyCommand": {
       "type": "string"
     },
+    "verify": {
+      "type": "object",
+      "properties": {
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 7200,
+          "description": "Timeout for canonical verification in both host and isolated execution. Defaults to isolation.timeoutSeconds."
+        },
+        "passEnv": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/envName"
+          },
+          "default": [],
+          "description": "Exact parent environment variable names to pass to canonical verification. Avoid secret-like names unless strictly necessary."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Optional execution controls for verifyCommand. Environment filtering remains safe by default."
+    },
     "verificationGuidance": {
       "type": "array",
       "items": {
@@ -453,6 +474,12 @@
           "type": "string",
           "pattern": "^\\d+(?:\\.\\d+)?[kmgtKMGT]b?$",
           "default": "2g"
+        },
+        "tmpfsSize": {
+          "type": "string",
+          "pattern": "^\\d+(?:\\.\\d+)?[kmgtKMGT]b?$",
+          "default": "256m",
+          "description": "Size of the noexec tmpfs mounts used for /tmp and /factory-tmp in docker/podman isolated execution."
         },
         "pidsLimit": {
           "type": "integer",

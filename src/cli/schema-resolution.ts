@@ -14,7 +14,7 @@ const INSTALLED_SCHEMA_SUFFIX = "node_modules/sfactory/assets/schema/factory-con
  * Windows drive) instead of the stable, editor-visible `node_modules` path.
  * Walking the ancestry preserves exactly the layout editors resolve.
  */
-function installedPackageDir(cwd: string): string | null {
+export function findInstalledFactoryPackage(cwd: string): string | null {
   let dir = path.resolve(cwd);
   for (;;) {
     const candidate = path.join(dir, "node_modules", "sfactory");
@@ -45,7 +45,7 @@ function installedPackageDir(cwd: string): string | null {
  * is not installed.
  */
 export function resolveInstalledSchemaPath(cwd: string): string | null {
-  const packageDir = installedPackageDir(cwd);
+  const packageDir = findInstalledFactoryPackage(cwd);
   if (!packageDir) return null;
   const schemaPath = path.join(packageDir, "assets", "schema", "factory-config.schema.json");
   return existsSync(schemaPath) ? schemaPath : null;

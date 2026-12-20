@@ -89,12 +89,18 @@ export interface IsolationConfig {
   pull: "never" | "missing";
   readOnlyRootfs: boolean;
   memory: string;
+  tmpfsSize: string;
   pidsLimit: number;
   timeoutSeconds: number;
   customRunner: {
     executable: string;
     args: string[];
   };
+}
+
+export interface VerifyConfig {
+  timeoutSeconds: number;
+  passEnv: string[];
 }
 
 export interface FactoryConfig {
@@ -106,6 +112,7 @@ export interface FactoryConfig {
   ports: PortsConfig;
   baseBranch: string;
   verifyCommand: string;
+  verify: VerifyConfig;
   verificationGuidance: string[];
   projectDocs: string[];
   worktree: {
@@ -131,6 +138,26 @@ export interface FactoryConfig {
   isolation: IsolationConfig;
 }
 
+export interface LocalConfigOverride {
+  schemaVersion: typeof FACTORY_CONFIG_SCHEMA_VERSION;
+  layout?: Partial<LayoutConfig>;
+  ports?: Partial<PortsConfig>;
+  provider?: {
+    fetch?: boolean;
+  };
+  isolation?: {
+    provider?: "docker" | "podman" | "custom";
+  };
+}
+
+export interface ConfigResolution {
+  config: FactoryConfig;
+  configPath: string;
+  localConfigPath?: string;
+  localOverrides: string[];
+  explicitKeys: string[];
+}
+
 /**
  * Project-local `$schema` reference written into `.factory/config.json` for
  * vendored installations. `sync` keeps `.factory/config.schema.json` in
@@ -147,6 +174,11 @@ export const FACTORY_CONFIG_SCHEMA_REF = "./config.schema.json";
  */
 export const FACTORY_CONFIG_LINKED_SCHEMA_REF =
   "../node_modules/sfactory/assets/schema/factory-config.schema.json";
+
+export const FACTORY_LOCAL_CONFIG_PATH = ".factory/config.local.json";
+export const FACTORY_LOCAL_CONFIG_SCHEMA_REF = "./config.local.schema.json";
+export const FACTORY_LOCAL_CONFIG_LINKED_SCHEMA_REF =
+  "../node_modules/sfactory/assets/schema/factory-config.local.schema.json";
 
 export const DEFAULT_PORTS: PortsConfig = {
   primary: 3100,
@@ -177,6 +209,10 @@ export const DEFAULT_CONFIG: FactoryConfig = {
   ports: DEFAULT_PORTS,
   baseBranch: "main",
   verifyCommand: "",
+  verify: {
+    timeoutSeconds: 1800,
+    passEnv: [],
+  },
   verificationGuidance: [],
   projectDocs: ["AGENTS.md"],
   worktree: {
@@ -209,6 +245,7 @@ export const DEFAULT_CONFIG: FactoryConfig = {
     pull: "missing",
     readOnlyRootfs: true,
     memory: "2g",
+    tmpfsSize: "256m",
     pidsLimit: 256,
     timeoutSeconds: 1800,
     customRunner: {
@@ -537,6 +574,7 @@ function validateIsolation(input: Record<string, unknown>): IsolationConfig {
       "pull",
       "readOnlyRootfs",
       "memory",
+      "tmpfsSize",
       "pidsLimit",
       "timeoutSeconds",
       "customRunner",
@@ -595,6 +633,17 @@ function validateIsolation(input: Record<string, unknown>): IsolationConfig {
     throw new FactoryError(
       "CONFIG_INVALID",
       "isolation.memory must use Docker-compatible memory syntax such as 512m or 2g",
+    );
+  }
+  const tmpfsSize = optionalString(
+    input.tmpfsSize,
+    "isolation.tmpfsSize",
+    DEFAULT_CONFIG.isolation.tmpfsSize,
+  );
+  if (!/^\d+(?:\.\d+)?[kmgt]b?$/i.test(tmpfsSize)) {
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      "isolation.tmpfsSize must use Docker-compatible size syntax such as 256m or 1g",
     );
   }
   const pidsLimit = input.pidsLimit ?? DEFAULT_CONFIG.isolation.pidsLimit;
@@ -667,10 +716,36 @@ function validateIsolation(input: Record<string, unknown>): IsolationConfig {
       DEFAULT_CONFIG.isolation.readOnlyRootfs,
     ),
     memory,
+    tmpfsSize,
     pidsLimit: Number(pidsLimit),
     timeoutSeconds: Number(timeoutSeconds),
     customRunner: { executable, args },
   };
+}
+
+function validateVerify(input: Record<string, unknown>, isolation: IsolationConfig): VerifyConfig {
+  assertAllowedKeys(input, ["timeoutSeconds", "passEnv"], "verify");
+  const timeoutSeconds = input.timeoutSeconds ?? isolation.timeoutSeconds;
+  if (
+    !Number.isInteger(timeoutSeconds) ||
+    Number(timeoutSeconds) < 1 ||
+    Number(timeoutSeconds) > 7200
+  ) {
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      "verify.timeoutSeconds must be an integer between 1 and 7200",
+    );
+  }
+  const passEnv = readStringArray(input.passEnv, "verify.passEnv");
+  for (const name of passEnv) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+      throw new FactoryError(
+        "CONFIG_INVALID",
+        `verify.passEnv contains invalid environment variable name: ${name}`,
+      );
+    }
+  }
+  return { timeoutSeconds: Number(timeoutSeconds), passEnv };
 }
 
 function validateBaseBranch(input: Record<string, unknown>): string {
@@ -898,6 +973,7 @@ const ALLOWED_TOP_LEVEL = new Set([
   "ports",
   "baseBranch",
   "verifyCommand",
+  "verify",
   "verificationGuidance",
   "projectDocs",
   "worktree",
@@ -946,6 +1022,7 @@ export function validateConfig(input: unknown): FactoryConfig {
   const reviewInput = sectionObject(input, "review");
   const securityInput = sectionObject(input, "security");
   const isolationInput = sectionObject(input, "isolation");
+  const verifyInput = sectionObject(input, "verify");
   assertAllowedKeys(
     worktreeInput,
     ["copyFiles", "setupCommands", "prCheckout", "prSetup", "trustedPrAuthors"],
@@ -994,6 +1071,7 @@ export function validateConfig(input: unknown): FactoryConfig {
   );
   validatePromptStrings(trustedPrAuthors, "worktree.trustedPrAuthors");
 
+  const isolation = validateIsolation(isolationInput);
   return {
     schemaVersion: FACTORY_CONFIG_SCHEMA_VERSION,
     installMode: validateEnum(
@@ -1008,6 +1086,7 @@ export function validateConfig(input: unknown): FactoryConfig {
     ports: validatePorts(portsInput),
     baseBranch: validateBaseBranch(input),
     verifyCommand,
+    verify: validateVerify(verifyInput, isolation),
     verificationGuidance,
     projectDocs: validateProjectDocs(input),
     worktree: {
@@ -1030,7 +1109,7 @@ export function validateConfig(input: unknown): FactoryConfig {
     },
     maxRepairCycles: validateMaxRepairCycles(input),
     security: validateSecurity(securityInput),
-    isolation: validateIsolation(isolationInput),
+    isolation,
   };
 }
 
@@ -1038,30 +1117,238 @@ export function configPathFor(projectRoot: string): string {
   return path.join(projectRoot, ".factory", "config.json");
 }
 
-export function loadConfig(projectRoot: string): FactoryConfig {
-  const configPath = configPathFor(projectRoot);
-  if (!existsSync(configPath)) return structuredClone(DEFAULT_CONFIG);
-  let parsed: unknown;
+export function localConfigPathFor(projectRoot: string): string {
+  return path.join(projectRoot, ".factory", "config.local.json");
+}
+
+function parseJsonFile(filePath: string): unknown {
   try {
-    parsed = JSON.parse(readFileSync(configPath, "utf8"));
+    return JSON.parse(readFileSync(filePath, "utf8"));
   } catch (error) {
     throw new FactoryError(
       "CONFIG_INVALID",
-      `Failed to parse ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
+      `Failed to parse ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
     );
   }
+}
+
+function validationError(error: unknown, filePath: string): FactoryError {
+  const code =
+    error instanceof FactoryError && error.code === "CONFIG_SCHEMA_VERSION_UNSUPPORTED"
+      ? error.code
+      : "CONFIG_INVALID";
+  return new FactoryError(
+    code,
+    `Invalid ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
+    { cause: error instanceof Error ? error : undefined },
+  );
+}
+
+function collectLeafKeys(value: unknown, prefix = ""): string[] {
+  if (!isRecord(value)) return prefix ? [prefix] : [];
+  const keys: string[] = [];
+  for (const [key, child] of Object.entries(value)) {
+    if (key === "$schema") continue;
+    const childPath = prefix ? `${prefix}.${key}` : key;
+    if (isRecord(child)) keys.push(...collectLeafKeys(child, childPath));
+    else keys.push(childPath);
+  }
+  return keys;
+}
+
+function validateLocalLayout(input: Record<string, unknown>): Partial<LayoutConfig> {
+  assertAllowedKeys(input, ["worktreeParent", "issueName", "prName"], "layout");
+  const result: Partial<LayoutConfig> = {};
+  if (input.worktreeParent !== undefined) {
+    if (typeof input.worktreeParent !== "string") {
+      throw new FactoryError("CONFIG_INVALID", "layout.worktreeParent must be a string");
+    }
+    validateWorktreeParent(input.worktreeParent);
+    result.worktreeParent = input.worktreeParent;
+  }
+  if (input.issueName !== undefined) {
+    if (typeof input.issueName !== "string") {
+      throw new FactoryError("CONFIG_INVALID", "layout.issueName must be a string");
+    }
+    result.issueName = validateNameTemplate(input.issueName, "layout.issueName");
+  }
+  if (input.prName !== undefined) {
+    if (typeof input.prName !== "string") {
+      throw new FactoryError("CONFIG_INVALID", "layout.prName must be a string");
+    }
+    result.prName = validateNameTemplate(input.prName, "layout.prName");
+  }
+  return result;
+}
+
+function validateLocalPorts(input: Record<string, unknown>): Partial<PortsConfig> {
+  assertAllowedKeys(input, ["primary", "issueBase", "prBase", "modulo"], "ports");
+  const result: Partial<PortsConfig> = {};
+  if (input.primary !== undefined) result.primary = validatePort(input.primary, "ports.primary");
+  if (input.issueBase !== undefined)
+    result.issueBase = validatePort(input.issueBase, "ports.issueBase");
+  if (input.prBase !== undefined) result.prBase = validatePort(input.prBase, "ports.prBase");
+  if (input.modulo !== undefined) {
+    result.modulo = validatePort(input.modulo, "ports.modulo");
+    if (result.modulo > 1000) {
+      throw new FactoryError("CONFIG_INVALID", "ports.modulo must be at most 1000");
+    }
+  }
+  return result;
+}
+
+export function validateLocalConfigOverride(input: unknown): LocalConfigOverride {
+  if (!isRecord(input)) {
+    throw new FactoryError("CONFIG_INVALID", "factory local config must be a JSON object");
+  }
+  if (input.schemaVersion !== FACTORY_CONFIG_SCHEMA_VERSION) {
+    throw new FactoryError(
+      "CONFIG_SCHEMA_VERSION_UNSUPPORTED",
+      `unsupported factory local config schemaVersion ${JSON.stringify(input.schemaVersion)}; this package requires exactly schemaVersion: ${FACTORY_CONFIG_SCHEMA_VERSION}`,
+    );
+  }
+  assertAllowedKeys(
+    input,
+    ["$schema", "schemaVersion", "layout", "ports", "provider", "isolation"],
+    "local config",
+  );
+  if (input.$schema !== undefined && typeof input.$schema !== "string") {
+    throw new FactoryError("CONFIG_INVALID", "$schema must be a string");
+  }
+  const result: LocalConfigOverride = { schemaVersion: FACTORY_CONFIG_SCHEMA_VERSION };
+  if (input.layout !== undefined) {
+    if (!isRecord(input.layout))
+      throw new FactoryError("CONFIG_INVALID", "layout must be an object");
+    result.layout = validateLocalLayout(input.layout);
+  }
+  if (input.ports !== undefined) {
+    if (!isRecord(input.ports)) throw new FactoryError("CONFIG_INVALID", "ports must be an object");
+    result.ports = validateLocalPorts(input.ports);
+  }
+  if (input.provider !== undefined) {
+    if (!isRecord(input.provider))
+      throw new FactoryError("CONFIG_INVALID", "provider must be an object");
+    assertAllowedKeys(input.provider, ["fetch"], "provider");
+    if (input.provider.fetch !== undefined && typeof input.provider.fetch !== "boolean") {
+      throw new FactoryError("CONFIG_INVALID", "provider.fetch must be a boolean");
+    }
+    result.provider = {
+      ...(typeof input.provider.fetch === "boolean" ? { fetch: input.provider.fetch } : {}),
+    };
+  }
+  if (input.isolation !== undefined) {
+    if (!isRecord(input.isolation)) {
+      throw new FactoryError("CONFIG_INVALID", "isolation must be an object");
+    }
+    assertAllowedKeys(input.isolation, ["provider"], "isolation");
+    if (input.isolation.provider !== undefined) {
+      const provider = input.isolation.provider;
+      if (typeof provider !== "string" || !["docker", "podman", "custom"].includes(provider)) {
+        throw new FactoryError(
+          "CONFIG_INVALID",
+          'isolation.provider in local config must be "docker", "podman", or "custom"; local overrides cannot disable isolation',
+        );
+      }
+      result.isolation = { provider: provider as "docker" | "podman" | "custom" };
+    } else {
+      result.isolation = {};
+    }
+  }
+  return result;
+}
+
+function mergeLocalConfig(base: FactoryConfig, local: LocalConfigOverride): FactoryConfig {
+  const merged = structuredClone(base);
+  if (local.layout) Object.assign(merged.layout, local.layout);
+  if (local.ports) Object.assign(merged.ports, local.ports);
+  if (local.provider?.fetch !== undefined) merged.provider.fetch = local.provider.fetch;
+  if (local.isolation?.provider !== undefined) {
+    const provider = local.isolation.provider;
+    if (base.isolation.provider === "none") {
+      throw new FactoryError(
+        "CONFIG_INVALID",
+        "local config cannot change isolation.provider when the committed repository configuration disables isolation",
+      );
+    }
+    if ((provider === "docker" || provider === "podman") && !base.isolation.image) {
+      throw new FactoryError(
+        "CONFIG_INVALID",
+        `local config cannot select ${provider} because the committed repository configuration does not provide isolation.image`,
+      );
+    }
+    if (
+      provider === "custom" &&
+      (!base.isolation.customRunner.executable ||
+        !base.isolation.customRunner.args.some((arg) => arg.includes("{worktree}")) ||
+        !base.isolation.customRunner.args.some((arg) => arg.includes("{command}")))
+    ) {
+      throw new FactoryError(
+        "CONFIG_INVALID",
+        "local config cannot select custom isolation because the committed repository configuration does not provide a valid isolation.customRunner",
+      );
+    }
+    merged.isolation.provider = provider;
+  }
+  try {
+    return validateConfig(merged);
+  } catch (error) {
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      `combined committed and local factory configuration is invalid: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error instanceof Error ? error : undefined },
+    );
+  }
+}
+
+export function loadBaseConfig(projectRoot: string): FactoryConfig {
+  const configPath = configPathFor(projectRoot);
+  if (!existsSync(configPath)) return structuredClone(DEFAULT_CONFIG);
+  const parsed = parseJsonFile(configPath);
   try {
     return validateConfig(parsed);
   } catch (error) {
-    const code =
-      error instanceof FactoryError && error.code === "CONFIG_SCHEMA_VERSION_UNSUPPORTED"
-        ? error.code
-        : "CONFIG_INVALID";
-    throw new FactoryError(
-      code,
-      `Invalid ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error },
-    );
+    throw validationError(error, configPath);
   }
+}
+
+export function loadConfigWithProvenance(projectRoot: string): ConfigResolution {
+  const configPath = configPathFor(projectRoot);
+  const hasBase = existsSync(configPath);
+  const parsedBase = hasBase ? parseJsonFile(configPath) : structuredClone(DEFAULT_CONFIG);
+  let base: FactoryConfig;
+  try {
+    base = validateConfig(parsedBase);
+  } catch (error) {
+    throw validationError(error, configPath);
+  }
+  const resolution: ConfigResolution = {
+    config: base,
+    configPath,
+    localOverrides: [],
+    explicitKeys: hasBase && isRecord(parsedBase) ? collectLeafKeys(parsedBase) : [],
+  };
+  const localPath = localConfigPathFor(projectRoot);
+  if (!existsSync(localPath)) return resolution;
+  const parsedLocal = parseJsonFile(localPath);
+  let local: LocalConfigOverride;
+  try {
+    local = validateLocalConfigOverride(parsedLocal);
+  } catch (error) {
+    throw validationError(error, localPath);
+  }
+  try {
+    resolution.config = mergeLocalConfig(base, local);
+  } catch (error) {
+    throw validationError(error, localPath);
+  }
+  resolution.localConfigPath = localPath;
+  resolution.localOverrides = collectLeafKeys(parsedLocal).filter(
+    (key) => key !== "schemaVersion" && key !== "$schema",
+  );
+  return resolution;
+}
+
+export function loadConfig(projectRoot: string): FactoryConfig {
+  return loadConfigWithProvenance(projectRoot).config;
 }
