@@ -238,6 +238,7 @@ describe("dependency and compatibility automation contract", () => {
     );
     const dockerBlock = dependabot.slice(dependabot.indexOf("package-ecosystem: docker"));
     expect(npmBlock).toContain("semver-major-days: 14");
+    expect(npmBlock).toMatch(/ignore:\s+- dependency-name: typescript\s+versions:\s+- 7\.x/);
     expect(actionsBlock).not.toContain("semver-major-days");
     expect(dockerBlock).not.toContain("semver-major-days");
   });
