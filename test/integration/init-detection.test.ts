@@ -111,6 +111,17 @@ describe("init package-manager and base-branch detection", () => {
     expect(config.worktree?.setupCommands ?? []).toEqual([]);
   });
 
+  test("empty verify remediation uses the package-aware CLI prefix", () => {
+    const repo = createGitRepo();
+    writePackage(repo, {
+      name: "factory-consumer",
+      dependencies: { sfactory: "0.1.0" },
+    });
+    const result = runCli(initFlags, repo);
+    expectCliSuccess(result);
+    expect(result.stdout).toContain("run npm exec -- sfactory doctor");
+  });
+
   test("malformed package.json still permits lockfile-only npm setup detection", () => {
     const repo = createGitRepo();
     writePackage(repo, "{not json\n");

@@ -26,7 +26,7 @@ Creates `.factory/config.json` and installs managed files. Important options:
 - `--remote <name>` and `--no-fetch` — configure provider remote and fetch behavior.
 - `--install-mode <linked|vendored>` — choose how managed files reach the repository. `linked` installs thin shims that resolve the hook runtime, skill prompts, schema, and context from the installed sfactory package (so `npm install` delivers upgrades); `vendored` copies them into the repository. When the flag is omitted, interactive/`--yes` init auto-selects `linked` for Node projects that already depend on sfactory and `vendored` otherwise.
 - `--advanced` — additionally prompt for base branch, PR checkout policy, ready-actor hardening, container isolation, git pre-push hook installation, and install mode. Basic interactive mode intentionally omits the advanced `readyApprovers` hardening prompt.
-- `--dry-run` — preview without writing.
+- `--dry-run` — preview without writing. JSON readiness output for a dry run is limited to gaps knowable from the planned config (not a post-install doctor audit of the currently uninitialized checkout).
 - `--force` — overwrite an existing config after backup/review.
 - `--json` — emit an `sfactory.init` result envelope; because prompts cannot be represented in automation output, this requires `--yes`.
 
@@ -46,7 +46,7 @@ Failures make the exit status `1`. Warnings do not fail doctor, but they can mea
 
 Reconciles managed files with `.factory/config.json` and the installed package version.
 
-- `--check` reports drift without repair and exits nonzero if changes are needed.
+- `--check` reports drift without repair and exits nonzero if changes are needed; when combined with `--fix-schema`, a needed `$schema` correction also counts as pending drift.
 - `--dry-run` prints planned actions without writing.
 - `--force` deliberately replaces modified managed content after backup.
 - `--package-scripts` conservatively merges the `"factory": "sfactory"` script alias into `package.json`.
@@ -104,7 +104,7 @@ Issue worktrees are targeted by default; pass `--pr` to target PR worktrees inst
 - `worktree repair <issue-number> [--json]`
 - `worktree verify <issue-number> [--json]`
 
-`create` uses GitHub issue metadata when available. In the default strict lifecycle mode it mechanically validates implementation eligibility before creation; explicit slug/prefix values control naming only and are not a lifecycle bypass. In advisory mode it remains a git-layout primitive and can create a local worktree from explicit/fallback slug data when metadata is unavailable. Existing canonical branches fail closed unless `--reuse-branch` is deliberate. Cleanup does not delete branches unless `--delete-branch` is passed. `--dry-run` performs the same existence, ownership, dirty-worktree, and unmerged-branch validation but does not remove the worktree, delete the branch, or delete preparation state; the result uses `status: "planned"` plus `plannedActions`. JSON types: `sfactory.worktree-result` (`create`/`clean`), `sfactory.worktree-status` (`status`), and `sfactory.worktree-repair` (`repair`).
+`create` uses GitHub issue metadata when available. In the default strict lifecycle mode it mechanically validates implementation eligibility before creation; explicit slug/prefix values control naming only and are not a lifecycle bypass. In advisory mode it remains a git-layout primitive and can create a local worktree from explicit/fallback slug data when metadata is unavailable. Existing canonical branches fail closed unless `--reuse-branch` is deliberate. Cleanup does not delete branches unless `--delete-branch` is passed. `--dry-run` performs the same existence, ownership, dirty-worktree, and unmerged-branch validation but does not remove the worktree, delete the branch, or delete preparation state; the result uses `status: "planned"` plus `plannedActions` and, when branch deletion would occur, `wouldDeleteBranch`. JSON types: `sfactory.worktree-result` (`create`/`clean`), `sfactory.worktree-status` (`status`), and `sfactory.worktree-repair` (`repair`).
 
 `worktree verify` runs the configured `verifyCommand` in the trusted issue worktree on the host. It is for issue worktrees, not PR-controlled code. JSON type: `sfactory.worktree-verification`; failed gates use `VERIFICATION_FAILED`.
 
@@ -180,7 +180,7 @@ Recomputes PR risk from server-side file metadata and deterministic path/configu
 - `labels check [--json] [--include-type-labels]` — report missing labels and drifted colors/descriptions without making changes; exits nonzero when the label set is incomplete or enforced labels are drifted. JSON type: `sfactory.labels-check`.
 - `labels sync [--dry-run] [--json] [--include-type-labels]` — create missing labels and repair drifted colors/descriptions for enforced labels. JSON type: `sfactory.labels-sync`.
 
-Factory lifecycle labels (`factory:*`) and the configured risk label are exact-managed: color and description drift is reported and repaired. The stock type labels `bug`, `enhancement`, and `maintenance` are required to exist but are existence-only by default so projects can keep customized descriptions/colors. Pass `--include-type-labels` to check or sync their factory-default metadata exactly. Label diagnostic errors are written to stderr rather than stdout.
+Factory lifecycle labels (`factory:*`) and the configured risk label are exact-managed: color and description drift is reported and repaired. The stock type labels `bug`, `enhancement`, and `maintenance` are required to exist but are existence-only by default so projects can keep customized descriptions/colors. Pass `--include-type-labels` to check or sync their factory-default metadata exactly. Label diagnostic errors are written to stderr rather than stdout; with `--json`, inability to inspect remote label state is a fatal `sfactory.error` envelope rather than a success-type payload.
 
 ## Effective configuration
 
@@ -192,7 +192,7 @@ Prints the effective configuration after factory defaults and any `.factory/conf
 
 ### `sfactory context [--json]`
 
-Renders the project operating contract live from `.factory/config.json` in the trusted primary checkout: core rules, the canonical CLI invocation prefix, verification gate, GitHub repository selector, security posture, high-risk paths, agent workflow invocations, and verification guidance. In `linked` install mode this command is the canonical always-current operating contract for SessionStart-capable hosts; linked sync still writes `.factory/context.md` when a selected host lacks stable SessionStart support. JSON type: `sfactory.context` with `installMode`, `cliPrefix`, `githubRepo`, and `markdown` fields.
+Renders the project operating contract live from `.factory/config.json` in the trusted primary checkout: core rules, the canonical CLI invocation prefix, verification gate, GitHub repository selector, security posture, high-risk paths, agent workflow invocations, and verification guidance. In `linked` install mode this command is the canonical always-current operating contract for SessionStart-capable hosts; linked sync still writes `.factory/context.md` when hooks are disabled or a selected host lacks stable SessionStart support. JSON type: `sfactory.context` with `installMode`, `cliPrefix`, `githubRepo`, and `markdown` fields.
 
 ### `sfactory skill <name>` and `sfactory skill list [--json]`
 
@@ -222,4 +222,4 @@ When `--json` is valid for the invoked command, fatal errors instead use this st
 }
 ```
 
-Command-specific report exits are not necessarily fatal errors: for example `sync --check` can exit nonzero solely because drift exists, and `doctor` can exit nonzero because required readiness checks failed. Their JSON report payload remains the machine-readable result.
+Command-specific report exits are not necessarily fatal errors: for example `sync --check` can exit nonzero because drift or a managed-file conflict exists, `init`/`uninstall`/`recover` can report sync conflicts, `labels check` can report an incomplete label set, and `doctor` can exit nonzero because required readiness checks failed. Their typed JSON report payload remains the machine-readable result on stdout. Fatal execution, usage, corruption, and unexpected operational errors use the stderr `sfactory.error` envelope instead.

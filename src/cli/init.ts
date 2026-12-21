@@ -13,7 +13,7 @@ import {
   type FactoryConfig,
   type InstallMode,
 } from "../core/config.js";
-import { hasFactoryDependency } from "../core/cli-invocation.js";
+import { hasFactoryDependency, inferCliPrefix } from "../core/cli-invocation.js";
 import { findInstalledFactoryPackage, linkedSchemaRefFor } from "./schema-resolution.js";
 import { getCurrentBranch, isGitRepository, runCommand, runGit } from "../core/git.js";
 import { githubRepoTarget } from "../core/github.js";
@@ -470,7 +470,8 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
   const detectedInstallMode = detectInstallMode(cwd);
   let installMode: InstallMode =
     options.installMode !== undefined ? parseInstallMode(options.installMode) : detectedInstallMode;
-  const detectedContainerProvider = detectContainerProvider(cwd);
+  const detectedContainerProvider =
+    options.yes !== true && options.advanced === true ? detectContainerProvider(cwd) : undefined;
   let isolationProvider: FactoryConfig["isolation"]["provider"] = "none";
   let isolationImage = "";
   let prCheckout: FactoryConfig["worktree"]["prCheckout"] = "trusted-authors";
@@ -746,7 +747,7 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
             for (const action of createLabels(cwd, false)) output.write(`${action}\n`);
           } catch (error) {
             output.write(
-              `Label creation did not complete: ${error instanceof Error ? error.message : String(error)}. Run 'sfactory labels create' after checking gh authentication.\n`,
+              `Label creation did not complete: ${error instanceof Error ? error.message : String(error)}. Run '${inferCliPrefix(cwd)} labels create' after checking gh authentication.\n`,
             );
           }
         }

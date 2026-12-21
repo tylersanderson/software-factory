@@ -87,5 +87,12 @@ export function linkedSchemaRefFor(cwd: string): string {
  * sfactory package schema, including hoisted-layout variants.
  */
 export function isInstalledSchemaReference(schema: unknown): schema is string {
-  return typeof schema === "string" && schema.endsWith(INSTALLED_SCHEMA_SUFFIX);
+  if (typeof schema !== "string") return false;
+  const normalized = schema.replaceAll("\\", "/");
+  return (
+    !normalized.startsWith("/") &&
+    !/^[A-Za-z]:\//.test(normalized) &&
+    !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(normalized) &&
+    normalized.endsWith(INSTALLED_SCHEMA_SUFFIX)
+  );
 }

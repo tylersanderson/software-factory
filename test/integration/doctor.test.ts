@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncProject } from "../../src/sync/sync-project.js";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -224,8 +224,29 @@ describe("doctor security checks", () => {
     );
   });
 
+  test.skipIf(process.platform === "win32")(
+    "approval hygiene reports symlinked containment without following it",
+    () => {
+      const repo = createGitRepo();
+      writeFactoryConfig(repo);
+      const outside = path.join(repo, "outside-approvals");
+      mkdirSync(outside);
+      writeFileSync(path.join(outside, "victim.json"), "{not json");
+      symlinkSync(outside, path.join(repo, ".factory", "approvals"));
+
+      const hygiene = check(runDoctor(repo), "approval artifact hygiene");
+      expect(hygiene.ok).toBe(false);
+      expect(hygiene.detail).toContain("contains a symlink");
+      expect(hygiene.detail).not.toContain("victim.json");
+    },
+  );
+
   test("expired approval hygiene includes the prune command remediation", () => {
     const repo = createGitRepo();
+    writeFileSync(
+      path.join(repo, "package.json"),
+      JSON.stringify({ name: "consumer", scripts: { factory: "sfactory" } }),
+    );
     writeFactoryConfig(repo);
     writePrApprovalArtifact(repo, {
       repository: "example/repo",
@@ -238,6 +259,6 @@ describe("doctor security checks", () => {
     const hygiene = check(runDoctor(repo), "approval artifact hygiene");
     expect(hygiene.level).toBe("warn");
     expect(hygiene.detail).toContain("older than 7 days");
-    expect(hygiene.remediation).toContain("pr approvals prune");
+    expect(hygiene.remediation).toContain("npm run factory -- pr approvals prune");
   });
 });

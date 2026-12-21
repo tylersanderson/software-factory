@@ -79,6 +79,22 @@ describe("linked install mode", () => {
     const result = syncProject(repo, { packageScripts: false });
     expect(result.conflicts).toEqual([]);
     expect(existsSync(path.join(repo, ".factory", "context.md"))).toBe(false);
+
+    writeFactoryConfig(repo, {
+      installMode: "linked",
+      agents: { targets: ["devin"], hooks: false, skills: true, instructions: true },
+    });
+    const hooksDisabled = syncProject(repo, { packageScripts: false });
+    expect(hooksDisabled.conflicts).toEqual([]);
+    expect(existsSync(path.join(repo, ".factory", "context.md"))).toBe(true);
+
+    writeFactoryConfig(repo, {
+      installMode: "linked",
+      agents: { targets: [], hooks: false, skills: true, instructions: true },
+    });
+    const hooksDisabledWithoutTargets = syncProject(repo, { packageScripts: false });
+    expect(hooksDisabledWithoutTargets.conflicts).toEqual([]);
+    expect(existsSync(path.join(repo, ".factory", "context.md"))).toBe(true);
   });
 
   test("generated linked guard commands execute against the installed package", () => {

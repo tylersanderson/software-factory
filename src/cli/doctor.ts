@@ -3,7 +3,7 @@ import { gh } from "../core/github-cli.js";
 import path from "node:path";
 import { AGENT_ADAPTERS } from "../agents/adapters.js";
 import { expectedHookMarker, probeHostGuard, probeHostSession } from "./hook-probes.js";
-import { hasFactoryDependency } from "../core/cli-invocation.js";
+import { hasFactoryDependency, inferCliPrefix } from "../core/cli-invocation.js";
 import {
   isInstalledSchemaReference,
   posixRelativeReference,
@@ -220,6 +220,7 @@ function inspectExternalMergeEnforcement(cwd: string, config: FactoryConfig): st
 function inspectManagedInstallProvenance(
   cwd: string,
   contentDrift: boolean,
+  cliPrefix = "sfactory",
 ): { ok: boolean; detail: string } | null {
   const filePath = manifestPath(cwd);
   if (!existsSync(filePath)) return null;
@@ -240,7 +241,7 @@ function inspectManagedInstallProvenance(
     }
     return {
       ok: false,
-      detail: `managed files were installed by ${manifest?.package ?? "unknown package"} ${manifest?.version ?? "unknown version"}; current package is ${currentVersion} and managed file content has drifted. Run sfactory sync after reviewing release notes`,
+      detail: `managed files were installed by ${manifest?.package ?? "unknown package"} ${manifest?.version ?? "unknown version"}; current package is ${currentVersion} and managed file content has drifted. Run ${cliPrefix} sync after reviewing release notes`,
     };
   } catch (error) {
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };
@@ -250,6 +251,7 @@ function inspectManagedInstallProvenance(
 function inspectEditorSchema(
   cwd: string,
   installMode: "linked" | "vendored" = "vendored",
+  cliPrefix = "sfactory",
 ): { ok: boolean; detail: string } | null {
   const configPath = configPathFor(cwd);
   if (!existsSync(configPath)) return null;
@@ -319,7 +321,7 @@ function inspectEditorSchema(
     if (!existsSync(schemaPath)) {
       return {
         ok: false,
-        detail: `config references ${FACTORY_CONFIG_SCHEMA_REF} but .factory/config.schema.json is missing; run sfactory sync`,
+        detail: `config references ${FACTORY_CONFIG_SCHEMA_REF} but .factory/config.schema.json is missing; run ${cliPrefix} sync`,
       };
     }
     return { ok: true, detail: "editor schema resolves to the synced local schema file" };
@@ -330,7 +332,7 @@ function inspectEditorSchema(
   ) {
     return {
       ok: false,
-      detail: `config references a versioned remote schema URL; use the factory-managed local schema "${FACTORY_CONFIG_SCHEMA_REF}" and run sfactory sync`,
+      detail: `config references a versioned remote schema URL; use the factory-managed local schema "${FACTORY_CONFIG_SCHEMA_REF}" and run ${cliPrefix} sync`,
     };
   }
   return {
@@ -342,6 +344,7 @@ function inspectEditorSchema(
 function inspectConfigSchemaReference(
   cwd: string,
   installMode: "linked" | "vendored",
+  cliPrefix = "sfactory",
 ): { level: DoctorCheckLevel; detail: string; remediation?: string } | null {
   const configPath = configPathFor(cwd);
   if (!existsSync(configPath)) return null;
@@ -371,7 +374,7 @@ function inspectConfigSchemaReference(
     return {
       level: "warn",
       detail: `config $schema is ${JSON.stringify(schema)} but ${installMode} mode expects "${expected}"`,
-      remediation: "run 'sfactory sync --fix-schema' to update the user-owned config reference",
+      remediation: `run '${cliPrefix} sync --fix-schema' to update the user-owned config reference`,
     };
   }
   return {
@@ -410,6 +413,7 @@ function defaultRepresentativeWorktreePath(cwd: string, config: FactoryConfig | 
 }
 
 export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): DoctorReport {
+  const cliPrefix = inferCliPrefix(cwd);
   const checks: DoctorCheck[] = [];
   let section: DoctorCategory = "environment";
   const add = (name: string, ok: boolean, detail: string, required = true): void => {
@@ -681,10 +685,16 @@ export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): Doc
           return false;
         }
       };
-      if (isSymlink(path.dirname(approvalsDir)) || isSymlink(approvalsDir)) {
+      const approvalContainmentSymlinked =
+        isSymlink(path.dirname(approvalsDir)) || isSymlink(approvalsDir);
+      if (approvalContainmentSymlinked) {
         approvalProblems.push("approval artifact path contains a symlink and cannot be trusted");
       }
-      if (process.platform !== "win32" && existsSync(approvalsDir) && !isSymlink(approvalsDir)) {
+      if (
+        !approvalContainmentSymlinked &&
+        process.platform !== "win32" &&
+        existsSync(approvalsDir)
+      ) {
         try {
           const dirMode = statSync(approvalsDir).mode & 0o777;
           if (dirMode & 0o077) {
@@ -696,7 +706,7 @@ export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): Doc
           // Surfaced through the unreadable-path diagnostic below if listing also fails.
         }
       }
-      if (existsSync(approvalsDir)) {
+      if (!approvalContainmentSymlinked && existsSync(approvalsDir)) {
         approvalsDirPresent = true;
         try {
           approvalEntries = readdirSync(approvalsDir).sort();
@@ -751,11 +761,11 @@ export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): Doc
       add(
         "approval artifact hygiene",
         approvalProblems.length === 0,
-        approvalsDirPresent
-          ? approvalProblems.length > 0
-            ? approvalProblems.join("; ")
-            : "approval artifacts are valid owner-only files; remember artifacts are forgeable proof-of-intent, so run pr approve yourself outside agent sessions"
-          : "no approval artifacts present",
+        approvalProblems.length > 0
+          ? approvalProblems.join("; ")
+          : approvalsDirPresent
+            ? "approval artifacts are valid owner-only files; remember artifacts are forgeable proof-of-intent, so run pr approve yourself outside agent sessions"
+            : "no approval artifacts present",
         false,
       );
       add(
@@ -809,11 +819,16 @@ export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): Doc
   }
 
   section = "configuration";
-  const editorSchema = inspectEditorSchema(cwd, projectConfig?.installMode ?? "vendored");
+  const editorSchema = inspectEditorSchema(
+    cwd,
+    projectConfig?.installMode ?? "vendored",
+    cliPrefix,
+  );
   if (editorSchema) add("editor schema", editorSchema.ok, editorSchema.detail, false);
   const schemaReference = inspectConfigSchemaReference(
     cwd,
     projectConfig?.installMode ?? "vendored",
+    cliPrefix,
   );
   if (schemaReference) {
     addLeveled(
@@ -840,7 +855,7 @@ export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): Doc
       "operation journal",
       journal === null,
       journal
-        ? `interrupted ${journal.operation} recorded at ${journal.startedAt}; run sfactory recover for instructions`
+        ? `interrupted ${journal.operation} recorded at ${journal.startedAt}; run ${cliPrefix} recover for instructions`
         : "no interrupted operation recorded",
       false,
     );
@@ -870,14 +885,20 @@ export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): Doc
       contentDrift = true;
       add("managed files", false, error instanceof Error ? error.message : String(error));
     }
-    const provenance = inspectManagedInstallProvenance(cwd, contentDrift);
+    const provenance = inspectManagedInstallProvenance(cwd, contentDrift, cliPrefix);
     if (provenance) add("managed install provenance", provenance.ok, provenance.detail);
     const hookTargets =
       projectConfig?.agents.targets.filter((target) => AGENT_ADAPTERS[target].supportsHooks) ?? [];
-    if (projectConfig?.agents.hooks && hookTargets.length > 0) {
+    const hooksConfigured = projectConfig?.agents.hooks === true && hookTargets.length > 0;
+    if (projectConfig && !hooksConfigured && !hookNodeCheck.ok) {
+      hookNodeCheck.ok = true;
+      hookNodeCheck.level = "info";
+      hookNodeCheck.detail = `${hookNodeCheck.detail} (informational because generated agent hooks are disabled or no hook-capable target is configured)`;
+    }
+    if (hooksConfigured) {
       hookNodeCheck.required = true;
       if (!hookNodeCheck.ok) hookNodeCheck.level = "fail";
-      const installMode = projectConfig.installMode ?? "vendored";
+      const installMode = projectConfig?.installMode ?? "vendored";
       const marker = expectedHookMarker(installMode);
       for (const target of hookTargets) {
         const adapter = AGENT_ADAPTERS[target];
@@ -920,8 +941,8 @@ export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): Doc
         contextOk,
         contextOk
           ? existsSync(path.join(cwd, ".factory", "context.md"))
-            ? "dynamic context plus synced .factory/context.md fallback for hosts without SessionStart"
-            : "dynamic context via SessionStart and sfactory context"
+            ? "dynamic context plus synced .factory/context.md fallback"
+            : `dynamic context via SessionStart and ${cliPrefix} context`
           : "unable to render dynamic context from .factory/config.json",
       );
     } else {
@@ -947,7 +968,7 @@ export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): Doc
           "install mode",
           "info",
           dependencyPresent
-            ? 'vendored mode; this Node project depends on sfactory — consider "installMode": "linked" plus sfactory sync so runtime/skill/schema updates arrive with npm install'
+            ? `vendored mode; this Node project depends on sfactory — consider "installMode": "linked" plus ${cliPrefix} sync so runtime/skill/schema updates arrive with npm install`
             : "vendored mode (self-contained managed files)",
         );
       }
@@ -1005,19 +1026,19 @@ export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): Doc
 
   for (const check of checks) {
     if (check.name === "labels" && check.level === "warn") {
-      check.remediation = "run 'sfactory labels create' after confirming gh authentication";
+      check.remediation = `run '${cliPrefix} labels create' after confirming gh authentication`;
     }
     if (check.name === "managed files" && !check.ok) {
-      check.remediation = "run 'sfactory sync' after reviewing the drift";
+      check.remediation = `run '${cliPrefix} sync' after reviewing the drift`;
     }
     if (check.name === "verify command" && !check.ok) {
       check.remediation = "set verifyCommand in .factory/config.json";
     }
     if (check.name === "approval artifact hygiene" && check.detail.includes("older than 7 days")) {
-      check.remediation = "run 'sfactory pr approvals prune' after reviewing expired artifacts";
+      check.remediation = `run '${cliPrefix} pr approvals prune' after reviewing expired artifacts`;
     }
     if (check.name === "operation journal" && !check.ok) {
-      check.remediation = "run 'sfactory recover' for recovery instructions";
+      check.remediation = `run '${cliPrefix} recover' for recovery instructions`;
     }
   }
 

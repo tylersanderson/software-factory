@@ -12,7 +12,12 @@ import {
   printWorktreeResult,
   printWorktreeStatus,
 } from "./cli/worktree-output.js";
-import { configPathFor, loadConfig } from "./core/config.js";
+import {
+  configPathFor,
+  FACTORY_CONFIG_LINKED_SCHEMA_REF,
+  FACTORY_CONFIG_SCHEMA_REF,
+  loadConfig,
+} from "./core/config.js";
 import { FactoryError, factoryErrorCode } from "./core/errors.js";
 import { getPrimaryCheckoutRoot, getRepositoryRoot } from "./core/git.js";
 import { parsePositiveInteger } from "./core/number.js";
@@ -51,8 +56,9 @@ import { printContextCommand, printSkillCommand } from "./cli/context-commands.j
 import { probeConfiguredHooks } from "./cli/hook-probes.js";
 import { showConfigCli } from "./cli/config-commands.js";
 import { fixConfigSchemaReference } from "./cli/schema-maintenance.js";
-import { linkedSchemaRefFor } from "./cli/schema-resolution.js";
+import { isInstalledSchemaReference, linkedSchemaRefFor } from "./cli/schema-resolution.js";
 import { isRecord } from "./core/json-util.js";
+import { inferCliPrefix } from "./core/cli-invocation.js";
 
 const COMMAND_HELP: Record<string, string> = {
   init: `sfactory init [--yes] [--dry-run] [--force] [--json] [--verify-command <command>]
@@ -321,6 +327,7 @@ function assertNoConflictingFlags(values: CliValues, pairs: [string, string][]):
 }
 
 function printInitResult(result: InitResult, projectCwd: string): void {
+  const cliPrefix = inferCliPrefix(projectCwd);
   if (result.dryRun) {
     process.stdout.write(`Dry run: would initialize sfactory config: ${result.configPath}\n`);
     process.stdout.write("No files or git configuration were changed.\n");
@@ -352,7 +359,7 @@ function printInitResult(result: InitResult, projectCwd: string): void {
 
   if (!result.config.verifyCommand) {
     process.stdout.write(
-      'Action required: set "verifyCommand" in .factory/config.json (or rerun with --force --verify-command "...") and run sfactory doctor.\n',
+      `Action required: set "verifyCommand" in .factory/config.json (or rerun with --force --verify-command "...") and run ${cliPrefix} doctor.\n`,
     );
   }
   const doctor = runDoctor(projectCwd);
@@ -360,9 +367,7 @@ function printInitResult(result: InitResult, projectCwd: string): void {
   if (gaps.length > 0) {
     process.stdout.write("Readiness gaps:\n");
     for (const check of gaps) {
-      process.stdout.write(
-        `- ${check.required ? "fail" : "warn"} ${check.name}: ${check.detail}\n`,
-      );
+      process.stdout.write(`- ${check.level} ${check.name}: ${check.detail}\n`);
     }
   } else {
     process.stdout.write("Readiness: no gaps detected.\n");
@@ -375,7 +380,7 @@ function printInitResult(result: InitResult, projectCwd: string): void {
     );
   }
   if (gaps.some((check) => check.name === "labels")) {
-    nextSteps.push("configure the GitHub remote/gh access and run `sfactory labels create`");
+    nextSteps.push(`configure the GitHub remote/gh access and run \`${cliPrefix} labels create\``);
   }
   nextSteps.push(
     result.config.agents.skills && result.config.agents.targets.length > 0
@@ -444,10 +449,14 @@ function configSchemaReferenceWarning(projectRoot: string): string | undefined {
     const parsed: unknown = JSON.parse(readFileSync(configPath, "utf8"));
     if (!isRecord(parsed)) return undefined;
     const expected =
-      config.installMode === "linked" ? linkedSchemaRefFor(projectRoot) : "./config.schema.json";
-    return parsed.$schema === expected
-      ? undefined
-      : `schema warning: .factory/config.json $schema is ${JSON.stringify(parsed.$schema)} but ${config.installMode} mode expects "${expected}"; run 'sfactory sync --fix-schema' to update it`;
+      config.installMode === "linked" ? linkedSchemaRefFor(projectRoot) : FACTORY_CONFIG_SCHEMA_REF;
+    if (parsed.$schema === expected) return undefined;
+    const factoryOwnedReference =
+      parsed.$schema === FACTORY_CONFIG_SCHEMA_REF ||
+      parsed.$schema === FACTORY_CONFIG_LINKED_SCHEMA_REF ||
+      isInstalledSchemaReference(parsed.$schema);
+    if (!factoryOwnedReference) return undefined;
+    return `schema warning: .factory/config.json $schema is ${JSON.stringify(parsed.$schema)} but ${config.installMode} mode expects "${expected}"; run '${inferCliPrefix(projectRoot)} sync --fix-schema' to update it`;
   } catch {
     return undefined;
   }
@@ -565,14 +574,34 @@ async function main(): Promise<void> {
         ? { installMode: stringFlag(values, "install-mode") }
         : {}),
     });
-    if (result.conflicts.length > 0) {
+    if (result.conflicts.length > 0 && !bool(values, "json")) {
       throw new FactoryError(
         "SYNC_CONFLICT",
         `sync conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}`,
       );
     }
     if (bool(values, "json")) {
-      const doctor = runDoctor(projectCwd);
+      const doctor =
+        result.dryRun || result.conflicts.length > 0 ? undefined : runDoctor(projectCwd);
+      const readinessGaps = doctor
+        ? doctor.checks
+            .filter((check) => !check.ok)
+            .map((check) => ({
+              name: check.name,
+              level: check.level,
+              detail: check.detail,
+              required: check.required,
+            }))
+        : result.config.verifyCommand
+          ? []
+          : [
+              {
+                name: "verify command",
+                level: "fail",
+                detail: "verifyCommand is not configured in the planned config",
+                required: true,
+              },
+            ];
       process.stdout.write(
         `${JSON.stringify(
           {
@@ -584,14 +613,7 @@ async function main(): Promise<void> {
             changed: result.syncChanged,
             conflicts: result.conflicts,
             actions: result.actions,
-            readinessGaps: doctor.checks
-              .filter((check) => !check.ok)
-              .map((check) => ({
-                name: check.name,
-                level: check.level,
-                detail: check.detail,
-                required: check.required,
-              })),
+            readinessGaps,
           },
           null,
           2,
@@ -601,6 +623,7 @@ async function main(): Promise<void> {
     } else {
       printInitResult(result, projectCwd);
     }
+    if (result.conflicts.length > 0) process.exitCode = 1;
     return;
   }
 
@@ -650,18 +673,11 @@ async function main(): Promise<void> {
       ? undefined
       : configSchemaReferenceWarning(projectCwd);
 
-    if (result.conflicts.length > 0 && bool(values, "json")) {
-      throw new FactoryError(
-        "SYNC_CONFLICT",
-        `sync conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}`,
-      );
-    }
-
     // Post-sync verification: a mutating sync is the one command users run
     // after upgrades, so surface broken hook wiring immediately instead of
     // requiring a separate doctor pass.
     let probes: ReturnType<typeof probeConfiguredHooks> = [];
-    if (!checkMode && !dryRun) {
+    if (!checkMode && !dryRun && result.conflicts.length === 0) {
       try {
         probes = probeConfiguredHooks(projectCwd, loadConfig(projectCwd));
       } catch {
@@ -703,13 +719,17 @@ async function main(): Promise<void> {
       if (schemaWarning) process.stdout.write(`${schemaWarning}\n`);
     }
     if (result.conflicts.length > 0) {
-      process.stderr.write(
-        `[SYNC_CONFLICT] conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}\n`,
-      );
+      if (!bool(values, "json")) {
+        process.stderr.write(
+          `[SYNC_CONFLICT] conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}\n`,
+        );
+      }
       process.exitCode = 1;
       return;
     }
-    if (checkMode && result.changed.length > 0) process.exitCode = 1;
+    if (checkMode && (result.changed.length > 0 || schemaFix?.changed === true)) {
+      process.exitCode = 1;
+    }
     if (failed.length > 0) {
       process.stderr.write(
         `post-sync hook verification failed:\n${failed
@@ -717,7 +737,7 @@ async function main(): Promise<void> {
           .join("\n")}\n`,
       );
       process.stderr.write(
-        "run npm install if the sfactory package is missing, then sfactory doctor for a full audit\n",
+        `run npm install if the sfactory package is missing, then ${inferCliPrefix(projectCwd)} doctor for a full audit\n`,
       );
       process.exitCode = 1;
     }
@@ -732,12 +752,6 @@ async function main(): Promise<void> {
       force: bool(values, "force"),
       includeConfig: bool(values, "include-config"),
     });
-    if (result.conflicts.length > 0 && bool(values, "json")) {
-      throw new FactoryError(
-        "SYNC_CONFLICT",
-        `uninstall conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}`,
-      );
-    }
     if (bool(values, "json")) {
       process.stdout.write(
         `${JSON.stringify(
@@ -777,9 +791,11 @@ async function main(): Promise<void> {
       }
     }
     if (result.conflicts.length > 0) {
-      process.stderr.write(
-        `[SYNC_CONFLICT] conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}\n`,
-      );
+      if (!bool(values, "json")) {
+        process.stderr.write(
+          `[SYNC_CONFLICT] conflicts:\n${result.conflicts.map((item) => `- ${item}`).join("\n")}\n`,
+        );
+      }
       process.exitCode = 1;
     }
     return;
@@ -789,12 +805,6 @@ async function main(): Promise<void> {
     assertNoUnexpectedPositionals("recover", [subcommand, ...rest]);
     assertAllowedFlags(values, "recover", ["force", "json"]);
     const recovery = recoverProject(projectCwd, { force: bool(values, "force") });
-    if (recovery.result && recovery.result.conflicts.length > 0 && bool(values, "json")) {
-      throw new FactoryError(
-        "SYNC_CONFLICT",
-        `recovery conflicts:\n${recovery.result.conflicts.map((item) => `- ${item}`).join("\n")}`,
-      );
-    }
     if (bool(values, "json")) {
       process.stdout.write(
         `${JSON.stringify(
@@ -836,9 +846,11 @@ async function main(): Promise<void> {
       }
     }
     if (recovery.result && recovery.result.conflicts.length > 0) {
-      process.stderr.write(
-        `[SYNC_CONFLICT] conflicts:\n${recovery.result.conflicts.map((item) => `- ${item}`).join("\n")}\n`,
-      );
+      if (!bool(values, "json")) {
+        process.stderr.write(
+          `[SYNC_CONFLICT] conflicts:\n${recovery.result.conflicts.map((item) => `- ${item}`).join("\n")}\n`,
+        );
+      }
       process.exitCode = 1;
       return;
     }
@@ -988,16 +1000,19 @@ async function main(): Promise<void> {
     if (subcommand === "approvals") {
       const action = rest[0];
       if (action === "list") {
+        assertAllowedFlags(values, "pr approvals list", ["json"]);
         assertNoUnexpectedPositionals("pr", rest.slice(1));
         listPrApprovalsCli(cwd, bool(values, "json"));
         return;
       }
       if (action === "revoke" && rest[1]) {
+        assertAllowedFlags(values, "pr approvals revoke", ["json"]);
         assertNoUnexpectedPositionals("pr", rest.slice(2));
         revokePrApprovalsCli(cwd, rest[1], bool(values, "json"));
         return;
       }
       if (action === "prune") {
+        assertAllowedFlags(values, "pr approvals prune", ["json", "dry-run", "include-malformed"]);
         assertNoUnexpectedPositionals("pr", rest.slice(1));
         prunePrApprovalsCli(cwd, {
           dryRun: bool(values, "dry-run"),
@@ -1039,12 +1054,13 @@ async function main(): Promise<void> {
       const result = checkLabels(projectCwd, {
         includeTypeLabels: bool(values, "include-type-labels"),
       });
+      if (result.error) {
+        throw new FactoryError("GITHUB_API_ERROR", result.error);
+      }
       if (bool(values, "json")) {
         process.stdout.write(
           `${JSON.stringify({ schemaVersion: 1, type: `${JSON_TYPE_PREFIX}.labels-check`, ...result }, null, 2)}\n`,
         );
-      } else if (result.error) {
-        process.stderr.write(`${result.error}\n`);
       } else {
         for (const label of result.labels) {
           process.stdout.write(
@@ -1056,7 +1072,7 @@ async function main(): Promise<void> {
             ? bool(values, "include-type-labels")
               ? "All factory labels exist with matching colors and descriptions.\n"
               : "All factory labels exist; lifecycle and risk labels match factory colors and descriptions.\n"
-            : "Run `sfactory labels sync` to create missing labels and repair enforced drift.\n",
+            : `Run \`${inferCliPrefix(projectCwd)} labels sync\` to create missing labels and repair enforced drift.\n`,
         );
       }
       if (!result.ok) process.exitCode = 1;
@@ -1067,6 +1083,9 @@ async function main(): Promise<void> {
       const result = syncLabels(projectCwd, bool(values, "dry-run"), {
         includeTypeLabels: bool(values, "include-type-labels"),
       });
+      if (result.error) {
+        throw new FactoryError("GITHUB_API_ERROR", result.error);
+      }
       if (bool(values, "json")) {
         process.stdout.write(
           `${JSON.stringify({ schemaVersion: 1, type: `${JSON_TYPE_PREFIX}.labels-sync`, ...result }, null, 2)}\n`,
@@ -1194,9 +1213,14 @@ main().catch((error: unknown) => {
   const code = factoryErrorCode(error);
   const argv = process.argv.slice(2);
   const cwdIndex = argv.indexOf("--cwd");
-  const cwd = path.resolve(
-    cwdIndex >= 0 && argv[cwdIndex + 1] ? argv[cwdIndex + 1]! : process.cwd(),
-  );
+  const cwdEquals = argv.find((token) => token.startsWith("--cwd="));
+  const cwdValue =
+    cwdIndex >= 0 && argv[cwdIndex + 1]
+      ? argv[cwdIndex + 1]!
+      : cwdEquals
+        ? cwdEquals.slice("--cwd=".length)
+        : process.cwd();
+  const cwd = path.resolve(cwdValue);
   const projectCwd = getRepositoryRoot(cwd) ?? cwd;
   const recoveryRequired = hasRecordedOperation(projectCwd) || code === "RECOVERY_REQUIRED";
   const message = sanitizeProcessOutput(error instanceof Error ? error.message : String(error));
@@ -1214,7 +1238,7 @@ main().catch((error: unknown) => {
     process.stderr.write(`error: ${code ? `[${code}] ` : ""}${message}\n`);
     if (recoveryRequired) {
       process.stderr.write(
-        "recovery: an interrupted factory operation is recorded; run `sfactory recover` for recovery instructions\n",
+        `recovery: an interrupted factory operation is recorded; run \`${inferCliPrefix(projectCwd)} recover\` for recovery instructions\n`,
       );
     }
   }

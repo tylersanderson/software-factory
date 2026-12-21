@@ -18,7 +18,7 @@ import { withFactoryLock } from "../core/lock.js";
 import { ensureNoSymlinkPath, normalizeRelative } from "../core/fs-safety.js";
 import { githubRepoArgs } from "../core/github.js";
 import { packageName, packageRoot, packageVersion } from "../core/package-meta.js";
-import { inferCliPrefix } from "./cli-invocation.js";
+import { inferCliPrefix } from "../core/cli-invocation.js";
 import { renderProjectContext } from "./context.js";
 import { loadManifest, writeManifest, type FactoryManifest } from "./manifest.js";
 import {
@@ -335,6 +335,7 @@ function hasHookTarget(config: FactoryConfig): boolean {
 
 function needsContextFile(config: FactoryConfig): boolean {
   if ((config.installMode ?? "vendored") !== "linked") return true;
+  if (!config.agents.hooks) return true;
   return config.agents.targets.some((target) => !AGENT_ADAPTERS[target].supportsSessionContext);
 }
 

@@ -118,7 +118,7 @@ A head or base change invalidates the approval. Approvals also expire 7 days aft
 
 Approval artifacts are **local machine records**, not portable cryptographic proof. Anyone with local write access can create, alter, or delete them; the digest detects accidental corruption and simple tampering but is not a signature and does not prove human approval across machines. Agents are instructed never to create or modify them. Use external review controls for audit-grade evidence.
 
-Operators should run `pr approve` personally, outside agent-driven sessions, rather than asking an agent to run it: the interactive terminal prompt is an operator-workflow control and loses its meaning when the operator never sees the displayed metadata. `doctor` reports approval artifacts that are invalid, unexpected, expired, or readable/writable beyond the owner as part of the approval-hygiene check. Use `sfactory pr approvals prune` (optionally `--dry-run` first) to remove expired artifacts cleanly; malformed artifacts are retained unless `--include-malformed` is explicitly chosen.
+Operators should run `pr approve` personally, outside agent-driven sessions, rather than asking an agent to run it: the interactive terminal prompt is an operator-workflow control and loses its meaning when the operator never sees the displayed metadata. `doctor` reports approval artifacts that are invalid, unexpected, expired, or readable/writable beyond the owner as part of the approval-hygiene check. Use `sfactory pr approvals prune` (optionally `--dry-run` first) to remove expired artifacts cleanly; malformed artifacts are retained unless `--include-malformed` is explicitly chosen. Approval listing, revocation, and pruning refuse a symlinked approvals containment path instead of following it outside the checkout, and pruning never reads through symlinked artifact files.
 
 ## PR worktree trust boundary
 
@@ -235,7 +235,7 @@ The package has no lifecycle scripts at all, including `prepack`. Because reposi
 
 ## Local configuration override boundary
 
-`.factory/config.local.json` exists for machine preferences, not trust policy. It may override layout, ports, `provider.fetch`, and switch among non-`none` isolation providers already made viable by committed config. It cannot change agent targets, verification commands, worktree trust/setup, lifecycle rules, risk paths, review policy, install mode, or any other security/workflow control; it cannot disable isolation or invent the image/custom runner needed by a provider. Unknown keys and policy keys are rejected, and the merged result is revalidated as one configuration.
+`.factory/config.local.json` exists for machine preferences, not trust policy. It may override layout, ports, `provider.fetch`, and switch among non-`none` isolation providers already made viable by committed config. It cannot change agent targets, verification commands, worktree trust/setup, lifecycle rules, risk paths, review policy, install mode, or any other security/workflow control; it cannot disable isolation or invent the image/custom runner needed by a provider. Unknown keys and policy keys are rejected, symlinked local-config paths are not followed, and the merged result is revalidated as one configuration.
 
 This boundary is intentional: a machine-local file must not become a stealth way to weaken the repository's reviewed security posture. It is gitignored, so operators should treat its presence as local state and inspect it with `sfactory config show` when behavior differs between machines. Never place secrets in it.
 

@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdtempSync,
   mkdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -13,6 +14,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import {
   DEFAULT_PR_APPROVAL_TTL_MS,
   findMatchingPrApproval,
+  listPrApprovals,
   parsePrApprovalArtifact,
   prunePrApprovals,
   writePrApprovalArtifact,
@@ -259,6 +261,67 @@ describe("PR approval artifacts", () => {
       }),
     ).toThrow(/symlink/);
   });
+
+  test.skipIf(process.platform === "win32")(
+    "list and prune refuse a symlinked approvals directory without following it",
+    () => {
+      const root = tempDir();
+      const outside = path.join(root, "outside-approvals");
+      mkdirSync(outside);
+      const victim = path.join(outside, "victim.json");
+      writeFileSync(victim, "{not json", { mode: 0o600 });
+      mkdirSync(path.join(root, ".factory"));
+      symlinkSync(outside, path.join(root, ".factory", "approvals"));
+
+      expect(() => listPrApprovals(root)).toThrow(/symlink/);
+      expect(() => prunePrApprovals(root, { includeMalformed: true })).toThrow(/symlink/);
+      expect(existsSync(victim)).toBe(true);
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "list and prune reject a dangling symlinked approvals directory",
+    () => {
+      const root = tempDir();
+      mkdirSync(path.join(root, ".factory"));
+      symlinkSync(
+        path.join(root, "missing-approvals-target"),
+        path.join(root, ".factory", "approvals"),
+      );
+
+      expect(() => listPrApprovals(root)).toThrow(/symlink/);
+      expect(() => prunePrApprovals(root, { includeMalformed: true })).toThrow(/symlink/);
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "prune treats symlinked artifact files as malformed without reading through them",
+    () => {
+      const root = tempDir();
+      const written = writePrApprovalArtifact(root, {
+        repository: "example/repo",
+        prNumber: 7,
+        headRefOid: head,
+        baseRefOid: base,
+        exceptionKinds: ["untrusted"],
+      });
+      const target = path.join(root, "outside-artifact.json");
+      writeFileSync(target, readFileSync(written.path, "utf8"), { mode: 0o600 });
+      rmSync(written.path);
+      symlinkSync(target, written.path);
+
+      expect(listPrApprovals(root)[0]?.malformed).toContain("symlinked approval artifacts");
+      const preview = prunePrApprovals(root, { dryRun: true, includeMalformed: true });
+      expect(preview.removed).toEqual([
+        expect.objectContaining({ file: path.basename(written.path), reason: "malformed" }),
+      ]);
+      expect(existsSync(target)).toBe(true);
+      prunePrApprovals(root, { includeMalformed: true });
+      expect(existsSync(written.path)).toBe(false);
+      expect(existsSync(target)).toBe(true);
+    },
+  );
+
   test("prunes expired artifacts by preview or mutation while malformed files require opt-in", () => {
     const root = tempDir();
     const nowMs = Date.parse("2026-02-01T00:00:00.000Z");

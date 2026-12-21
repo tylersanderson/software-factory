@@ -1,6 +1,7 @@
 import { existsSync, rmSync } from "node:fs";
 import { FactoryError } from "./errors.js";
-import { getCurrentBranch, runGit } from "./git.js";
+import { inferCliPrefix } from "./cli-invocation.js";
+import { getCurrentBranch, runGit, type WorktreeInfo } from "./git.js";
 import { withFactoryLock } from "./lock.js";
 import { sanitizeProcessOutput } from "./output-safety.js";
 import { assertIssueBranchOwnership } from "./issue-worktree.js";
@@ -12,6 +13,26 @@ import {
   WorktreeKind,
   WorktreeTarget,
 } from "./worktree-types.js";
+
+function assertRegisteredCleanableWorktree(
+  target: WorktreeTarget,
+  registered: WorktreeInfo | undefined,
+): asserts registered is WorktreeInfo {
+  if (!registered) {
+    throw new FactoryError(
+      "WORKTREE_INVALID",
+      `worktree directory exists but is not registered in git worktree metadata: ${target.worktreeDir}. Inspect it manually, run ` +
+        `${inferCliPrefix(target.primaryRoot)} worktree repair` +
+        " if it is a displaced git worktree, or remove/rename it before cleaning.",
+    );
+  }
+  if (registered.locked) {
+    throw new FactoryError(
+      "WORKTREE_INVALID",
+      `worktree is locked${registered.lockedReason ? `: ${registered.lockedReason}` : ""}; unlock it with 'git worktree unlock ${target.worktreeDir}' after review before cleaning`,
+    );
+  }
+}
 
 function assertPreviewedBranchDeletion(
   target: WorktreeTarget,
@@ -79,6 +100,7 @@ function cleanWorktreeInternal(
   if (!existsSync(target.worktreeDir)) {
     const registered = findRegisteredWorktree(target.primaryRoot, target.worktreeDir);
     if (registered) {
+      assertRegisteredCleanableWorktree(target, registered);
       const preparation = readWorktreeState(target.primaryRoot, target.worktreeDir);
       if (options.deleteBranch === true && registered.branch) {
         assertIssueBranchOwnership(
@@ -94,6 +116,7 @@ function cleanWorktreeInternal(
           `remove stale git worktree registration for ${target.worktreeDir}`,
           "remove factory preparation state",
         ];
+        let plannedBranch: string | undefined;
         if (
           options.deleteBranch === true &&
           target.kind === "issue" &&
@@ -101,6 +124,7 @@ function cleanWorktreeInternal(
           registered.branch !== target.config.baseBranch &&
           refExists(target.primaryRoot, `refs/heads/${registered.branch}`)
         ) {
+          plannedBranch = registered.branch;
           plannedActions.push(
             `delete local branch ${registered.branch} with ${options.force === true ? "-D" : "-d"}`,
           );
@@ -111,9 +135,7 @@ function cleanWorktreeInternal(
           number: target.number,
           path: target.worktreeDir,
           plannedActions,
-          ...(options.deleteBranch === true && registered.branch
-            ? { deletedBranch: registered.branch }
-            : {}),
+          ...(plannedBranch ? { wouldDeleteBranch: plannedBranch } : {}),
         };
       }
       runGit(target.primaryRoot, ["worktree", "remove", "--force", target.worktreeDir]);
@@ -141,9 +163,9 @@ function cleanWorktreeInternal(
       `${label} directory not found: ${target.worktreeDir}. Use --if-exists when missing worktrees are acceptable.`,
     );
   }
-  const branchBeforeRemoval =
-    getCurrentBranch(target.worktreeDir) ||
-    findRegisteredWorktree(target.primaryRoot, target.worktreeDir)?.branch;
+  const registered = findRegisteredWorktree(target.primaryRoot, target.worktreeDir);
+  assertRegisteredCleanableWorktree(target, registered);
+  const branchBeforeRemoval = getCurrentBranch(target.worktreeDir) || registered.branch;
   const preparation = readWorktreeState(target.primaryRoot, target.worktreeDir);
   if (options.deleteBranch === true && branchBeforeRemoval) {
     assertIssueBranchOwnership(
@@ -189,7 +211,7 @@ function cleanWorktreeInternal(
       number: target.number,
       path: target.worktreeDir,
       plannedActions,
-      ...(plannedBranch ? { deletedBranch: plannedBranch } : {}),
+      ...(plannedBranch ? { wouldDeleteBranch: plannedBranch } : {}),
     };
   }
   runGit(

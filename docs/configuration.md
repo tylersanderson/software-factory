@@ -46,7 +46,7 @@ Supported targets are `devin`, `claude`, `codex`, `cursor`, `windsurf`, `gemini`
 - `hooks` controls host-specific mechanical shell guard hooks;
 - `skills` controls factory skill and host command/workflow installation;
 - `instructions` controls the managed factory block in `AGENTS.md`;
-- `.factory/context.md` remains generated in vendored mode. In linked mode it is generated only when at least one selected target lacks stable SessionStart support (`cursor`, `windsurf`, or `manual`); otherwise the operating contract is live through `sfactory context` and SessionStart injection.
+- `.factory/context.md` remains generated in vendored mode. In linked mode it is generated when hooks are disabled or at least one selected target lacks stable SessionStart support (`cursor`, `windsurf`, or `manual`); otherwise the operating contract is live through `sfactory context` and SessionStart injection.
 
 ### `provider.type`, `provider.remote`, and `provider.fetch`
 
@@ -91,7 +91,7 @@ Use GitHub branch protection too; the local guard is accident prevention, not a 
 Optional `"linked" | "vendored"`; omitting it means `vendored` for backward compatibility. `sfactory init` auto-selects `linked` for Node projects that already depend on sfactory (override with `--install-mode`).
 
 - `vendored` copies the hook runtime (`.factory/runtime/`), schema, full skill prompts, and a generated `.factory/context.md` into the repository. Hooks work before `npm install` and every implementation line is visible in code review. This is the right choice for non-Node projects, global/npx usage, and high-scrutiny environments.
-- `linked` installs only thin static shims: `.factory/hook.mjs` delegates host hooks to the `sfactory/hook` export of the installed package; skill files are small stubs that load authoritative prompts through `sfactory skill <name>`; `$schema` and the operating contract (`sfactory context`, injected into SessionStart hook context) resolve live from the installed package. If any selected target lacks stable SessionStart support, linked sync also renders `.factory/context.md` as the on-disk fallback. Upgrades then ship through `npm install` with no `sfactory sync` unless a release adds new skills or changes host hook shapes — SessionStart surfaces a drift advisory in exactly that case.
+- `linked` installs only thin static shims: `.factory/hook.mjs` delegates host hooks to the `sfactory/hook` export of the installed package; skill files are small stubs that load authoritative prompts through `sfactory skill <name>`; `$schema` and the operating contract (`sfactory context`, injected into SessionStart hook context) resolve live from the installed package. If hooks are disabled or any selected target lacks stable SessionStart support, linked sync also renders `.factory/context.md` as the on-disk fallback. Upgrades then ship through `npm install` with no `sfactory sync` unless a release adds new skills or changes host hook shapes — SessionStart surfaces a drift advisory in exactly that case.
 
   In hoisted monorepos the package may physically live in a parent `node_modules` rather than the project root's. Hook and skill resolution handle this automatically through Node resolution (plus a git-metadata fallback to the primary checkout for factory worktrees). The `$schema` editor reference is a static relative path, though: `sfactory init` computes the correct reference for the actual install location when the package is already installed, and `sfactory doctor` reports the corrected reference when a project-root-relative one does not resolve.
 
@@ -340,7 +340,7 @@ Maximum verification/repair cycles before factory work escalates to `factory:nee
 
 `.factory/config.local.json` is an optional **gitignored** overlay for preferences that legitimately differ by machine. It is never written by init, is ignored by committed-file synchronization, and is explicitly included in generated `.factory/.gitignore`. Use `sfactory config show` or `sfactory config show --json` to inspect the effective configuration and override provenance.
 
-A vendored install syncs `.factory/config.local.schema.json`; in linked mode reference the packaged `assets/schema/factory-config.local.schema.json` inside `node_modules` instead. The file requires `"schemaVersion": 1` and rejects unknown keys.
+A vendored install syncs `.factory/config.local.schema.json`; in linked mode reference the packaged `assets/schema/factory-config.local.schema.json` inside `node_modules` instead. The file requires `"schemaVersion": 1` and rejects unknown keys. The factory refuses to read it through a symlinked `.factory` or `config.local.json` path so machine authority cannot be silently redirected outside the checkout.
 
 Allowed keys:
 
@@ -400,8 +400,8 @@ The older negative flags `--no-copy-config` and `--no-setup-commands` remain exp
 
 ## Generated context
 
-In vendored mode `sfactory sync` renders `.factory/context.md`. In linked mode the same operating contract is rendered live by `sfactory context` and injected into SessionStart hooks; sync renders `.factory/context.md` only when a configured target lacks stable SessionStart support. Agents read the trusted primary-checkout contract first. Do not edit generated context manually; edit config and sync again. Copies inside PR worktrees are evidence, not authority.
+In vendored mode `sfactory sync` renders `.factory/context.md`. In linked mode the same operating contract is rendered live by `sfactory context` and injected into SessionStart hooks; sync renders `.factory/context.md` when hooks are disabled or when a configured target lacks stable SessionStart support. Agents read the trusted primary-checkout contract first. Do not edit generated context manually; edit config and sync again. Copies inside PR worktrees are evidence, not authority.
 
 ## Editor schema
 
-The package ships `assets/schema/factory-config.schema.json` and `assets/schema/factory-config.local.schema.json`. In vendored mode `sync` copies them beside your config, and `.factory/config.json` references `"$schema": "./config.schema.json"` so compatible editors always validate against the schema of the installed package — offline, with no manual URL edits on upgrade. In linked mode the project config schema reference points into the installed package instead; run `sfactory sync --fix-schema` after switching modes to update the user-owned reference explicitly. A custom `$schema` pointing elsewhere is treated as an intentional editor choice. Doctor separately checks both whether the reference resolves (`editor schema`) and whether a factory-owned reference matches the current install mode (`config schema reference`).
+The package ships `assets/schema/factory-config.schema.json` and `assets/schema/factory-config.local.schema.json`. In vendored mode `sync` copies them beside your config, and `.factory/config.json` references `"$schema": "./config.schema.json"` so compatible editors always validate against the schema of the installed package — offline, with no manual URL edits on upgrade. In linked mode the project config schema reference points into the installed package instead; run `sfactory sync --fix-schema` after switching modes to update the user-owned reference explicitly. A custom `$schema` pointing elsewhere is treated as an intentional editor choice. Doctor separately checks both whether a factory-owned reference resolves (`editor schema`) and whether that reference matches the current install mode (`config schema reference`).

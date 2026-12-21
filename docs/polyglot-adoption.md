@@ -57,7 +57,7 @@ Prefer a stable target such as `make verify`, `just verify`, or `./scripts/verif
 }
 ```
 
-In linked mode, hosts with native SessionStart support receive dynamic operating-contract context. Cursor, Windsurf, and manual workflows do not provide that injection point, so linked sync manages `.factory/context.md` whenever any selected target lacks SessionStart support. In vendored mode the context file is always part of the generated project surface.
+In linked mode, hosts with native SessionStart support receive dynamic operating-contract context. Cursor, Windsurf, and manual workflows do not provide that injection point, so linked sync manages `.factory/context.md` when hooks are disabled or any selected target lacks SessionStart support. In vendored mode the context file is always part of the generated project surface.
 
 ## 4. Model project-specific risk
 

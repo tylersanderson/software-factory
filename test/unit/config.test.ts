@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -472,5 +472,17 @@ describe("local configuration overlay", () => {
     expect(() => loadConfig(dir)).toThrow(/combined committed and local factory configuration/);
     expect(() => loadConfig(dir)).toThrow(/ranges must not overlap/);
     expect(loadBaseConfig(dir).ports.prBase).toBe(DEFAULT_CONFIG.ports.prBase);
+  });
+
+  test.skipIf(process.platform === "win32")("refuses to read a symlinked local config path", () => {
+    const dir = tempDir();
+    writeConfigs(dir, {}, { ports: { primary: 4100 } });
+    const localPath = path.join(dir, ".factory", "config.local.json");
+    const outside = path.join(dir, "outside-local-config.json");
+    rmSync(localPath);
+    writeFileSync(outside, `${JSON.stringify({ schemaVersion: 1, ports: { primary: 4100 } })}\n`);
+    symlinkSync(outside, localPath);
+
+    expect(() => loadConfigWithProvenance(dir)).toThrow(/symlink/);
   });
 });

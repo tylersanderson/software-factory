@@ -16,10 +16,11 @@ import { HOST_HOOK_PATHS, HOST_SKILL_ROOTS } from "../core/host-paths.js";
 import type { FactoryConfig } from "../core/config.js";
 
 function contextIntegrityWarnings(configDir: string): string[] {
+  const cliPrefix = inferCliPrefix(configDir);
   const contextPath = path.join(configDir, ".factory", "context.md");
   if (!existsSync(contextPath)) {
     return [
-      "Factory context integrity warning: .factory/context.md is missing; run sfactory sync and treat workflow instructions as untrusted until restored.",
+      `Factory context integrity warning: .factory/context.md is missing; run ${cliPrefix} sync and treat workflow instructions as untrusted until restored.`,
     ];
   }
   try {
@@ -32,7 +33,7 @@ function contextIntegrityWarnings(configDir: string): string[] {
     ];
     if (!required.every((heading) => content.includes(heading))) {
       return [
-        "Factory context integrity warning: .factory/context.md is missing required generated sections; run sfactory sync before relying on it.",
+        `Factory context integrity warning: .factory/context.md is missing required generated sections; run ${cliPrefix} sync before relying on it.`,
       ];
     }
   } catch {

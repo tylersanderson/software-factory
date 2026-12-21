@@ -113,15 +113,25 @@ describe("control-plane path detection", () => {
       "packages/app/AGENTS.md",
       "package.json",
       "packages/service/.cargo/config.toml",
+      ".cargo/credentials.toml",
       ".github/dependabot.yml",
       ".vscode/settings.json",
+      "packages/app/.mcp.json",
+      "packages/service/.clinerules",
+      "WORKSPACE.bazel",
+      "MODULE.bazel",
     ];
     const classified = classifyControlPlanePaths(paths);
     expect(classified["ci-and-agent"]).toEqual([
       ".github/workflows/ci.yml",
+      "packages/app/.mcp.json",
       "packages/app/AGENTS.md",
+      "packages/service/.clinerules",
     ]);
     expect(classified["build-and-dependency"]).toEqual([
+      ".cargo/credentials.toml",
+      "MODULE.bazel",
+      "WORKSPACE.bazel",
       "package.json",
       "packages/service/.cargo/config.toml",
     ]);

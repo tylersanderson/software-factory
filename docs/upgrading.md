@@ -4,7 +4,7 @@ The canonical pre-1.0 compatibility and deprecation rules are in [compatibility.
 
 ## Normal npm project upgrade (linked install mode)
 
-Projects with `"installMode": "linked"` (the auto-selected default for Node projects that depend on sfactory) resolve the hook runtime, skill prompts, schemas, and operating contract from the installed package. When a selected host lacks SessionStart support, linked sync still manages `.factory/context.md` as its on-disk fallback. Most upgrades are therefore just the dependency bump:
+Projects with `"installMode": "linked"` (the auto-selected default for Node projects that depend on sfactory) resolve the hook runtime, skill prompts, schemas, and operating contract from the installed package. When hooks are disabled or a selected host lacks SessionStart support, linked sync still manages `.factory/context.md` as its on-disk fallback. Most upgrades are therefore just the dependency bump:
 
 1. Read the release notes/changelog for the target version.
 2. Install the exact version:

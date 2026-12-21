@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { isRecord } from "./json-util.js";
 import { FactoryError } from "./errors.js";
@@ -1011,6 +1011,9 @@ export function validateConfig(input: unknown): FactoryConfig {
     if (!ALLOWED_TOP_LEVEL.has(key))
       throw new FactoryError("CONFIG_INVALID", `unknown config field: ${key}`);
   }
+  if (input.$schema !== undefined && typeof input.$schema !== "string") {
+    throw new FactoryError("CONFIG_INVALID", "$schema must be a string");
+  }
 
   const agentsInput = sectionObject(input, "agents");
   const providerInput = sectionObject(input, "provider");
@@ -1119,6 +1122,27 @@ export function configPathFor(projectRoot: string): string {
 
 export function localConfigPathFor(projectRoot: string): string {
   return path.join(projectRoot, ".factory", "config.local.json");
+}
+
+function assertNoSymlinkedLocalConfigPath(projectRoot: string, localPath: string): void {
+  const relative = path.relative(projectRoot, localPath);
+  let current = projectRoot;
+  for (const part of relative.split(/[\\/]+/).filter(Boolean)) {
+    current = path.join(current, part);
+    let stat;
+    try {
+      stat = lstatSync(current);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw error;
+    }
+    if (stat.isSymbolicLink()) {
+      throw new FactoryError(
+        "CONFIG_INVALID",
+        `Invalid ${localPath}: local config path contains a symlink at ${current}`,
+      );
+    }
+  }
 }
 
 function parseJsonFile(filePath: string): unknown {
@@ -1330,6 +1354,7 @@ export function loadConfigWithProvenance(projectRoot: string): ConfigResolution 
   };
   const localPath = localConfigPathFor(projectRoot);
   if (!existsSync(localPath)) return resolution;
+  assertNoSymlinkedLocalConfigPath(projectRoot, localPath);
   const parsedLocal = parseJsonFile(localPath);
   let local: LocalConfigOverride;
   try {

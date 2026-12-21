@@ -3,6 +3,7 @@ import path from "node:path";
 import { AGENT_ADAPTERS } from "../agents/adapters.js";
 import { HOST_HOOK_CODECS, isHookHost, verifyGuardDenyOutput } from "../agents/hook-codecs.js";
 import type { FactoryConfig } from "../core/config.js";
+import { inferCliPrefix } from "../core/cli-invocation.js";
 import { runCommand } from "../core/git.js";
 
 export function hookEntrypoint(cwd: string, installMode: "linked" | "vendored"): string {
@@ -15,9 +16,9 @@ export function expectedHookMarker(installMode: "linked" | "vendored"): string {
   return installMode === "linked" ? ".factory/hook.mjs" : ".factory/runtime/hooks/host-hook.js";
 }
 
-function missingRuntimeDetail(installMode: "linked" | "vendored"): string {
+function missingRuntimeDetail(installMode: "linked" | "vendored", cliPrefix: string): string {
   return installMode === "linked"
-    ? "generated .factory/hook.mjs shim is missing; run sfactory sync"
+    ? `generated .factory/hook.mjs shim is missing; run ${cliPrefix} sync`
     : "generated host-hook runtime is missing";
 }
 
@@ -31,7 +32,9 @@ export function probeHostGuard(
   installMode: "linked" | "vendored" = "vendored",
 ): { ok: boolean; detail: string } {
   const runtime = hookEntrypoint(cwd, installMode);
-  if (!existsSync(runtime)) return { ok: false, detail: missingRuntimeDetail(installMode) };
+  if (!existsSync(runtime)) {
+    return { ok: false, detail: missingRuntimeDetail(installMode, inferCliPrefix(cwd)) };
+  }
   const probe = runCommand(process.execPath, [runtime, target, "guard"], cwd, {
     allowFailure: true,
     input: JSON.stringify(guardProbePayload(target, cwd)),
@@ -76,7 +79,9 @@ export function probeHostSession(
   installMode: "linked" | "vendored" = "vendored",
 ): { ok: boolean; detail: string } {
   const runtime = hookEntrypoint(cwd, installMode);
-  if (!existsSync(runtime)) return { ok: false, detail: missingRuntimeDetail(installMode) };
+  if (!existsSync(runtime)) {
+    return { ok: false, detail: missingRuntimeDetail(installMode, inferCliPrefix(cwd)) };
+  }
   const probe = runCommand(process.execPath, [runtime, target, "session-start"], cwd, {
     allowFailure: true,
     input: JSON.stringify(guardProbePayload(target, cwd)),

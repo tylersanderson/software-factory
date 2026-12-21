@@ -8,7 +8,7 @@ The exact version is not published or not visible to your npm registry/account. 
 
 ### `sfactory: command not found` from `npm run factory`
 
-The `factory` package script alias invokes the `sfactory` bin. Install the package as a project dependency, install it globally, or use the exact pinned invocation shown in `.factory/context.md`:
+The `factory` package script alias invokes the `sfactory` bin. Install the package as a project dependency, install it globally, or use the exact pinned invocation shown in the project operating contract (`.factory/context.md` or `sfactory context`):
 
 ```bash
 npx sfactory@<version> worktree create <issue>
@@ -47,7 +47,7 @@ In vendored mode `.factory/config.json` normally references `./config.schema.jso
 sfactory sync --fix-schema
 ```
 
-That flag deliberately edits the user-owned config reference after backup; normal sync warns but does not make that project-owned edit implicitly. A custom `$schema` reference pointing elsewhere is treated as an intentional editor choice and is informational unless unreadable. Editor schema alignment is editor convenience, not runtime readiness.
+That flag deliberately edits the user-owned config reference after backup; normal sync warns but does not make that project-owned edit implicitly. A custom `$schema` reference pointing elsewhere is treated as an intentional editor choice; the factory does not warn merely because it differs, and resolution of that custom target remains the project's responsibility. Editor schema alignment is editor convenience, not runtime readiness.
 
 ### Effective config differs on one machine
 

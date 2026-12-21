@@ -3,6 +3,7 @@ import { gh } from "./github-cli.js";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type FactoryConfig } from "./config.js";
+import { inferCliPrefix } from "./cli-invocation.js";
 import { findControlPlanePaths } from "./control-plane.js";
 import { FactoryError } from "./errors.js";
 import { assertSafeHooksPathForPr } from "./git-hooks.js";
@@ -222,7 +223,7 @@ export function createPrWorktreeInternal(
     if (leftoverStatus !== "") {
       throw new FactoryError(
         "WORKTREE_INVALID",
-        `existing PR #${target.number} worktree ${worktreeDir} contains tracked modifications or non-ignored untracked files; clean it with 'sfactory worktree clean --pr ${target.number}' and recreate it rather than reusing unverifiable state`,
+        `existing PR #${target.number} worktree ${worktreeDir} contains tracked modifications or non-ignored untracked files; clean it with '${inferCliPrefix(primaryRoot)} worktree clean --pr ${target.number}' and recreate it rather than reusing unverifiable state`,
       );
     }
     const gitFileBeforePreparation = readWorktreeGitFile(worktreeDir);

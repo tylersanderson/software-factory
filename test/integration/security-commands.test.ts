@@ -717,6 +717,12 @@ fs.writeFileSync(path.join(process.argv[2], "node_modules", "dep", "index.js"), 
       api: fakeGithubApi({ prFiles: [] }),
     });
     try {
+      const inspection = runCli(["pr", "inspect", "55"], repo);
+      expectCliSuccess(inspection);
+      expect(inspection.stdout).toContain("Trusted author (checkout policy): yes");
+      expect(inspection.stdout).toContain(
+        "Host execution approval required: yes (author is not explicitly trusted)",
+      );
       const refused = runCli(["pr", "verify", "55", "--json"], repo);
       expect(refused.status).toBe(1);
       expect(refused.stderr).toContain("PR_APPROVAL_REQUIRED");
@@ -845,6 +851,27 @@ describe("canonical issue worktree verification", () => {
 });
 
 describe("PR approval artifact maintenance CLI", () => {
+  test("pr approvals list uses the package-aware revoke command", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    writeFileSync(
+      path.join(repo, "package.json"),
+      JSON.stringify({ name: "consumer", scripts: { factory: "sfactory" } }),
+    );
+    writePrApprovalArtifact(repo, {
+      repository: "example/repo",
+      prNumber: 55,
+      headRefOid: "0123456789abcdef0123456789abcdef01234567",
+      baseRefOid: "89abcdef0123456789abcdef0123456789abcdef",
+      exceptionKinds: ["untrusted"],
+    });
+
+    const result = runCli(["pr", "approvals", "list"], repo);
+    expectCliSuccess(result);
+    expect(result.stdout).toContain("npm run factory -- pr approvals revoke <pr>");
+    expect(result.stdout).not.toContain("${inferCliPrefix");
+  });
+
   test("pr approvals prune previews and removes only expired artifacts", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);

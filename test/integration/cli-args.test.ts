@@ -67,6 +67,10 @@ describe("CLI argument validation", () => {
       ["pr", "approve", "5", "--json"],
       ["pr", "apply-risk-label", "5", "--command", "npm test"],
       ["pr", "exec", "5", "--to", "factory:draft"],
+      ["pr", "approvals", "revoke", "5", "--dry-run"],
+      ["pr", "approvals", "revoke", "5", "--include-malformed"],
+      ["pr", "approvals", "list", "--dry-run"],
+      ["pr", "approvals", "list", "--include-malformed"],
     ]) {
       const result = runCli(args, repo);
       expect(result.status, args.join(" ")).toBe(1);

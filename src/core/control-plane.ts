@@ -276,6 +276,8 @@ const CI_AND_AGENT_PREFIXES = [
   ".github/agents/",
 ];
 
+const CI_AND_AGENT_BASENAMES = new Set(["mcp.json", ".mcp.json", ".clinerules", ".roorules"]);
+
 const BUILD_AND_DEPENDENCY_BASENAMES = new Set([
   "package.json",
   "package-lock.json",
@@ -333,6 +335,10 @@ const BUILD_AND_DEPENDENCY_BASENAMES = new Set([
   "meson.build",
   "build.rs",
   "rakefile",
+  ".bazelrc",
+  "workspace",
+  "workspace.bazel",
+  "module.bazel",
 ]);
 
 function controlPlaneCategory(normalized: string): ControlPlaneCategory {
@@ -340,12 +346,14 @@ function controlPlaneCategory(normalized: string): ControlPlaneCategory {
   if (
     CI_AND_AGENT_EXACT.has(normalized) ||
     CI_AND_AGENT_PREFIXES.some((prefix) => normalized.startsWith(prefix)) ||
-    INSTRUCTION_BASENAMES.has(basename)
+    INSTRUCTION_BASENAMES.has(basename) ||
+    CI_AND_AGENT_BASENAMES.has(basename)
   ) {
     return "ci-and-agent";
   }
   if (
     BUILD_AND_DEPENDENCY_BASENAMES.has(basename) ||
+    normalized.startsWith(".cargo/") ||
     /(?:^|\/)\.cargo\/config(?:\.toml)?$/.test(normalized)
   ) {
     return "build-and-dependency";

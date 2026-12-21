@@ -54,7 +54,10 @@ function printInspectionHuman(inspection: PrInspection, cliPrefix = "sfactory"):
       `  Head: ${sanitizeProcessOutput(inspection.headRefName, 200)} ${inspection.headRefOid}\n` +
       `  Base: ${sanitizeProcessOutput(inspection.baseRefName, 200)} ${inspection.baseRefOid}\n` +
       `  Files: ${inspection.files.length}${inspection.filesIncomplete ? " (list incomplete)" : ""}\n` +
-      `  Trusted author: ${inspection.trust.authorTrusted ? "yes" : "no"}\n` +
+      `  Trusted author (checkout policy): ${inspection.trust.authorTrusted ? "yes" : "no"}\n` +
+      (inspection.trust.requiresHostExecutionApproval
+        ? "  Host execution approval required: yes (author is not explicitly trusted)\n"
+        : "") +
       `  Control plane: ${
         inspection.controlPlane.paths.length > 0
           ? (
@@ -177,7 +180,7 @@ export function verifyPrCli(
   if (!worktreeGitFileMatches(active.path, gitFileBefore)) {
     throw new FactoryError(
       "VERIFICATION_FAILED",
-      `PR #${prNumber} verification command altered the worktree .git metadata file in ${active.path}; the worktree is unsafe and its git evidence can no longer be trusted. Clean it with 'sfactory worktree clean --pr ${prNumber}' and report the behavior rather than reusing it.`,
+      `PR #${prNumber} verification command altered the worktree .git metadata file in ${active.path}; the worktree is unsafe and its git evidence can no longer be trusted. Clean it with '${inferCliPrefix(primaryRoot)} worktree clean --pr ${prNumber}' and report the behavior rather than reusing it.`,
     );
   }
   // If the post-execution status itself cannot be read, the repository
@@ -220,7 +223,7 @@ export function verifyPrCli(
         : "post-execution git metadata is unreadable";
     throw new FactoryError(
       "VERIFICATION_FAILED",
-      `PR #${prNumber} verification command mutated tracked files or created new non-ignored files in the host PR worktree${delta ? ` (${delta})` : ""}; the worktree is unsafe and must not be reused. Clean it with 'sfactory worktree clean --pr ${prNumber}' and report the behavior.`,
+      `PR #${prNumber} verification command mutated tracked files or created new non-ignored files in the host PR worktree${delta ? ` (${delta})` : ""}; the worktree is unsafe and must not be reused. Clean it with '${inferCliPrefix(primaryRoot)} worktree clean --pr ${prNumber}' and report the behavior.`,
     );
   }
   if (!stableHead) {
@@ -566,7 +569,7 @@ export function listPrApprovalsCli(cwd: string, json: boolean): void {
     );
   }
   process.stdout.write(
-    "Approval artifacts are proof-of-intent, not cryptographic proof; revoke them with `sfactory pr approvals revoke <pr>`.\n",
+    `Approval artifacts are proof-of-intent, not cryptographic proof; revoke them with \`${inferCliPrefix(primaryRoot)} pr approvals revoke <pr>\`.\n`,
   );
 }
 

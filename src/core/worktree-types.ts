@@ -29,6 +29,7 @@ export interface RemovedWorktreeResult {
   number: number;
   path: string;
   deletedBranch?: string;
+  wouldDeleteBranch?: string;
   plannedActions?: string[];
 }
 

@@ -3,7 +3,13 @@ import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { writePrApprovalArtifact } from "../../src/core/pr-approvals.js";
 import { createIssueWorktree, createPrWorktree } from "../../src/core/worktree.js";
-import { expectCliFailure, expectCliSuccess, parseCliJson, runCli } from "../helpers/cli.js";
+import {
+  expectCliFailure,
+  expectCliJsonFailure,
+  expectCliSuccess,
+  parseCliJson,
+  runCli,
+} from "../helpers/cli.js";
 import { fakeGhPrHandler } from "../helpers/fake-gh-scripts.js";
 import {
   cleanupTempDirs,
@@ -468,6 +474,7 @@ describe("labels check", () => {
       expect(result.status).toBe(1);
       expect(result.stderr).toContain("remote label state unknown");
       expect(result.stdout).toBe("");
+      expectCliJsonFailure(runCli(["labels", "check", "--json"], repo), "GITHUB_API_ERROR");
     } finally {
       restore();
     }
@@ -565,7 +572,12 @@ process.exit(1);`,
       expectCliFailure(runCli(["labels", "sync"], repo), "GITHUB_API_ERROR");
       const dryRun = runCli(["labels", "sync", "--dry-run"], repo);
       expect(dryRun.status).toBe(1);
-      expect(dryRun.stdout).toContain("remote label state unknown");
+      expect(dryRun.stdout).toBe("");
+      expect(dryRun.stderr).toContain("remote label state unknown");
+      expectCliJsonFailure(
+        runCli(["labels", "sync", "--dry-run", "--json"], repo),
+        "GITHUB_API_ERROR",
+      );
     } finally {
       restore();
     }

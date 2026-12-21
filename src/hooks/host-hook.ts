@@ -8,6 +8,7 @@ import { isDirectExecution } from "./entrypoint.js";
 import { writeFully } from "./stream-output.js";
 import { normalizeHostPathInput } from "../core/platform-path.js";
 import { isFactoryPrWorktreePath } from "../core/worktree-paths.js";
+import { inferCliPrefix } from "../core/cli-invocation.js";
 import { buildSessionStartContext } from "./session-start.js";
 import {
   HOST_HOOK_CODECS,
@@ -87,7 +88,7 @@ export async function runHostGuard(host: HookHost, payload: HookPayload): Promis
       if (existsSync(configPathFor(primaryRoot))) {
         return await emitGuardUnavailable(
           host,
-          `${error instanceof Error ? error.message : String(error)}. Repair .factory/config.json or run sfactory doctor before executing shell commands.`,
+          `${error instanceof Error ? error.message : String(error)}. Repair .factory/config.json or run ${inferCliPrefix(primaryRoot)} doctor before executing shell commands.`,
         );
       }
       config = undefined;
