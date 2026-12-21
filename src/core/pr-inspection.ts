@@ -1,5 +1,9 @@
 import type { FactoryConfig } from "./config.js";
-import { findControlPlanePaths } from "./control-plane.js";
+import {
+  classifyControlPlanePaths,
+  findControlPlanePaths,
+  type ControlPlaneCategory,
+} from "./control-plane.js";
 import {
   assessExecutionSensitivePaths,
   type ExecutionSensitiveMatch,
@@ -28,10 +32,13 @@ export interface PrInspection {
   trust: {
     checkoutPolicy: FactoryConfig["worktree"]["prCheckout"];
     authorTrusted: boolean;
+    listedAuthorTrusted: boolean;
+    requiresHostExecutionApproval: boolean;
     requiresUntrustedException: boolean;
   };
   controlPlane: {
     paths: string[];
+    categories: Record<ControlPlaneCategory, string[]>;
     requiresException: boolean;
   };
   risk: RiskAssessment & {
@@ -58,8 +65,15 @@ export function inspectPrMetadata(
 ): PrInspection {
   const paths = prMetadataPaths(metadata);
   const controlPlanePaths = findControlPlanePaths(paths);
+  const controlPlaneCategories = classifyControlPlanePaths(paths);
   const trusted = authorTrusted(config, metadata);
-  const requiresUntrustedException = config.worktree.prCheckout !== "never" && !trusted;
+  const listedAuthorTrusted = isTrustedPrAuthor(config, metadata.authorLogin);
+  const requiresHostExecutionApproval =
+    config.security.prExecutionMode === "host" &&
+    config.worktree.prCheckout === "any-author" &&
+    !listedAuthorTrusted;
+  const requiresUntrustedException =
+    (config.worktree.prCheckout !== "never" && !trusted) || requiresHostExecutionApproval;
   const requiresControlPlaneException = metadata.filesIncomplete || controlPlanePaths.length > 0;
   const requiredExceptions: PrExceptionKind[] = [];
   if (requiresUntrustedException) requiredExceptions.push("untrusted");
@@ -89,10 +103,13 @@ export function inspectPrMetadata(
     trust: {
       checkoutPolicy: config.worktree.prCheckout,
       authorTrusted: trusted,
+      listedAuthorTrusted,
+      requiresHostExecutionApproval,
       requiresUntrustedException,
     },
     controlPlane: {
       paths: controlPlanePaths,
+      categories: controlPlaneCategories,
       requiresException: requiresControlPlaneException,
     },
     risk: {

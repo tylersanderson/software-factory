@@ -60,9 +60,9 @@ In a Node project:
 
 ```bash
 npm install --save-dev --save-exact sfactory@0.1.0
-npx sfactory@0.1.0 init --yes --verify-command "npm run verify"
-npx sfactory@0.1.0 labels create
-npx sfactory@0.1.0 doctor
+npm exec -- sfactory init --yes --verify-command "npm run verify"
+npm exec -- sfactory labels create
+npm exec -- sfactory doctor
 ```
 
 For a non-Node project, install globally or run through `npx` with an exact version:
@@ -129,15 +129,28 @@ Do not commit an npm `file:` dependency that points at a machine-specific absolu
 
 </details>
 
-`init` writes `.factory/config.json` and syncs managed files. Depending on selected targets this can include:
+`init` writes `.factory/config.json` and syncs managed files. The exact tree depends on `installMode`:
+
+| Managed content    | `linked` (Node projects with sfactory installed)                                                                                                                                             | `vendored` (self-contained default)                                             |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Hook execution     | `.factory/hook.mjs` thin shim resolving `sfactory/hook`                                                                                                                                      | `.factory/runtime/` copied hook runtime                                         |
+| Skills             | thin stubs resolving `sfactory skill <name>`                                                                                                                                                 | full prompt files copied under host skill directories                           |
+| Config schemas     | referenced from `node_modules/sfactory`                                                                                                                                                      | copied as `.factory/config.schema.json` and `.factory/config.local.schema.json` |
+| Operating contract | live through `sfactory context`/SessionStart; `.factory/context.md` is also rendered when hooks are disabled or any selected target lacks SessionStart support (Cursor, Windsurf, or manual) | `.factory/context.md` generated in the repository                               |
+| Upgrade behavior   | most runtime/prompt/schema updates arrive with `npm install`                                                                                                                                 | updates require `sfactory sync` after upgrading the CLI                         |
+
+Depending on selected targets the tree can include:
 
 ```text
 .factory/config.json        project-owned adapter configuration
-.factory/config.schema.json synced local JSON schema for offline editor validation
-.factory/context.md         generated operating contract for agents
+.factory/config.local.json  optional gitignored machine override (never committed)
+.factory/config.schema.json synced project config schema in vendored mode
+.factory/config.local.schema.json synced local-override schema in vendored mode
+.factory/context.md         generated operating contract when needed
 .factory/manifest.json      managed-file ownership/hashes
-.factory/.gitignore         ignores local locks/journals/backups/approvals/worktree state
-.factory/runtime/           generated hook runtime; do not edit
+.factory/.gitignore         ignores locks/journals/backups/approvals/worktree state/local config
+.factory/hook.mjs           linked-mode hook shim
+.factory/runtime/           vendored hook runtime; do not edit
 .agents/skills/            vendor-neutral skills for Devin/Codex/Cursor/manual use
 .claude/skills/            Claude Code skills
 .windsurf/skills/          Windsurf skills
@@ -153,9 +166,9 @@ Do not commit an npm `file:` dependency that points at a machine-specific absolu
 AGENTS.md                  managed factory instruction block
 ```
 
-Commit the files for the hosts your project intentionally supports. They are part of the project's reviewable workflow contract.
+Commit the files for the hosts your project intentionally supports. They are part of the project's reviewable workflow contract. Do **not** commit `.factory/config.local.json`; it is for machine-specific preferences only.
 
-Interactive `init` asks before adding detected `.env.example` copy rules or dependency install setup commands, defaulting to no. npm, pnpm, yarn, and bun lockfiles are detected. With `--yes`, those behaviors are not silently enabled; pass explicit `--copy-config` and/or `--setup-commands` only when you have decided they are safe. After installation, init prints remaining readiness gaps.
+Interactive `init` asks before adding detected `.env.example` copy rules or dependency install setup commands, defaulting to no. npm, pnpm, yarn, and bun lockfiles are detected. With `--yes`, those behaviors are not silently enabled; pass explicit `--copy-config` and/or `--setup-commands` only when you have decided they are safe. Interactive init also explains the selected install mode, shows lower-confidence verification candidates, prints a pre-write plan, and can create labels as a final handoff when GitHub access is available. After installation, init prints remaining readiness gaps.
 
 ## Workflow
 
@@ -187,7 +200,7 @@ After the issue is labeled `factory:ready`, invoke `factory-run <issue>` in your
 | Gemini CLI   | `/factory-spec`                                           | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
 | Manual/human | Read `.agents/skills/factory-spec/SKILL.md` and follow it | Read `.agents/skills/factory-run/SKILL.md` and follow it | Read `.agents/skills/factory-triage/SKILL.md` and follow it |
 
-These are agent skills/prompts, not shell commands. Do not type `/factory-run` into a terminal. The terminal commands that the workflows use are rendered in `.factory/context.md`.
+These are agent skills/prompts, not shell commands. Do not type `/factory-run` into a terminal. The terminal commands that the workflows use are rendered in the project operating contract (`.factory/context.md` or `sfactory context`, depending on install mode).
 
 ### 3. Human review and merge
 
@@ -202,6 +215,7 @@ sfactory worktree clean 123
 Useful scripting options:
 
 ```bash
+sfactory worktree clean 123 --dry-run        # preview validation and planned removal actions
 sfactory worktree clean 123 --if-exists
 sfactory worktree clean 123 --force           # deliberate dirty-worktree removal
 sfactory worktree clean 123 --delete-branch   # also delete the merged issue branch
@@ -259,16 +273,18 @@ Use `sfactory pr inspect <pr>`, `sfactory pr approve <pr>` when exceptions requi
 
 The complete flag, output, error-code, and JSON reference is in [docs/cli.md](docs/cli.md).
 
+Task-oriented onboarding guides: [first PR walkthrough](docs/first-pr-walkthrough.md), [polyglot adoption](docs/polyglot-adoption.md), and [team rollout](docs/team-rollout.md).
+
 ```text
 sfactory init [options]
 sfactory doctor [--json]
-sfactory sync [--check] [--dry-run] [--force] [--package-scripts]
-sfactory uninstall [--dry-run] [--force] [--include-config]
-sfactory recover [--force]
+sfactory sync [--check] [--dry-run] [--force] [--package-scripts] [--fix-schema] [--json]
+sfactory uninstall [--dry-run] [--force] [--include-config] [--json]
+sfactory recover [--force] [--json]
 sfactory worktree create <issue> [slug] [prefix] [--json] [--no-fetch] [--reuse-branch]
 sfactory worktree create --pr <pr> [--json] [--no-fetch]
-sfactory worktree clean <issue> [--force] [--if-exists] [--delete-branch] [--json]
-sfactory worktree clean --pr <pr> [--force] [--if-exists] [--json]
+sfactory worktree clean <issue> [--dry-run] [--force] [--if-exists] [--delete-branch] [--json]
+sfactory worktree clean --pr <pr> [--dry-run] [--force] [--if-exists] [--json]
 sfactory worktree status <issue> [--pr] [--json]
 sfactory worktree repair <issue> [--pr] [--json]
 sfactory worktree list [--json]
@@ -285,11 +301,13 @@ sfactory pr exec <pr> --command <command> [--json]
 sfactory pr apply-risk-label <pr> [--json]
 sfactory pr approvals list [--json]
 sfactory pr approvals revoke <pr> [--json]
-sfactory labels create [--dry-run]
-sfactory labels check [--json]
-sfactory labels sync [--dry-run] [--json]
-sfactory port issue <number>
-sfactory port pr <number>
+sfactory pr approvals prune [--dry-run] [--include-malformed] [--json]
+sfactory labels create [--dry-run] [--json]
+sfactory labels check [--json] [--include-type-labels]
+sfactory labels sync [--dry-run] [--json] [--include-type-labels]
+sfactory port issue <number> [--json]
+sfactory port pr <number> [--json]
+sfactory config show [--json]
 sfactory context [--json]
 sfactory skill <name>
 sfactory skill list [--json]
@@ -297,7 +315,7 @@ sfactory skill list [--json]
 
 ### Machine-readable output
 
-`worktree --json`, lifecycle/PR inspection `--json`, PR execution `--json`, `labels --json`, and `doctor --json` include `schemaVersion: 1` and a stable `type` discriminator (`sfactory.*`) alongside their payload fields. Worktree results expose structured `nextAction` data rather than host-specific slash-command text. Fatal CLI errors include structured bracketed codes (documented in [docs/cli.md#structured-errors](docs/cli.md#structured-errors)); automation should still treat any nonzero exit as failure.
+Automation-oriented commands accept `--json`, including `sync`, `uninstall`, `recover`, `init --yes`, `doctor`, worktree lifecycle operations, issue/PR inspection, PR execution, `labels create`, `port`, `config show`, `context`, and `skill list`. Successful payloads include `schemaVersion: 1` and a stable `type` discriminator (`sfactory.*`). Worktree results expose structured `nextAction` data rather than host-specific slash-command text. When `--json` is active, fatal CLI errors are written to **stderr** as a `sfactory.error` JSON envelope with `code`, `message`, and `recoveryRequired`, keeping stdout free of partial success data. Plain-text mode keeps the bracketed error-code format documented in [docs/cli.md#structured-errors](docs/cli.md#structured-errors); automation should still treat any nonzero exit as failure.
 
 <details>
 <summary>Complete list of structured error codes</summary>
@@ -310,7 +328,7 @@ sfactory skill list [--json]
 
 When `package.json` is present, `init` adds a single `"factory": "sfactory"` package script alias unless `--skip-package-scripts` is used. `sync --package-scripts` performs the same conservative merge later. An existing `factory` script with a different value is reported as a conflict rather than overwritten. If the alias is already correct, `package.json` is left byte-for-byte unchanged.
 
-The project operating contract renders one canonical CLI invocation prefix for every factory command — the `factory` package script for the detected package manager (`npm run factory --`, `pnpm factory`, `yarn factory`, or `bun run factory`), a package-manager exec form (`npm exec -- sfactory`, `pnpm exec`, `yarn`, `bunx`) when the package is a local dependency without the alias, or the globally installed `sfactory` binary. In `vendored` install mode the contract is written to `.factory/context.md`; in `linked` mode it is rendered live by `sfactory context` and injected into SessionStart hook context. Agent skills are instructed to use that prefix for every CLI command. As a last resort, use an explicit exact-version `npx sfactory@<version>` invocation. Never use bare `npx sfactory` without an exact version pin: npm would resolve whatever the latest published version is instead of the project-pinned release.
+The project operating contract renders one canonical CLI invocation prefix for every factory command — the `factory` package script for the detected package manager (`npm run factory --`, `pnpm factory`, `yarn factory`, or `bun run factory`), a package-manager exec form (`npm exec -- sfactory`, `pnpm exec`, `yarn`, `bunx`) when the package is a local dependency without the alias, or the globally installed `sfactory` binary. In `vendored` install mode the contract is written to `.factory/context.md`; in `linked` mode it is rendered live by `sfactory context` and injected into SessionStart hook context, with `.factory/context.md` retained as a fallback when hooks are disabled or a selected host lacks SessionStart support. Agent skills are instructed to use that prefix for every CLI command. As a last resort, use an explicit exact-version `npx sfactory@<version>` invocation. Never use bare `npx sfactory` without an exact version pin: npm would resolve whatever the latest published version is instead of the project-pinned release.
 
 By default worktrees are siblings of the primary checkout:
 
@@ -356,9 +374,9 @@ The project adapter lives in `.factory/config.json`. `init` writes a minimal con
 }
 ```
 
-`installMode` selects how managed files reach the repository. `"linked"` — auto-selected by `init` for Node projects that depend on sfactory, or forced with `init --install-mode linked` — installs only thin static shims: host hooks execute `.factory/hook.mjs`, which delegates to the installed package through Node module resolution; skill files are tiny stubs that load the authoritative prompts through `sfactory skill <name>`; the schema `$schema` reference points straight into `node_modules/sfactory`; and the operating contract is rendered live by `sfactory context` instead of a committed `.factory/context.md`. The vendored default (omit `installMode`, or pass `--install-mode vendored`) copies the hook runtime, schema, full skill prompts, and context into the repository, which suits non-Node projects, global/npx usage, and teams that want every runtime line reviewed in diffs. Switching modes later is a config edit plus `sfactory sync`; see [docs/upgrading.md](docs/upgrading.md).
+`installMode` selects how managed files reach the repository. `"linked"` — auto-selected by `init` for Node projects that depend on sfactory, or forced with `init --install-mode linked` — installs only thin static shims: host hooks execute `.factory/hook.mjs`, which delegates to the installed package through Node module resolution; skill files are tiny stubs that load the authoritative prompts through `sfactory skill <name>`; the schema `$schema` reference points straight into `node_modules/sfactory`; and the operating contract is rendered live by `sfactory context` for SessionStart-capable hosts. When hooks are disabled or a selected target does not support SessionStart (Cursor, Windsurf, or manual), linked mode still renders `.factory/context.md` as the on-disk fallback. The vendored default (omit `installMode`, or pass `--install-mode vendored`) copies the hook runtime, schema, full skill prompts, and context into the repository, which suits non-Node projects, global/npx usage, and teams that want every runtime line reviewed in diffs. Switching modes later is a config edit plus `sfactory sync`; see [docs/upgrading.md](docs/upgrading.md).
 
-`$schema` points at `.factory/config.schema.json`, a synced copy of the packaged `assets/schema/factory-config.schema.json` that always matches the installed version — editor validation works offline and never needs manual edits on upgrade. In `linked` mode it points directly at `../node_modules/sfactory/assets/schema/factory-config.schema.json` instead. `"schemaVersion"` must be exactly `1`; unknown or obsolete fields are rejected rather than silently migrated. See [docs/configuration.md](docs/configuration.md), [docs/migration.md](docs/migration.md), and [examples/](examples/) for details.
+`$schema` points at `.factory/config.schema.json`, a synced copy of the packaged `assets/schema/factory-config.schema.json` that always matches the installed version — editor validation works offline and never needs manual edits on upgrade. In `linked` mode it points directly at the installed package schema instead (including hoisted monorepo locations). `"schemaVersion"` must be exactly `1`; unknown or obsolete fields are rejected rather than silently migrated. A separate, tightly bounded `.factory/config.local.json` overlay may override machine preferences such as layout, ports, `provider.fetch`, or the non-`none` isolation provider where the committed config makes that provider viable; it is gitignored and cannot change security or workflow policy. See [docs/configuration.md](docs/configuration.md), [docs/migration.md](docs/migration.md), and [examples/](examples/) for details.
 
 ## Upgrades, drift detection, disabling, and uninstall
 

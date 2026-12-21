@@ -223,6 +223,13 @@ function groupOrOtherPermitted(target: string): boolean {
   }
 }
 
+function approvalDirectoryContainmentProblem(primaryRoot: string): string | undefined {
+  const directory = prApprovalDirectory(primaryRoot);
+  return pathIsSymlink(path.dirname(directory)) || pathIsSymlink(directory)
+    ? "approval artifact path contains a symlink; refusing to trust it"
+    : undefined;
+}
+
 export function findMatchingPrApproval(
   primaryRoot: string,
   requirement: PrApprovalRequirement,
@@ -231,18 +238,19 @@ export function findMatchingPrApproval(
   const nowMs = options.nowMs ?? Date.now();
   const ttlMs = options.ttlMs ?? DEFAULT_PR_APPROVAL_TTL_MS;
   const directory = prApprovalDirectory(primaryRoot);
-  if (!existsSync(directory)) {
-    return { approved: false, problems: ["no local approval artifacts exist"] };
-  }
   // Approval evidence is only trustworthy when its containment path is exactly
   // what the factory wrote: no symlinks redirecting reads elsewhere, and no
   // group/other permissions that would let another local principal replace or
   // plant artifacts.
-  if (pathIsSymlink(path.dirname(directory)) || pathIsSymlink(directory)) {
+  const containmentProblem = approvalDirectoryContainmentProblem(primaryRoot);
+  if (containmentProblem) {
     return {
       approved: false,
-      problems: ["approval artifact path contains a symlink; refusing to trust it"],
+      problems: [containmentProblem],
     };
+  }
+  if (!existsSync(directory)) {
+    return { approved: false, problems: ["no local approval artifacts exist"] };
   }
   if (groupOrOtherPermitted(directory)) {
     return {
@@ -310,11 +318,23 @@ export interface ListedPrApproval {
 
 export function listPrApprovals(primaryRoot: string): ListedPrApproval[] {
   const directory = prApprovalDirectory(primaryRoot);
+  const containmentProblem = approvalDirectoryContainmentProblem(primaryRoot);
+  if (containmentProblem) {
+    throw new FactoryError("PR_APPROVAL_INVALID", containmentProblem);
+  }
   if (!existsSync(directory)) return [];
   const results: ListedPrApproval[] = [];
   for (const file of readdirSync(directory).sort()) {
     if (!file.endsWith(".json")) continue;
     const filePath = path.join(directory, file);
+    if (pathIsSymlink(filePath)) {
+      results.push({
+        path: filePath,
+        file,
+        malformed: "symlinked approval artifacts are never trusted",
+      });
+      continue;
+    }
     try {
       results.push({
         artifact: parsePrApprovalArtifact(JSON.parse(readFileSync(filePath, "utf8")) as unknown),
@@ -347,4 +367,101 @@ export function revokePrApprovals(
     }
   }
   return { removed, kept };
+}
+
+export interface PrunePrApprovalsEntry {
+  file: string;
+  path: string;
+  reason: "expired" | "malformed" | "digest-mismatch";
+  prNumber?: number;
+  approvedAt?: string;
+}
+
+export interface PrunePrApprovalsResult {
+  dryRun: boolean;
+  removed: PrunePrApprovalsEntry[];
+  kept: number;
+}
+
+export function prunePrApprovals(
+  primaryRoot: string,
+  options: {
+    dryRun?: boolean;
+    includeMalformed?: boolean;
+    nowMs?: number;
+    ttlMs?: number;
+  } = {},
+): PrunePrApprovalsResult {
+  const nowMs = options.nowMs ?? Date.now();
+  const ttlMs = options.ttlMs ?? DEFAULT_PR_APPROVAL_TTL_MS;
+  const dryRun = options.dryRun === true;
+  const includeMalformed = options.includeMalformed === true;
+  const directory = prApprovalDirectory(primaryRoot);
+  const removed: PrunePrApprovalsEntry[] = [];
+  let kept = 0;
+  const containmentProblem = approvalDirectoryContainmentProblem(primaryRoot);
+  if (containmentProblem) {
+    throw new FactoryError("PR_APPROVAL_INVALID", containmentProblem);
+  }
+  if (!existsSync(directory)) return { dryRun, removed, kept };
+  for (const file of readdirSync(directory).sort()) {
+    if (!file.endsWith(".json")) {
+      kept += 1;
+      continue;
+    }
+    const filePath = path.join(directory, file);
+    if (pathIsSymlink(filePath)) {
+      if (includeMalformed) {
+        removed.push({ file, path: filePath, reason: "malformed" });
+        if (!dryRun) rmSync(filePath, { force: true });
+      } else {
+        kept += 1;
+      }
+      continue;
+    }
+    let artifact: PrApprovalArtifact;
+    try {
+      artifact = parsePrApprovalArtifact(JSON.parse(readFileSync(filePath, "utf8")) as unknown);
+    } catch {
+      if (includeMalformed) {
+        removed.push({
+          file,
+          path: filePath,
+          reason: "malformed",
+        });
+        if (!dryRun) rmSync(filePath, { force: true });
+      } else {
+        kept += 1;
+      }
+      continue;
+    }
+    if (file !== `${artifact.digest}.json`) {
+      if (includeMalformed) {
+        removed.push({
+          file,
+          path: filePath,
+          reason: "digest-mismatch",
+          prNumber: artifact.prNumber,
+          approvedAt: artifact.approvedAt,
+        });
+        if (!dryRun) rmSync(filePath, { force: true });
+      } else {
+        kept += 1;
+      }
+      continue;
+    }
+    if (nowMs - Date.parse(artifact.approvedAt) > ttlMs) {
+      removed.push({
+        file,
+        path: filePath,
+        reason: "expired",
+        prNumber: artifact.prNumber,
+        approvedAt: artifact.approvedAt,
+      });
+      if (!dryRun) rmSync(filePath, { force: true });
+      continue;
+    }
+    kept += 1;
+  }
+  return { dryRun, removed, kept };
 }

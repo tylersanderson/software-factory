@@ -170,6 +170,19 @@ describe("isolation command construction", () => {
     ]);
   });
 
+  test("honors configured tmpfs size on both writable container filesystems", () => {
+    const config = validateConfig({
+      isolation: { provider: "docker", image: "node:22-bookworm-slim", tmpfsSize: "128m" },
+    });
+    const args = containerRunArgs(
+      config.isolation,
+      { command: "true", worktreeDir: "/repo/wt" },
+      "factory-test",
+    );
+    expect(args).toContain("/tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777");
+    expect(args).toContain("/factory-tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777");
+  });
+
   test("provider none fails closed before dynamic execution", () => {
     expect(() => assertIsolationConfigured(validateConfig({}))).toThrow(
       /isolation\.provider is none/,

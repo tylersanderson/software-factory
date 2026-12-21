@@ -4,7 +4,7 @@ The canonical pre-1.0 compatibility and deprecation rules are in [compatibility.
 
 ## Normal npm project upgrade (linked install mode)
 
-Projects with `"installMode": "linked"` (the auto-selected default for Node projects that depend on sfactory) resolve the hook runtime, skill prompts, schema, and operating contract from the installed package. Most upgrades are therefore just the dependency bump:
+Projects with `"installMode": "linked"` (the auto-selected default for Node projects that depend on sfactory) resolve the hook runtime, skill prompts, schemas, and operating contract from the installed package. When hooks are disabled or a selected host lacks SessionStart support, linked sync still manages `.factory/context.md` as its on-disk fallback. Most upgrades are therefore just the dependency bump:
 
 1. Read the release notes/changelog for the target version.
 2. Install the exact version:
@@ -47,7 +47,7 @@ Projects without `installMode` (the vendored default for non-Node projects, glob
 
 ## Switching install modes
 
-Edit `"installMode"` in `.factory/config.json` to `"linked"` or `"vendored"` (updating `$schema` to match — `../node_modules/sfactory/assets/schema/factory-config.schema.json` for linked Node projects or `./config.schema.json` for vendored) and run `sfactory sync`. Sync removes the obsolete tree (`.factory/runtime/` and the copied schema/context in linked mode, or `.factory/hook.mjs` in vendored mode), rewrites host hook entries without `--force` when they are unmodified factory output, and installs the mode's files.
+Edit `"installMode"` in `.factory/config.json` to `"linked"` or `"vendored"` and run `sfactory sync`. Sync removes the obsolete runtime/schema/context tree as appropriate, rewrites host hook entries without `--force` when they are unmodified factory output, and installs the mode's files. Because `.factory/config.json` is project-owned, sync only warns when its `$schema` no longer matches the mode; run `sfactory sync --fix-schema` to update that reference explicitly (a backup is written first). In linked mode the correct reference is normally `../node_modules/sfactory/assets/schema/factory-config.schema.json`, adjusted for hoisted monorepo layouts; in vendored mode it is `./config.schema.json`.
 
 ## Global or non-Node installation
 
@@ -80,6 +80,6 @@ For a broken mutation, use `sfactory recover` before retrying sync. For abandoni
 ## Post-upgrade validation
 
 - `sfactory doctor` has no required failures.
-- `.factory/context.md` renders the expected package-manager/direct commands.
+- the operating contract (`.factory/context.md` or `sfactory context`, depending on install mode and host SessionStart support) renders the expected package-manager/direct commands.
 - Configured agent hosts still discover skills and enforce hooks in a live smoke test.
-- `.factory/config.schema.json` was refreshed by `sfactory sync` and validates `.factory/config.json` locally.
+- the active schema reference validates `.factory/config.json` locally: `.factory/config.schema.json` in vendored mode, or the installed package schema in linked mode; run `sfactory sync --fix-schema` if doctor reports a mode mismatch.

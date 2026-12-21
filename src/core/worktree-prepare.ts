@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { CLI_BIN_NAME } from "./package-meta.js";
 import { FactoryError } from "./errors.js";
+import { inferCliPrefix } from "./cli-invocation.js";
 import { existsSync, lstatSync } from "node:fs";
 import path from "node:path";
 import { type FactoryConfig, type SetupCommandConfig } from "./config.js";
@@ -473,10 +473,15 @@ export function activeWorktreeResult(
   warnings: string[] = [],
 ): ActiveWorktreeResult {
   const skill = target.kind === "pr" ? ("factory-triage" as const) : ("factory-run" as const);
+  const cliPrefix = inferCliPrefix(target.primaryRoot);
   const cleanupCommand =
     target.kind === "pr"
-      ? `${CLI_BIN_NAME} worktree clean --pr ${target.number}`
-      : `${CLI_BIN_NAME} worktree clean ${target.number}`;
+      ? `${cliPrefix} worktree clean --pr ${target.number}`
+      : `${cliPrefix} worktree clean ${target.number}`;
+  const contractReference =
+    (target.config.installMode ?? "vendored") === "linked"
+      ? `the output of \`${cliPrefix} context\``
+      : "`.factory/context.md`";
   return {
     status,
     kind: target.kind,
@@ -488,7 +493,7 @@ export function activeWorktreeResult(
     nextAction: {
       skill,
       arguments: [String(target.number)],
-      instruction: `Invoke the ${skill} workflow for ${target.kind} #${target.number} using your configured agent host; see .factory/context.md for host-specific invocation.`,
+      instruction: `Invoke the ${skill} workflow for ${target.kind} #${target.number} using your configured agent host; see ${contractReference} for host-specific invocation.`,
     },
     cleanupCommand,
     warnings,

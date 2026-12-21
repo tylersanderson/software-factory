@@ -118,7 +118,7 @@ A head or base change invalidates the approval. Approvals also expire 7 days aft
 
 Approval artifacts are **local machine records**, not portable cryptographic proof. Anyone with local write access can create, alter, or delete them; the digest detects accidental corruption and simple tampering but is not a signature and does not prove human approval across machines. Agents are instructed never to create or modify them. Use external review controls for audit-grade evidence.
 
-Operators should run `pr approve` personally, outside agent-driven sessions, rather than asking an agent to run it: the interactive terminal prompt is an operator-workflow control and loses its meaning when the operator never sees the displayed metadata. `doctor` reports approval artifacts that are invalid, unexpected, or readable/writable beyond the owner as part of the approval-hygiene check.
+Operators should run `pr approve` personally, outside agent-driven sessions, rather than asking an agent to run it: the interactive terminal prompt is an operator-workflow control and loses its meaning when the operator never sees the displayed metadata. `doctor` reports approval artifacts that are invalid, unexpected, expired, or readable/writable beyond the owner as part of the approval-hygiene check. Use `sfactory pr approvals prune` (optionally `--dry-run` first) to remove expired artifacts cleanly; malformed artifacts are retained unless `--include-malformed` is explicitly chosen. Approval listing, revocation, and pruning refuse a symlinked approvals containment path instead of following it outside the checkout, and pruning never reads through symlinked artifact files.
 
 ## PR worktree trust boundary
 
@@ -126,7 +126,7 @@ PR worktrees are restricted by `worktree.prCheckout`:
 
 - the default `trusted-authors` permits complete configured author login forms only, compared case-insensitively because GitHub account identity is case-insensitive;
 - `never` disables PR worktrees;
-- `any-author` is an explicit risky project choice.
+- `any-author` is an explicit risky project choice. When combined with `security.prExecutionMode: "host"`, an untrusted author still requires the `untrusted` approval exception before host execution; checkout permission is not execution authorization.
 
 A trusted author is not the same as safe code. A compromised app, account, dependency, or maintainer action can still introduce hostile content. Control-plane and incomplete-file protections apply even to trusted authors.
 
@@ -148,10 +148,10 @@ Docker and Podman use an explicitly configured trusted image and construct a har
 - read-only root filesystem by default;
 - all capabilities dropped and no-new-privileges;
 - memory and PID limits, with the swap limit pinned to the memory limit so the effective memory ceiling cannot double;
-- a CSV-escaped bind-mounted worktree at `/workspace` plus bounded noexec temporary `/tmp` and `/factory-tmp` filesystems;
+- a CSV-escaped bind-mounted worktree at `/workspace` plus bounded noexec temporary `/tmp` and `/factory-tmp` filesystems sized by `isolation.tmpfsSize` (default `256m`);
 - non-root POSIX host user/group mapping (`--user`) so files written to the bind-mounted worktree stay owned by the invoking host user instead of root, with `HOME` pointed at the writable `/factory-tmp` unless the operator explicitly passes `HOME` (podman uses its `keep-id` user namespace because rootless uid remapping would otherwise defeat the ownership preservation). Where there is no unprivileged host identity to preserve — Windows hosts or POSIX processes already running as root — execution is forced to the unprivileged `65534:65534` (nobody) container user rather than defaulting to container root;
 - a neutral placeholder file bind-mounted over the worktree `.git` metadata path so PR-controlled code cannot read or mutate host git metadata inside the container;
-- filtered environment variables only.
+- filtered environment variables only, with verification-specific additions limited to explicit `verify.passEnv` names.
 
 The writable `/workspace` bind mount exists so dependency installation and build caches work in place, but it means a hostile verification command could otherwise silently mutate the host PR worktree. After every `pr verify`/`pr exec`, the factory compares `git status` snapshots of the host worktree from before and after execution and fails closed with `VERIFICATION_FAILED` if tracked files were modified or new non-ignored files (including symlinks) appeared; gitignored dependency/build output remains invisible to this check by design. A PR worktree containing such residue is never reused: creation refuses dirty existing worktrees and directs the operator to clean and recreate them.
 
@@ -232,6 +232,12 @@ Software Factory itself has zero runtime dependencies and no install lifecycle s
 The repository CI pins GitHub Actions by commit SHA and uses least-privilege token permissions. Publishing uses a split pipeline: dependency installation, build, tests, clean rebuild, packing, artifact inspection, and SBOM generation run without OIDC authority; only the minimal staging job uses the protected environment and `id-token: write`. That job does not check out or execute project source, verifies the exact artifact digest, revalidates live npm registry ordering, attests the artifact, and uses `npm stage publish` rather than direct `npm publish`. A maintainer must still approve the staged package with npm 2FA before it becomes publicly installable, after re-checking that registry state has not moved ahead during the approval window. The npm trusted publisher should be configured with stage-only permission, and package publishing should require interactive 2FA with token publishing disallowed after the bootstrap is complete.
 
 The package has no lifecycle scripts at all, including `prepack`. Because repository `.npmrc` sets `ignore-scripts=true`, a lifecycle-based build hook would not reliably execute during local packing. Release artifact creation therefore performs explicit clean builds rather than relying on lifecycle execution, requires two independent builds to produce the same tarball SHA-256, and uses `npm pack --ignore-scripts`; registry consumers installing the packed tarball never execute package scripts.
+
+## Local configuration override boundary
+
+`.factory/config.local.json` exists for machine preferences, not trust policy. It may override layout, ports, `provider.fetch`, and switch among non-`none` isolation providers already made viable by committed config. It cannot change agent targets, verification commands, worktree trust/setup, lifecycle rules, risk paths, review policy, install mode, or any other security/workflow control; it cannot disable isolation or invent the image/custom runner needed by a provider. Unknown keys and policy keys are rejected, symlinked local-config paths are not followed, and the merged result is revalidated as one configuration.
+
+This boundary is intentional: a machine-local file must not become a stealth way to weaken the repository's reviewed security posture. It is gitignored, so operators should treat its presence as local state and inspect it with `sfactory config show` when behavior differs between machines. Never place secrets in it.
 
 ## Escape hatches
 

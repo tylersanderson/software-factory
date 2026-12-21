@@ -1,6 +1,6 @@
 # Configuration reference
 
-Software Factory uses `.factory/config.json` as the thin project adapter. The file is project-owned and committed. Run `sfactory sync` after changing it so `.factory/context.md` and managed assets reflect the change.
+Software Factory uses `.factory/config.json` as the thin project adapter. The file is project-owned and committed. Run `sfactory sync` after changing it so generated context and managed assets reflect the change. A tightly scoped, gitignored `.factory/config.local.json` overlay can carry machine-specific preferences without changing the committed workflow contract; see [Local machine overrides](#local-machine-overrides).
 
 ## Minimal example
 
@@ -18,7 +18,7 @@ Missing optional fields use safe defaults. `verifyCommand` is required by `docto
 
 ### Config versioning
 
-`.factory/config.json` requires exactly `"schemaVersion": 1`. The version field exists so format evolution produces controlled, actionable errors instead of uncertain interpretation; it is not a compatibility promise — missing, non-integer, and future versions all fail closed with migration guidance, and no automatic migration exists. Unknown or obsolete fields are rejected rather than silently ignored, because silently dropping security-relevant configuration is unsafe. The optional `$schema` reference points to `.factory/config.schema.json`, a synced copy of the packaged schema that always matches the installed version; editor validation works offline and never needs manual edits on upgrade. In `linked` install mode the reference instead points directly at `../node_modules/sfactory/assets/schema/factory-config.schema.json` inside the installed package, so editor validation follows `npm install` updates with no sync at all. Note that `schemaVersion` does not make older installed packages understand newer fields: older binaries reject unknown fields regardless.
+`.factory/config.json` requires exactly `"schemaVersion": 1`. The version field exists so format evolution produces controlled, actionable errors instead of uncertain interpretation; it is not a compatibility promise — missing, non-integer, and future versions all fail closed with migration guidance, and no automatic migration exists. Unknown or obsolete fields are rejected rather than silently ignored, because silently dropping security-relevant configuration is unsafe. The optional `$schema` reference points to `.factory/config.schema.json`, a synced copy of the packaged schema that always matches the installed version; editor validation works offline and never needs manual edits on upgrade. In `linked` install mode the reference instead points directly at the installed package schema (normally `../node_modules/sfactory/assets/schema/factory-config.schema.json`, with hoisted monorepo paths corrected as needed), so editor validation follows `npm install` updates with no sync at all. `sfactory sync --fix-schema` updates the user-owned reference explicitly after a mode transition. Note that `schemaVersion` does not make older installed packages understand newer fields: older binaries reject unknown fields regardless.
 
 ### `agents.targets`, `agents.hooks`, `agents.skills`, and `agents.instructions`
 
@@ -46,7 +46,7 @@ Supported targets are `devin`, `claude`, `codex`, `cursor`, `windsurf`, `gemini`
 - `hooks` controls host-specific mechanical shell guard hooks;
 - `skills` controls factory skill and host command/workflow installation;
 - `instructions` controls the managed factory block in `AGENTS.md`;
-- `.factory/context.md` remains generated because it is the project operating contract.
+- `.factory/context.md` remains generated in vendored mode. In linked mode it is generated when hooks are disabled or at least one selected target lacks stable SessionStart support (`cursor`, `windsurf`, or `manual`); otherwise the operating contract is live through `sfactory context` and SessionStart injection.
 
 ### `provider.type`, `provider.remote`, and `provider.fetch`
 
@@ -91,7 +91,7 @@ Use GitHub branch protection too; the local guard is accident prevention, not a 
 Optional `"linked" | "vendored"`; omitting it means `vendored` for backward compatibility. `sfactory init` auto-selects `linked` for Node projects that already depend on sfactory (override with `--install-mode`).
 
 - `vendored` copies the hook runtime (`.factory/runtime/`), schema, full skill prompts, and a generated `.factory/context.md` into the repository. Hooks work before `npm install` and every implementation line is visible in code review. This is the right choice for non-Node projects, global/npx usage, and high-scrutiny environments.
-- `linked` installs only thin static shims: `.factory/hook.mjs` delegates host hooks to the `sfactory/hook` export of the installed package; skill files are small stubs that load authoritative prompts through `sfactory skill <name>`; `$schema` and the operating contract (`sfactory context`, injected into SessionStart hook context) resolve live from the installed package. Upgrades then ship through `npm install` with no `sfactory sync` unless a release adds new skills or changes host hook shapes — SessionStart surfaces a drift advisory in exactly that case.
+- `linked` installs only thin static shims: `.factory/hook.mjs` delegates host hooks to the `sfactory/hook` export of the installed package; skill files are small stubs that load authoritative prompts through `sfactory skill <name>`; `$schema` and the operating contract (`sfactory context`, injected into SessionStart hook context) resolve live from the installed package. If hooks are disabled or any selected target lacks stable SessionStart support, linked sync also renders `.factory/context.md` as the on-disk fallback. Upgrades then ship through `npm install` with no `sfactory sync` unless a release adds new skills or changes host hook shapes — SessionStart surfaces a drift advisory in exactly that case.
 
   In hoisted monorepos the package may physically live in a parent `node_modules` rather than the project root's. Hook and skill resolution handle this automatically through Node resolution (plus a git-metadata fallback to the primary checkout for factory worktrees). The `$schema` editor reference is a static relative path, though: `sfactory init` computes the correct reference for the actual install location when the package is already installed, and `sfactory doctor` reports the corrected reference when a project-root-relative one does not resolve.
 
@@ -104,6 +104,21 @@ Default: empty
 The canonical verification command agents must run before opening a factory PR, for example `npm run verify`, `make verify`, or `./scripts/verify`.
 
 The command is executed by agents, by `worktree verify` for issue worktrees on the host, and by `pr verify`/`pr exec` through the configured isolation policy. `doctor` checks that it is configured and plausible, but does not run it.
+
+### `verify.timeoutSeconds` and `verify.passEnv`
+
+Defaults: `timeoutSeconds` inherits `isolation.timeoutSeconds` (1800 unless changed), `passEnv: []`
+
+```json
+{
+  "verify": {
+    "timeoutSeconds": 900,
+    "passEnv": ["CI"]
+  }
+}
+```
+
+`verify.timeoutSeconds` bounds canonical verification independently from the general isolation timeout. It must be an integer from 1 to 7200. `verify.passEnv` is an explicit allowlist of environment variable names copied into host or isolated verification processes. Verification otherwise receives the same filtered environment treatment as setup commands. Do not pass token- or secret-like names unless the verification command truly requires them; `doctor` reports a `verify environment` warning for secret-like entries.
 
 ### `verificationGuidance`
 
@@ -201,7 +216,7 @@ Controls which PRs may be checked out into PR worktrees:
 - `trusted-authors` — only complete GitHub author login forms in `trustedPrAuthors`, compared case-insensitively because GitHub account identity is case-insensitive;
 - `any-author` — allow any PR author, while still applying control-plane protections.
 
-A user explicitly approves an exception by reviewing `sfactory pr inspect <n>` and running interactive `sfactory pr approve <n>`. The approval artifact binds the repository, PR number, exact head/base commits, and selected exception kinds. It is a local operator record, not portable cryptographic proof; agents must never create or modify files under `.factory/approvals/`. Approval cannot override `prCheckout: "never"`.
+A user explicitly approves an exception by reviewing `sfactory pr inspect <n>` and running interactive `sfactory pr approve <n>`. The approval artifact binds the repository, PR number, exact head/base commits, and selected exception kinds. It is a local operator record, not portable cryptographic proof; agents must never create or modify files under `.factory/approvals/`. Approval cannot override `prCheckout: "never"`. In the especially risky combination `security.prExecutionMode: "host"` plus `prCheckout: "any-author"`, an untrusted author also requires the `untrusted` approval exception before host-side `pr verify` or `pr exec`; checkout policy alone is not sufficient evidence for executing PR-controlled code with host credentials.
 
 PR checkout is also refused when the PR modifies control-plane files such as `.factory/**`, `.devin/**`, `.agents/**`, `.claude/**`, `.githooks/**`, nested `AGENTS.md`/`CLAUDE.md`/`GEMINI.md`, agent rule/settings/MCP files, CI workflow files, dependency manifests/lockfiles, or build/container entrypoints. Dependency/build metadata is intentionally treated as control plane because it can redirect execution. After human review, an artifact-granted control-plane exception permits that exact head/base revision. If changed-file metadata is incomplete, checkout fails closed because control-plane changes cannot be ruled out.
 
@@ -235,7 +250,7 @@ Defaults: `lifecycleMode: "strict"`, `readyApprovers: []`
 
 Strict lifecycle mode mechanically validates issue state before implementation starts. Valid states are exactly one of `factory:draft`, `factory:ready`, `factory:in-progress`, `factory:in-review`, or `factory:needs-human`; implementation is allowed only for `factory:ready` or `factory:in-progress`, and there must be a recorded `factory:ready` labeling event.
 
-`readyApprovers` contains complete GitHub logins allowed to apply `factory:ready`; comparison is case-insensitive because GitHub account identity is case-insensitive. The default empty array deliberately means lifecycle state remains strict but actor provenance is optional: any actor recorded as applying the ready label is accepted. Configure exact human logins for stronger provenance. `doctor` warns while the list is empty. GitHub events are API evidence, not cryptographic proof, so external account and token controls still matter.
+`readyApprovers` contains complete GitHub logins allowed to apply `factory:ready`; comparison is case-insensitive because GitHub account identity is case-insensitive. The default empty array deliberately means lifecycle state remains strict but actor provenance is optional: any actor recorded as applying the ready label is accepted. Configure exact human logins for stronger provenance. `doctor` reports an informational hardening note while the list is empty. GitHub events are API evidence, not cryptographic proof, so external account and token controls still matter.
 
 Human approval uses interactive `sfactory issue mark-ready <n>`; other deterministic transitions use `sfactory issue transition <n> --to ...`. Agents must not mutate lifecycle labels directly through `gh` or the GitHub API. `advisory` mode is a local convenience/escape setting and is reported by doctor rather than being a secure default.
 
@@ -261,11 +276,11 @@ Selects the dynamic PR execution provider:
 
 `none` is a fail-closed default, not a working verification configuration. Configure a trusted image intentionally, for example an internal dependency-verification image. Interactive init requires an explicit image answer rather than choosing a mutable tag for you; prefer digest-pinned or otherwise controlled image references.
 
-### `isolation.network`, `isolation.pull`, `isolation.readOnlyRootfs`, `isolation.memory`, `isolation.pidsLimit`, and `isolation.timeoutSeconds`
+### `isolation.network`, `isolation.pull`, `isolation.readOnlyRootfs`, `isolation.memory`, `isolation.tmpfsSize`, `isolation.pidsLimit`, and `isolation.timeoutSeconds`
 
-Defaults: `network: "none"`, `pull: "missing"`, `readOnlyRootfs: true`, `memory: "2g"`, `pidsLimit: 256`, `timeoutSeconds: 1800`
+Defaults: `network: "none"`, `pull: "missing"`, `readOnlyRootfs: true`, `memory: "2g"`, `tmpfsSize: "256m"`, `pidsLimit: 256`, `timeoutSeconds: 1800`
 
-Docker/Podman invocations are constructed with no network by default, pull-if-missing behavior, a read-only root filesystem, all capabilities dropped, no-new-privileges, memory/PID limits with the swap limit pinned to the memory limit, a bind-mounted PR worktree at `/workspace` (with mount CSV escaping so commas or quotes in host paths remain one bind source), bounded noexec temporary `/tmp` and `/factory-tmp` filesystems with explicit world-writable sticky modes, and non-root POSIX host user/group mapping so bind-mounted worktree files stay host-owned. Where no unprivileged host identity exists (Windows hosts or POSIX root executions), the container user is forced to `65534:65534` (nobody) instead of defaulting to container root. The worktree `.git` metadata path is masked inside the container by a neutral placeholder file, and host-side worktree mutation is detected after execution by comparing `git status` snapshots: tracked-file modifications or new non-ignored files fail verification closed, and dirty PR worktrees are never reused. `network: "bridge"` exposes PR-controlled code to network access and may be necessary only for dependency downloads or integration behavior; treat it as explicit risk acceptance.
+Docker/Podman invocations are constructed with no network by default, pull-if-missing behavior, a read-only root filesystem, all capabilities dropped, no-new-privileges, memory/PID limits with the swap limit pinned to the memory limit, a bind-mounted PR worktree at `/workspace` (with mount CSV escaping so commas or quotes in host paths remain one bind source), bounded noexec temporary `/tmp` and `/factory-tmp` filesystems sized by `isolation.tmpfsSize` with explicit world-writable sticky modes, and non-root POSIX host user/group mapping so bind-mounted worktree files stay host-owned. Where no unprivileged host identity exists (Windows hosts or POSIX root executions), the container user is forced to `65534:65534` (nobody) instead of defaulting to container root. The worktree `.git` metadata path is masked inside the container by a neutral placeholder file, and host-side worktree mutation is detected after execution by comparing `git status` snapshots: tracked-file modifications or new non-ignored files fail verification closed, and dirty PR worktrees are never reused. `network: "bridge"` exposes PR-controlled code to network access and may be necessary only for dependency downloads or integration behavior; treat it as explicit risk acceptance.
 
 These limits reduce exposure but are not a perfect sandbox. Container escape, kernel/shared-host exposure, daemon permissions, image supply chain, bind-mount contents, and network policy remain relevant. High-risk execution belongs in a credentialless VM/remote sandbox where practical.
 
@@ -321,6 +336,43 @@ Default: `3`
 
 Maximum verification/repair cycles before factory work escalates to `factory:needs-human`.
 
+## Local machine overrides
+
+`.factory/config.local.json` is an optional **gitignored** overlay for preferences that legitimately differ by machine. It is never written by init, is ignored by committed-file synchronization, and is explicitly included in generated `.factory/.gitignore`. Use `sfactory config show` or `sfactory config show --json` to inspect the effective configuration and override provenance.
+
+A vendored install syncs `.factory/config.local.schema.json`; in linked mode reference the packaged `assets/schema/factory-config.local.schema.json` inside `node_modules` instead. The file requires `"schemaVersion": 1` and rejects unknown keys. The factory refuses to read it through a symlinked `.factory` or `config.local.json` path so machine authority cannot be silently redirected outside the checkout.
+
+Allowed keys:
+
+| Key                                                                | Purpose                                                                                                            |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `layout.worktreeParent`, `layout.issueName`, `layout.prName`       | accommodate local disk layout or worktree naming preferences                                                       |
+| `ports.primary`, `ports.issueBase`, `ports.prBase`, `ports.modulo` | avoid machine-local port collisions                                                                                |
+| `provider.fetch`                                                   | disable network fetches on an offline or metered workstation                                                       |
+| `isolation.provider`                                               | switch among `docker`, `podman`, and `custom` when the committed config already makes the selected provider viable |
+
+Forbidden keys include `agents`, `verifyCommand`, `verify`, `worktree`, `security`, `risk`, `review`, `maintenance`, `baseBranch`, `installMode`, and all other workflow/security policy. Local config cannot set `isolation.provider` to `none`, cannot enable isolation when committed config uses `provider: "none"`, cannot invent a container image or custom runner, and cannot weaken trusted-author, approval, lifecycle, or execution policy. Combined committed and local values are revalidated as one configuration, so invalid port ranges or overlapping port allocations still fail closed.
+
+Example:
+
+```json
+{
+  "$schema": "./config.local.schema.json",
+  "schemaVersion": 1,
+  "ports": {
+    "primary": 4100,
+    "issueBase": 4101,
+    "prBase": 4301,
+    "modulo": 80
+  },
+  "provider": {
+    "fetch": false
+  }
+}
+```
+
+Because the file is machine-local, every operator must create it intentionally; it is not copied into worktrees as authority and must never contain secrets. Doctor surfaces an informational `local config overlay` check when it is active. Invalid local config fails closed exactly like invalid committed config.
+
 ## Monorepos and nonstandard project layouts
 
 The factory operates at the git repository root; there is not yet a first-class package/workspace scope. Monorepos can still use it by making root-level commands explicit, for example `npm --prefix packages/app run verify` or `npm --prefix packages/app ci` in setup commands. Arrange commands so they do not assume every workspace uses the same package manager or verification gate.
@@ -329,10 +381,14 @@ The factory operates at the git repository root; there is not yet a first-class 
 
 ## Init-time detection
 
-Interactive `sfactory init` offers detected copy/setup defaults with the default answer set to **no** and displays risk wording:
+Interactive `sfactory init` explains the selected `installMode`, prints verification suggestions, and shows a concise pre-write plan. High-confidence verification detection checks package scripts `verify`, `check`, then `ci` (using the detected package-manager runner); Makefile and Justfile `verify:`/`check:` targets; and `scripts/verify` or `scripts/verify.sh`. Interactive mode additionally displays lower-confidence candidates without treating them as a complete gate: package `test`/`lint`/`typecheck`/`build` scripts and common polyglot commands such as `pytest`, `cargo test`, `go test ./...`, `./gradlew check`, or `mvn test` when matching project files exist.
+
+Interactive init offers detected copy/setup defaults with the default answer set to **no** and displays risk wording:
 
 - `.env.example` can be copied to `.env.local` in new issue worktrees;
 - npm, pnpm, yarn, or bun lockfiles can enable the matching dependency install setup command when `node_modules` is missing.
+
+When GitHub access is available, interactive init also offers to run the equivalent of `sfactory labels create` after files are written. Failure of that optional handoff does not undo initialization; rerun `sfactory labels create` after correcting authentication or remote configuration.
 
 `init --yes` does **not** silently enable either behavior. Use positive opt-ins when intentional:
 
@@ -344,8 +400,8 @@ The older negative flags `--no-copy-config` and `--no-setup-commands` remain exp
 
 ## Generated context
 
-`sfactory sync` renders `.factory/context.md`. Agents read this file first in the trusted primary checkout. Do not edit it manually; edit config and sync again. Copies inside PR worktrees are evidence, not authority.
+In vendored mode `sfactory sync` renders `.factory/context.md`. In linked mode the same operating contract is rendered live by `sfactory context` and injected into SessionStart hooks; sync renders `.factory/context.md` when hooks are disabled or when a configured target lacks stable SessionStart support. Agents read the trusted primary-checkout contract first. Do not edit generated context manually; edit config and sync again. Copies inside PR worktrees are evidence, not authority.
 
 ## Editor schema
 
-The package ships `assets/schema/factory-config.schema.json`. `sync` copies it to `.factory/config.schema.json` next to your config, and `.factory/config.json` references it as `"$schema": "./config.schema.json"` so compatible editors always validate against the schema of the installed package — offline, with no manual URL edits on upgrade. A custom `$schema` pointing elsewhere is treated as an intentional editor choice; doctor reports it only when unreadable.
+The package ships `assets/schema/factory-config.schema.json` and `assets/schema/factory-config.local.schema.json`. In vendored mode `sync` copies them beside your config, and `.factory/config.json` references `"$schema": "./config.schema.json"` so compatible editors always validate against the schema of the installed package — offline, with no manual URL edits on upgrade. In linked mode the project config schema reference points into the installed package instead; run `sfactory sync --fix-schema` after switching modes to update the user-owned reference explicitly. A custom `$schema` pointing elsewhere is treated as an intentional editor choice. Doctor separately checks both whether a factory-owned reference resolves (`editor schema`) and whether that reference matches the current install mode (`config schema reference`).

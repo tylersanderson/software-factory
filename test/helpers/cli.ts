@@ -23,6 +23,24 @@ export function expectCliFailure(result: CliResult, code?: string): void {
   if (code) expect(result.stderr).toContain(`[${code}]`);
 }
 
+export function expectCliJsonFailure(result: CliResult, code?: string): void {
+  expect(result.error).toBeUndefined();
+  expect(result.status, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`).toBe(1);
+  expect(result.stdout).toBe("");
+  const payload = JSON.parse(result.stderr) as {
+    schemaVersion?: number;
+    type?: string;
+    code?: string;
+    message?: string;
+    recoveryRequired?: boolean;
+  };
+  expect(payload.schemaVersion).toBe(1);
+  expect(payload.type).toBe("sfactory.error");
+  if (code) expect(payload.code).toBe(code);
+  expect(typeof payload.message).toBe("string");
+  expect(typeof payload.recoveryRequired).toBe("boolean");
+}
+
 export function parseCliJson<T>(result: CliResult): T {
   expectCliSuccess(result);
   return JSON.parse(result.stdout) as T;

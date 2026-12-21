@@ -29,3 +29,7 @@ sfactory doctor
 ```
 
 That validates equivalent Claude adoption flags, not every annotated field in `factory.config.json`.
+
+## Verification controls in this example
+
+The annotated config demonstrates an explicit `verify.timeoutSeconds` with an empty `verify.passEnv` allowlist, plus the default-safe disabled isolation provider with a bounded `tmpfsSize` value ready for a later trusted provider decision.

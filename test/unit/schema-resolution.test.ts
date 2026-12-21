@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
 import {
+  isInstalledSchemaReference,
   linkedSchemaRefFor,
   posixRelativeReference,
   resolveInstalledSchemaPath,
@@ -126,5 +127,30 @@ describe("posixRelativeReference", () => {
     // cannot be exercised directly on POSIX. Identical paths are the other
     // no-meaningful-reference case.
     expect(posixRelativeReference("/a/b", "/a/b")).toBeNull();
+  });
+});
+
+describe("isInstalledSchemaReference", () => {
+  test("accepts only relative installed-package schema references", () => {
+    expect(
+      isInstalledSchemaReference(
+        "../node_modules/sfactory/assets/schema/factory-config.schema.json",
+      ),
+    ).toBe(true);
+    expect(
+      isInstalledSchemaReference(
+        "/tmp/node_modules/sfactory/assets/schema/factory-config.schema.json",
+      ),
+    ).toBe(false);
+    expect(
+      isInstalledSchemaReference(
+        "https://example.com/node_modules/sfactory/assets/schema/factory-config.schema.json",
+      ),
+    ).toBe(false);
+    expect(
+      isInstalledSchemaReference(
+        "C:/x/node_modules/sfactory/assets/schema/factory-config.schema.json",
+      ),
+    ).toBe(false);
   });
 });

@@ -19,9 +19,12 @@ Only imports from the package root are part of this surface. Deep imports into `
 Exports:
 
 - `validateConfig(input)` — validate unknown input and return a normalized `FactoryConfig`;
-- `loadConfig(projectRoot)` — load and validate `.factory/config.json` from a project root;
-- schema and lifecycle constants `FACTORY_CONFIG_SCHEMA_VERSION`, `FACTORY_CONFIG_SCHEMA_REF`, and `FACTORY_LIFECYCLE_LABELS` (with type `FactoryLifecycleLabel`);
-- configuration types including `FactoryConfig`, `AgentsConfig`, `ProviderConfig`, `LayoutConfig`, `PortsConfig`, `SecurityConfig`, `IsolationConfig`, `CopyFileConfig`, `SetupCommandConfig`, and `AgentTarget`.
+- `loadConfig(projectRoot)` — load the effective config, applying the bounded `.factory/config.local.json` overlay when present;
+- `loadBaseConfig(projectRoot)` — load only committed `.factory/config.json`, as sync/uninstall do when generating committed files;
+- `loadConfigWithProvenance(projectRoot)` — return `ConfigResolution` with effective config, committed explicit keys, local override path, and overridden local keys;
+- `validateLocalConfigOverride(input)` — validate the narrow machine-local overlay shape;
+- schema and lifecycle constants `FACTORY_CONFIG_SCHEMA_VERSION`, `FACTORY_CONFIG_SCHEMA_REF`, `FACTORY_CONFIG_LINKED_SCHEMA_REF`, `FACTORY_LOCAL_CONFIG_PATH`, `FACTORY_LOCAL_CONFIG_SCHEMA_REF`, `FACTORY_LOCAL_CONFIG_LINKED_SCHEMA_REF`, and `FACTORY_LIFECYCLE_LABELS` (with type `FactoryLifecycleLabel`);
+- configuration types including `FactoryConfig`, `AgentsConfig`, `ProviderConfig`, `LayoutConfig`, `PortsConfig`, `SecurityConfig`, `IsolationConfig`, `VerifyConfig`, `CopyFileConfig`, `SetupCommandConfig`, `LocalConfigOverride`, `ConfigResolution`, and `AgentTarget`.
 
 Example:
 
@@ -34,7 +37,7 @@ const config = validateConfig({
 });
 ```
 
-Project config requires exactly `"schemaVersion": 1`; missing and future versions are rejected with migration guidance. Unknown or obsolete fields are rejected. Treat the returned object as read-only policy input; do not mutate it and assume dependent defaults will be recomputed.
+Project config and local config each require exactly `"schemaVersion": 1`; missing and future versions are rejected with migration guidance. Unknown or obsolete fields are rejected. The local overlay is intentionally limited to machine preferences (`layout`, `ports`, `provider.fetch`, and viable non-`none` isolation-provider selection) and cannot weaken committed security or workflow policy. Treat returned objects as read-only policy input; do not mutate them and assume dependent defaults will be recomputed.
 
 ## Errors
 
@@ -90,7 +93,7 @@ Untrusted-author/control-plane exceptions require a valid local approval artifac
 Exports include:
 
 - `inspectPr(projectRoot, prNumber, config)` and `PrInspection` — server-side PR metadata, trust/control-plane/risk classification, and approval state without executing PR-controlled code;
-- `runVerificationCommand(config, cwd, command, mode)` and `VerificationExecution` — execute a verification command in `host` or configured `isolated` mode;
+- `runVerificationCommand(config, cwd, command, mode)` and `VerificationExecution` — execute a verification command in `host` or configured `isolated` mode, honoring `verify.timeoutSeconds` and explicit `verify.passEnv`;
 - `listPrApprovals(projectRoot)` and `revokePrApprovals(projectRoot, prNumber)` — inspect or remove local PR approval artifacts under `.factory/approvals/`;
 - `PrApprovalArtifact` and `PrExceptionKind` types for interpreting the approval contract.
 

@@ -40,6 +40,6 @@ describe("buildSessionContext", () => {
       missingFiles: [".env.local"],
       config,
     });
-    expect(output).toContain("cp .env.example .env.local");
+    expect(output).toContain("copy the template from `.env.example` to `.env.local`");
   });
 });

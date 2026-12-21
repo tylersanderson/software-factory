@@ -8,7 +8,7 @@ The exact version is not published or not visible to your npm registry/account. 
 
 ### `sfactory: command not found` from `npm run factory`
 
-The `factory` package script alias invokes the `sfactory` bin. Install the package as a project dependency, install it globally, or use the exact pinned invocation shown in `.factory/context.md`:
+The `factory` package script alias invokes the `sfactory` bin. Install the package as a project dependency, install it globally, or use the exact pinned invocation shown in the project operating contract (`.factory/context.md` or `sfactory context`):
 
 ```bash
 npx sfactory@<version> worktree create <issue>
@@ -41,7 +41,23 @@ Doctor warnings do not affect the exit code. Check PR trust and security posture
 
 ### Editor schema warning or stale schema
 
-`.factory/config.json` normally references `./config.schema.json`, the synced copy that `sfactory sync` keeps aligned with the installed package version. If doctor reports an editor-schema warning, run `sfactory sync` to refresh the synced schema. A custom `$schema` reference pointing elsewhere is treated as an intentional editor choice and only reported when unreadable. Editor schema alignment is editor convenience, not runtime readiness.
+In vendored mode `.factory/config.json` normally references `./config.schema.json`, the synced copy that `sfactory sync` keeps aligned with the installed package version. In linked mode it references the installed package schema (with hoisted monorepo paths adjusted). If doctor reports that the reference is unreadable, install dependencies or run `sfactory sync` as appropriate. If it reports a mode mismatch after switching `installMode`, run:
+
+```bash
+sfactory sync --fix-schema
+```
+
+That flag deliberately edits the user-owned config reference after backup; normal sync warns but does not make that project-owned edit implicitly. A custom `$schema` reference pointing elsewhere is treated as an intentional editor choice; the factory does not warn merely because it differs, and resolution of that custom target remains the project's responsibility. Editor schema alignment is editor convenience, not runtime readiness.
+
+### Effective config differs on one machine
+
+Check for `.factory/config.local.json` and inspect effective provenance:
+
+```bash
+sfactory config show
+```
+
+The local overlay is gitignored and may explain different ports, worktree layout, fetch behavior, or a docker/podman/custom isolation-provider selection. It cannot explain changed security policy because policy keys are rejected. If it is invalid, fix or remove the local file; do not commit it.
 
 ## Sync, recovery, and ownership
 
@@ -121,7 +137,9 @@ The PR changes agent instructions, hooks/rules/MCP settings, factory configurati
 
 ### `PR_APPROVAL_REQUIRED`
 
-No valid local approval artifact covers the required exception for the exact PR head/base commits, or PR metadata changed while checkout was being prepared. Re-run `pr inspect`; if the new revision is still intentional, run interactive `pr approve` again. Do not edit `.factory/approvals/` manually. Agents must never create or alter approval artifacts.
+No valid local approval artifact covers the required exception for the exact PR head/base commits, or PR metadata changed while checkout was being prepared. Re-run `pr inspect`; if the new revision is still intentional, run interactive `pr approve` again. In `host` execution mode with `any-author` checkout, an untrusted author also needs the `untrusted` exception before `pr verify` or `pr exec`; this closes the former gap where checkout permission could be mistaken for host execution authorization. Do not edit `.factory/approvals/` manually. Agents must never create or alter approval artifacts.
+
+If doctor says artifacts are older than 7 days, they are expired rather than merely stale. Preview cleanup with `sfactory pr approvals prune --dry-run`, then prune intentionally or re-approve current PR revisions.
 
 ### `ISSUE_LIFECYCLE_REFUSED`
 
@@ -145,7 +163,7 @@ The configured command ran but exited nonzero, timed out, or terminated abnormal
 
 ### Hook files exist but the host does not enforce them
 
-`doctor` validates generated files and directly probes the mode-appropriate hook entrypoint (`.factory/runtime/hooks/host-hook.js` or `.factory/hook.mjs` in linked mode); it cannot prove a host application loaded its hook configuration. Check workspace trust, host-specific enablement, and generated paths using [host-setup.md](host-setup.md). Beta hosts require live validation.
+`doctor` validates generated files and directly probes the mode-appropriate hook entrypoint (`.factory/runtime/hooks/host-hook.js` or `.factory/hook.mjs` in linked mode), including a negative-path protected-command denial probe; it cannot prove a host application loaded its hook configuration. Check workspace trust, host-specific enablement, and generated paths using [host-setup.md](host-setup.md). Beta hosts require live validation.
 
 ### Sync reports a modified or unrecognized factory hook entry
 

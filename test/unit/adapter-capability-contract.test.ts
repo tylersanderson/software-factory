@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { AGENT_ADAPTERS } from "../../src/agents/adapters.js";
-import { HOST_HOOK_CODECS } from "../../src/agents/hook-codecs.js";
+import { HOST_HOOK_CODECS, verifyGuardDenyOutput } from "../../src/agents/hook-codecs.js";
 import { isControlPlanePath } from "../../src/core/control-plane.js";
 
 describe("adapter capability completeness", () => {
@@ -38,6 +38,19 @@ describe("adapter capability completeness", () => {
       if (!codec) continue;
       const encoded = codec.encodeSessionContext("probe");
       expect(encoded, adapter.target).toBeDefined();
+    }
+  });
+
+  test("deny-probe validation accepts every codec's exact deny encoding", () => {
+    for (const codec of Object.values(HOST_HOOK_CODECS)) {
+      const encoded = codec.encodeGuardDeny("blocked by test");
+      const stdout = encoded.json === undefined ? "" : JSON.stringify(encoded.json);
+      const stderr = encoded.stderrText ?? "";
+      expect(
+        verifyGuardDenyOutput(codec.host, encoded.exitCode, stdout, stderr).ok,
+        codec.host,
+      ).toBe(true);
+      expect(verifyGuardDenyOutput(codec.host, 0, "", "").ok, `${codec.host} empty`).toBe(false);
     }
   });
 });

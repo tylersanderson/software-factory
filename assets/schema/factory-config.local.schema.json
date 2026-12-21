@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Software Factory local machine configuration override",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schemaVersion": {
+      "const": 1,
+      "description": "Factory local config schema version. Must be exactly 1 for this release."
+    },
+    "layout": {
+      "type": "object",
+      "properties": {
+        "worktreeParent": {
+          "type": "string",
+          "default": "..",
+          "description": "Relative POSIX-style directory outside the primary checkout where managed worktrees are created; resolved from the primary checkout. Non-traversal segments must use portable filenames across Windows, macOS, and Linux. Must be '..' or a traversal path below it; absolute paths, drive letters, and empty segments are rejected.",
+          "pattern": "^\\.\\.(?:[/\\\\][^/\\\\]+)*$"
+        },
+        "issueName": {
+          "type": "string",
+          "default": "{repo}-wt-{number}",
+          "description": "Single-directory worktree name template; supports {repo} and {number}. The final rendered name must be a portable directory name across Windows, macOS, and Linux.",
+          "pattern": "^(?=.*\\{number\\})(?!.*\\{(?!(?:number|repo)\\})[^{}]*\\}).+$"
+        },
+        "prName": {
+          "type": "string",
+          "default": "{repo}-wt-pr-{number}",
+          "description": "Single-directory worktree name template; supports {repo} and {number}. The final rendered name must be a portable directory name across Windows, macOS, and Linux.",
+          "pattern": "^(?=.*\\{number\\})(?!.*\\{(?!(?:number|repo)\\})[^{}]*\\}).+$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ports": {
+      "type": "object",
+      "properties": {
+        "primary": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 3100
+        },
+        "issueBase": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 3101
+        },
+        "prBase": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 3201
+        },
+        "modulo": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 90
+        }
+      },
+      "additionalProperties": false
+    },
+    "provider": {
+      "type": "object",
+      "properties": {
+        "fetch": {
+          "type": "boolean",
+          "default": true,
+          "description": "Fetch the configured remote base branch before creating issue worktrees."
+        }
+      },
+      "additionalProperties": false
+    },
+    "isolation": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "enum": ["docker", "podman", "custom"],
+          "description": "Switch between non-none isolation providers already viable in the committed repository configuration. Switching to none is forbidden."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "required": ["schemaVersion"]
+}
