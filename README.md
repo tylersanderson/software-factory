@@ -59,7 +59,7 @@ Manual issue worktrees with an explicit slug/prefix can work without GitHub meta
 In a Node project:
 
 ```bash
-npm install --save-dev --save-exact sfactory@0.1.0
+npm install --save-dev --save-exact sfactory@0.2.0
 npm exec -- sfactory init --yes --verify-command "npm run verify"
 npm exec -- sfactory labels create
 npm exec -- sfactory doctor
@@ -68,12 +68,12 @@ npm exec -- sfactory doctor
 For a non-Node project, install globally or run through `npx` with an exact version:
 
 ```bash
-npm install --global sfactory@0.1.0
+npm install --global sfactory@0.2.0
 sfactory init --yes --verify-command "make verify"
 sfactory doctor
 
 # or without a global install:
-npx sfactory@0.1.0 init --yes --verify-command "make verify"
+npx sfactory@0.2.0 init --yes --verify-command "make verify"
 ```
 
 Interactive init asks which agent targets to install. Noninteractive init can select them explicitly:
