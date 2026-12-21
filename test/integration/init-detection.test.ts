@@ -159,23 +159,29 @@ describe("init package-manager and base-branch detection", () => {
     expect(initAndRead(ciRepo).verifyCommand).toBe("npm run ci");
   });
 
-  test("detects Makefile, Justfile, and scripts/verify verification entrypoints", () => {
-    const makeRepo = createGitRepo();
-    writeFileSync(path.join(makeRepo, "Makefile"), "verify:\n\t@echo verify\n");
-    expect(initAndRead(makeRepo).verifyCommand).toBe("make verify");
+  test("detects a Makefile verify target", () => {
+    const repo = createGitRepo();
+    writeFileSync(path.join(repo, "Makefile"), "verify:\n\t@echo verify\n");
+    expect(initAndRead(repo).verifyCommand).toBe("make verify");
+  });
 
-    const makeCheckRepo = createGitRepo();
-    writeFileSync(path.join(makeCheckRepo, "Makefile"), "check:\n\t@echo check\n");
-    expect(initAndRead(makeCheckRepo).verifyCommand).toBe("make check");
+  test("detects a Makefile check target", () => {
+    const repo = createGitRepo();
+    writeFileSync(path.join(repo, "Makefile"), "check:\n\t@echo check\n");
+    expect(initAndRead(repo).verifyCommand).toBe("make check");
+  });
 
-    const justRepo = createGitRepo();
-    writeFileSync(path.join(justRepo, "Justfile"), "verify:\n\t@echo verify\n");
-    expect(initAndRead(justRepo).verifyCommand).toBe("just verify");
+  test("detects a Justfile verify target", () => {
+    const repo = createGitRepo();
+    writeFileSync(path.join(repo, "Justfile"), "verify:\n\t@echo verify\n");
+    expect(initAndRead(repo).verifyCommand).toBe("just verify");
+  });
 
-    const scriptRepo = createGitRepo();
-    mkdirSync(path.join(scriptRepo, "scripts"), { recursive: true });
-    writeFileSync(path.join(scriptRepo, "scripts", "verify"), "#!/bin/sh\nexit 0\n");
-    expect(initAndRead(scriptRepo).verifyCommand).toBe("./scripts/verify");
+  test("detects a scripts/verify entrypoint", () => {
+    const repo = createGitRepo();
+    mkdirSync(path.join(repo, "scripts"), { recursive: true });
+    writeFileSync(path.join(repo, "scripts", "verify"), "#!/bin/sh\nexit 0\n");
+    expect(initAndRead(repo).verifyCommand).toBe("./scripts/verify");
   });
 
   test("offers lower-confidence Node and polyglot verification candidates without auto-selecting them", () => {
