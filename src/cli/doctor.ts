@@ -1,19 +1,21 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { gh } from "../core/github-cli.js";
 import path from "node:path";
 import { AGENT_ADAPTERS } from "../agents/adapters.js";
 import { expectedHookMarker, probeHostGuard, probeHostSession } from "./hook-probes.js";
-import { hasFactoryDependency } from "../core/cli-invocation.js";
+import { hasFactoryDependency, inferCliPrefix } from "../core/cli-invocation.js";
 import {
   isInstalledSchemaReference,
   posixRelativeReference,
   resolveInstalledSchemaPath,
+  linkedSchemaRefFor,
 } from "./schema-resolution.js";
 import {
   configPathFor,
   FACTORY_CONFIG_LINKED_SCHEMA_REF,
   FACTORY_CONFIG_SCHEMA_REF,
   loadConfig,
+  loadConfigWithProvenance,
   type FactoryConfig,
 } from "../core/config.js";
 import { isRecord } from "../core/json-util.js";
@@ -30,17 +32,45 @@ import { operationJournalPath, readOperationJournal } from "../sync/journal.js";
 import { factoryLabelsForProject, listLabelNames } from "./labels.js";
 import { renderWorktreeName } from "../core/slug.js";
 import { probeIsolationProvider } from "../core/isolation.js";
-import { parsePrApprovalArtifact, prApprovalDirectory } from "../core/pr-approvals.js";
+import {
+  DEFAULT_PR_APPROVAL_TTL_MS,
+  parsePrApprovalArtifact,
+  prApprovalDirectory,
+} from "../core/pr-approvals.js";
 
 export type DoctorCategory =
   "environment" | "configuration" | "managed-files" | "security" | "github";
 
+export type DoctorCheckLevel = "ok" | "info" | "warn" | "fail";
+
 export interface DoctorCheck {
   name: string;
   ok: boolean;
+  level: DoctorCheckLevel;
   detail: string;
   required: boolean;
   category: DoctorCategory;
+  remediation?: string;
+}
+
+export interface DoctorReport {
+  ok: boolean;
+  checks: DoctorCheck[];
+  summary: {
+    ok: number;
+    info: number;
+    warn: number;
+    fail: number;
+  };
+}
+
+function doctorSummary(checks: DoctorCheck[]): DoctorReport["summary"] {
+  return {
+    ok: checks.filter((check) => check.level === "ok").length,
+    info: checks.filter((check) => check.level === "info").length,
+    warn: checks.filter((check) => check.level === "warn").length,
+    fail: checks.filter((check) => check.level === "fail").length,
+  };
 }
 
 const CATEGORY_LABELS: Record<DoctorCategory, string> = {
@@ -55,7 +85,11 @@ function useColor(): boolean {
   return process.stdout.isTTY && !("NO_COLOR" in process.env);
 }
 
-export function formatDoctorReport(result: { ok: boolean; checks: DoctorCheck[] }): string {
+export function formatDoctorReport(result: {
+  ok: boolean;
+  checks: DoctorCheck[];
+  summary?: DoctorReport["summary"];
+}): string {
   const color = useColor();
   const paint = (text: string, code: string): string =>
     color ? `\x1b[${code}m${text}\x1b[0m` : text;
@@ -72,20 +106,23 @@ export function formatDoctorReport(result: { ok: boolean; checks: DoctorCheck[] 
     if (checks.length === 0) continue;
     lines.push(paint(`${CATEGORY_LABELS[category]}:`, "1"));
     for (const check of checks) {
-      const status = check.ok ? "ok" : check.required ? "fail" : "warn";
+      const status = check.level;
       const colored =
         status === "ok"
           ? paint(status, "32")
           : status === "fail"
             ? paint(status, "31")
-            : paint(status, "33");
-      lines.push(`  ${colored} ${check.name}: ${check.detail}`);
+            : status === "info"
+              ? paint(status, "36")
+              : paint(status, "33");
+      lines.push(
+        `  ${colored} ${check.name}: ${check.detail}${check.remediation ? ` — ${check.remediation}` : ""}`,
+      );
     }
   }
-  const failures = result.checks.filter((check) => !check.ok && check.required).length;
-  const warnings = result.checks.filter((check) => !check.ok && !check.required).length;
+  const summary = result.summary ?? doctorSummary(result.checks);
   lines.push(
-    `Summary: ${failures} required failure(s), ${warnings} readiness warning(s); warnings do not fail doctor but can block parts of the GitHub or PR workflow.`,
+    `Doctor summary: ${summary.ok} ok, ${summary.info} info, ${summary.warn} warning(s), ${summary.fail} failure(s); warnings do not fail doctor but can block parts of the GitHub or PR workflow.`,
   );
   return `${lines.join("\n")}\n`;
 }
@@ -183,6 +220,7 @@ function inspectExternalMergeEnforcement(cwd: string, config: FactoryConfig): st
 function inspectManagedInstallProvenance(
   cwd: string,
   contentDrift: boolean,
+  cliPrefix = "sfactory",
 ): { ok: boolean; detail: string } | null {
   const filePath = manifestPath(cwd);
   if (!existsSync(filePath)) return null;
@@ -203,7 +241,7 @@ function inspectManagedInstallProvenance(
     }
     return {
       ok: false,
-      detail: `managed files were installed by ${manifest?.package ?? "unknown package"} ${manifest?.version ?? "unknown version"}; current package is ${currentVersion} and managed file content has drifted. Run sfactory sync after reviewing release notes`,
+      detail: `managed files were installed by ${manifest?.package ?? "unknown package"} ${manifest?.version ?? "unknown version"}; current package is ${currentVersion} and managed file content has drifted. Run ${cliPrefix} sync after reviewing release notes`,
     };
   } catch (error) {
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };
@@ -213,6 +251,7 @@ function inspectManagedInstallProvenance(
 function inspectEditorSchema(
   cwd: string,
   installMode: "linked" | "vendored" = "vendored",
+  cliPrefix = "sfactory",
 ): { ok: boolean; detail: string } | null {
   const configPath = configPathFor(cwd);
   if (!existsSync(configPath)) return null;
@@ -282,7 +321,7 @@ function inspectEditorSchema(
     if (!existsSync(schemaPath)) {
       return {
         ok: false,
-        detail: `config references ${FACTORY_CONFIG_SCHEMA_REF} but .factory/config.schema.json is missing; run sfactory sync`,
+        detail: `config references ${FACTORY_CONFIG_SCHEMA_REF} but .factory/config.schema.json is missing; run ${cliPrefix} sync`,
       };
     }
     return { ok: true, detail: "editor schema resolves to the synced local schema file" };
@@ -293,12 +332,54 @@ function inspectEditorSchema(
   ) {
     return {
       ok: false,
-      detail: `config references a versioned remote schema URL; use the factory-managed local schema "${FACTORY_CONFIG_SCHEMA_REF}" and run sfactory sync`,
+      detail: `config references a versioned remote schema URL; use the factory-managed local schema "${FACTORY_CONFIG_SCHEMA_REF}" and run ${cliPrefix} sync`,
     };
   }
   return {
     ok: true,
     detail: `custom editor schema configured (${typeof schema === "string" ? schema : "non-string value"}); the factory-managed default is "${FACTORY_CONFIG_SCHEMA_REF}"`,
+  };
+}
+
+function inspectConfigSchemaReference(
+  cwd: string,
+  installMode: "linked" | "vendored",
+  cliPrefix = "sfactory",
+): { level: DoctorCheckLevel; detail: string; remediation?: string } | null {
+  const configPath = configPathFor(cwd);
+  if (!existsSync(configPath)) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(configPath, "utf8"));
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed)) return null;
+  const schema = parsed.$schema;
+  const expected = installMode === "linked" ? linkedSchemaRefFor(cwd) : FACTORY_CONFIG_SCHEMA_REF;
+  if (schema === expected) {
+    return { level: "ok", detail: `$schema matches ${installMode} mode (${expected})` };
+  }
+  if (schema === undefined) {
+    return {
+      level: "info",
+      detail: `config has no $schema; ${installMode} mode default is "${expected}"`,
+    };
+  }
+  const factoryOwnedReference =
+    schema === FACTORY_CONFIG_SCHEMA_REF ||
+    schema === FACTORY_CONFIG_LINKED_SCHEMA_REF ||
+    isInstalledSchemaReference(schema);
+  if (factoryOwnedReference) {
+    return {
+      level: "warn",
+      detail: `config $schema is ${JSON.stringify(schema)} but ${installMode} mode expects "${expected}"`,
+      remediation: `run '${cliPrefix} sync --fix-schema' to update the user-owned config reference`,
+    };
+  }
+  return {
+    level: "info",
+    detail: `custom editor schema configured (${typeof schema === "string" ? schema : "non-string value"}); factory default for ${installMode} mode is "${expected}"`,
   };
 }
 
@@ -331,14 +412,35 @@ function defaultRepresentativeWorktreePath(cwd: string, config: FactoryConfig | 
   }
 }
 
-export function runDoctor(
-  cwd: string,
-  environment: DoctorEnvironment = {},
-): { ok: boolean; checks: DoctorCheck[] } {
+export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): DoctorReport {
+  const cliPrefix = inferCliPrefix(cwd);
   const checks: DoctorCheck[] = [];
   let section: DoctorCategory = "environment";
   const add = (name: string, ok: boolean, detail: string, required = true): void => {
-    checks.push({ name, ok, detail, required, category: section });
+    checks.push({
+      name,
+      ok,
+      level: ok ? "ok" : required ? "fail" : "warn",
+      detail,
+      required,
+      category: section,
+    });
+  };
+  const addLeveled = (
+    name: string,
+    level: DoctorCheckLevel,
+    detail: string,
+    remediation?: string,
+  ): void => {
+    checks.push({
+      name,
+      ok: level === "ok" || level === "info",
+      level,
+      detail,
+      required: level === "fail",
+      category: section,
+      ...(remediation ? { remediation } : {}),
+    });
   };
 
   const nodeMajorMinor = process.version.slice(1).split(".").map(Number);
@@ -361,6 +463,7 @@ export function runDoctor(
       ? `${hookNode.stdout.trim()} on PATH${hookNodeOk ? "" : " (node 22.14 or newer required by generated hooks)"}`
       : "node executable unavailable on PATH for generated hooks",
     required: false,
+    level: hookNodeOk ? "ok" : "warn",
     category: "environment",
   };
   checks.push(hookNodeCheck);
@@ -389,8 +492,16 @@ export function runDoctor(
   add("config", hasConfig, hasConfig ? configPath : `missing ${configPath}`);
   if (hasConfig) {
     try {
-      const config = loadConfig(cwd);
+      const resolution = loadConfigWithProvenance(cwd);
+      const config = resolution.config;
       projectConfig = config;
+      addLeveled(
+        "local config overlay",
+        resolution.localConfigPath ? "info" : "ok",
+        resolution.localConfigPath
+          ? `active: ${resolution.localConfigPath} overrides ${resolution.localOverrides.join(", ") || "no effective keys"}`
+          : "no local override present",
+      );
       add(
         "verify command",
         Boolean(config.verifyCommand),
@@ -447,6 +558,17 @@ export function runDoctor(
           : "setup environment is filtered",
         false,
       );
+      const sensitiveVerifyPassEnv = config.verify.passEnv.filter(looksSensitiveEnvName);
+      add(
+        "verify environment",
+        sensitiveVerifyPassEnv.length === 0,
+        sensitiveVerifyPassEnv.length > 0
+          ? `secret-like verify.passEnv entries: ${sensitiveVerifyPassEnv.join(", ")}`
+          : config.verify.passEnv.length > 0
+            ? `verification passes allowlisted environment variables: ${config.verify.passEnv.join(", ")}`
+            : "verification environment is filtered",
+        false,
+      );
       add(
         "setup shell usage",
         config.worktree.setupCommands.every((command) => command.shellCommand === undefined),
@@ -468,17 +590,31 @@ export function runDoctor(
         config.worktree.prCheckout === "never" ||
         config.worktree.prCheckout === "any-author" ||
         config.worktree.trustedPrAuthors.length > 0;
-      add(
-        "PR triage readiness",
-        prTriageReady,
+      const prTriageDetail =
         config.worktree.prCheckout === "never"
-          ? "PR checkout is disabled"
+          ? "PR checkout is disabled; triage configuration is optional until PR workflow use"
           : config.worktree.prCheckout === "any-author"
             ? "any-author PR checkout is enabled"
             : config.worktree.trustedPrAuthors.length > 0
               ? `trusted PR authors: ${config.worktree.trustedPrAuthors.join(", ")}`
-              : "trustedPrAuthors is empty; PR worktree creation will refuse authors until complete author login identities such as app/dependabot or dependabot[bot] are configured",
-        false,
+              : "trustedPrAuthors is empty; PR worktree creation will refuse authors until complete author login identities such as app/dependabot or dependabot[bot] are configured";
+      const prTriageRiskContext =
+        config.security.prExecutionMode === "host" ||
+        config.worktree.prCheckout === "any-author" ||
+        config.worktree.prSetup !== "never";
+      addLeveled(
+        "PR triage readiness",
+        config.worktree.prCheckout === "never"
+          ? "info"
+          : prTriageReady
+            ? "ok"
+            : prTriageRiskContext
+              ? "warn"
+              : "info",
+        prTriageDetail,
+        !prTriageReady && prTriageRiskContext
+          ? "configure worktree.trustedPrAuthors or set worktree.prCheckout to never"
+          : undefined,
       );
       add(
         "PR setup trust",
@@ -496,13 +632,12 @@ export function runDoctor(
           : "lifecycle enforcement is advisory only",
         false,
       );
-      add(
+      addLeveled(
         "lifecycle actor provenance",
-        config.security.readyApprovers.length > 0,
+        config.security.readyApprovers.length > 0 ? "ok" : "info",
         config.security.readyApprovers.length > 0
           ? `factory:ready actors restricted to ${config.security.readyApprovers.join(", ")}`
           : "security.readyApprovers is empty; lifecycle labels are strict but actor provenance is optional",
-        false,
       );
       add(
         "PR execution mode",
@@ -513,13 +648,23 @@ export function runDoctor(
         false,
       );
       const isolationProbe = probeIsolationProvider(config, cwd);
-      add(
+      addLeveled(
         "isolation provider",
-        config.security.prExecutionMode === "host" || isolationProbe.ok,
+        config.security.prExecutionMode === "host"
+          ? "info"
+          : config.isolation.provider === "none"
+            ? "info"
+            : isolationProbe.ok
+              ? "ok"
+              : "warn",
         config.security.prExecutionMode === "host"
           ? "host execution mode means isolation is not required"
-          : isolationProbe.detail,
-        false,
+          : config.isolation.provider === "none"
+            ? `${isolationProbe.detail}; isolated dynamic PR verification fails closed until a provider is configured`
+            : isolationProbe.detail,
+        config.isolation.provider !== "none" && !isolationProbe.ok
+          ? "install the provider, make the configured image/runner available, or change isolation.provider"
+          : undefined,
       );
       add(
         "isolation network",
@@ -533,7 +678,35 @@ export function runDoctor(
       const approvalProblems: string[] = [];
       let approvalEntries: string[] = [];
       let approvalsDirPresent = false;
-      if (existsSync(approvalsDir)) {
+      const isSymlink = (target: string): boolean => {
+        try {
+          return lstatSync(target).isSymbolicLink();
+        } catch {
+          return false;
+        }
+      };
+      const approvalContainmentSymlinked =
+        isSymlink(path.dirname(approvalsDir)) || isSymlink(approvalsDir);
+      if (approvalContainmentSymlinked) {
+        approvalProblems.push("approval artifact path contains a symlink and cannot be trusted");
+      }
+      if (
+        !approvalContainmentSymlinked &&
+        process.platform !== "win32" &&
+        existsSync(approvalsDir)
+      ) {
+        try {
+          const dirMode = statSync(approvalsDir).mode & 0o777;
+          if (dirMode & 0o077) {
+            approvalProblems.push(
+              `approvals directory permissions ${dirMode.toString(8)} are broader than owner-only`,
+            );
+          }
+        } catch {
+          // Surfaced through the unreadable-path diagnostic below if listing also fails.
+        }
+      }
+      if (!approvalContainmentSymlinked && existsSync(approvalsDir)) {
         approvalsDirPresent = true;
         try {
           approvalEntries = readdirSync(approvalsDir).sort();
@@ -548,8 +721,22 @@ export function runDoctor(
             continue;
           }
           const artifactPath = path.join(approvalsDir, file);
+          if (isSymlink(artifactPath)) {
+            approvalProblems.push(`${file}: symlinked approval artifacts are never trusted`);
+            continue;
+          }
           try {
-            parsePrApprovalArtifact(JSON.parse(readFileSync(artifactPath, "utf8")));
+            const parsedArtifact = parsePrApprovalArtifact(
+              JSON.parse(readFileSync(artifactPath, "utf8")),
+            );
+            if (file !== `${parsedArtifact.digest}.json`) {
+              approvalProblems.push(`${file}: filename does not match its digest`);
+            }
+            if (Date.now() - Date.parse(parsedArtifact.approvedAt) > DEFAULT_PR_APPROVAL_TTL_MS) {
+              approvalProblems.push(
+                `${file}: approval for PR #${parsedArtifact.prNumber} is older than 7 days and no longer valid`,
+              );
+            }
           } catch (error) {
             approvalProblems.push(
               `${file}: unreadable or invalid artifact (${error instanceof Error ? error.message : String(error)})`,
@@ -574,11 +761,11 @@ export function runDoctor(
       add(
         "approval artifact hygiene",
         approvalProblems.length === 0,
-        approvalsDirPresent
-          ? approvalProblems.length > 0
-            ? approvalProblems.join("; ")
-            : "approval artifacts are valid owner-only files; remember artifacts are forgeable proof-of-intent, so run pr approve yourself outside agent sessions"
-          : "no approval artifacts present",
+        approvalProblems.length > 0
+          ? approvalProblems.join("; ")
+          : approvalsDirPresent
+            ? "approval artifacts are valid owner-only files; remember artifacts are forgeable proof-of-intent, so run pr approve yourself outside agent sessions"
+            : "no approval artifacts present",
         false,
       );
       add(
@@ -598,12 +785,15 @@ export function runDoctor(
           : "no secret-like environment variable names detected",
         false,
       );
-      add("external merge enforcement", false, inspectExternalMergeEnforcement(cwd, config), false);
-      add(
+      addLeveled(
+        "external merge enforcement",
+        "info",
+        inspectExternalMergeEnforcement(cwd, config),
+      );
+      addLeveled(
         "external CI requirement",
-        false,
+        "info",
         "required status checks are external enforcement; verify protected-branch CI policy in GitHub rather than relying on local hooks",
-        false,
       );
     } catch (error) {
       add("config valid", false, error instanceof Error ? error.message : String(error));
@@ -629,8 +819,25 @@ export function runDoctor(
   }
 
   section = "configuration";
-  const editorSchema = inspectEditorSchema(cwd, projectConfig?.installMode ?? "vendored");
+  const editorSchema = inspectEditorSchema(
+    cwd,
+    projectConfig?.installMode ?? "vendored",
+    cliPrefix,
+  );
   if (editorSchema) add("editor schema", editorSchema.ok, editorSchema.detail, false);
+  const schemaReference = inspectConfigSchemaReference(
+    cwd,
+    projectConfig?.installMode ?? "vendored",
+    cliPrefix,
+  );
+  if (schemaReference) {
+    addLeveled(
+      "config schema reference",
+      schemaReference.level,
+      schemaReference.detail,
+      schemaReference.remediation,
+    );
+  }
 
   section = "managed-files";
 
@@ -648,7 +855,7 @@ export function runDoctor(
       "operation journal",
       journal === null,
       journal
-        ? `interrupted ${journal.operation} recorded at ${journal.startedAt}; run sfactory recover for instructions`
+        ? `interrupted ${journal.operation} recorded at ${journal.startedAt}; run ${cliPrefix} recover for instructions`
         : "no interrupted operation recorded",
       false,
     );
@@ -678,13 +885,20 @@ export function runDoctor(
       contentDrift = true;
       add("managed files", false, error instanceof Error ? error.message : String(error));
     }
-    const provenance = inspectManagedInstallProvenance(cwd, contentDrift);
+    const provenance = inspectManagedInstallProvenance(cwd, contentDrift, cliPrefix);
     if (provenance) add("managed install provenance", provenance.ok, provenance.detail);
     const hookTargets =
       projectConfig?.agents.targets.filter((target) => AGENT_ADAPTERS[target].supportsHooks) ?? [];
-    if (projectConfig?.agents.hooks && hookTargets.length > 0) {
+    const hooksConfigured = projectConfig?.agents.hooks === true && hookTargets.length > 0;
+    if (projectConfig && !hooksConfigured && !hookNodeCheck.ok) {
+      hookNodeCheck.ok = true;
+      hookNodeCheck.level = "info";
+      hookNodeCheck.detail = `${hookNodeCheck.detail} (informational because generated agent hooks are disabled or no hook-capable target is configured)`;
+    }
+    if (hooksConfigured) {
       hookNodeCheck.required = true;
-      const installMode = projectConfig.installMode ?? "vendored";
+      if (!hookNodeCheck.ok) hookNodeCheck.level = "fail";
+      const installMode = projectConfig?.installMode ?? "vendored";
       const marker = expectedHookMarker(installMode);
       for (const target of hookTargets) {
         const adapter = AGENT_ADAPTERS[target];
@@ -699,11 +913,14 @@ export function runDoctor(
             const sessionProbe = probeHostSession(cwd, target, installMode);
             add(`agent hook session probe: ${target}`, sessionProbe.ok, sessionProbe.detail, false);
           } else {
-            add(
+            const contextFallback =
+              installMode === "linked" && existsSync(path.join(cwd, ".factory", "context.md"));
+            addLeveled(
               `agent session context: ${target}`,
-              false,
-              "host adapter does not declare stable session-context support; lifecycle-start instructions may be absent for this host",
-              false,
+              contextFallback ? "info" : "warn",
+              contextFallback
+                ? "host adapter does not declare stable session-context support; linked mode syncs .factory/context.md as the on-disk contract fallback"
+                : "host adapter does not declare stable session-context support; lifecycle-start instructions may be absent for this host",
             );
           }
         }
@@ -723,7 +940,9 @@ export function runDoctor(
         "context",
         contextOk,
         contextOk
-          ? "dynamic context via SessionStart and sfactory context"
+          ? existsSync(path.join(cwd, ".factory", "context.md"))
+            ? "dynamic context plus synced .factory/context.md fallback"
+            : `dynamic context via SessionStart and ${cliPrefix} context`
           : "unable to render dynamic context from .factory/config.json",
       );
     } else {
@@ -745,13 +964,12 @@ export function runDoctor(
         } catch {
           dependencyPresent = false;
         }
-        add(
+        addLeveled(
           "install mode",
-          true,
+          "info",
           dependencyPresent
-            ? 'vendored mode; this Node project depends on sfactory — consider "installMode": "linked" plus sfactory sync so runtime/skill/schema updates arrive with npm install'
+            ? `vendored mode; this Node project depends on sfactory — consider "installMode": "linked" plus ${cliPrefix} sync so runtime/skill/schema updates arrive with npm install`
             : "vendored mode (self-contained managed files)",
-          false,
         );
       }
     }
@@ -806,6 +1024,24 @@ export function runDoctor(
     }
   }
 
-  const ok = checks.every((check) => check.ok || !check.required);
-  return { ok, checks };
+  for (const check of checks) {
+    if (check.name === "labels" && check.level === "warn") {
+      check.remediation = `run '${cliPrefix} labels create' after confirming gh authentication`;
+    }
+    if (check.name === "managed files" && !check.ok) {
+      check.remediation = `run '${cliPrefix} sync' after reviewing the drift`;
+    }
+    if (check.name === "verify command" && !check.ok) {
+      check.remediation = "set verifyCommand in .factory/config.json";
+    }
+    if (check.name === "approval artifact hygiene" && check.detail.includes("older than 7 days")) {
+      check.remediation = `run '${cliPrefix} pr approvals prune' after reviewing expired artifacts`;
+    }
+    if (check.name === "operation journal" && !check.ok) {
+      check.remediation = `run '${cliPrefix} recover' for recovery instructions`;
+    }
+  }
+
+  const ok = checks.every((check) => check.level !== "fail");
+  return { ok, checks, summary: doctorSummary(checks) };
 }

@@ -7,7 +7,6 @@ import { runCommand } from "./git.js";
 import { buildSetupEnvironment } from "./process-env.js";
 import { runManagedProcess, type ManagedProcessResult } from "./setup-process.js";
 import { resolveWindowsExecutable } from "./windows-executable.js";
-import { readWorktreeGitFile } from "./worktree-gitfile.js";
 
 export interface IsolationExecutionRequest {
   command: string;
@@ -91,6 +90,14 @@ function envNames(passEnv: string[]): string[] {
 }
 
 /**
+ * Container user used when there is no unprivileged host identity to map
+ * (Windows hosts, or POSIX processes already running as root). 65534 is the
+ * conventional nobody/nogroup identity present in the standard minimal
+ * images used for verification.
+ */
+export const FALLBACK_CONTAINER_USER = "65534:65534";
+
+/**
  * Non-root POSIX host identity for container user mapping. Running the
  * verification process as the invoking host user keeps files written to the
  * bind-mounted worktree owned by the host user instead of root, which avoids
@@ -131,6 +138,10 @@ export function containerRunArgs(
     "no-new-privileges",
     "--memory",
     isolation.memory,
+    // Without an explicit swap limit the kernel allows swap roughly equal to
+    // the memory limit on top of it, doubling the effective memory ceiling.
+    "--memory-swap",
+    isolation.memory,
     "--pids-limit",
     String(isolation.pidsLimit),
     "--mount",
@@ -147,28 +158,33 @@ export function containerRunArgs(
     // tmpfs mounts to world-writable sticky; without it the non-root --user
     // mapping cannot write caches to these filesystems at all.
     "--tmpfs",
-    "/tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777",
+    `/tmp:rw,nosuid,nodev,noexec,size=${isolation.tmpfsSize},mode=1777`,
     "--tmpfs",
-    "/factory-tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777",
+    `/factory-tmp:rw,nosuid,nodev,noexec,size=${isolation.tmpfsSize},mode=1777`,
   ];
   if (isolation.readOnlyRootfs) args.push("--read-only");
-  if (hostUser) {
-    args.push("--user", hostUser);
-    if (isolation.provider === "podman") {
-      // Rootless podman remaps container users through host subuids by
-      // default, so a bare --user would make bind-mounted writes owned by an
-      // unmapped subuid the host user cannot clean up — the exact failure the
-      // mapping exists to prevent. keep-id maps the invoking host user to the
-      // same uid inside the container instead. Docker has no equivalent knob
-      // and does not need one: rootful docker writes as the numeric uid
-      // directly and Docker Desktop remaps ownership transparently.
-      args.push("--userns", "keep-id");
-    }
-    // Tooling inside the container generally expects a writable HOME for
-    // caches. The operator's explicit passEnv HOME wins when configured.
-    if (!envNames(request.passEnv ?? []).includes("HOME")) {
-      args.push("--env", "HOME=/factory-tmp");
-    }
+  // Untrusted PR code must never default to UID 0 inside the container. When
+  // there is no unprivileged host identity to preserve (Windows, or a POSIX
+  // process already running as root), fall back to the conventional nobody
+  // user instead of omitting --user entirely.
+  const containerUser = hostUser ?? FALLBACK_CONTAINER_USER;
+  args.push("--user", containerUser);
+  if (hostUser && isolation.provider === "podman") {
+    // Rootless podman remaps container users through host subuids by
+    // default, so a bare --user would make bind-mounted writes owned by an
+    // unmapped subuid the host user cannot clean up — the exact failure the
+    // mapping exists to prevent. keep-id maps the invoking host user to the
+    // same uid inside the container instead. Docker has no equivalent knob
+    // and does not need one: rootful docker writes as the numeric uid
+    // directly and Docker Desktop remaps ownership transparently. keep-id is
+    // meaningless for the nobody fallback, so it only applies when a real
+    // host identity is mapped.
+    args.push("--userns", "keep-id");
+  }
+  // Tooling inside the container generally expects a writable HOME for
+  // caches. The operator's explicit passEnv HOME wins when configured.
+  if (!envNames(request.passEnv ?? []).includes("HOME")) {
+    args.push("--env", "HOME=/factory-tmp");
   }
   for (const name of envNames(request.passEnv ?? [])) args.push("--env", name);
   args.push(isolation.image, "sh", "-lc", request.command);
@@ -178,7 +194,12 @@ export function containerRunArgs(
 function createGitMetadataMask(worktreeDir: string): { filePath: string; cleanup: () => void } {
   const directory = mkdtempSync(path.join(path.dirname(worktreeDir), ".factory-git-mask-"));
   const filePath = path.join(directory, "gitfile");
-  writeFileSync(filePath, readWorktreeGitFile(worktreeDir), { mode: 0o600 });
+  // The mask only needs to be a non-empty regular file so the runtime bind
+  // mount can shadow the worktree's `.git` gitfile. Copying the real gitfile
+  // content would leak host filesystem paths into the container and serve no
+  // purpose: the host gitdir path does not resolve inside the container
+  // anyway, and git treats the masked directory as "not a repository".
+  writeFileSync(filePath, "# masked by sfactory\n", { mode: 0o600 });
   return {
     filePath,
     cleanup: () => {
@@ -219,8 +240,13 @@ function substituteCustomRunner(
   isolation: IsolationConfig,
   request: IsolationExecutionRequest,
 ): { executable: string; args: string[] } {
+  // Single-pass replacement: sequential replaceAll would substitute a
+  // `{command}` placeholder that appears inside the worktree path itself,
+  // letting a crafted path inject the command text into unexpected arguments.
   const args = isolation.customRunner.args.map((arg) =>
-    arg.replaceAll("{worktree}", request.worktreeDir).replaceAll("{command}", request.command),
+    arg.replace(/\{worktree\}|\{command\}/g, (match) =>
+      match === "{worktree}" ? request.worktreeDir : request.command,
+    ),
   );
   return { executable: isolation.customRunner.executable, args };
 }
@@ -285,8 +311,11 @@ export function executableAvailable(executable: string, cwd: string): boolean {
     return executableFile(path.resolve(lookupCwd, executable));
   }
   for (const entry of (process.env.PATH ?? "").split(path.delimiter)) {
-    const directory = entry === "" ? lookupCwd : entry;
-    if (executableFile(path.join(directory, executable))) return true;
+    // Empty PATH entries denote the process current directory. Treating them
+    // as lookupCwd would make availability depend on a potentially untrusted
+    // worktree, so bare runner lookup intentionally ignores them.
+    if (!entry) continue;
+    if (executableFile(path.join(entry, executable))) return true;
   }
   return false;
 }
@@ -299,10 +328,11 @@ export function probeIsolationProvider(
     assertIsolationConfigured(config);
     const provider = config.isolation.provider;
     if (provider === "docker" || provider === "podman") {
-      const version = runCommand(provider, ["--version"], cwd, { allowFailure: true });
+      const runnerCwd = neutralRunnerCwd();
+      const version = runCommand(provider, ["--version"], runnerCwd, { allowFailure: true });
       if (!version.ok)
         return { ok: false, detail: `${provider} executable did not run successfully` };
-      const image = runCommand(provider, ["image", "inspect", config.isolation.image], cwd, {
+      const image = runCommand(provider, ["image", "inspect", config.isolation.image], runnerCwd, {
         allowFailure: true,
         timeoutMs: 10_000,
       });

@@ -3,6 +3,7 @@ import { gh } from "./github-cli.js";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type FactoryConfig } from "./config.js";
+import { inferCliPrefix } from "./cli-invocation.js";
 import { findControlPlanePaths } from "./control-plane.js";
 import { FactoryError } from "./errors.js";
 import { assertSafeHooksPathForPr } from "./git-hooks.js";
@@ -15,6 +16,7 @@ import { type PrExceptionKind, findMatchingPrApproval } from "./pr-approvals.js"
 import { type PrMetadata, fetchPrMetadata, prMetadataPaths } from "./pr-metadata.js";
 import { evaluatePrCheckout, evaluatePrSetup } from "./trust.js";
 import { readWorktreeGitFile, worktreeGitFileMatches } from "./worktree-gitfile.js";
+import { worktreeStatusSnapshot } from "./worktree-mutation.js";
 import {
   activeWorktreeResult,
   configWithoutCopyFiles,
@@ -99,10 +101,65 @@ function gitConfigOverrideEnv(entries: Record<string, string>): NodeJS.ProcessEn
   return env;
 }
 
-function createEmptyHooksIsolation(): { env: NodeJS.ProcessEnv; cleanup: () => void } {
+/**
+ * Config-neutralizing environment for git operations that touch unreviewed PR
+ * content. Beyond hook execution, checkout/fetch can trigger operator- or
+ * system-level smudge filters (git-lfs and custom drivers), fsmonitor hooks,
+ * recursive submodule fetch, and the ext:: transport — all of which execute
+ * commands or mutate state while the checkout content is not yet verified.
+ * Every vector is pinned to a neutral value through the highest-precedence
+ * config channel (GIT_CONFIG_PARAMETERS / GIT_CONFIG_KEY/VALUE), which
+ * ambient or repository-level config cannot override.
+ */
+function createEmptyHooksIsolation(primaryRoot: string): {
+  env: NodeJS.ProcessEnv;
+  cleanup: () => void;
+} {
   const hooksDir = mkdtempSync(path.join(tmpdir(), "sfactory-empty-hooks-"));
+  const entries: Record<string, string> = {
+    "core.hooksPath": hooksDir,
+    "submodule.recurse": "false",
+    "core.fsmonitor": "false",
+    "protocol.ext.allow": "never",
+    // Neutralize the ubiquitous LFS driver even when it is not explicitly
+    // configured: an attacker-influenced global config or a repo-level
+    // .gitattributes reference must never cause a filter process to run or
+    // network content to be smudged into an unverified checkout. Only the
+    // smudge/clean commands are emptied — git treats an empty smudge or clean
+    // command as "filter disabled" and passes content through, but an empty
+    // long-running `process` command is spawned anyway and fails fatally,
+    // which would break checkout for every repository that uses the driver.
+    // Long-running process filters (such as a globally configured git-lfs)
+    // remain active; they are operator-configured binaries rather than
+    // PR-controlled content, and emptying them is not a safe neutralization.
+    "filter.lfs.smudge": "",
+    "filter.lfs.clean": "",
+  };
+  // Any additional active smudge/clean filter drivers (from system, global,
+  // or local config) are overridden individually. Discovery runs from the
+  // sanitized ambient environment so the listing reflects what a child git
+  // would otherwise resolve. `process` filters are deliberately excluded for
+  // the same reason as above.
+  const discovered = runGit(
+    primaryRoot,
+    ["config", "--name-only", "--get-regexp", "^filter\\..*\\.(smudge|clean)$"],
+    { allowFailure: true, env: sanitizeGitEnvironment(process.env) },
+  );
+  if (discovered.ok) {
+    for (const line of discovered.stdout.split("\n")) {
+      const key = line.trim();
+      if (!key) continue;
+      entries[key] = "";
+    }
+  }
+  const env = gitConfigOverrideEnv(entries);
+  // Canonical git-lfs opt-out: a globally configured LFS process filter cannot
+  // be neutralized through config overrides (an empty process command is a
+  // fatal checkout error), but git-lfs itself honors this variable and writes
+  // pointer files instead of downloading or executing additional tooling.
+  env.GIT_LFS_SKIP_SMUDGE = "1";
   return {
-    env: gitConfigOverrideEnv({ "core.hooksPath": hooksDir }),
+    env,
     cleanup: () => {
       rmSync(hooksDir, { recursive: true, force: true });
     },
@@ -159,6 +216,16 @@ export function createPrWorktreeInternal(
   if (existsSync(worktreeDir)) {
     assertReusableWorktree(worktreeDir, primaryRoot);
     assertSafeHooksPathForPr(primaryRoot, worktreeDir, worktreeDir);
+    // A dirty PR worktree is unverifiable: residual mutations could have been
+    // written by a previous untrusted execution and would be inherited by the
+    // next one. Refuse reuse instead of trying to distinguish benign residue.
+    const leftoverStatus = worktreeStatusSnapshot(worktreeDir);
+    if (leftoverStatus !== "") {
+      throw new FactoryError(
+        "WORKTREE_INVALID",
+        `existing PR #${target.number} worktree ${worktreeDir} contains tracked modifications or non-ignored untracked files; clean it with '${inferCliPrefix(primaryRoot)} worktree clean --pr ${target.number}' and recreate it rather than reusing unverifiable state`,
+      );
+    }
     const gitFileBeforePreparation = readWorktreeGitFile(worktreeDir);
     assertPrHeadMatches(worktreeDir, metadata.headRefOid, target.number);
     const reuseWarnings: string[] = [];
@@ -209,15 +276,25 @@ export function createPrWorktreeInternal(
     );
   }
   const prWarnings = selectedBaseRef.warnings;
-  const hooksIsolation = createEmptyHooksIsolation();
+  const hooksIsolation = createEmptyHooksIsolation(primaryRoot);
   try {
-    let added = false;
+    // Stage the PR checkout in a private temporary worktree. `gh pr checkout`
+    // fetches and checks out whatever the server currently serves, so its
+    // output cannot be trusted until HEAD and a fresh metadata fetch both
+    // confirm the approved immutable revision. Only after that verification
+    // is the final worktree created — directly at the verified commit object,
+    // which is content-addressed and cannot change under a subsequent server
+    // race. Unapproved or ambiguous content therefore never exists at the
+    // operator-visible worktree path.
+    const stagingParent = mkdtempSync(path.join(tmpdir(), "sfactory-pr-stage-"));
+    const stagingDir = path.join(stagingParent, "checkout");
+    let stagingAdded = false;
+    let finalAdded = false;
     try {
-      runGit(primaryRoot, ["worktree", "add", "--detach", worktreeDir, selectedBaseRef.ref], {
+      runGit(primaryRoot, ["worktree", "add", "--detach", stagingDir, selectedBaseRef.ref], {
         env: hooksIsolation.env,
       });
-      added = true;
-      assertSafeHooksPathForPr(primaryRoot, worktreeDir, worktreeDir);
+      stagingAdded = true;
       const checkout = gh(
         [
           "pr",
@@ -226,7 +303,7 @@ export function createPrWorktreeInternal(
           "--detach",
           ...githubRepoArgs(primaryRoot, config.provider.remote),
         ],
-        worktreeDir,
+        stagingDir,
         {
           allowFailure: true,
           env: hooksIsolation.env,
@@ -238,16 +315,42 @@ export function createPrWorktreeInternal(
           `gh pr checkout ${target.number} failed: ${sanitizeProcessOutput(checkout.stderr.trim() || checkout.stdout.trim())}`,
         );
       }
+      assertPrHeadMatches(stagingDir, metadata.headRefOid, target.number, hooksIsolation.env);
+      const stagedMetadata = fetchPrMetadata(primaryRoot, target.number, config.provider.remote);
+      if (
+        stagedMetadata.headRefOid.toLowerCase() !== metadata.headRefOid.toLowerCase() ||
+        stagedMetadata.baseRefOid.toLowerCase() !== metadata.baseRefOid.toLowerCase()
+      ) {
+        throw new FactoryError(
+          "PR_APPROVAL_REQUIRED",
+          `PR #${target.number} metadata changed while checkout was being staged; the prior approval no longer applies and a human operator must re-review it`,
+        );
+      }
+      // The staged revision is verified: the commit object is now local and
+      // immutable, so the final worktree can be created without any further
+      // trust in server-provided refs.
+      runGit(primaryRoot, ["worktree", "add", "--detach", worktreeDir, metadata.headRefOid], {
+        env: hooksIsolation.env,
+      });
+      finalAdded = true;
       assertSafeHooksPathForPr(primaryRoot, worktreeDir, worktreeDir);
       assertPrHeadMatches(worktreeDir, metadata.headRefOid, target.number, hooksIsolation.env);
     } catch (error) {
-      if (added) {
+      if (finalAdded) {
         runGit(primaryRoot, ["worktree", "remove", "--force", worktreeDir], {
           allowFailure: true,
           env: hooksIsolation.env,
         });
       }
       throw error;
+    } finally {
+      if (stagingAdded) {
+        runGit(primaryRoot, ["worktree", "remove", "--force", stagingDir], {
+          allowFailure: true,
+          env: hooksIsolation.env,
+        });
+      }
+      rmSync(stagingParent, { recursive: true, force: true });
     }
   } finally {
     hooksIsolation.cleanup();

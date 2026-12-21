@@ -52,7 +52,6 @@ function approvePrHead(
     baseRefOid: oid,
     exceptionKinds: kinds,
     approvedBy: "human-operator",
-    approvedAt: "2026-01-01T00:00:00.000Z",
   });
 }
 
@@ -76,6 +75,22 @@ describe("issue worktrees", () => {
     const reused = createIssueWorktree(repo, "42", "mobile drawer", "feat");
     expect(reused.status).toBe("reused");
     expect(reused.path).toBe(result.path);
+  });
+
+  test("uses the package-aware cleanup prefix and linked context guidance", () => {
+    const repo = createGitRepo();
+    writeFileSync(
+      path.join(repo, "package.json"),
+      JSON.stringify({ name: "consumer", scripts: { factory: "sfactory" } }),
+    );
+    git(repo, ["add", "package.json"]);
+    git(repo, ["commit", "-qm", "add package metadata"]);
+    writeFactoryConfig(repo, { installMode: "linked" });
+
+    const result = createIssueWorktree(repo, "43", "linked cleanup", "feat");
+    expect(result.cleanupCommand).toBe("npm run factory -- worktree clean 43");
+    expect(result.nextAction.instruction).toContain("the output of `npm run factory -- context`");
+    expect(result.nextAction.instruction).not.toContain(".factory/context.md");
   });
 
   test("copies configured template files and runs matching setup commands", () => {
@@ -322,6 +337,36 @@ describe("issue worktrees", () => {
     expect(() => cleanIssueWorktree(repo, "21")).toThrow(/not found/);
     const missing = cleanIssueWorktree(repo, "21", { ifExists: true });
     expect(missing.status).toBe("missing");
+  });
+
+  test("clean dry-run validates registration and locked state instead of previewing impossible removal", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+
+    const unregisteredPath = worktreeStatus(repo, "22", "issue").path;
+    mkdirSync(unregisteredPath, { recursive: true });
+    expect(() => cleanIssueWorktree(repo, "22", { dryRun: true })).toThrow(/not registered/);
+    rmSync(unregisteredPath, { recursive: true, force: true });
+
+    const locked = createIssueWorktree(repo, "24", "locked cleanup", "fix");
+    git(repo, ["worktree", "lock", locked.path]);
+    expect(() => cleanIssueWorktree(repo, "24", { dryRun: true, force: true })).toThrow(/locked/);
+    expect(existsSync(locked.path)).toBe(true);
+    git(repo, ["worktree", "unlock", locked.path]);
+    expect(cleanIssueWorktree(repo, "24", { dryRun: true, force: true }).status).toBe("planned");
+  });
+
+  test("clean dry-run separates predicted branch deletion for a stale registration", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const created = createIssueWorktree(repo, "25", "stale preview", "fix");
+    rmSync(created.path, { recursive: true, force: true });
+
+    const preview = cleanIssueWorktree(repo, "25", { dryRun: true, deleteBranch: true });
+    expect(preview.status).toBe("planned");
+    expect(preview.wouldDeleteBranch).toBe(created.branch);
+    expect(preview.deletedBranch).toBeUndefined();
+    expect(preview.plannedActions?.join("\n")).toContain("delete local branch");
   });
 
   test("refuses implicit stale branch reuse and supports explicit branch deletion", () => {
@@ -585,7 +630,7 @@ describe("issue worktrees", () => {
       writeFactoryConfig(repo, {
         worktree: {
           copyFiles: [],
-          setupCommands: [{ executable: "setup" }],
+          setupCommands: [{ executable: "./setup" }],
         },
       });
       const result = createIssueWorktree(repo, "20", "windows bat setup", "fix");
@@ -605,7 +650,7 @@ describe("issue worktrees", () => {
       writeFactoryConfig(repo, {
         worktree: {
           copyFiles: [],
-          setupCommands: [{ executable: "setup" }],
+          setupCommands: [{ executable: "./setup" }],
         },
       });
       const result = createIssueWorktree(repo, "23", "windows npm-style setup", "fix");
@@ -625,7 +670,7 @@ describe("issue worktrees", () => {
       writeFactoryConfig(repo, {
         worktree: {
           copyFiles: [],
-          setupCommands: [{ executable: "setup" }],
+          setupCommands: [{ executable: "./setup" }],
         },
       });
       const originalPathExt = process.env.PATHEXT;
@@ -653,7 +698,7 @@ describe("issue worktrees", () => {
       writeFactoryConfig(repo, {
         worktree: {
           copyFiles: [],
-          setupCommands: [{ executable: "setup.ps1" }],
+          setupCommands: [{ executable: "./setup.ps1" }],
         },
       });
       expect(() => createIssueWorktree(repo, "22", "windows ps1 setup", "fix")).toThrow(
@@ -677,7 +722,10 @@ describe("issue worktrees", () => {
           copyFiles: [],
           setupCommands: [
             {
-              executable: "setup",
+              // Repository-local scripts must use an explicit relative
+              // spelling: bare names are deliberately resolved only through
+              // PATH so worktree contents cannot hijack trusted tools.
+              executable: "./setup",
               args: ["value with spaces & percent%"],
             },
           ],

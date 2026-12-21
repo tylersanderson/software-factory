@@ -3,57 +3,73 @@ import { gh } from "../core/github-cli.js";
 import { FactoryError } from "../core/errors.js";
 import { githubRepoArgs } from "../core/github.js";
 
-export const FACTORY_LABELS = [
+export interface FactoryLabelDefinition {
+  name: string;
+  color: string;
+  description: string;
+  kind: "lifecycle" | "risk" | "type";
+}
+
+export const FACTORY_LABELS: FactoryLabelDefinition[] = [
   {
     name: "bug",
     color: "d73a4a",
     // Matches the default description GitHub pre-creates on new repositories so
     // a stock repo is not reported as drifted.
     description: "Something isn't working",
+    kind: "type",
   },
   {
     name: "enhancement",
     color: "a2eeef",
     // Matches the default description GitHub pre-creates on new repositories.
     description: "New feature or request",
+    kind: "type",
   },
   {
     name: "maintenance",
     color: "6e7781",
     description: "Bounded maintenance, dependency, CI, or documentation upkeep",
+    kind: "type",
   },
   {
     name: "factory:draft",
     color: "c5def5",
     description: "Idea or draft issue that needs specification refinement",
+    kind: "lifecycle",
   },
   {
     name: "factory:ready",
     color: "0e8a16",
     description: "Specification is ready for Software Factory implementation",
+    kind: "lifecycle",
   },
   {
     name: "factory:in-progress",
     color: "fbca04",
     description: "A Software Factory implementation session is actively working on this issue",
+    kind: "lifecycle",
   },
   {
     name: "factory:in-review",
     color: "1d76db",
     description: "Implementation PR is open and waiting for human review",
+    kind: "lifecycle",
   },
   {
     name: "factory:needs-human",
     color: "d93f0b",
     description: "Factory work is blocked and needs human input or decision",
+    kind: "lifecycle",
   },
   {
     name: "risk:high",
     color: "b60205",
     description: "Touches configured high-risk paths and requires explicit human review",
+    kind: "risk",
   },
 ];
-export function factoryLabelsForProject(cwd: string): typeof FACTORY_LABELS {
+export function factoryLabelsForProject(cwd: string): FactoryLabelDefinition[] {
   let riskLabel = "risk:high";
   try {
     riskLabel = loadConfig(cwd).risk.label;
@@ -149,7 +165,10 @@ function normalizeHexColor(value: string): string {
   return value.replace(/^#/, "").toLowerCase();
 }
 
-export function checkLabels(cwd: string): LabelCheckResult {
+export function checkLabels(
+  cwd: string,
+  options: { includeTypeLabels?: boolean } = {},
+): LabelCheckResult {
   const repoArgs = githubRepoArgs(cwd, configuredRemote(cwd));
   const result = gh(
     ["label", "list", "--json", "name,color,description", "--limit", "1000", ...repoArgs],
@@ -178,6 +197,9 @@ export function checkLabels(cwd: string): LabelCheckResult {
       actual.color !== undefined &&
       normalizeHexColor(actual.color) === normalizeHexColor(expected.color);
     const descriptionMatches = (actual.description ?? "") === expected.description;
+    if (expected.kind === "type" && options.includeTypeLabels !== true) {
+      return { name: expected.name, state: "present" };
+    }
     if (colorMatches && descriptionMatches) return { name: expected.name, state: "present" };
     return {
       name: expected.name,
@@ -197,8 +219,13 @@ export interface LabelSyncResult {
   error?: string;
 }
 
-export function syncLabels(cwd: string, dryRun = false): LabelSyncResult {
-  const check = checkLabels(cwd);
+export function syncLabels(
+  cwd: string,
+  dryRun = false,
+  options: { includeTypeLabels?: boolean } = {},
+): LabelSyncResult {
+  const includeTypeLabels = options.includeTypeLabels === true;
+  const check = checkLabels(cwd, { includeTypeLabels });
   if (check.error) {
     if (!dryRun)
       throw new FactoryError("GITHUB_API_ERROR", `unable to list existing labels: ${check.error}`);

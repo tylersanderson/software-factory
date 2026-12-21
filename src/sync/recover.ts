@@ -9,6 +9,7 @@ import {
   validateConfig,
 } from "../core/config.js";
 import { FactoryError } from "../core/errors.js";
+import { inferCliPrefix } from "../core/cli-invocation.js";
 import { compareProcessIdentity } from "../core/process-liveness.js";
 import { clearOperationJournal } from "./journal.js";
 import { runGit } from "../core/git.js";
@@ -100,7 +101,7 @@ export function recoverProject(
     return {
       status: "requires-force",
       journal,
-      message: `interrupted ${journal.operation} recorded at ${journal.startedAt}; inspect the checkout, then rerun 'sfactory recover --force' to repair it using conservative forced synchronization (modified files are backed up first)`,
+      message: `interrupted ${journal.operation} recorded at ${journal.startedAt}; inspect the checkout, then rerun '${inferCliPrefix(projectRoot)} recover --force' to repair it using conservative forced synchronization (modified files are backed up first)`,
     };
   }
   const recordedOptions = journal.operationOptions ?? {};

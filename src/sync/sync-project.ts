@@ -13,12 +13,12 @@ import {
   renderLinkedWindsurfWorkflow,
   renderWindsurfWorkflow,
 } from "../agents/adapters.js";
-import { loadConfig, type FactoryConfig, type AgentTarget } from "../core/config.js";
+import { loadBaseConfig, type FactoryConfig, type AgentTarget } from "../core/config.js";
 import { withFactoryLock } from "../core/lock.js";
 import { ensureNoSymlinkPath, normalizeRelative } from "../core/fs-safety.js";
 import { githubRepoArgs } from "../core/github.js";
 import { packageName, packageRoot, packageVersion } from "../core/package-meta.js";
-import { inferCliPrefix } from "./cli-invocation.js";
+import { inferCliPrefix } from "../core/cli-invocation.js";
 import { renderProjectContext } from "./context.js";
 import { loadManifest, writeManifest, type FactoryManifest } from "./manifest.js";
 import {
@@ -333,8 +333,14 @@ function hasHookTarget(config: FactoryConfig): boolean {
   );
 }
 
+function needsContextFile(config: FactoryConfig): boolean {
+  if ((config.installMode ?? "vendored") !== "linked") return true;
+  if (!config.agents.hooks) return true;
+  return config.agents.targets.some((target) => !AGENT_ADAPTERS[target].supportsSessionContext);
+}
+
 function renderFactoryGitignore(): string {
-  return "locks/\noperation-journal.json\nworktree-state/\nbackups/\napprovals/\n";
+  return "locks/\noperation-journal.json\nworktree-state/\nbackups/\napprovals/\nconfig.local.json\n";
 }
 
 function renderPrePush(baseBranch: string): string {
@@ -343,7 +349,7 @@ function renderPrePush(baseBranch: string): string {
 
 function syncProjectInternal(projectRoot: string, options: InternalSyncOptions = {}): SyncResult {
   const result: SyncResult = { changed: [], conflicts: [], actions: [] };
-  const config = options.config ?? loadConfig(projectRoot);
+  const config = options.config ?? loadBaseConfig(projectRoot);
   const manifest = loadManifest(projectRoot);
   const oldFiles = manifest?.files ?? {};
   const newFiles: Record<string, string> = {};
@@ -374,11 +380,21 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
   const installMode = config.installMode ?? "vendored";
   if (installMode === "linked") {
     removeManagedFile(projectRoot, ".factory/config.schema.json", oldFiles, result, options);
+    removeManagedFile(projectRoot, ".factory/config.local.schema.json", oldFiles, result, options);
   } else {
     syncManagedGeneratedFile(
       projectRoot,
       ".factory/config.schema.json",
       readAsset("schema", "factory-config.schema.json"),
+      oldFiles,
+      newFiles,
+      result,
+      options,
+    );
+    syncManagedGeneratedFile(
+      projectRoot,
+      ".factory/config.local.schema.json",
+      readAsset("schema", "factory-config.local.schema.json"),
       oldFiles,
       newFiles,
       result,
@@ -512,7 +528,8 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
     }
   }
 
-  if (installMode === "linked") {
+  const contextFileNeeded = needsContextFile(config);
+  if (!contextFileNeeded) {
     removeManagedFile(projectRoot, ".factory/context.md", oldFiles, result, options);
   } else {
     syncManagedGeneratedFile(
@@ -566,12 +583,18 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
     .replaceAll("{{baseBranch}}", config.baseBranch)
     .replaceAll(
       "{{worktreeCommandSource}}",
-      installMode === "linked" ? `the output of \`${cliPrefix} context\`` : "`.factory/context.md`",
+      installMode === "linked"
+        ? contextFileNeeded
+          ? `\`.factory/context.md\` or the output of \`${cliPrefix} context\``
+          : `the output of \`${cliPrefix} context\``
+        : "`.factory/context.md`",
     )
     .replaceAll(
       "{{contextReadInstruction}}",
       installMode === "linked"
-        ? `Run \`${cliPrefix} context\` in the trusted primary checkout (or use the SessionStart context when present) for project-specific verification commands, high-risk paths, documentation, and maintenance notes.`
+        ? contextFileNeeded
+          ? `Read \`.factory/context.md\` or run \`${cliPrefix} context\` in the trusted primary checkout (or use the SessionStart context when present) for project-specific verification commands, high-risk paths, documentation, and maintenance notes.`
+          : `Run \`${cliPrefix} context\` in the trusted primary checkout (or use the SessionStart context when present) for project-specific verification commands, high-risk paths, documentation, and maintenance notes.`
         : "Read `.factory/context.md` in the trusted primary checkout for project-specific verification commands, high-risk paths, documentation, and maintenance notes.",
     );
   const agentsPath = path.join(projectRoot, "AGENTS.md");

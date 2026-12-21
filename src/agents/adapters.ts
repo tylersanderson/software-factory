@@ -32,15 +32,33 @@ function runtimeEntrypoint(installMode: InstallMode): string {
   return installMode === "linked" ? ".factory/hook.mjs" : ".factory/runtime/hooks/host-hook.js";
 }
 
+// Repository-directing git environment variables must not influence runtime
+// resolution: a hostile ambient GIT_DIR/GIT_COMMON_DIR/GIT_CONFIG_* in the
+// shell that launched the host would redirect `git rev-parse` to an attacker-
+// chosen repository and substitute a malicious "trusted" runtime. The hook
+// command strips them for the resolution child process before evaluating it.
+const GIT_RESOLUTION_UNSET_FLAGS = [
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_COMMON_DIR",
+  "GIT_INDEX_FILE",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_CONFIG_PARAMETERS",
+  "GIT_CONFIG_COUNT",
+]
+  .map((name) => `-u ${name}`)
+  .join(" ");
+
 function codexRuntimeCommand(kind: "guard" | "session-start", installMode: InstallMode): string {
-  return `node "$(git rev-parse --path-format=absolute --git-common-dir)/../${runtimeEntrypoint(installMode)}" codex ${kind}`;
+  return `node "$(env ${GIT_RESOLUTION_UNSET_FLAGS} git rev-parse --path-format=absolute --git-common-dir)/../${runtimeEntrypoint(installMode)}" codex ${kind}`;
 }
 
 function codexWindowsRuntimeCommand(
   kind: "guard" | "session-start",
   installMode: InstallMode,
 ): string {
-  return codexRuntimeCommand(kind, installMode);
+  return `& { Remove-Item Env:GIT_* -ErrorAction SilentlyContinue; node "$(git rev-parse --path-format=absolute --git-common-dir)/../${runtimeEntrypoint(installMode)}" codex ${kind} }`;
 }
 
 const cwdRelativeHookNote =

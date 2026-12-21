@@ -21,6 +21,10 @@ const CONTROLLED_PREFIXES = [
   ".config/",
   ".mcp/",
   ".mcpb/",
+  ".cargo/",
+  ".github/instructions/",
+  ".github/prompts/",
+  ".github/agents/",
 ];
 
 const CONTROLLED_EXACT = new Set([
@@ -108,9 +112,39 @@ const CONTROLLED_EXACT = new Set([
   "gnumakefile",
   "justfile",
   "mcp.json",
+  ".mcp.json",
+  "codeowners",
+  "docs/codeowners",
+  ".gitmodules",
+  ".gitattributes",
+  ".npmrc",
+  ".yarnrc",
+  ".yarnrc.yml",
+  ".pnpmrc",
+  "pnpm-workspace.yaml",
+  ".bunfig.toml",
+  ".envrc",
+  ".mise.toml",
+  "mise.toml",
+  ".bazelrc",
+  "workspace",
+  "workspace.bazel",
+  "module.bazel",
+  "cmakelists.txt",
+  "meson.build",
+  "build.rs",
+  "rakefile",
+  ".clinerules",
+  ".roorules",
 ]);
 
-const INSTRUCTION_BASENAMES = new Set(["agents.md", "claude.md", "gemini.md"]);
+const INSTRUCTION_BASENAMES = new Set([
+  "agents.md",
+  "claude.md",
+  "gemini.md",
+  "claude.local.md",
+  "agents.override.md",
+]);
 
 const CONTROLLED_BASENAMES = new Set([
   "package.json",
@@ -171,7 +205,178 @@ const CONTROLLED_BASENAMES = new Set([
   "gnumakefile",
   "justfile",
   "mcp.json",
+  ".mcp.json",
+  ".gitmodules",
+  ".gitattributes",
+  ".npmrc",
+  ".yarnrc",
+  ".yarnrc.yml",
+  ".pnpmrc",
+  ".bunfig.toml",
+  ".envrc",
+  ".mise.toml",
+  "mise.toml",
+  ".bazelrc",
+  "cmakelists.txt",
+  "meson.build",
+  "build.rs",
+  "rakefile",
+  ".clinerules",
+  ".roorules",
 ]);
+
+export type ControlPlaneCategory = "ci-and-agent" | "build-and-dependency" | "repo-config";
+
+const CI_AND_AGENT_EXACT = new Set([
+  ".factory",
+  ".devin",
+  ".claude",
+  ".agents",
+  ".githooks",
+  ".windsurf",
+  ".cursor",
+  ".codex",
+  ".gemini",
+  ".kiro",
+  ".windsurfrules",
+  ".cursorrules",
+  ".github/copilot-instructions.md",
+  ".gitlab-ci.yml",
+  "azure-pipelines.yml",
+  "bitbucket-pipelines.yml",
+  "jenkinsfile",
+  ".travis.yml",
+  "mcp.json",
+  ".mcp.json",
+  ".clinerules",
+  ".roorules",
+]);
+
+const CI_AND_AGENT_PREFIXES = [
+  ".factory/",
+  ".devin/",
+  ".claude/",
+  ".agents/",
+  ".githooks/",
+  ".windsurf/",
+  ".cursor/",
+  ".codex/",
+  ".gemini/",
+  ".kiro/",
+  ".github/workflows/",
+  ".github/actions/",
+  ".circleci/",
+  ".buildkite/",
+  ".husky/",
+  ".github/codeql/",
+  ".mcp/",
+  ".mcpb/",
+  ".github/instructions/",
+  ".github/prompts/",
+  ".github/agents/",
+];
+
+const CI_AND_AGENT_BASENAMES = new Set(["mcp.json", ".mcp.json", ".clinerules", ".roorules"]);
+
+const BUILD_AND_DEPENDENCY_BASENAMES = new Set([
+  "package.json",
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  "bun.lock",
+  "bun.lockb",
+  "requirements.txt",
+  "pyproject.toml",
+  "poetry.lock",
+  "uv.lock",
+  "cargo.toml",
+  "cargo.lock",
+  "go.mod",
+  "go.sum",
+  "pom.xml",
+  "build.gradle",
+  "build.gradle.kts",
+  "settings.gradle",
+  "settings.gradle.kts",
+  "gemfile",
+  "gemfile.lock",
+  "composer.json",
+  "composer.lock",
+  "go.work",
+  "go.work.sum",
+  "deno.json",
+  "deno.jsonc",
+  "deno.lock",
+  "pipfile",
+  "pipfile.lock",
+  "pdm.lock",
+  "setup.py",
+  "setup.cfg",
+  "taskfile.yml",
+  "taskfile.yaml",
+  "taskfile.dist.yml",
+  "taskfile.dist.yaml",
+  "gradlew",
+  "gradlew.bat",
+  "mvnw",
+  "mvnw.cmd",
+  "gradle-wrapper.properties",
+  "maven-wrapper.properties",
+  "dockerfile",
+  "docker-compose.yml",
+  "docker-compose.yaml",
+  "compose.yml",
+  "compose.yaml",
+  "makefile",
+  "gnumakefile",
+  "justfile",
+  "cmakelists.txt",
+  "meson.build",
+  "build.rs",
+  "rakefile",
+  ".bazelrc",
+  "workspace",
+  "workspace.bazel",
+  "module.bazel",
+]);
+
+function controlPlaneCategory(normalized: string): ControlPlaneCategory {
+  const basename = normalized.split("/").pop() ?? normalized;
+  if (
+    CI_AND_AGENT_EXACT.has(normalized) ||
+    CI_AND_AGENT_PREFIXES.some((prefix) => normalized.startsWith(prefix)) ||
+    INSTRUCTION_BASENAMES.has(basename) ||
+    CI_AND_AGENT_BASENAMES.has(basename)
+  ) {
+    return "ci-and-agent";
+  }
+  if (
+    BUILD_AND_DEPENDENCY_BASENAMES.has(basename) ||
+    normalized.startsWith(".cargo/") ||
+    /(?:^|\/)\.cargo\/config(?:\.toml)?$/.test(normalized)
+  ) {
+    return "build-and-dependency";
+  }
+  return "repo-config";
+}
+
+/**
+ * Partitions control-plane paths into operator-actionable groups. The union
+ * of the three groups is exactly findControlPlanePaths(paths); classification
+ * is deterministic and uses the same normalized-path contract.
+ */
+export function classifyControlPlanePaths(paths: string[]): Record<ControlPlaneCategory, string[]> {
+  const result: Record<ControlPlaneCategory, string[]> = {
+    "ci-and-agent": [],
+    "build-and-dependency": [],
+    "repo-config": [],
+  };
+  for (const filePath of findControlPlanePaths(paths)) {
+    result[controlPlaneCategory(normalizeControlPlanePath(filePath))].push(filePath);
+  }
+  return result;
+}
 
 export function normalizeControlPlanePath(filePath: string): string {
   return filePath
@@ -185,6 +390,7 @@ export function isControlPlanePath(filePath: string): boolean {
   if (!normalized) return false;
   if (CONTROLLED_EXACT.has(normalized)) return true;
   if (CONTROLLED_PREFIXES.some((prefix) => normalized.startsWith(prefix))) return true;
+  if (/(?:^|\/)\.cargo\/config(?:\.toml)?$/.test(normalized)) return true;
   const basename = normalized.split("/").pop() ?? normalized;
   return INSTRUCTION_BASENAMES.has(basename) || CONTROLLED_BASENAMES.has(basename);
 }

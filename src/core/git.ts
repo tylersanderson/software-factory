@@ -4,6 +4,7 @@ import path from "node:path";
 import { sanitizeProcessOutput } from "./output-safety.js";
 import { FactoryError } from "./errors.js";
 import { normalizeGitPathOutput, resolveGitPathOutput } from "./platform-path.js";
+import { resolveWindowsExecutable } from "./windows-executable.js";
 
 export interface CommandResult {
   ok: boolean;
@@ -35,20 +36,46 @@ export function sanitizeGitEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEn
   return clean;
 }
 
+function hasExecutablePathSeparator(executable: string): boolean {
+  return (
+    executable.includes("/") ||
+    executable.includes("\\") ||
+    /^[A-Za-z]:/.test(executable) ||
+    executable.startsWith("\\\\")
+  );
+}
+
 export function runCommand(
   command: string,
   args: string[],
   cwd: string,
   options: CommandOptions = {},
 ): CommandResult {
+  const env = options.env ?? sanitizeGitEnvironment(process.env);
+  let executable = command;
+  if (process.platform === "win32" && !hasExecutablePathSeparator(command)) {
+    // Windows CreateProcess searches the calling process working directory
+    // before PATH for bare command names. Internal callers often use a
+    // repository or PR worktree as cwd, so resolve trusted bare tools through
+    // PATH/PATHEXT explicitly rather than letting untrusted checkout contents
+    // supply git.exe, gh.exe, docker.exe, or a package-manager shim.
+    const resolution = resolveWindowsExecutable(command, path.parse(cwd).root, env);
+    if (!resolution) {
+      throw new FactoryError(
+        "EXTERNAL_TOOL_MISSING",
+        `${command} could not be started; confirm that the executable is installed on PATH and that working directory exists: ${cwd}`,
+      );
+    }
+    executable = resolution.executable;
+  }
   try {
-    const stdout = execFileSync(command, args, {
+    const stdout = execFileSync(executable, args, {
       cwd,
       encoding: "utf8",
       input: options.input,
       stdio: ["pipe", "pipe", "pipe"],
       timeout: options.timeoutMs ?? 120_000,
-      env: options.env ?? sanitizeGitEnvironment(process.env),
+      env,
     });
     return { ok: true, stdout, stderr: "", status: 0 };
   } catch (error) {

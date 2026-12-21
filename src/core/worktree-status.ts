@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs";
 import { getCurrentBranch, runGit } from "./git.js";
-import { withFactoryLock } from "./lock.js";
 import { issueBranchOwnershipProblem } from "./issue-worktree.js";
 import { readWorktreeState } from "./worktree-state.js";
 import {
@@ -119,8 +118,5 @@ export function worktreeStatus(
   input: string,
   kind: WorktreeKind,
 ): WorktreeStatusResult {
-  const target = worktreeTarget(cwd, input, kind);
-  return withFactoryLock(target.primaryRoot, "mutation", () =>
-    worktreeStatusInternal(cwd, input, kind),
-  );
+  return worktreeStatusInternal(cwd, input, kind);
 }

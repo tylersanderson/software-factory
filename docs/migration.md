@@ -13,7 +13,7 @@ There is no automatic config migration: if you are adopting Software Factory int
 1. Install the package as an exact-version dev dependency in Node projects:
 
    ```bash
-   npm install --save-dev --save-exact sfactory@0.1.0
+   npm install --save-dev --save-exact sfactory@0.2.0
    ```
 
    For non-Node projects, use an exact-version global installation or `npx` exact-version invocation.
@@ -21,7 +21,7 @@ There is no automatic config migration: if you are adopting Software Factory int
 2. Initialize:
 
    ```bash
-   npx sfactory@0.1.0 init --yes --verify-command "npm run verify"
+   npx sfactory@0.2.0 init --yes --verify-command "npm run verify"
    ```
 
 3. Review `.factory/config.json`. In particular configure:

@@ -11,8 +11,18 @@ const TOKEN_PATTERNS: RegExp[] = [
   /\bxox[a-z]-[A-Za-z0-9-]{10,}\b/g,
   /\bsk-[A-Za-z0-9_-]{16,}\b/g,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
-  /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY(?: BLOCK)?-----/g,
 ];
+
+// Complete PEM private key blocks, then truncated blocks whose footer never
+// arrived (for example because output length limits cut them off). Redacting
+// only the header would leave the secret body itself visible.
+const PEM_BLOCK_PATTERN =
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/g;
+const PEM_TRUNCATED_PATTERN =
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?=\n\s*\n|$)/g;
+// URL userinfo credentials (scheme://user:secret@host). The username is
+// retained for diagnostic value; the password is never repeatable evidence.
+const URL_BASIC_AUTH_PATTERN = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/@:]+):([^\s/@]+)@/gi;
 
 export function sanitizeProcessOutput(value: string, maxLength = 4000): string {
   let sanitized = value
@@ -23,6 +33,17 @@ export function sanitizeProcessOutput(value: string, maxLength = 4000): string {
   sanitized = sanitized.replace(
     /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{10,}/gi,
     (_match, prefix: string) => `${prefix}[redacted]`,
+  );
+  sanitized = sanitized
+    .replace(PEM_BLOCK_PATTERN, "[redacted]")
+    .replace(PEM_TRUNCATED_PATTERN, "[redacted]")
+    .replace(URL_BASIC_AUTH_PATTERN, (_match, prefix: string) => `${prefix}:[redacted]@`);
+  // Quoted assignments first: PASSWORD="my secret" must redact the whole
+  // quoted value rather than only the characters before the first space.
+  sanitized = sanitized.replace(
+    /\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|CREDENTIAL|API_KEY|PRIVATE_KEY)[A-Za-z0-9_]*\s*[=:]\s*)("[^"]*"|'[^']*')/gi,
+    (_match, prefix: string, quoted: string) =>
+      `${prefix}${quoted.startsWith('"') ? '"[redacted]"' : "'[redacted]'"}`,
   );
   sanitized = sanitized.replace(
     /\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|CREDENTIAL|API_KEY|PRIVATE_KEY)[A-Za-z0-9_]*\s*[=:]\s*)([^\s]+)/gi,

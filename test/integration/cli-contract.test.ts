@@ -1,10 +1,16 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { factoryLockPath } from "../../src/core/lock.js";
 import { writeOperationJournal } from "../../src/sync/journal.js";
-import { expectCliFailure, expectCliSuccess, parseCliJson, runCli } from "../helpers/cli.js";
+import {
+  expectCliFailure,
+  expectCliJsonFailure,
+  expectCliSuccess,
+  parseCliJson,
+  runCli,
+} from "../helpers/cli.js";
 import { fakeGhPrHandler } from "../helpers/fake-gh-scripts.js";
 import {
   cleanupTempDirs,
@@ -45,6 +51,7 @@ interface WorktreePayload {
   path: string;
   branch?: string;
   deletedBranch?: string;
+  wouldDeleteBranch?: string;
 }
 
 function expectVersionedType<T extends { schemaVersion: number; type: string }>(
@@ -120,6 +127,19 @@ describe("public CLI worktree lifecycle JSON contract", () => {
     expect(status.registered).toBe(true);
     expect(status.issues).toEqual([]);
 
+    const lockDir = factoryLockPath(repo, "mutation");
+    mkdirSync(lockDir, { recursive: true });
+    writeFileSync(
+      path.join(lockDir, "lock.json"),
+      `${JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() })}
+`,
+    );
+    const lockFreeStatus = parseCliJson<WorktreePayload & { registered: boolean }>(
+      runCli(["worktree", "status", "42", "--json"], repo),
+    );
+    expect(lockFreeStatus.registered).toBe(true);
+    rmSync(lockDir, { recursive: true, force: true });
+
     const repair = parseCliJson<WorktreePayload & { actions: string[] }>(
       runCli(["worktree", "repair", "42", "--json"], repo),
     );
@@ -133,6 +153,26 @@ describe("public CLI worktree lifecycle JSON contract", () => {
     expectVersionedType(prune, "sfactory.worktree-prune");
     expect(prune.status).toBe("unchanged");
     expect(prune.paths).toEqual([]);
+
+    const preview = parseCliJson<WorktreePayload & { plannedActions?: string[] }>(
+      runCli(["worktree", "clean", "42", "--dry-run", "--delete-branch", "--json"], repo),
+    );
+    expectVersionedType(preview, "sfactory.worktree-result");
+    expect(preview.status).toBe("planned");
+    expect(preview.wouldDeleteBranch).toBe("feat/issue-42-lifecycle-json");
+    expect(preview.deletedBranch).toBeUndefined();
+    expect(preview.plannedActions?.join("\n")).toContain("delete local branch");
+    expect(existsSync(created.path)).toBe(true);
+    expect(
+      git(repo, ["branch", "--list", "feat/issue-42-lifecycle-json"])
+        .trim()
+        .replace(/^[+*] /, ""),
+    ).toBe("feat/issue-42-lifecycle-json");
+
+    const humanPreview = runCli(["worktree", "clean", "42", "--dry-run"], repo);
+    expectCliSuccess(humanPreview);
+    expect(humanPreview.stdout).toContain("Dry run: would clean worktree");
+    expect(existsSync(created.path)).toBe(true);
 
     const removed = parseCliJson<WorktreePayload>(
       runCli(["worktree", "clean", "42", "--force", "--delete-branch", "--json"], repo),
@@ -351,6 +391,369 @@ process.exit(1);`,
   });
 });
 
+describe("public CLI configuration and maintenance automation", () => {
+  test("config show exposes effective config and local override provenance", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      ports: { primary: 3100, issueBase: 3101, prBase: 3201, modulo: 90 },
+      provider: { fetch: true },
+    });
+    writeFileSync(
+      path.join(repo, ".factory", "config.local.json"),
+      `${JSON.stringify(
+        {
+          schemaVersion: 1,
+          layout: { worktreeParent: "../factory-worktrees" },
+          ports: { primary: 4100 },
+          provider: { fetch: false },
+        },
+        null,
+        2,
+      )}
+`,
+    );
+
+    const payload = parseCliJson<{
+      schemaVersion: number;
+      type: string;
+      localOverrides: string[];
+      explicitKeys: string[];
+      localConfigPath?: string;
+      config: {
+        layout: { worktreeParent: string };
+        ports: { primary: number };
+        provider: { fetch: boolean };
+      };
+    }>(runCli(["config", "show", "--json"], repo));
+    expectVersionedType(payload, "sfactory.config");
+    expect(payload.config.layout.worktreeParent).toBe("../factory-worktrees");
+    expect(payload.config.ports.primary).toBe(4100);
+    expect(payload.config.provider.fetch).toBe(false);
+    expect(payload.localOverrides).toEqual([
+      "layout.worktreeParent",
+      "ports.primary",
+      "provider.fetch",
+    ]);
+    expect(payload.explicitKeys).toContain("ports.primary");
+    expect(payload.localConfigPath).toBe(path.join(repo, ".factory", "config.local.json"));
+
+    const human = runCli(["config", "show"], repo);
+    expectCliSuccess(human);
+    expect(human.stdout).toContain("Local override:");
+    expect(human.stdout).toContain("ports.primary");
+    expect(human.stdout).toContain("Verify timeout:");
+    expect(human.stdout).toContain("Isolation tmpfs size:");
+  });
+
+  test("vendored sync installs the local schema and gitignores local machine overrides", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      agents: { targets: ["manual"], hooks: false, skills: false, instructions: true },
+    });
+    writeFileSync(
+      path.join(repo, ".factory", "config.local.json"),
+      `${JSON.stringify(
+        { schemaVersion: 1, layout: { worktreeParent: "../factory-worktrees" } },
+        null,
+        2,
+      )}
+`,
+    );
+    expectCliSuccess(runCli(["sync"], repo));
+    expect(existsSync(path.join(repo, ".factory", "config.local.schema.json"))).toBe(true);
+    expect(readFileSync(path.join(repo, ".factory", ".gitignore"), "utf8")).toContain(
+      "config.local.json",
+    );
+    // Committed base config, not machine-local layout preferences, determines managed content.
+    expect(readFileSync(path.join(repo, ".factory", "context.md"), "utf8")).not.toContain(
+      "factory-worktrees",
+    );
+  });
+
+  test("sync --fix-schema backs up and corrects a stale user-owned schema reference", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expectCliSuccess(runCli(["sync"], repo));
+    const configPath = path.join(repo, ".factory", "config.json");
+    const parsed = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
+
+    parsed.$schema = "https://schemas.example.com/intentional-editor-choice.json";
+    writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
+    const custom = parseCliJson<{ schemaWarning?: string }>(runCli(["sync", "--json"], repo));
+    expect(custom.schemaWarning).toBeUndefined();
+
+    parsed.$schema = "../node_modules/sfactory/assets/schema/factory-config.schema.json";
+    writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
+    const stale = parseCliJson<{ schemaWarning?: string }>(runCli(["sync", "--json"], repo));
+    expect(stale.schemaWarning).toContain("sync --fix-schema");
+
+    const payload = parseCliJson<{
+      schemaVersion: number;
+      type: string;
+      schemaFix?: { changed: boolean; schemaRef: string; backupPath?: string };
+      actions: string[];
+    }>(runCli(["sync", "--fix-schema", "--json"], repo));
+    expectVersionedType(payload, "sfactory.sync");
+    expect(payload.schemaFix?.changed).toBe(true);
+    expect(payload.schemaFix?.schemaRef).toBe("./config.schema.json");
+    expect(payload.schemaFix?.backupPath).toBeTruthy();
+    expect(payload.actions.join("\n")).toContain("update .factory/config.json $schema");
+    expect((JSON.parse(readFileSync(configPath, "utf8")) as { $schema?: string }).$schema).toBe(
+      "./config.schema.json",
+    );
+
+    const second = parseCliJson<{ schemaFix?: { changed: boolean } }>(
+      runCli(["sync", "--fix-schema", "--json"], repo),
+    );
+    expect(second.schemaFix?.changed).toBe(false);
+
+    parsed.$schema = "../node_modules/sfactory/assets/schema/factory-config.schema.json";
+    writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
+    const check = runCli(["sync", "--check", "--fix-schema"], repo);
+    expect(check.status).toBe(1);
+    expect(check.stdout).toContain("would update .factory/config.json $schema");
+    expect((JSON.parse(readFileSync(configPath, "utf8")) as { $schema?: string }).$schema).toBe(
+      "../node_modules/sfactory/assets/schema/factory-config.schema.json",
+    );
+  });
+
+  test("sync and port expose stable machine-readable success payloads", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const sync = parseCliJson<{
+      schemaVersion: number;
+      type: string;
+      actions: string[];
+      conflicts: string[];
+    }>(runCli(["sync", "--json"], repo));
+    expectVersionedType(sync, "sfactory.sync");
+    expect(sync.conflicts).toEqual([]);
+    expect(Array.isArray(sync.actions)).toBe(true);
+
+    const port = parseCliJson<{
+      schemaVersion: number;
+      type: string;
+      kind: string;
+      number: number;
+      port: number;
+    }>(runCli(["port", "issue", "7", "--json"], repo));
+    expectVersionedType(port, "sfactory.port");
+    expect(port).toMatchObject({ kind: "issue", number: 7, port: 3101 + (7 % 90) });
+  });
+
+  test("sync --json reports conflicts through the typed stdout payload", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expectCliSuccess(runCli(["sync"], repo));
+    const contextPath = path.join(repo, ".factory", "context.md");
+    writeFileSync(contextPath, "operator-managed conflict\n");
+
+    const result = runCli(["sync", "--json"], repo);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe("");
+    const payload = JSON.parse(result.stdout) as {
+      schemaVersion?: number;
+      type?: string;
+      conflicts?: string[];
+    };
+    expect(payload.schemaVersion).toBe(1);
+    expect(payload.type).toBe("sfactory.sync");
+    expect(payload.conflicts?.join("\n")).toContain(".factory/context.md");
+    expect(readFileSync(contextPath, "utf8")).toBe("operator-managed conflict\n");
+  });
+
+  test("labels create --dry-run exposes the planned action list as JSON without mutations", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const restore = installFakeGh(repo, {
+      label: `const args = process.argv.slice(2);
+if (args[0] === "list") {
+  console.log(JSON.stringify([]));
+  process.exit(0);
+}
+if (args[0] === "create") {
+  console.error("dry-run must not create labels");
+  process.exit(1);
+}
+process.exit(1);`,
+    });
+    try {
+      const payload = parseCliJson<{
+        schemaVersion: number;
+        type: string;
+        dryRun: boolean;
+        actions: string[];
+      }>(runCli(["labels", "create", "--dry-run", "--json"], repo));
+      expectVersionedType(payload, "sfactory.labels-create");
+      expect(payload.dryRun).toBe(true);
+      expect(payload.actions.join("\n")).toContain("create factory:ready");
+      expect(
+        restore
+          .invocations()
+          .filter((entry) => entry.endpoint === "label" && entry.argv[0] === "create"),
+      ).toEqual([]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("uninstall and recover expose stable JSON statuses", () => {
+    const repo = createGitRepo();
+    installManagedProject(repo);
+    const uninstall = parseCliJson<{
+      schemaVersion: number;
+      type: string;
+      dryRun: boolean;
+      actions: string[];
+    }>(runCli(["uninstall", "--dry-run", "--json"], repo));
+    expectVersionedType(uninstall, "sfactory.uninstall");
+    expect(uninstall.dryRun).toBe(true);
+    expect(existsSync(path.join(repo, ".factory", "runtime"))).toBe(true);
+
+    writeDeadOperationJournal(repo);
+    const required = runCli(["recover", "--json"], repo);
+    expect(required.status).toBe(1);
+    expect(required.stderr).toBe("");
+    const requiredPayload = JSON.parse(required.stdout) as { type: string; status: string };
+    expect(requiredPayload.type).toBe("sfactory.recover");
+    expect(requiredPayload.status).toBe("requires-force");
+
+    const recovered = parseCliJson<{ schemaVersion: number; type: string; status: string }>(
+      runCli(["recover", "--force", "--json"], repo),
+    );
+    expectVersionedType(recovered, "sfactory.recover");
+    expect(recovered.status).toBe("recovered");
+  });
+
+  test("uninstall --json reports managed-file conflicts through the typed stdout payload", () => {
+    const repo = createGitRepo();
+    installManagedProject(repo);
+    const contextPath = path.join(repo, ".factory", "context.md");
+    writeFileSync(contextPath, "operator-managed conflict\n");
+
+    const result = runCli(["uninstall", "--json"], repo);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe("");
+    const payload = JSON.parse(result.stdout) as {
+      schemaVersion?: number;
+      type?: string;
+      conflicts?: string[];
+    };
+    expect(payload.schemaVersion).toBe(1);
+    expect(payload.type).toBe("sfactory.uninstall");
+    expect(payload.conflicts?.join("\n")).toContain(".factory/context.md");
+    expect(readFileSync(contextPath, "utf8")).toBe("operator-managed conflict\n");
+  });
+
+  test("init --yes --json emits readiness metadata and init --json requires noninteractive mode", () => {
+    const repo = createGitRepo();
+    const payload = parseCliJson<{
+      schemaVersion: number;
+      type: string;
+      installMode: string;
+      readinessGaps: { name: string; level: string }[];
+    }>(
+      runCli(
+        [
+          "init",
+          "--yes",
+          "--no-install-git-hooks",
+          "--no-templates",
+          "--skip-package-scripts",
+          "--verify-command",
+          "npm run verify",
+          "--json",
+        ],
+        repo,
+      ),
+    );
+    expectVersionedType(payload, "sfactory.init");
+    expect(existsSync(path.join(repo, ".factory", "config.json"))).toBe(true);
+    expect(Array.isArray(payload.readinessGaps)).toBe(true);
+
+    const rejected = runCli(["init", "--json"], createGitRepo());
+    expectCliJsonFailure(rejected, "CLI_USAGE");
+  });
+
+  test("init --json reports preflight conflicts through the typed stdout payload", () => {
+    const repo = createGitRepo();
+    mkdirSync(path.join(repo, ".githooks"), { recursive: true });
+    writeFileSync(path.join(repo, ".githooks", "pre-push"), "#!/usr/bin/env bash\necho custom\n");
+
+    const result = runCli(
+      [
+        "init",
+        "--yes",
+        "--install-git-hooks",
+        "--no-templates",
+        "--skip-package-scripts",
+        "--verify-command",
+        "npm run verify",
+        "--json",
+      ],
+      repo,
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe("");
+    const payload = JSON.parse(result.stdout) as {
+      schemaVersion?: number;
+      type?: string;
+      conflicts?: string[];
+    };
+    expect(payload.schemaVersion).toBe(1);
+    expect(payload.type).toBe("sfactory.init");
+    expect(payload.conflicts?.join("\n")).toContain(".githooks/pre-push");
+    expect(existsSync(path.join(repo, ".factory", "config.json"))).toBe(false);
+  });
+
+  test("init --dry-run --json reports projected readiness rather than current doctor noise", () => {
+    const repo = createGitRepo();
+    const payload = parseCliJson<{
+      schemaVersion: number;
+      type: string;
+      dryRun: boolean;
+      readinessGaps: { name: string; level: string }[];
+    }>(
+      runCli(
+        [
+          "init",
+          "--yes",
+          "--dry-run",
+          "--no-install-git-hooks",
+          "--no-templates",
+          "--skip-package-scripts",
+          "--verify-command",
+          "npm run verify",
+          "--json",
+        ],
+        repo,
+      ),
+    );
+    expectVersionedType(payload, "sfactory.init");
+    expect(payload.dryRun).toBe(true);
+    expect(payload.readinessGaps).toEqual([]);
+    expect(existsSync(path.join(repo, ".factory", "config.json"))).toBe(false);
+
+    const withoutVerify = parseCliJson<{ readinessGaps: { name: string; level: string }[] }>(
+      runCli(
+        [
+          "init",
+          "--yes",
+          "--dry-run",
+          "--no-install-git-hooks",
+          "--no-templates",
+          "--skip-package-scripts",
+          "--json",
+        ],
+        repo,
+      ),
+    );
+    expect(withoutVerify.readinessGaps).toEqual([
+      expect.objectContaining({ name: "verify command", level: "fail" }),
+    ]);
+  });
+});
+
 describe("public CLI structured errors", () => {
   test("manifest corruption surfaces MANIFEST_CORRUPT with stdout/stderr separation", () => {
     const repo = createGitRepo();
@@ -358,6 +761,27 @@ describe("public CLI structured errors", () => {
     writeFileSync(path.join(repo, ".factory/manifest.json"), "{corrupt\n");
     const result = runCli(["sync"], repo);
     expectCliFailure(result, "MANIFEST_CORRUPT");
+  });
+
+  test("valid --json commands emit fatal errors only as stderr JSON envelopes", () => {
+    const repo = createGitRepo();
+    installManagedProject(repo);
+    writeFileSync(path.join(repo, ".factory/manifest.json"), "{corrupt\n");
+    const result = runCli(["sync", "--json"], repo);
+    expectCliJsonFailure(result, "MANIFEST_CORRUPT");
+    expect(result.stderr).not.toContain("[MANIFEST_CORRUPT]");
+    expect(result.stderr.trim().split(/\r?\n/)).toHaveLength(1);
+  });
+
+  test("structured errors honor --cwd=<path> when reporting recovery state", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    writeOperationJournal(repo, "sync", ["create .factory/context.md"]);
+    const result = runCli([`--cwd=${repo}`, "doctor", "--json", "--bogus"], process.cwd());
+    expect(result.status).toBe(1);
+    const payload = JSON.parse(result.stderr) as { type?: string; recoveryRequired?: boolean };
+    expect(payload.type).toBe("sfactory.error");
+    expect(payload.recoveryRequired).toBe(true);
   });
 
   test("journal corruption surfaces JOURNAL_CORRUPT with stdout/stderr separation", () => {

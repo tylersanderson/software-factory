@@ -32,5 +32,15 @@
   },
   "maintenance": {
     "notesPath": "docs/factory-maintenance.md"
+  },
+  "verify": {
+    "timeoutSeconds": 1200,
+    "passEnv": ["CI"]
+  },
+  "isolation": {
+    "provider": "none",
+    "image": "",
+    "network": "none",
+    "tmpfsSize": "256m"
   }
 }

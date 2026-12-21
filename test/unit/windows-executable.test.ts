@@ -34,39 +34,82 @@ describe("resolveWindowsExecutable", () => {
     expect(result).toBeUndefined();
   });
 
-  test("falls back from a bare command to a .bat candidate", () => {
+  test("falls back from a bare command to a .bat candidate on PATH", () => {
+    const result = resolveWindowsExecutable(
+      "setup",
+      "C:\\repo",
+      { PATH: "C:\\tools", PATHEXT: ".CMD;.BAT" },
+      probe(["C:\\tools\\setup.bat"]),
+    );
+    expect(result).toMatchObject({
+      executable: "C:\\tools\\setup.bat",
+      kind: "batch",
+      extension: ".BAT",
+    });
+  });
+
+  test("does not resolve bare commands from the working directory", () => {
     const result = resolveWindowsExecutable(
       "setup",
       "C:\\repo",
       { PATH: "C:\\tools", PATHEXT: ".CMD;.BAT" },
       probe(["C:\\repo\\setup.bat"]),
     );
-    expect(result).toMatchObject({
-      executable: "C:\\repo\\setup.bat",
-      kind: "batch",
-      extension: ".BAT",
-    });
+    expect(result).toBeUndefined();
   });
 
-  test("honors PATHEXT ordering between cmd and bat", () => {
-    const files = ["C:\\repo\\setup.cmd", "C:\\repo\\setup.bat"];
+  test("does not treat empty PATH entries as the working directory", () => {
+    const result = resolveWindowsExecutable(
+      "setup",
+      "C:\\repo",
+      { PATH: ";C:\\tools;", PATHEXT: ".CMD;.BAT" },
+      probe(["C:\\repo\\setup.bat"]),
+    );
+    expect(result).toBeUndefined();
+  });
+
+  test("honors PATHEXT ordering between cmd and bat on PATH", () => {
+    const files = ["C:\\tools\\setup.cmd", "C:\\tools\\setup.bat"];
     const cmdFirst = resolveWindowsExecutable(
       "setup",
       "C:\\repo",
-      { PATH: "", PATHEXT: ".CMD;.BAT" },
+      { PATH: "C:\\tools", PATHEXT: ".CMD;.BAT" },
       probe(files),
     );
     const batFirst = resolveWindowsExecutable(
       "setup",
       "C:\\repo",
-      { PATH: "", PATHEXT: ".BAT;.CMD" },
+      { PATH: "C:\\tools", PATHEXT: ".BAT;.CMD" },
       probe(files),
     );
-    expect(cmdFirst?.executable).toBe("C:\\repo\\setup.cmd");
-    expect(batFirst?.executable).toBe("C:\\repo\\setup.bat");
+    expect(cmdFirst?.executable).toBe("C:\\tools\\setup.cmd");
+    expect(batFirst?.executable).toBe("C:\\tools\\setup.bat");
   });
 
-  test("searches PATH entries after the worktree", () => {
+  test("falls back to .EXE when PATHEXT omits it, matching CreateProcess", () => {
+    // CreateProcess unconditionally appends .exe for extensionless invocations
+    // regardless of PATHEXT; resolution must keep trusted tools like git.exe
+    // resolvable even when the operator's PATHEXT lists only batch extensions.
+    const result = resolveWindowsExecutable(
+      "git",
+      "C:\\repo",
+      { PATH: "C:\\tools", PATHEXT: ".BAT;.CMD" },
+      probe(["C:\\tools\\git.exe"]),
+    );
+    expect(result).toMatchObject({ executable: "C:\\tools\\git.exe", kind: "direct" });
+  });
+
+  test("operator PATHEXT ordering still wins over the .EXE fallback", () => {
+    const result = resolveWindowsExecutable(
+      "setup",
+      "C:\\repo",
+      { PATH: "C:\\tools", PATHEXT: ".BAT;.CMD" },
+      probe(["C:\\tools\\setup.bat", "C:\\tools\\setup.exe"]),
+    );
+    expect(result).toMatchObject({ executable: "C:\\tools\\setup.bat", kind: "batch" });
+  });
+
+  test("searches PATH entries", () => {
     const result = resolveWindowsExecutable(
       "tool",
       "C:\\repo",
@@ -94,9 +137,9 @@ describe("resolveWindowsExecutable", () => {
     expect(explicitBat?.executable).toBe("C:\\repo\\scripts\\setup.bat");
   });
 
-  test("classifies ps1 scripts as unsupported rather than launchable", () => {
+  test("classifies explicit ps1 scripts as unsupported rather than launchable", () => {
     const result = resolveWindowsExecutable(
-      "setup.ps1",
+      ".\\setup.ps1",
       "C:\\repo",
       { PATH: "", PATHEXT: ".PS1;.CMD" },
       probe(["C:\\repo\\setup.ps1"]),
@@ -109,8 +152,8 @@ describe("resolveWindowsExecutable", () => {
     const result = resolveWindowsExecutable(
       "setup",
       "C:\\repo",
-      { pAtH: "", PaThExT: ".BAT", CoMsPeC: "C:\\Windows\\System32\\cmd.exe" },
-      probe(["C:\\repo\\setup.bat"]),
+      { pAtH: "C:\\tools", PaThExT: ".BAT", CoMsPeC: "C:\\Windows\\System32\\cmd.exe" },
+      probe(["C:\\tools\\setup.bat"]),
     );
     expect(result?.kind).toBe("batch");
   });

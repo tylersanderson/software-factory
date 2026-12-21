@@ -2,6 +2,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { writeFileAtomic } from "./write-files.js";
 import { FactoryError } from "../core/errors.js";
+import { inferCliPrefix } from "../core/cli-invocation.js";
 import { processStartToken } from "../core/process-liveness.js";
 import { isRecord } from "../core/json-util.js";
 
@@ -78,6 +79,6 @@ export function assertNoInterruptedOperation(projectRoot: string): void {
   if (!journal) return;
   throw new FactoryError(
     "RECOVERY_REQUIRED",
-    `an interrupted ${journal.operation} operation was recorded at ${journal.startedAt}; run 'sfactory recover' for inspection and recovery instead of overwriting recovery state`,
+    `an interrupted ${journal.operation} operation was recorded at ${journal.startedAt}; run '${inferCliPrefix(projectRoot)} recover' for inspection and recovery instead of overwriting recovery state`,
   );
 }

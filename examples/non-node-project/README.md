@@ -6,7 +6,7 @@ This example demonstrates a non-Node project using only the core CLI. `agents.ta
 
 The example keeps `factory.config.json` minimal and relies on safe defaults: lifecycle enforcement is strict (with `security.readyApprovers` empty, so actor provenance is optional), PR exceptions require local interactive approval artifacts, dynamic PR execution requires isolation, and `isolation.provider` defaults to `"none"` so dynamic PR verification fails closed until a trusted Docker/Podman image or custom runner is configured.
 
-`verifyCommand` intentionally points at `make verify`; replace the Makefile target with the real project gate. A human can still create issue and PR worktrees, inspect status, and clean them using the CLI. See [docs/manual-operator.md](../../docs/manual-operator.md).
+`verifyCommand` intentionally points at `make verify`; replace the Makefile target with the real project gate. The annotated `verify` block shows an explicit timeout with an empty environment allowlist, and the `isolation` block keeps dynamic PR execution disabled while demonstrating the bounded `tmpfsSize` control used if a trusted provider is configured later. A human can still create issue and PR worktrees, inspect status, and clean them using the CLI. See [docs/manual-operator.md](../../docs/manual-operator.md) and [docs/polyglot-adoption.md](../../docs/polyglot-adoption.md).
 
 ## Validate this exact configuration
 

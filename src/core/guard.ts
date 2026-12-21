@@ -242,20 +242,48 @@ function hasAmbiguousBulkPushSemantics(refspec: string): boolean {
   return dest.length === 0 || dest.includes("*");
 }
 
+function pushesCurrentBranch(refspec: string): boolean {
+  const cleaned = refspec.replace(/^\+/, "");
+  return new Set(["HEAD", "@", "HEAD:HEAD", "@:@", "HEAD:@", "@:HEAD"]).has(cleaned);
+}
+
 function parseGitCommand(tokens: string[]): {
   subcommand: string | null;
   args: string[];
   cdDirs: string[];
+  redirectDir?: string;
   configEntries: string[];
 } {
   let idx = 1;
   const cdDirs: string[] = [];
+  let redirectDir: string | undefined;
   const configEntries: string[] = [];
   while (idx < tokens.length) {
     const token = tokens[idx]!;
     if (token === "-C" && idx + 1 < tokens.length) {
       cdDirs.push(tokens[idx + 1]!);
       idx += 2;
+      continue;
+    }
+    if (token.startsWith("-C") && token.length > 2 && !token.startsWith("--")) {
+      cdDirs.push(token.slice(2));
+      idx++;
+      continue;
+    }
+    if ((token === "--work-tree" || token === "--git-dir") && idx + 1 < tokens.length) {
+      // These global options redirect the repository or worktree that the
+      // subcommand operates on. Unlike cumulative `-C`, each occurrence is an
+      // independent path resolved against the final `-C` directory, and the
+      // last one wins — chaining them into the `-C` accumulation would
+      // misresolve relative combinations and misclassify branch-sensitive
+      // operations.
+      redirectDir = tokens[idx + 1]!;
+      idx += 2;
+      continue;
+    }
+    if (token.startsWith("--work-tree=") || token.startsWith("--git-dir=")) {
+      redirectDir = token.slice(token.indexOf("=") + 1);
+      idx++;
       continue;
     }
     if ((token === "-c" || token === "--config-env") && idx + 1 < tokens.length) {
@@ -281,9 +309,21 @@ function parseGitCommand(tokens: string[]): {
       idx++;
       continue;
     }
-    return { subcommand: token, args: tokens.slice(idx + 1), cdDirs, configEntries };
+    return {
+      subcommand: token,
+      args: tokens.slice(idx + 1),
+      cdDirs,
+      ...(redirectDir !== undefined ? { redirectDir } : {}),
+      configEntries,
+    };
   }
-  return { subcommand: null, args: [], cdDirs, configEntries };
+  return {
+    subcommand: null,
+    args: [],
+    cdDirs,
+    ...(redirectDir !== undefined ? { redirectDir } : {}),
+    configEntries,
+  };
 }
 
 function configEntryTargetsHooksPath(entry: string): boolean {
@@ -469,24 +509,71 @@ function graphqlMutationIsDangerous(tokens: string[]): boolean {
   );
 }
 
+const GH_API_VALUE_FLAGS = new Set([
+  "-f",
+  "--field",
+  "-F",
+  "--raw-field",
+  "--input",
+  "-H",
+  "--header",
+  "-q",
+  "--jq",
+  "-t",
+  "--template",
+  "--hostname",
+  "--cache",
+  "--preview",
+]);
+const GH_API_IMPLICIT_POST_FLAGS = new Set(["-f", "--field", "-F", "--raw-field", "--input"]);
+
 function ghApiRequest(tokens: string[]): { endpoint?: string; method: string } {
   let endpoint: string | undefined;
   let method = "GET";
+  let explicitMethod = false;
+  let implicitPost = false;
   for (let i = 2; i < tokens.length; i++) {
     const token = tokens[i]!;
+    if (token === "--method" || token === "-X") {
+      method = (tokens[i + 1] ?? method).toUpperCase();
+      explicitMethod = true;
+      i++;
+      continue;
+    }
+    if (token.startsWith("--method=")) {
+      method = token.slice("--method=".length).toUpperCase();
+      explicitMethod = true;
+      continue;
+    }
+    if (token.startsWith("-X") && token.length > 2) {
+      method = token.slice(2).toUpperCase();
+      explicitMethod = true;
+      continue;
+    }
+    if (GH_API_VALUE_FLAGS.has(token)) {
+      if (GH_API_IMPLICIT_POST_FLAGS.has(token)) implicitPost = true;
+      i++;
+      continue;
+    }
+    if (
+      token.startsWith("--field=") ||
+      token.startsWith("--raw-field=") ||
+      token.startsWith("--input=")
+    ) {
+      implicitPost = true;
+      continue;
+    }
+    if ((token.startsWith("-f") || token.startsWith("-F")) && token.length > 2) {
+      implicitPost = true;
+      continue;
+    }
     if (!endpoint && !token.startsWith("-") && !token.includes("=")) {
       endpoint = token;
       continue;
     }
-    if (token === "--method" || token === "-X") {
-      method = (tokens[i + 1] ?? method).toUpperCase();
-      i++;
-      continue;
-    }
-    if (token.startsWith("--method=")) method = token.slice("--method=".length).toUpperCase();
-    if (token.startsWith("-X") && token.length > 2) method = token.slice(2).toUpperCase();
     if (!endpoint && /^\/|^(?:repos|projects|user|orgs)\//.test(token)) endpoint = token;
   }
+  if (!explicitMethod && implicitPost) method = "POST";
   return { ...(endpoint ? { endpoint } : {}), method };
 }
 
@@ -573,6 +660,17 @@ function catastrophicRm(
     ) {
       target = target.slice(0, -1);
     }
+    // A trailing wildcard does not make removal of a catastrophic parent any
+    // safer: `rm -rf ~/*` still destroys the home directory contents and
+    // `rm -rf ./*` destroys the current checkout contents. Reduce the glob to
+    // its parent shape before the canonical comparisons below.
+    if (target === "*") return true;
+    if (target.endsWith("/*") || target.endsWith("\\*")) {
+      const separator = target.endsWith("/*") ? "/" : "\\";
+      target = target.slice(0, -2);
+      if (target === "") target = separator;
+      if (/^[A-Za-z]:$/.test(target)) target += separator;
+    }
     if (
       target === "." ||
       target === ".." ||
@@ -609,6 +707,86 @@ function sensitivePathAccess(tokens: string[]): boolean {
   const name = commandName(tokens[0] ?? "");
   if (!EXFIL_READ_COMMANDS.has(name)) return false;
   return tokens.slice(1).some((token) => SENSITIVE_PATH_RE.test(token));
+}
+
+function shellScriptExecution(tokens: string[]): boolean {
+  const name = commandName(tokens[0] ?? "");
+  if (!SHELL_INTERPRETERS.has(name)) return false;
+  if (shellCommandPayload(tokens) !== undefined) return false;
+  // A shell interpreter without an analyzable -c payload executes unverifiable
+  // content no matter how it is invoked: a positional script file, a script
+  // piped or redirected through stdin (`cat x | sh`, `sh < x`), or an
+  // interactive session. None of these can be inspected statically, so any
+  // non-payload invocation is treated as script execution inside PR worktrees.
+  return true;
+}
+
+const WINDOWS_SCRIPT_EXTENSION_RE = /\.(?:bat|cmd|ps1|exe)$/i;
+
+function directWorktreeExecutableInvocation(
+  tokens: string[],
+  cwd: string,
+  resolvePath: (base: string, target: string) => string,
+  dialect: ShellDialect,
+  isFactoryPrWorktreeDir?: (dir: string) => boolean,
+): boolean {
+  const invoked = tokens[0] ?? "";
+  if (!invoked) return false;
+  if (/^\.{1,2}[\\/]/.test(invoked)) return true;
+  if (!invoked.includes("/") && !invoked.includes("\\")) {
+    // Bare invocations normally resolve through PATH rather than the checkout,
+    // but cmd/CreateProcess on Windows search the current directory first.
+    // An explicit script/executable extension is a strong signal of intent to
+    // run checkout content (bare tool names like `npm` never include it), so
+    // treat extension-bearing bare names as direct invocations.
+    return WINDOWS_SCRIPT_EXTENSION_RE.test(invoked);
+  }
+  const resolved = resolvePath(cwd, invoked);
+  // Prefer worktree-root semantics over cwd containment: the executing agent
+  // may cd into a subdirectory of the PR worktree, and an absolute or
+  // parent-relative path can still land inside the worktree even when it is
+  // outside the current directory. Asking the resolver about the invoked
+  // file's directory classifies containment against the actual worktree root.
+  if (isFactoryPrWorktreeDir) {
+    const invokedDir = resolved.replace(/[\\/][^\\/]*$/, "");
+    if (invokedDir && isFactoryPrWorktreeDir(invokedDir)) return true;
+  }
+  const resolvedCwd = resolvePath(cwd, ".");
+  const normalize = (value: string) => (dialect === "windows" ? value.toLowerCase() : value);
+  const separator = dialect === "windows" ? "\\" : "/";
+  const comparable = normalize(resolved);
+  const comparableCwd = normalize(resolvedCwd);
+  return comparable === comparableCwd || comparable.startsWith(comparableCwd + separator);
+}
+
+function sfactoryPrExecCommand(tokens: string[]): { isPrExec: boolean; payload?: string } {
+  const launcher = commandName(tokens[0] ?? "");
+  const packageRunners = new Set(["npx", "npm", "pnpm", "yarn", "bunx", "bun"]);
+  const looksLikeFactoryLauncher =
+    launcher === "sfactory" ||
+    (packageRunners.has(launcher) &&
+      tokens.slice(1).some((token) => /^(?:sfactory|factory)(?:@|$)/.test(token))) ||
+    (launcher === "node" &&
+      tokens.slice(1).some((token) => /(?:^|[\\/])(?:cli|sfactory)(?:\.[cm]?js)?$/.test(token)));
+  if (!looksLikeFactoryLauncher) return { isPrExec: false };
+  // Once a factory launcher is established, adjacent bare `pr`/`exec` tokens
+  // are unambiguous regardless of how many launcher flags precede them; a
+  // fixed positional window would let extra flags evade detection.
+  const prIndex = tokens.findIndex(
+    (token, index) => token === "pr" && tokens[index + 1] === "exec",
+  );
+  if (prIndex < 0) return { isPrExec: false };
+  for (let i = prIndex + 2; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (token === "--command") {
+      return { isPrExec: true, ...(tokens[i + 1] ? { payload: tokens[i + 1]! } : {}) };
+    }
+    if (token.startsWith("--command=")) {
+      const payload = token.slice("--command=".length);
+      return { isPrExec: true, ...(payload ? { payload } : {}) };
+    }
+  }
+  return { isPrExec: true };
 }
 
 function evaluateTokenizedSegments(
@@ -652,7 +830,14 @@ function evaluateTokenizedSegments(
     const strictPolicy = config.security.strictCommandPolicy;
     if (strictPolicy) {
       const nestedPayload = shellCommandPayload(tokens);
-      if (nestedPayload && depth < 5) {
+      if (nestedPayload) {
+        if (depth >= 5) {
+          return {
+            allowed: false,
+            reason:
+              "Nested shell command payloads deeper than the analysis limit cannot be verified and are blocked by project policy.",
+          };
+        }
         const nested = evaluateTokenizedSegments(
           tokenizeShellSegments(nestedPayload, dialect),
           options,
@@ -677,14 +862,49 @@ function evaluateTokenizedSegments(
             "Commands that read, copy, archive, or transmit well-known credential files are blocked by project policy.",
         };
       }
+      const prExec = sfactoryPrExecCommand(tokens);
+      if (prExec.isPrExec) {
+        if (config.security.prExecutionMode === "host") {
+          return {
+            allowed: false,
+            reason:
+              "Running 'sfactory pr exec' when security.prExecutionMode is 'host' executes arbitrary shell commands outside the guard and is blocked by project policy.",
+          };
+        }
+        if (prExec.payload) {
+          if (depth >= 5) {
+            return {
+              allowed: false,
+              reason:
+                "Nested 'sfactory pr exec' payloads deeper than the analysis limit cannot be verified and are blocked by project policy.",
+            };
+          }
+          const nested = evaluateTokenizedSegments(
+            tokenizeShellSegments(prExec.payload, dialect),
+            { ...options, resolveIsFactoryPrWorktree: () => false },
+            dialect,
+            depth + 1,
+            segmentCwd,
+          );
+          if (!nested.allowed) return nested;
+        }
+      }
       if (
         options.resolveIsFactoryPrWorktree?.(segmentCwd) === true &&
-        PR_DYNAMIC_EXEC_COMMANDS.has(commandName(tokens[0] ?? ""))
+        (PR_DYNAMIC_EXEC_COMMANDS.has(commandName(tokens[0] ?? "")) ||
+          shellScriptExecution(tokens) ||
+          directWorktreeExecutableInvocation(
+            tokens,
+            segmentCwd,
+            resolvePath,
+            dialect,
+            options.resolveIsFactoryPrWorktree,
+          ))
       ) {
         return {
           allowed: false,
           reason:
-            "Dynamic dependency, build, or test execution in a factory PR worktree must use the factory isolated verification command rather than direct host execution.",
+            "Dynamic dependency, build, test, or repository-script execution in a factory PR worktree must use the factory isolated verification command rather than direct host execution.",
         };
       }
     }
@@ -726,7 +946,7 @@ function evaluateTokenizedSegments(
       if (
         subcommand === "api" &&
         tokens.some((token) =>
-          /^(?:https?:\/\/[^/]+)?\/?repos\/[^/]+\/[^/]+\/pulls\/\d+\/merge(?:[/?#].*)?$/.test(
+          /^(?:https?:\/\/[^/]+)?\/?(?:api\/v3\/)?repos\/[^/]+\/[^/]+\/pulls\/\d+\/merge(?:[/?#].*)?$/.test(
             token,
           ),
         )
@@ -763,7 +983,7 @@ function evaluateTokenizedSegments(
     }
 
     if (!isCommand(tokens[0], "git")) continue;
-    const { subcommand, args, cdDirs, configEntries } = parseGitCommand(tokens);
+    const { subcommand, args, cdDirs, redirectDir, configEntries } = parseGitCommand(tokens);
     if (configEntries.some(configEntryTargetsHooksPath) || envTargetsHooksPath(leadingEnv)) {
       return {
         allowed: false,
@@ -781,6 +1001,11 @@ function evaluateTokenizedSegments(
         resolved = resolvePath(resolved, cdDir);
       }
       targetDir = resolved;
+    }
+    if (redirectDir) {
+      // `--work-tree`/`--git-dir` are resolved relative to the final `-C`
+      // directory (or the shell cwd), independently rather than cumulatively.
+      targetDir = resolvePath(targetDir, redirectDir);
     }
 
     if (subcommand === "update-ref") {
@@ -817,7 +1042,7 @@ function evaluateTokenizedSegments(
       // per-command `git -c` injection blocked above. Reads, unsets, and
       // writes to unrelated keys stay allowed. Option values (--file, --blob,
       // --type, --default) are excluded before positional analysis.
-      const configValueFlags = new Set(["--file", "--blob", "--type", "--default"]);
+      const configValueFlags = new Set(["-f", "--file", "--blob", "--type", "--default"]);
       const configPositionals: string[] = [];
       for (let i = 0; i < args.length; i++) {
         const arg = args[i]!;
@@ -827,8 +1052,13 @@ function evaluateTokenizedSegments(
         }
         if (!arg.startsWith("-")) configPositionals.push(arg);
       }
-      const configKey = configPositionals[0]?.toLowerCase();
-      if (configKey === "core.hookspath" && configPositionals.length >= 2) {
+      const configSubcommand = configPositionals[0]?.toLowerCase();
+      const usesSetSubcommand = configSubcommand === "set";
+      const configKey = (
+        usesSetSubcommand ? configPositionals[1] : configPositionals[0]
+      )?.toLowerCase();
+      const requiredPositionals = usesSetSubcommand ? 3 : 2;
+      if (configKey === "core.hookspath" && configPositionals.length >= requiredPositionals) {
         return {
           allowed: false,
           reason:
@@ -1026,7 +1256,7 @@ function evaluateTokenizedSegments(
           reason: `Implicit push refspecs are blocked because push configuration can affect '${baseBranch}'. Push one explicitly named feature branch instead.`,
         };
       }
-      if (refspecs.some((ref) => ref === "HEAD") && resolveBranch(targetDir) === baseBranch) {
+      if (refspecs.some(pushesCurrentBranch) && resolveBranch(targetDir) === baseBranch) {
         return {
           allowed: false,
           reason: `Direct pushes from '${baseBranch}' are blocked. Push a feature branch and open a PR instead.`,

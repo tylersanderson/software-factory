@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { CLI_BIN_NAME } from "./package-meta.js";
 import { FactoryError } from "./errors.js";
-import { existsSync } from "node:fs";
+import { inferCliPrefix } from "./cli-invocation.js";
+import { existsSync, lstatSync } from "node:fs";
 import path from "node:path";
 import { type FactoryConfig, type SetupCommandConfig } from "./config.js";
 import { ensureNoSymlinkPath } from "./fs-safety.js";
@@ -109,10 +109,30 @@ export function configWithoutCopyFiles(config: FactoryConfig): FactoryConfig {
   };
 }
 
-function shouldRunSetupCommand(worktreeDir: string, command: SetupCommandConfig): boolean {
-  if (command.ifFileExists && !existsSync(resolveInside(worktreeDir, command.ifFileExists)))
+/**
+ * Symlink-safe existence check for setup gating. Following symlinks here
+ * would let checkout content weaponize the gate in either direction, so a
+ * symlink anywhere in the path (including the leaf) is reported distinctly
+ * and both gate directions fail closed by skipping the setup command.
+ */
+function setupGateExists(worktreeDir: string, relativePath: string): boolean | "symlink" {
+  try {
+    ensureNoSymlinkPath(worktreeDir, relativePath);
+  } catch {
+    return "symlink";
+  }
+  try {
+    lstatSync(resolveInside(worktreeDir, relativePath));
+    return true;
+  } catch {
     return false;
-  if (command.ifMissing && existsSync(resolveInside(worktreeDir, command.ifMissing))) return false;
+  }
+}
+
+function shouldRunSetupCommand(worktreeDir: string, command: SetupCommandConfig): boolean {
+  if (command.ifFileExists && setupGateExists(worktreeDir, command.ifFileExists) !== true)
+    return false;
+  if (command.ifMissing && setupGateExists(worktreeDir, command.ifMissing) !== false) return false;
   return true;
 }
 
@@ -247,6 +267,37 @@ ${output}`,
       timeoutMs,
       shell: true,
     });
+  } else if (process.platform === "win32") {
+    // Resolve before CreateProcess ever runs. Windows searches the process
+    // working directory ahead of PATH for bare names, so waiting for the
+    // direct spawn to fail would already have given a malicious worktree the
+    // opportunity to execute npm.exe/git.exe/gh.exe or a local setup shim.
+    const resolution = resolveWindowsExecutable(setup.executable, worktreeDir, env);
+    if (!resolution) {
+      throw new FactoryError(
+        "SETUP_FAILED",
+        `setup command could not start in ${worktreeDir}: ${displaySetupCommand(setup)}
+No executable matching ${setup.executable} was found using PATHEXT. Bare command names are resolved only from PATH; use an explicit relative path such as ./setup.cmd for repository-local scripts.`,
+      );
+    }
+    if (resolution.kind === "unsupported") {
+      throw new FactoryError(
+        "SETUP_FAILED",
+        `setup command could not start in ${worktreeDir}: ${displaySetupCommand(setup)}
+${resolution.extension} scripts are not launched implicitly on Windows; invoke the intended interpreter explicitly or use intentional shellCommand configuration.`,
+      );
+    }
+    const resolvedSetup = { ...setup, executable: resolution.executable };
+    result =
+      resolution.kind === "batch"
+        ? spawnWindowsBatchCommand(resolvedSetup, worktreeDir, env)
+        : runManagedProcess({
+            command: resolution.executable,
+            args: setup.args,
+            cwd: worktreeDir,
+            env,
+            timeoutMs,
+          });
   } else {
     result = runManagedProcess({
       command: setup.executable,
@@ -255,39 +306,6 @@ ${output}`,
       env,
       timeoutMs,
     });
-    if (
-      process.platform === "win32" &&
-      (result.errorCode === "ENOENT" ||
-        result.errorCode === "EINVAL" ||
-        result.errorCode === "EFTYPE")
-    ) {
-      const resolution = resolveWindowsExecutable(setup.executable, worktreeDir, env);
-      if (!resolution) {
-        throw new FactoryError(
-          "SETUP_FAILED",
-          `setup command could not start in ${worktreeDir}: ${displaySetupCommand(setup)}
-No executable matching ${setup.executable} was found in the worktree or PATH using PATHEXT.`,
-        );
-      }
-      if (resolution.kind === "unsupported") {
-        throw new FactoryError(
-          "SETUP_FAILED",
-          `setup command could not start in ${worktreeDir}: ${displaySetupCommand(setup)}
-${resolution.extension} scripts are not launched implicitly on Windows; invoke the intended interpreter explicitly or use intentional shellCommand configuration.`,
-        );
-      }
-      const resolvedSetup = { ...setup, executable: resolution.executable };
-      result =
-        resolution.kind === "batch"
-          ? spawnWindowsBatchCommand(resolvedSetup, worktreeDir, env)
-          : runManagedProcess({
-              command: resolution.executable,
-              args: setup.args,
-              cwd: worktreeDir,
-              env,
-              timeoutMs,
-            });
-    }
   }
 
   const display = sanitizeProcessOutput(displaySetupCommand(setup));
@@ -455,10 +473,15 @@ export function activeWorktreeResult(
   warnings: string[] = [],
 ): ActiveWorktreeResult {
   const skill = target.kind === "pr" ? ("factory-triage" as const) : ("factory-run" as const);
+  const cliPrefix = inferCliPrefix(target.primaryRoot);
   const cleanupCommand =
     target.kind === "pr"
-      ? `${CLI_BIN_NAME} worktree clean --pr ${target.number}`
-      : `${CLI_BIN_NAME} worktree clean ${target.number}`;
+      ? `${cliPrefix} worktree clean --pr ${target.number}`
+      : `${cliPrefix} worktree clean ${target.number}`;
+  const contractReference =
+    (target.config.installMode ?? "vendored") === "linked"
+      ? `the output of \`${cliPrefix} context\``
+      : "`.factory/context.md`";
   return {
     status,
     kind: target.kind,
@@ -470,7 +493,7 @@ export function activeWorktreeResult(
     nextAction: {
       skill,
       arguments: [String(target.number)],
-      instruction: `Invoke the ${skill} workflow for ${target.kind} #${target.number} using your configured agent host; see .factory/context.md for host-specific invocation.`,
+      instruction: `Invoke the ${skill} workflow for ${target.kind} #${target.number} using your configured agent host; see ${contractReference} for host-specific invocation.`,
     },
     cleanupCommand,
     warnings,

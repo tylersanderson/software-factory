@@ -1,6 +1,6 @@
-import { existsSync, readFileSync, readdirSync, rmdirSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import path from "node:path";
-import { configPathFor, loadConfig } from "../core/config.js";
+import { configPathFor, loadBaseConfig } from "../core/config.js";
 import { hashContent, removeEmptyParents, writeFileAtomic } from "./write-files.js";
 import { loadManifest, type FactoryManifest } from "./manifest.js";
 import { removeFactoryScriptsFromPackageJson } from "./package-scripts.js";
@@ -17,6 +17,7 @@ import {
   writeOperationJournal,
 } from "./journal.js";
 import { backupProjectFile } from "./backup.js";
+import { ensureNoSymlinkPath } from "../core/fs-safety.js";
 
 export interface UninstallOptions {
   check?: boolean;
@@ -45,6 +46,18 @@ function removeTrackedFile(
 ): void {
   const absolute = path.join(projectRoot, relativePath);
   if (!existsSync(absolute)) return;
+  // A symlink anywhere along the path (typically a replaced .factory parent)
+  // would redirect reads and deletion outside the project. Never follow it:
+  // report a conflict and leave the path for manual operator review.
+  try {
+    ensureNoSymlinkPath(projectRoot, relativePath);
+  } catch {
+    removalConflict(
+      result,
+      `${relativePath} contains a symlink in its path; refusing to read or remove it automatically — inspect and remove it manually`,
+    );
+    return;
+  }
   const manifest = loadManifest(projectRoot);
   const expectedHash = manifest?.files[relativePath];
   const actualHash = hashContent(readFileSync(absolute));
@@ -101,6 +114,12 @@ function removeEmptyFactoryDirectory(
 ): void {
   const factoryDir = path.join(projectRoot, ".factory");
   if (!existsSync(factoryDir)) return;
+  // Never traverse or remove through a symlinked .factory directory.
+  try {
+    if (lstatSync(factoryDir).isSymbolicLink()) return;
+  } catch {
+    return;
+  }
   if (readdirSync(factoryDir).length > 0) return;
   result.actions.push("remove empty .factory directory");
   if (!options.check && !options.dryRun) rmdirSync(factoryDir);
@@ -110,7 +129,7 @@ function uninstallProjectInternal(projectRoot: string, options: UninstallOptions
   const result: SyncResult = { changed: [], conflicts: [], actions: [] };
   const configPath = configPathFor(projectRoot);
   const hasConfig = existsSync(configPath);
-  const config = hasConfig ? loadConfig(projectRoot) : undefined;
+  const config = hasConfig ? loadBaseConfig(projectRoot) : undefined;
   if (config) {
     const disabled = syncProjectWithInternalOptions(projectRoot, {
       check: options.check,
@@ -150,6 +169,7 @@ function uninstallProjectInternal(projectRoot: string, options: UninstallOptions
   removeTrackedFile(projectRoot, ".factory/hook.mjs", result, options);
   removeTrackedFile(projectRoot, ".factory/.gitignore", result, options);
   removeTrackedFile(projectRoot, ".factory/config.schema.json", result, options);
+  removeTrackedFile(projectRoot, ".factory/config.local.schema.json", result, options);
   removeTrackedFile(projectRoot, ".githooks/pre-push", result, options);
   if (options.includeConfig) {
     removeTrackedFile(projectRoot, ".factory/config.json", result, {

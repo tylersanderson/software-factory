@@ -82,7 +82,13 @@ export function resolveWindowsExecutable(
   probe: WindowsExecutableProbe = {},
 ): WindowsExecutableResolution | undefined {
   const isFile = probe.isFile ?? defaultIsFile;
+  // CreateProcess unconditionally tries `<name>.exe` for extensionless
+  // invocations regardless of PATHEXT — PATHEXT ordering is a cmd.exe shell
+  // concept layered on top. Always probe .EXE as a fallback so trusted tools
+  // like git.exe remain resolvable even under an unusual operator PATHEXT,
+  // while honoring the operator's ordering for every extension it does list.
   const extensions = pathExtensions(env);
+  if (!extensions.includes(".EXE")) extensions.push(".EXE");
   const explicitPath = hasPathSeparator(executable);
   const extension = extensionOf(executable);
 
@@ -90,11 +96,15 @@ export function resolveWindowsExecutable(
   if (explicitPath) {
     candidateBases.push(path.win32.resolve(cwd, executable));
   } else {
-    candidateBases.push(path.win32.join(cwd, executable));
     const pathValue = environmentValueCaseInsensitive(env, "PATH") ?? "";
     for (const entry of pathValue.split(";")) {
-      const directory = entry === "" ? cwd : entry;
-      candidateBases.push(path.win32.join(directory, executable));
+      // Empty PATH entries mean the process current directory to Windows
+      // CreateProcess resolution. Factory-controlled execution must never
+      // resolve a bare command through a potentially untrusted worktree, so
+      // they are ignored here; repository-local tools must be invoked through
+      // an explicit relative path instead.
+      if (!entry.trim()) continue;
+      candidateBases.push(path.win32.join(entry, executable));
     }
   }
 

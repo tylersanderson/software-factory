@@ -1,3 +1,5 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { sanitizeProcessOutput } from "../../src/core/output-safety.js";
 import { buildSetupEnvironment, looksSensitiveEnvName } from "../../src/core/process-env.js";
@@ -80,6 +82,48 @@ describe("process output sanitization", () => {
     expect(output).not.toContain("PRIVATE KEY");
     expect(output).toContain("[redacted]");
   });
+
+  test("redacts complete PEM private key blocks including the body", () => {
+    const pem = [
+      "before",
+      "-----BEGIN RSA PRIVATE KEY-----",
+      "MIIBogIBAAJBAK7plussecretmaterial000",
+      "moresecretbase64material111111",
+      "-----END RSA PRIVATE KEY-----",
+      "after",
+    ].join("\n");
+    const output = sanitizeProcessOutput(pem);
+    expect(output).not.toContain("MIIBogIBAAJBAK7plussecretmaterial000");
+    expect(output).not.toContain("moresecretbase64material111111");
+    expect(output).not.toContain("PRIVATE KEY");
+    expect(output).toContain("before");
+    expect(output).toContain("after");
+  });
+
+  test("redacts truncated PEM bodies that never reach a footer", () => {
+    const truncated =
+      "log start\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAsecret\nAAAAsecret2";
+    const output = sanitizeProcessOutput(truncated);
+    expect(output).not.toContain("b3BlbnNzaC1rZXktdjEAAAAsecret");
+    expect(output).not.toContain("AAAAsecret2");
+    expect(output).toContain("log start");
+  });
+
+  test("redacts URL basic-auth passwords while retaining the username", () => {
+    const output = sanitizeProcessOutput(
+      "fatal: unable to access https://deploy:ghp_secretvalue123456@github.com/example/repo.git/",
+    );
+    expect(output).not.toContain("ghp_secretvalue123456");
+    expect(output).toContain("https://deploy:[redacted]@github.com");
+  });
+
+  test("redacts quoted multiword secret values", () => {
+    const doubleQuoted = sanitizeProcessOutput('PASSWORD="my secret phrase" trailing');
+    expect(doubleQuoted).not.toContain("my secret phrase");
+    expect(doubleQuoted).not.toContain("secret");
+    const singleQuoted = sanitizeProcessOutput("API_KEY='multi word token' trailing");
+    expect(singleQuoted).not.toContain("multi word token");
+  });
 });
 
 describe("Windows batch command quoting", () => {
@@ -103,6 +147,134 @@ describe("Windows batch command quoting", () => {
     expect(() => quoteWindowsBatchCommand('bad"command.cmd')).toThrow(/unsafe/);
     expect(() => quoteWindowsBatchCommand("trailing.cmd ")).toThrow(/unsafe/);
   });
+});
+
+describe("managed process runner packaging", () => {
+  afterEach(() => cleanupTempDirs());
+
+  test("uses a static compiled helper instead of evaluating embedded source", () => {
+    const source = readFileSync("src/core/setup-process.ts", "utf8");
+    expect(source).not.toContain("RUNNER_SCRIPT");
+    expect(source).not.toContain('"--eval"');
+    expect(source).not.toContain('"-e"');
+    expect(source).toContain("setup-process-runner.js");
+  });
+
+  test("returns status and output from a static target script", () => {
+    const dir = makeTempDir();
+    const script = path.join(dir, "managed-target.mjs");
+    writeFileSync(
+      script,
+      'process.stdout.write("managed out");process.stderr.write("managed err");process.exit(7);\n',
+    );
+    const result = runManagedProcess({
+      command: process.execPath,
+      args: [script],
+      cwd: process.cwd(),
+      env: {},
+      timeoutMs: 5000,
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(7);
+    expect(result.stdout).toBe("managed out");
+    expect(result.stderr).toBe("managed err");
+    expect(result.timedOut).toBe(false);
+  });
+
+  test("preserves UTF-8 characters split across output chunks", () => {
+    const dir = makeTempDir();
+    const script = path.join(dir, "split-output.mjs");
+    writeFileSync(
+      script,
+      `process.stdout.write(Buffer.from([0xe2]));
+setTimeout(() => {
+  process.stdout.write(Buffer.from([0x82, 0xac]));
+}, 25);
+`,
+    );
+    const result = runManagedProcess({
+      command: process.execPath,
+      args: [script],
+      cwd: process.cwd(),
+      env: {},
+      timeoutMs: 5000,
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("€");
+  });
+
+  test("bounds captured output to the tail", () => {
+    const dir = makeTempDir();
+    const script = path.join(dir, "large-output.mjs");
+    writeFileSync(script, 'process.stdout.write(`${"x".repeat(70000)}TAIL`);\n');
+    const result = runManagedProcess({
+      command: process.execPath,
+      args: [script],
+      cwd: process.cwd(),
+      env: {},
+      timeoutMs: 5000,
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(0);
+    expect(result.stdout).toHaveLength(65_536);
+    expect(result.stdout.endsWith("TAIL")).toBe(true);
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "force-kills descendants that survive SIGTERM after the direct child exits",
+    async () => {
+      const dir = makeTempDir();
+      const pidFile = path.join(dir, "grandchild.pid");
+      const grandchild = path.join(dir, "grandchild.mjs");
+      const target = path.join(dir, "managed-target.mjs");
+      writeFileSync(grandchild, 'process.on("SIGTERM",()=>{});setInterval(()=>{},1000);\n');
+      writeFileSync(
+        target,
+        `import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
+const child = spawn(process.execPath, [process.env.GRANDCHILD_SCRIPT], { stdio: "ignore" });
+writeFileSync(process.env.PID_FILE, String(child.pid));
+process.on("SIGTERM", () => process.exit(0));
+setInterval(() => {}, 1000);
+`,
+      );
+      const result = runManagedProcess({
+        command: process.execPath,
+        args: [target],
+        cwd: process.cwd(),
+        env: {
+          ...buildSetupEnvironment([]),
+          GRANDCHILD_SCRIPT: grandchild,
+          PID_FILE: pidFile,
+        },
+        timeoutMs: 500,
+      });
+      expect(result.error).toBeUndefined();
+      expect(result.timedOut).toBe(true);
+      const grandchildPid = Number(readFileSync(pidFile, "utf8"));
+      expect(Number.isInteger(grandchildPid)).toBe(true);
+
+      let alive = true;
+      try {
+        for (let attempt = 0; attempt < 40 && alive; attempt += 1) {
+          try {
+            process.kill(grandchildPid, 0);
+          } catch {
+            alive = false;
+          }
+          if (alive) await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        expect(alive).toBe(false);
+      } finally {
+        try {
+          if (alive) process.kill(grandchildPid, "SIGKILL");
+        } catch {
+          // The regression path may leave the descendant alive; the passing path does not.
+        }
+      }
+    },
+  );
 });
 
 describe("external command failures", () => {

@@ -58,15 +58,20 @@ export function runVerificationCommand(
     );
   }
   if (mode === "isolated") {
-    const isolated = executeIsolatedCommand(config, { command, worktreeDir: cwd });
+    const isolated = executeIsolatedCommand(config, {
+      command,
+      worktreeDir: cwd,
+      passEnv: config.verify.passEnv,
+      timeoutSeconds: config.verify.timeoutSeconds,
+    });
     return resultToExecution(command, cwd, mode, isolated.result, isolated.provider);
   }
   const result = runManagedProcess({
     command,
     args: [],
     cwd,
-    env: buildSetupEnvironment([]),
-    timeoutMs: config.isolation.timeoutSeconds * 1000,
+    env: buildSetupEnvironment(config.verify.passEnv),
+    timeoutMs: config.verify.timeoutSeconds * 1000,
     shell: true,
   });
   return resultToExecution(command, cwd, mode, result);

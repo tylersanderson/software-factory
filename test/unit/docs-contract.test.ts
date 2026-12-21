@@ -1,7 +1,11 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
-import { FACTORY_CONFIG_SCHEMA_REF, validateConfig } from "../../src/core/config.js";
+import {
+  FACTORY_CONFIG_SCHEMA_REF,
+  validateConfig,
+  validateLocalConfigOverride,
+} from "../../src/core/config.js";
 import { FACTORY_ERROR_CODES } from "../../src/core/errors.js";
 import { expectCliSuccess, runCli } from "../helpers/cli.js";
 
@@ -328,8 +332,26 @@ describe("documentation and example contracts", () => {
         } catch (error) {
           throw new Error(`${file} contains an unparseable JSON config block`, { cause: error });
         }
-        const config = validateConfig(parsed);
-        expect(config.schemaVersion, `${file} config block schemaVersion`).toBe(1);
+        if (
+          typeof parsed === "object" &&
+          parsed !== null &&
+          "type" in parsed &&
+          typeof (parsed as { type?: unknown }).type === "string" &&
+          (parsed as { type: string }).type.startsWith("sfactory.")
+        ) {
+          continue;
+        }
+        const schemaRef =
+          typeof parsed === "object" && parsed !== null && "$schema" in parsed
+            ? String((parsed as { $schema?: unknown }).$schema ?? "")
+            : "";
+        if (schemaRef.includes("config.local.schema.json")) {
+          const local = validateLocalConfigOverride(parsed);
+          expect(local.schemaVersion, `${file} local config block schemaVersion`).toBe(1);
+        } else {
+          const config = validateConfig(parsed);
+          expect(config.schemaVersion, `${file} config block schemaVersion`).toBe(1);
+        }
       }
     }
     expect(checked, "expected at least one complete config example in docs").toBeGreaterThan(0);

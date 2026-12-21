@@ -44,8 +44,10 @@ describe("isolation command construction", () => {
     });
     const request = { command: "npm run verify", worktreeDir: "/repo/wt", passEnv: ["Z_SAFE"] };
     const withoutUser = containerRunArgs(config.isolation, request, "factory-test");
-    expect(withoutUser).not.toContain("--user");
-    expect(withoutUser).not.toContain("HOME=/factory-tmp");
+    const fallbackIdx = withoutUser.indexOf("--user");
+    expect(fallbackIdx).toBeGreaterThan(-1);
+    expect(withoutUser[fallbackIdx + 1]).toBe("65534:65534");
+    expect(withoutUser).toContain("HOME=/factory-tmp");
 
     const withUser = containerRunArgs(
       config.isolation,
@@ -140,6 +142,8 @@ describe("isolation command construction", () => {
       "no-new-privileges",
       "--memory",
       "512m",
+      "--memory-swap",
+      "512m",
       "--pids-limit",
       "128",
       "--mount",
@@ -151,6 +155,10 @@ describe("isolation command construction", () => {
       "--tmpfs",
       "/factory-tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777",
       "--read-only",
+      "--user",
+      "65534:65534",
+      "--env",
+      "HOME=/factory-tmp",
       "--env",
       "A_SAFE",
       "--env",
@@ -160,6 +168,19 @@ describe("isolation command construction", () => {
       "-lc",
       "npm run verify",
     ]);
+  });
+
+  test("honors configured tmpfs size on both writable container filesystems", () => {
+    const config = validateConfig({
+      isolation: { provider: "docker", image: "node:22-bookworm-slim", tmpfsSize: "128m" },
+    });
+    const args = containerRunArgs(
+      config.isolation,
+      { command: "true", worktreeDir: "/repo/wt" },
+      "factory-test",
+    );
+    expect(args).toContain("/tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777");
+    expect(args).toContain("/factory-tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777");
   });
 
   test("provider none fails closed before dynamic execution", () => {
@@ -351,6 +372,86 @@ exit 0
       }
       const invocations = readFileSync(log, "utf8");
       expect((invocations.match(/^rm -f /gm) ?? []).length).toBe(2);
+    },
+  );
+
+  test("custom runner substitution is single-pass so a worktree path cannot inject command text", () => {
+    const root = tempDir();
+    const capture = path.join(root, "capture.json");
+    const script = path.join(root, "runner.cjs");
+    writeFileSync(
+      script,
+      `require("node:fs").writeFileSync(${JSON.stringify(capture)}, JSON.stringify({ argv: process.argv.slice(2) }));\n`,
+    );
+    const config = validateConfig({
+      isolation: {
+        provider: "custom",
+        customRunner: {
+          executable: process.execPath,
+          args: [script, "{worktree}", "{command}"],
+        },
+      },
+    });
+    // A worktree path containing the literal text `{command}` must pass
+    // through unchanged: with chained replaceAll the `{command}` substring
+    // inside the substituted worktree path would be replaced a second time.
+    const trickyWorktree = path.join(root, "wt-{command}-inside");
+    executeIsolatedCommand(config, {
+      command: "real-command",
+      worktreeDir: trickyWorktree,
+      timeoutSeconds: 5,
+    });
+    const captured = JSON.parse(readFileSync(capture, "utf8")) as { argv: string[] };
+    expect(captured.argv).toEqual([trickyWorktree, "real-command"]);
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "container .git mask is a neutral placeholder rather than a copy of host gitfile content",
+    () => {
+      const root = tempDir();
+      const bin = path.join(root, "bin");
+      const log = path.join(root, "docker.log");
+      const maskCopy = path.join(root, "mask-copy");
+      writeFileSync(path.join(root, ".git"), "gitdir: /secret/host/path/.git/worktrees/fixture\n");
+      mkdirSync(bin, { recursive: true });
+      const docker = path.join(bin, "docker");
+      writeFileSync(
+        docker,
+        `#!/bin/sh
+echo "$@" >> ${log}
+if [ "$1" = "image" ]; then exit 0; fi
+if [ "$1" = "run" ]; then
+  for arg in "$@"; do
+    case "$arg" in
+      type=bind*dst=/workspace/.git*)
+        src=$(printf '%s' "$arg" | sed -n 's/.*"src=\\([^"]*\\)".*/\\1/p')
+        cat "$src" > ${maskCopy} 2>/dev/null || true
+        ;;
+    esac
+  done
+  exit 0
+fi
+exit 0
+`,
+      );
+      chmodSync(docker, 0o755);
+      const priorPath = process.env.PATH;
+      process.env.PATH = `${bin}${path.delimiter}${priorPath ?? ""}`;
+      try {
+        const config = validateConfig({
+          isolation: { provider: "docker", image: "fixture-image" },
+        });
+        executeIsolatedCommand(config, {
+          command: "true",
+          worktreeDir: root,
+          timeoutSeconds: 5,
+        });
+      } finally {
+        if (priorPath === undefined) delete process.env.PATH;
+        else process.env.PATH = priorPath;
+      }
+      expect(readFileSync(maskCopy, "utf8")).toBe("# masked by sfactory\n");
+      expect(readFileSync(maskCopy, "utf8")).not.toContain("/secret/host/path");
     },
   );
 

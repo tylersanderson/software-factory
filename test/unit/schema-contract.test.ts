@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
-import { validateConfig } from "../../src/core/config.js";
+import { validateConfig, validateLocalConfigOverride } from "../../src/core/config.js";
 
 const require = createRequire(import.meta.url);
 const Ajv2020 = require("ajv/dist/2020.js").default as new (
@@ -13,10 +13,18 @@ const Ajv2020 = require("ajv/dist/2020.js").default as new (
 const schema = JSON.parse(
   readFileSync(path.resolve("assets/schema/factory-config.schema.json"), "utf8"),
 ) as object;
+const localSchema = JSON.parse(
+  readFileSync(path.resolve("assets/schema/factory-config.local.schema.json"), "utf8"),
+) as object;
 
 function validator() {
   const ajv = new Ajv2020({ allErrors: true, strict: true });
   return ajv.compile(schema);
+}
+
+function localValidator() {
+  const ajv = new Ajv2020({ allErrors: true, strict: true });
+  return ajv.compile(localSchema);
 }
 
 function withCurrentVersion(input: unknown): unknown {
@@ -107,6 +115,7 @@ describe("published JSON schema contract", () => {
         pull: "missing",
         readOnlyRootfs: true,
         memory: "2g",
+        tmpfsSize: "512m",
         pidsLimit: 256,
         timeoutSeconds: 1800,
         customRunner: {
@@ -117,6 +126,7 @@ describe("published JSON schema contract", () => {
       risk: { label: "risk:high", paths: ["src/db"] },
       maintenance: { notesPath: "docs/factory.md" },
       review: { required: true, skill: "factory-review" },
+      verify: { timeoutSeconds: 900, passEnv: ["CI"] },
       maxRepairCycles: 3,
     };
     expect(validator()(input)).toBe(true);
@@ -161,6 +171,10 @@ describe("published JSON schema contract", () => {
       { security: { lifecycleMode: "loose" } },
       { isolation: { provider: "docker", network: "host" } },
       { isolation: { memory: "lots" } },
+      { isolation: { tmpfsSize: "lots" } },
+      { verify: { timeoutSeconds: 0 } },
+      { verify: { timeoutSeconds: 7201 } },
+      { verify: { passEnv: ["1BAD"] } },
       { risk: { label: "factory:ready" } },
       { worktree: { setupCommands: [{ executable: "npm", timeoutSeconds: 0 }] } },
       {
@@ -215,6 +229,9 @@ describe("published JSON schema contract", () => {
       { baseBranch: "foo..bar" },
       { schemaVersion: 1 },
       { schemaVersion: 1 },
+      { $schema: "./config.schema.json" },
+      { $schema: 42 },
+      { $schema: true },
       { installMode: "linked" },
       { installMode: "vendored" },
       { installMode: "symlink" },
@@ -299,6 +316,19 @@ describe("published JSON schema contract", () => {
       { isolation: { memory: "2g" } },
       { isolation: { memory: "lots" } },
       { isolation: { memory: "512m" } },
+      { isolation: { tmpfsSize: "256m" } },
+      { isolation: { tmpfsSize: "1.5g" } },
+      { isolation: { tmpfsSize: "lots" } },
+      { verify: { timeoutSeconds: 1 } },
+      { verify: { timeoutSeconds: 7200 } },
+      { verify: { timeoutSeconds: 0 } },
+      { verify: { timeoutSeconds: 7201 } },
+      { verify: { timeoutSeconds: 1.5 } },
+      { verify: { timeoutSeconds: "900" } },
+      { verify: { passEnv: ["CI"] } },
+      { verify: { passEnv: ["1BAD"] } },
+      { verify: { passEnv: "CI" } },
+      { verify: { unknownNested: true } },
       { isolation: { pidsLimit: 256 } },
       { isolation: { pidsLimit: 0 } },
       { isolation: { timeoutSeconds: 1800 } },
@@ -333,6 +363,56 @@ describe("published JSON schema contract", () => {
       { security: { unknownNested: true } },
       { isolation: { unknownNested: true } },
     ]);
+  });
+
+  test("local override schema compiles and agrees with runtime validation on bounded inputs", () => {
+    const validate = localValidator();
+    expect(
+      validate({ schemaVersion: 1, ports: { primary: 4100 }, provider: { fetch: false } }),
+    ).toBe(true);
+    const corpus = [
+      {},
+      { layout: { worktreeParent: "../wt" } },
+      { layout: { worktreeParent: "/abs/path" } },
+      { layout: { issueName: "issue-{number}-{repo}" } },
+      { layout: { issueName: "missing-number" } },
+      { layout: { prName: "pr-{number}-{repo}" } },
+      { layout: { unknownNested: true } },
+      { ports: { primary: 1 } },
+      { ports: { primary: 0 } },
+      { ports: { primary: 65536 } },
+      { ports: { modulo: 1000 } },
+      { ports: { modulo: 1001 } },
+      { provider: { fetch: false } },
+      { provider: { fetch: "no" } },
+      { isolation: { provider: "docker" } },
+      { isolation: { provider: "podman" } },
+      { isolation: { provider: "custom" } },
+      { isolation: { provider: "none" } },
+      { security: { prExecutionMode: "host" } },
+      { agents: { targets: ["devin"] } },
+      { verifyCommand: "npm test" },
+      { unknownTopLevel: true },
+      { schemaVersion: 2 },
+    ];
+    const divergences: string[] = [];
+    for (const rawInput of corpus) {
+      const input = withCurrentVersion(rawInput);
+      const schemaResult = validate(input);
+      let runtimeResult: boolean;
+      try {
+        validateLocalConfigOverride(input);
+        runtimeResult = true;
+      } catch {
+        runtimeResult = false;
+      }
+      if (schemaResult !== runtimeResult) {
+        divergences.push(
+          `${JSON.stringify(input)}: schema=${schemaResult} runtime=${runtimeResult}`,
+        );
+      }
+    }
+    expect(divergences, `local schema/runtime divergences:\n${divergences.join("\n")}`).toEqual([]);
   });
 
   test("runtime-only semantic rules are exactly the documented divergence set", () => {

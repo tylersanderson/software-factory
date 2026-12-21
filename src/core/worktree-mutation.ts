@@ -1,0 +1,50 @@
+import { runCommand } from "./git.js";
+
+/**
+ * Fingerprint of every tracked modification and non-ignored untracked file in
+ * a worktree. Ignored paths (dependency directories, build caches) are
+ * intentionally invisible: `git status --porcelain` never lists them, which
+ * is what allows in-place dependency installation inside PR worktrees while
+ * still detecting mutations that could smuggle code into later host-side
+ * operations.
+ *
+ * The snapshot is the raw `-z` porcelain output. Output ordering is stable
+ * (git sorts entries), so string equality is a valid mutation comparison.
+ */
+export function worktreeStatusSnapshot(worktreeDir: string): string {
+  return runCommand("git", ["status", "--porcelain=v1", "-z", "--untracked-files=all"], worktreeDir)
+    .stdout;
+}
+
+function parsePorcelainEntries(snapshot: string): string[] {
+  const entries: string[] = [];
+  const parts = snapshot.split("\0").filter((part) => part.length > 0);
+  for (let index = 0; index < parts.length; index++) {
+    const part = parts[index]!;
+    const status = part.slice(0, 2);
+    const filePath = part.slice(3);
+    // Rename/copy entries in -z format carry the source path as a separate
+    // following NUL-separated field; consume it so it is not misread as its
+    // own entry.
+    if (status.includes("R") || status.includes("C")) index++;
+    entries.push(`${status} ${filePath}`);
+  }
+  return entries;
+}
+
+/**
+ * Bounded human-readable description of the delta between two snapshots, for
+ * inclusion in failure messages. Returns an empty string when the snapshots
+ * are identical.
+ */
+export function describeStatusDelta(before: string, after: string, maxEntries = 10): string {
+  if (before === after) return "";
+  const beforeEntries = new Set(parsePorcelainEntries(before));
+  const afterEntries = new Set(parsePorcelainEntries(after));
+  const added = [...afterEntries].filter((entry) => !beforeEntries.has(entry));
+  const removed = [...beforeEntries].filter((entry) => !afterEntries.has(entry));
+  const lines = [...added.map((entry) => `+ ${entry}`), ...removed.map((entry) => `- ${entry}`)];
+  const shown = lines.slice(0, maxEntries);
+  if (lines.length > maxEntries) shown.push(`… and ${lines.length - maxEntries} more`);
+  return shown.join("; ");
+}

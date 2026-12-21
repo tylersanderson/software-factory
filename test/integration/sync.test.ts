@@ -102,7 +102,11 @@ describe("syncProject", () => {
     };
     const codexGuard = codexHooks.hooks.PreToolUse[0]?.hooks[0];
     expect(codexGuard?.command).toContain("git rev-parse --path-format=absolute --git-common-dir");
-    expect(codexGuard?.commandWindows).toBe(codexGuard?.command);
+    expect(codexGuard?.command).toContain("env -u GIT_DIR");
+    expect(codexGuard?.commandWindows).toContain("Remove-Item Env:GIT_*");
+    expect(codexGuard?.commandWindows).toContain(
+      "git rev-parse --path-format=absolute --git-common-dir",
+    );
 
     const windsurfHooks = JSON.parse(
       readFileSync(path.join(repo, ".windsurf/hooks.json"), "utf8"),

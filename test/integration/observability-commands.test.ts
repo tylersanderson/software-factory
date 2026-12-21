@@ -3,7 +3,13 @@ import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { writePrApprovalArtifact } from "../../src/core/pr-approvals.js";
 import { createIssueWorktree, createPrWorktree } from "../../src/core/worktree.js";
-import { expectCliFailure, expectCliSuccess, parseCliJson, runCli } from "../helpers/cli.js";
+import {
+  expectCliFailure,
+  expectCliJsonFailure,
+  expectCliSuccess,
+  parseCliJson,
+  runCli,
+} from "../helpers/cli.js";
 import { fakeGhPrHandler } from "../helpers/fake-gh-scripts.js";
 import {
   cleanupTempDirs,
@@ -24,7 +30,6 @@ function approvePrHead(repo: string, prNumber: number): void {
     baseRefOid: oid,
     exceptionKinds: ["untrusted"],
     approvedBy: "human-operator",
-    approvedAt: "2026-01-01T00:00:00.000Z",
   });
 }
 
@@ -398,7 +403,9 @@ describe("labels check", () => {
       const result = runCli(["labels", "check"], repo);
       expectCliSuccess(result);
       expect(result.stdout).toContain("ok factory:ready");
-      expect(result.stdout).toContain("All factory labels exist with matching colors");
+      expect(result.stdout).toContain(
+        "All factory labels exist; lifecycle and risk labels match factory colors and descriptions.",
+      );
     } finally {
       restore();
     }
@@ -416,7 +423,8 @@ describe("labels check", () => {
     try {
       const result = runCli(["labels", "check"], repo);
       expect(result.status).toBe(1);
-      expect(result.stdout).toContain("drifted bug");
+      expect(result.stdout).toContain("ok bug");
+      expect(result.stdout).not.toContain("drifted bug");
       expect(result.stdout).toContain("missing factory:needs-human");
       expect(result.stdout).toContain("labels sync");
 
@@ -435,12 +443,23 @@ describe("labels check", () => {
       expect(json.type).toBe("sfactory.labels-check");
       expect(json.ok).toBe(false);
       const bug = json.labels.find((label) => label.name === "bug")!;
-      expect(bug.state).toBe("drifted");
-      expect(bug.expectedColor).toBe("d73a4a");
-      expect(bug.actualColor).toBe("ffffff");
+      expect(bug.state).toBe("present");
+      expect(bug.expectedColor).toBeUndefined();
       expect(json.labels.find((label) => label.name === "factory:needs-human")!.state).toBe(
         "missing",
       );
+
+      const strictTypes = runCli(["labels", "check", "--include-type-labels"], repo);
+      expect(strictTypes.status).toBe(1);
+      expect(strictTypes.stdout).toContain("drifted bug");
+      const strictJsonResult = runCli(["labels", "check", "--json", "--include-type-labels"], repo);
+      const strictJson = JSON.parse(strictJsonResult.stdout) as {
+        labels: { name: string; state: string; expectedColor?: string; actualColor?: string }[];
+      };
+      const strictBug = strictJson.labels.find((label) => label.name === "bug")!;
+      expect(strictBug.state).toBe("drifted");
+      expect(strictBug.expectedColor).toBe("d73a4a");
+      expect(strictBug.actualColor).toBe("ffffff");
     } finally {
       restore();
     }
@@ -453,7 +472,9 @@ describe("labels check", () => {
     try {
       const result = runCli(["labels", "check"], repo);
       expect(result.status).toBe(1);
-      expect(result.stdout).toContain("remote label state unknown");
+      expect(result.stderr).toContain("remote label state unknown");
+      expect(result.stdout).toBe("");
+      expectCliJsonFailure(runCli(["labels", "check", "--json"], repo), "GITHUB_API_ERROR");
     } finally {
       restore();
     }
@@ -500,8 +521,14 @@ process.exit(1);`,
       const result = runCli(["labels", "sync"], repo);
       expectCliSuccess(result);
       expect(result.stdout).toContain("sync factory:ready");
-      expect(result.stdout).toContain("sync bug (color/description drift)");
+      expect(result.stdout).toContain("ok bug");
+      expect(result.stdout).not.toContain("sync bug (color/description drift)");
       expect(result.stdout).toContain("ok enhancement");
+
+      const strictTypes = runCli(["labels", "sync", "--include-type-labels"], repo);
+      expectCliSuccess(strictTypes);
+      expect(strictTypes.stdout).toContain("sync bug (color/description drift)");
+
       const creations = restore
         .invocations()
         .filter((entry) => entry.argv[0] === "create")
@@ -509,6 +536,8 @@ process.exit(1);`,
       expect(creations).toContain("factory:ready");
       expect(creations).toContain("bug");
       expect(creations).not.toContain("enhancement");
+      const firstSyncBugIndex = creations.indexOf("bug");
+      expect(firstSyncBugIndex).toBeGreaterThan(creations.indexOf("factory:ready"));
       const forced = restore
         .invocations()
         .filter((entry) => entry.argv[0] === "create")
@@ -543,7 +572,12 @@ process.exit(1);`,
       expectCliFailure(runCli(["labels", "sync"], repo), "GITHUB_API_ERROR");
       const dryRun = runCli(["labels", "sync", "--dry-run"], repo);
       expect(dryRun.status).toBe(1);
-      expect(dryRun.stdout).toContain("remote label state unknown");
+      expect(dryRun.stdout).toBe("");
+      expect(dryRun.stderr).toContain("remote label state unknown");
+      expectCliJsonFailure(
+        runCli(["labels", "sync", "--dry-run", "--json"], repo),
+        "GITHUB_API_ERROR",
+      );
     } finally {
       restore();
     }

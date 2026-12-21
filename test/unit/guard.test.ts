@@ -687,4 +687,178 @@ describe("strict security heuristics", () => {
     }
     expect(evaluateExecCommand("cat README.md", strictOptions).allowed).toBe(true);
   });
+
+  test("blocks implicit POST GitHub API mutations caused by field and input flags", () => {
+    for (const command of [
+      "gh api repos/o/r/issues/7/labels -f 'labels[]=factory:ready'",
+      "gh api repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc",
+      "gh api repos/o/r/rulesets --input body.json",
+      "gh api repos/o/r/branches/main/protection -F enforce_admins=true",
+      "gh api https://ghe.example/api/v3/repos/o/r/pulls/7/merge -f method=squash",
+    ]) {
+      expect(evaluateExecCommand(command, strictOptions).allowed, command).toBe(false);
+    }
+    expect(evaluateExecCommand("gh api repos/o/r/issues/7", strictOptions).allowed).toBe(true);
+    expect(
+      evaluateExecCommand("gh api repos/o/r/issues/7 -X GET -f cache=1", strictOptions).allowed,
+    ).toBe(true);
+  });
+
+  test("blocks hostile sfactory pr exec payloads and host-mode execution", () => {
+    expect(
+      evaluateExecCommand('sfactory pr exec 55 --command "gh pr merge 55"', strictOptions).allowed,
+    ).toBe(false);
+    expect(
+      evaluateExecCommand(
+        'npx sfactory@1 pr exec 55 --command "git push origin main"',
+        strictOptions,
+      ).allowed,
+    ).toBe(false);
+    expect(
+      evaluateExecCommand('sfactory pr exec 55 --command "npm test"', strictOptions).allowed,
+    ).toBe(true);
+    const hostMode = {
+      ...strictOptions,
+      config: validateConfig({ security: { prExecutionMode: "host" } }),
+    };
+    const result = evaluateExecCommand('sfactory pr exec 55 --command "npm test"', hostMode);
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toContain("prExecutionMode is 'host'");
+  });
+
+  test("blocks scripts and direct path-qualified executables inside factory PR worktrees", () => {
+    const normalizeHostPath = (dir: string) => dir.replaceAll("\\", "/").replace(/^[A-Za-z]:/, "");
+    const prWorktree = {
+      ...strictOptions,
+      workdir: "/repo-wt-pr-7",
+      resolveIsFactoryPrWorktree: (dir: string) => normalizeHostPath(dir) === "/repo-wt-pr-7",
+    };
+    for (const command of [
+      "./scripts/evil.sh",
+      "sh ./scripts/evil.sh",
+      "bash scripts/evil.sh",
+      "pwsh -File scripts/evil.ps1",
+      "../shared/evil.sh",
+    ]) {
+      expect(evaluateExecCommand(command, prWorktree).allowed, command).toBe(false);
+    }
+    expect(evaluateExecCommand("git status", prWorktree).allowed).toBe(true);
+  });
+
+  test("blocks shell stdin, bare batch, and nested-depth evasion in factory PR worktrees", () => {
+    const normalizeHostPath = (dir: string) => dir.replaceAll("\\", "/").replace(/^[A-Za-z]:/, "");
+    const prWorktree = {
+      ...strictOptions,
+      workdir: "/repo-wt-pr-7",
+      resolveIsFactoryPrWorktree: (dir: string) =>
+        normalizeHostPath(dir) === "/repo-wt-pr-7" ||
+        normalizeHostPath(dir).startsWith("/repo-wt-pr-7/"),
+    };
+    // Piped/redirected stdin scripts and bare interpreters execute unverifiable
+    // content just as surely as a positional script argument.
+    for (const command of ["cat evil.sh | sh", "sh", "bash", "sh -s"]) {
+      expect(evaluateExecCommand(command, prWorktree).allowed, command).toBe(false);
+    }
+    // Windows resolves bare extension-bearing invocations cwd-first.
+    for (const command of ["evil.bat", "cmd /c evil.bat", "evil.exe", "setup.cmd"]) {
+      expect(evaluateExecCommand(command, prWorktree).allowed, command).toBe(false);
+    }
+    // Absolute paths into the worktree are blocked even from a nested cwd,
+    // while system paths outside the worktree remain usable.
+    const nestedCwd = { ...prWorktree, workdir: "/repo-wt-pr-7/sub" };
+    expect(evaluateExecCommand("/repo-wt-pr-7/evil.sh", nestedCwd).allowed).toBe(false);
+    expect(evaluateExecCommand("sh /repo-wt-pr-7/evil.sh", nestedCwd).allowed).toBe(false);
+    expect(evaluateExecCommand("/usr/bin/tool.sh", nestedCwd).allowed).toBe(true);
+    // Analyzable -c payloads and non-shell commands are unaffected.
+    expect(evaluateExecCommand('sh -c "echo hi"', prWorktree).allowed).toBe(true);
+    expect(evaluateExecCommand("git status", prWorktree).allowed).toBe(true);
+    // Outside a recognized PR worktree nothing changes.
+    expect(evaluateExecCommand("sh", strictOptions).allowed).toBe(true);
+  });
+
+  test("fails closed on shell payload nesting beyond the analysis depth", () => {
+    let payload = "gh pr merge 1";
+    for (let i = 0; i < 6; i++) payload = `sh -c ${JSON.stringify(payload)}`;
+    const result = evaluateExecCommand(payload, strictOptions);
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toContain("analysis limit");
+  });
+
+  test("detects sfactory pr exec through alternate package runners and launcher flags", () => {
+    for (const command of [
+      'pnpm dlx sfactory pr exec 1 --command "gh pr merge 1"',
+      'yarn dlx sfactory pr exec 1 --command "gh pr merge 1"',
+      'bunx sfactory pr exec 1 --command "gh pr merge 1"',
+      'npx --yes --package sfactory sfactory pr exec 1 --command "gh pr merge 1"',
+    ]) {
+      expect(evaluateExecCommand(command, strictOptions).allowed, command).toBe(false);
+    }
+    expect(
+      evaluateExecCommand('pnpm dlx sfactory pr exec 1 --command "npm test"', strictOptions)
+        .allowed,
+    ).toBe(true);
+  });
+
+  test("tracks attached git -C, work-tree, and git-dir redirection", () => {
+    const seen: string[] = [];
+    const options = {
+      workdir: "/base/repo",
+      resolveBranch: (dir: string) => {
+        seen.push(dir);
+        return "feat/x";
+      },
+      resolveIsLinkedWorktree: () => true,
+    };
+    evaluateExecCommand("git -C../primary commit -m x", options);
+    evaluateExecCommand("git --work-tree=../primary commit -m x", options);
+    evaluateExecCommand("git --git-dir ../primary/.git commit -m x", options);
+    expect(seen).toEqual([
+      path.resolve("/base/repo", "../primary"),
+      path.resolve("/base/repo", "../primary"),
+      path.resolve("/base/repo", "../primary/.git"),
+    ]);
+  });
+
+  test("blocks modern and file-targeted persistent core.hooksPath writes", () => {
+    for (const command of [
+      "git config set core.hooksPath /tmp/evil",
+      "git config -f .git/config core.hooksPath /tmp/evil",
+    ]) {
+      expect(evaluateExecCommand(command, feature).allowed, command).toBe(false);
+    }
+  });
+
+  test("blocks current-branch push synonyms while the base branch is checked out", () => {
+    const onMain = staticGuard("main", false);
+    for (const command of [
+      "git push origin @",
+      "git push origin HEAD:HEAD",
+      "git push origin @:@",
+      "git push origin HEAD:@",
+      "git push origin @:HEAD",
+    ]) {
+      expect(evaluateExecCommand(command, onMain).allowed, command).toBe(false);
+    }
+    expect(evaluateExecCommand("git push origin @", feature).allowed).toBe(true);
+  });
+
+  test("blocks globbed catastrophic recursive removal shapes", () => {
+    for (const command of [
+      "rm -rf *",
+      "rm -rf /*",
+      "rm -rf ~/*",
+      "rm -rf $HOME/*",
+      "rm -rf ${HOME}/*",
+      "rm -rf ./*",
+      "rm -rf ../*",
+    ]) {
+      expect(
+        evaluateExecCommand(command, { ...strictOptions, workdir: "/repo" }).allowed,
+        command,
+      ).toBe(false);
+    }
+    expect(
+      evaluateExecCommand("rm -rf dist/*", { ...strictOptions, workdir: "/repo" }).allowed,
+    ).toBe(true);
+  });
 });
