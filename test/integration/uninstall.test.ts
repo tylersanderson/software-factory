@@ -31,6 +31,7 @@ describe("uninstallProject", () => {
     const removed = uninstallProject(repo);
     expect(removed.conflicts).toEqual([]);
     expect(existsSync(path.join(repo, ".factory/runtime"))).toBe(false);
+    expect(existsSync(path.join(repo, ".prettierignore"))).toBe(false);
     expect(existsSync(path.join(repo, ".agents/skills/factory-run"))).toBe(false);
     expect(existsSync(path.join(repo, ".factory/context.md"))).toBe(false);
     expect(existsSync(path.join(repo, ".factory/manifest.json"))).toBe(false);
@@ -45,6 +46,18 @@ describe("uninstallProject", () => {
       '"factory": "sfactory"',
     );
     expect(() => git(repo, ["config", "--get", "core.hooksPath"])).toThrow();
+  });
+
+  test("uninstall removes only the factory prettier ignore block", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    writeFileSync(path.join(repo, ".prettierignore"), "coverage/\n");
+    expect(syncProject(repo).conflicts).toEqual([]);
+    expect(readFileSync(path.join(repo, ".prettierignore"), "utf8")).toContain(".factory/runtime/");
+
+    const result = uninstallProject(repo);
+    expect(result.conflicts).toEqual([]);
+    expect(readFileSync(path.join(repo, ".prettierignore"), "utf8")).toBe("coverage/\n");
   });
 
   test("preserves customized package aliases without blocking uninstall", () => {

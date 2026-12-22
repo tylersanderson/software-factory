@@ -1,9 +1,9 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { factoryLockPath } from "../../src/core/lock.js";
 import { expectCliFailure, expectCliSuccess, runCli } from "../helpers/cli.js";
+import { deadProcessIdentity } from "../helpers/dead-process.js";
 import { cleanupTempDirs, createGitRepo, writeFactoryConfig } from "../helpers/git-fixture.js";
 import { installManagedProject } from "../helpers/managed-fixture.js";
 import {
@@ -16,12 +16,6 @@ import {
 } from "../helpers/sync-process.js";
 
 afterEach(() => cleanupTempDirs());
-
-function deadPid(): number {
-  const child = spawnSync(process.execPath, ["-e", ""], { encoding: "utf8" });
-  if (!child.pid) throw new Error("could not capture an exited child PID");
-  return child.pid;
-}
 
 describe("real sync interruption and concurrent mutation locking", () => {
   test("a process killed after journal creation requires and accepts real recovery", async () => {
@@ -119,7 +113,7 @@ describe("lock metadata edge cases", () => {
     mkdirSync(lockDir, { recursive: true });
     writeFileSync(
       path.join(lockDir, "lock.json"),
-      `${JSON.stringify({ pid: deadPid(), startedAt: new Date(Date.now() + 60_000).toISOString() })}\n`,
+      `${JSON.stringify({ ...deadProcessIdentity(), startedAt: new Date(Date.now() + 60_000).toISOString() })}\n`,
     );
 
     const result = runCli(["sync"], repo);

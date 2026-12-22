@@ -151,6 +151,7 @@ Depending on selected targets the tree can include:
 .factory/.gitignore         ignores locks/journals/backups/approvals/worktree state/local config
 .factory/hook.mjs           linked-mode hook shim
 .factory/runtime/           vendored hook runtime; do not edit
+.prettierignore             project-owned formatter ignore; sfactory manages only its marked vendored-runtime block
 .agents/skills/            vendor-neutral skills for Devin/Codex/Cursor/manual use
 .claude/skills/            Claude Code skills
 .windsurf/skills/          Windsurf skills
@@ -375,6 +376,8 @@ The project adapter lives in `.factory/config.json`. `init` writes a minimal con
 ```
 
 `installMode` selects how managed files reach the repository. `"linked"` — auto-selected by `init` for Node projects that depend on sfactory, or forced with `init --install-mode linked` — installs only thin static shims: host hooks execute `.factory/hook.mjs`, which delegates to the installed package through Node module resolution; skill files are tiny stubs that load the authoritative prompts through `sfactory skill <name>`; the schema `$schema` reference points straight into `node_modules/sfactory`; and the operating contract is rendered live by `sfactory context` for SessionStart-capable hosts. When hooks are disabled or a selected target does not support SessionStart (Cursor, Windsurf, or manual), linked mode still renders `.factory/context.md` as the on-disk fallback. The vendored default (omit `installMode`, or pass `--install-mode vendored`) copies the hook runtime, schema, full skill prompts, and context into the repository, which suits non-Node projects, global/npx usage, and teams that want every runtime line reviewed in diffs. Switching modes later is a config edit plus `sfactory sync`; see [docs/upgrading.md](docs/upgrading.md).
+
+When vendored hook runtime is installed, sync also maintains a marked `# BEGIN sfactory` block in the project-root `.prettierignore` containing `.factory/runtime/`. Existing entries are preserved, an equivalent pre-existing runtime ignore is not duplicated, and the block is removed when the runtime is disabled or linked mode is selected. This keeps generated compiler output out of whole-repository Prettier gates without imposing a formatting configuration. Other linters and formatters remain project-owned; add analogous exclusions where their configurations would otherwise scan generated runtime files.
 
 `$schema` points at `.factory/config.schema.json`, a synced copy of the packaged `assets/schema/factory-config.schema.json` that always matches the installed version — editor validation works offline and never needs manual edits on upgrade. In `linked` mode it points directly at the installed package schema instead (including hoisted monorepo locations). `"schemaVersion"` must be exactly `1`; unknown or obsolete fields are rejected rather than silently migrated. A separate, tightly bounded `.factory/config.local.json` overlay may override machine preferences such as layout, ports, `provider.fetch`, or the non-`none` isolation provider where the committed config makes that provider viable; it is gitignored and cannot change security or workflow policy. See [docs/configuration.md](docs/configuration.md), [docs/migration.md](docs/migration.md), and [examples/](examples/) for details.
 

@@ -28,6 +28,7 @@ import {
 } from "./journal.js";
 import { backupProjectFile } from "./backup.js";
 import { mergeAgentsBlock, removeAgentsBlock } from "./merge-agents.js";
+import { mergePrettierIgnoreBlock, removePrettierIgnoreBlock } from "./prettier-ignore.js";
 import { mergePackageJsonWithFactoryScripts } from "./package-scripts.js";
 import {
   hashContent,
@@ -142,6 +143,28 @@ function syncManagedGeneratedFile(
   } else if (executable && !options.check && !options.dryRun) {
     chmodSync(absolute, 0o755);
   }
+}
+
+function syncPrettierIgnore(
+  projectRoot: string,
+  enabled: boolean,
+  result: SyncResult,
+  options: SyncOptions,
+): void {
+  const relativePath = ".prettierignore";
+  const absolute = path.join(projectRoot, relativePath);
+  ensureNoSymlinkPath(projectRoot, relativePath);
+  const existing = existsSync(absolute) ? readFileSync(absolute, "utf8") : null;
+  const next = enabled ? mergePrettierIgnoreBlock(existing) : removePrettierIgnoreBlock(existing);
+  if (next === null) {
+    if (existing !== null) {
+      result.changed.push(relativePath);
+      result.actions.push(`remove ${relativePath}`);
+      if (!options.check && !options.dryRun) rmSync(absolute, { force: true });
+    }
+    return;
+  }
+  writeGeneratedFile(projectRoot, relativePath, next, result, options);
 }
 
 interface ManagedDirectoryOptions {
@@ -431,6 +454,8 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
     removeManagedDirectory(projectRoot, ".factory/runtime", oldFiles, result, options);
     removeManagedFile(projectRoot, ".factory/hook.mjs", oldFiles, result, options);
   }
+
+  syncPrettierIgnore(projectRoot, runtimeNeeded && installMode === "vendored", result, options);
 
   let renderedPackage: string | null = null;
   if (options.packageScripts) {
