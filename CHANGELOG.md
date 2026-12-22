@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 — Unreleased
+
+### Fixed
+
+- failure-tolerant external command probes on Windows now treat an executable missing from `PATH` as unavailable instead of throwing `EXTERNAL_TOOL_MISSING`; interactive advanced `init` skips missing Docker/Podman providers as intended.
+
 ## 0.2.0 — 2026-12-21
 
 ### Security

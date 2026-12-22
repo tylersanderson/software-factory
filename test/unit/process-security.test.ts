@@ -298,6 +298,21 @@ describe("external command failures", () => {
       expect((error as { code?: string }).code).toBe("EXTERNAL_TOOL_MISSING");
     }
   });
+
+  test("allowFailure returns a failed result when Windows executable resolution finds nothing", () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform");
+    expect(platform).toBeDefined();
+    Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+    try {
+      const result = runCommand("sfactory-definitely-missing-command", [], process.cwd(), {
+        allowFailure: true,
+        env: { PATH: "", PATHEXT: ".EXE" },
+      });
+      expect(result).toEqual({ ok: false, stdout: "", stderr: "", status: null });
+    } finally {
+      Object.defineProperty(process, "platform", platform as PropertyDescriptor);
+    }
+  });
 });
 
 describe("git environment sanitization", () => {
