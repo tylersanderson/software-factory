@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- vendored installations maintain a marked `.prettierignore` block excluding `.factory/runtime/`, preserving project-owned entries while preventing copied compiler output from failing whole-repository Prettier gates independent of consumer formatting settings.
 - failure-tolerant external command probes on Windows now treat an executable missing from `PATH` as unavailable instead of throwing `EXTERNAL_TOOL_MISSING`; interactive advanced `init` skips missing Docker/Podman providers as intended.
 
 ## 0.2.0 — 2026-12-21

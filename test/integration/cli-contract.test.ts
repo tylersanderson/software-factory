@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -11,6 +10,7 @@ import {
   parseCliJson,
   runCli,
 } from "../helpers/cli.js";
+import { deadProcessIdentity } from "../helpers/dead-process.js";
 import { fakeGhPrHandler } from "../helpers/fake-gh-scripts.js";
 import {
   cleanupTempDirs,
@@ -25,7 +25,7 @@ import { installManagedProject } from "../helpers/managed-fixture.js";
 afterEach(() => cleanupTempDirs());
 
 function writeDeadOperationJournal(repo: string): void {
-  const child = spawnSync(process.execPath, ["-e", ""], { encoding: "utf8" });
+  const identity = deadProcessIdentity();
   writeFileSync(
     path.join(repo, ".factory", "operation-journal.json"),
     `${JSON.stringify(
@@ -33,7 +33,8 @@ function writeDeadOperationJournal(repo: string): void {
         schemaVersion: 1,
         operation: "sync",
         startedAt: new Date().toISOString(),
-        pid: child.pid,
+        pid: identity.pid,
+        ...(identity.pidToken ? { pidToken: identity.pidToken } : {}),
         plannedActions: ["create .factory/context.md"],
         operationOptions: { force: false },
       },

@@ -43,6 +43,56 @@ describe("syncProject", () => {
     expect(second.changed).toEqual([]);
   });
 
+  test("vendored sync manages a prettier ignore block for copied runtime", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const result = syncProject(repo, { packageScripts: false });
+    expect(result.conflicts).toEqual([]);
+
+    expect(readFileSync(path.join(repo, ".prettierignore"), "utf8")).toBe(
+      "# BEGIN sfactory\n.factory/runtime/\n# END sfactory\n",
+    );
+    const prettierBin = path.resolve("node_modules/prettier/bin/prettier.cjs");
+    const check = spawnSync(process.execPath, [prettierBin, "--check", ".factory/runtime"], {
+      cwd: repo,
+      encoding: "utf8",
+    });
+    expect(check.status, `${check.stdout}\n${check.stderr}`).toBe(0);
+
+    const second = syncProject(repo, { check: true, packageScripts: false });
+    expect(second.conflicts).toEqual([]);
+    expect(second.changed).toEqual([]);
+  });
+
+  test("prettier ignore management preserves user entries and removes only the factory block", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    writeFileSync(path.join(repo, ".prettierignore"), "coverage/\n");
+    const result = syncProject(repo, { packageScripts: false });
+    expect(result.conflicts).toEqual([]);
+    expect(readFileSync(path.join(repo, ".prettierignore"), "utf8")).toBe(
+      "coverage/\n\n# BEGIN sfactory\n.factory/runtime/\n# END sfactory\n",
+    );
+
+    writeFactoryConfig(repo, {
+      agents: { targets: [], hooks: true, skills: true, instructions: true },
+    });
+    const disabled = syncProject(repo, { packageScripts: false });
+    expect(disabled.conflicts).toEqual([]);
+    expect(readFileSync(path.join(repo, ".prettierignore"), "utf8")).toBe("coverage/\n");
+  });
+
+  test("prettier ignore management does not duplicate an existing runtime ignore", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    writeFileSync(path.join(repo, ".prettierignore"), "coverage/\n.factory/runtime/\n");
+    const result = syncProject(repo, { packageScripts: false });
+    expect(result.conflicts).toEqual([]);
+    expect(readFileSync(path.join(repo, ".prettierignore"), "utf8")).toBe(
+      "coverage/\n.factory/runtime/\n",
+    );
+  });
+
   test("installs beta adapter files for multiple non-Devin agent targets", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
@@ -141,6 +191,7 @@ describe("syncProject", () => {
     const initial = syncProject(repo, { packageScripts: false });
     expect(initial.conflicts).toEqual([]);
     expect(existsSync(path.join(repo, ".factory/runtime/hooks/host-hook.js"))).toBe(true);
+    expect(existsSync(path.join(repo, ".prettierignore"))).toBe(true);
     expect(readFileSync(path.join(repo, ".factory/.gitignore"), "utf8")).toContain(
       "operation-journal.json",
     );
@@ -156,6 +207,7 @@ describe("syncProject", () => {
     expect(coreOnly.conflicts).toEqual([]);
     expect(existsSync(path.join(repo, ".factory/context.md"))).toBe(true);
     expect(existsSync(path.join(repo, ".factory/runtime"))).toBe(false);
+    expect(existsSync(path.join(repo, ".prettierignore"))).toBe(false);
     expect(existsSync(path.join(repo, ".agents/skills/factory-run"))).toBe(false);
     expect(existsSync(path.join(repo, ".agents"))).toBe(false);
     expect(existsSync(path.join(repo, "AGENTS.md"))).toBe(false);
@@ -177,6 +229,7 @@ describe("syncProject", () => {
     const result = syncProject(repo, { packageScripts: false });
     expect(result.conflicts).toEqual([]);
     expect(existsSync(path.join(repo, ".factory/runtime"))).toBe(false);
+    expect(existsSync(path.join(repo, ".prettierignore"))).toBe(false);
     expect(existsSync(path.join(repo, ".agents/skills/factory-run/SKILL.md"))).toBe(true);
     expect(readFileSync(path.join(repo, "AGENTS.md"), "utf8")).toContain("BEGIN sfactory");
     expect(readFileSync(path.join(repo, ".devin/hooks.v1.json"), "utf8")).not.toContain(
@@ -515,6 +568,13 @@ describe("syncProject", () => {
     );
     expect(hook.status).toBe(2);
     expect(hook.stdout).toContain('"decision":"block"');
+  });
+
+  test.skipIf(process.platform === "win32")("rejects a symlinked prettier ignore path", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    symlinkSync(path.join(repo, "README.md"), path.join(repo, ".prettierignore"));
+    expect(() => syncProject(repo)).toThrow(/symlink/);
   });
 
   test.skipIf(process.platform === "win32")("rejects symlinks in managed output paths", () => {

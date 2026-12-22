@@ -38,6 +38,8 @@ export function runCommand(command, args, cwd, options = {}) {
         // supply git.exe, gh.exe, docker.exe, or a package-manager shim.
         const resolution = resolveWindowsExecutable(command, path.parse(cwd).root, env);
         if (!resolution) {
+            if (options.allowFailure)
+                return { ok: false, stdout: "", stderr: "", status: null };
             throw new FactoryError("EXTERNAL_TOOL_MISSING", `${command} could not be started; confirm that the executable is installed on PATH and that working directory exists: ${cwd}`);
         }
         executable = resolution.executable;

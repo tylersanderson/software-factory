@@ -68,6 +68,7 @@ Merged files are different:
 
 - host hook files preserve unrelated settings/hooks where the host format permits it: `.devin/hooks.v1.json`, `.claude/settings.json`, `.codex/hooks.json`, `.cursor/hooks.json`, `.windsurf/hooks.json`, and `.gemini/settings.json`;
 - `AGENTS.md` updates only a marked factory block;
+- `.prettierignore` updates only a marked factory block that excludes the vendored runtime from whole-repository Prettier gates, while preserving project-owned entries;
 - `package.json` scripts are optional aliases. Because the file is user-owned, conflicting custom or legacy alias values are reported rather than overwritten.
 
 The core worktree engine returns structured next actions rather than host-specific slash commands. `src/agents/` decides how a selected host invokes the corresponding skill.
