@@ -176,7 +176,7 @@ The MVP watches all GitHub Actions jobs visible for that exact head SHA through 
 
 The command exits zero only when every visible relevant job is terminal and the aggregate conclusion is `success`. Failed, cancelled, skipped-only, missing, indeterminate, and timed-out terminal reports exit nonzero but still print the typed report payload to stdout (including with `--json`); fatal usage or GitHub API errors use the normal stderr error contract.
 
-Defaults are `--timeout-seconds 900` and `--interval-seconds 15`. Both must be positive integers; timeout is capped at 3600 seconds and interval at 300 seconds. The first poll happens immediately, later polls are separated by at least the requested interval, and the final sleep is capped at the remaining timeout.
+Defaults are `--timeout-seconds 900` and `--interval-seconds 15`. Both must be positive integers; timeout is capped at 3600 seconds and interval at 300 seconds. The first poll happens immediately, later polls are separated by at least the requested interval, and the final sleep is capped at the remaining timeout. Each poll reads the run list plus job lists for visible runs, so the conservative default interval is part of the API-rate-limit posture for repositories with many workflows.
 
 JSON type: `sfactory.pr-watch`. Envelope shape:
 

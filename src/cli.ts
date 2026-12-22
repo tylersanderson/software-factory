@@ -995,10 +995,10 @@ async function main(): Promise<void> {
       await watchPrCli(cwd, rest[0], {
         json: bool(values, "json"),
         ...(stringFlag(values, "timeout-seconds") !== undefined
-          ? { timeoutSeconds: stringFlag(values, "timeout-seconds")! }
+          ? { timeoutSeconds: stringFlag(values, "timeout-seconds") }
           : {}),
         ...(stringFlag(values, "interval-seconds") !== undefined
-          ? { intervalSeconds: stringFlag(values, "interval-seconds")! }
+          ? { intervalSeconds: stringFlag(values, "interval-seconds") }
           : {}),
       });
       return;

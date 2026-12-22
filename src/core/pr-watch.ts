@@ -247,12 +247,13 @@ function parseWorkflowRun(value: unknown): WorkflowRun {
       : id;
   const name =
     typeof value.name === "string" && value.name.length > 0 ? value.name : `workflow ${workflowId}`;
+  const url = optionalUrl(value.html_url);
   return {
     id,
     name,
     status: normalizeStatus(value.status),
     conclusion: normalizeConclusion(value.conclusion),
-    ...(optionalUrl(value.html_url) ? { url: optionalUrl(value.html_url)! } : {}),
+    ...(url ? { url } : {}),
   };
 }
 
