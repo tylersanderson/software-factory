@@ -4,16 +4,16 @@ Software Factory is agent-agnostic at the worktree/config layer. Host support co
 
 ## Support matrix
 
-| Host             | Invocation                                                | Generated integration                                 | Guard               | Session context | Status                               |
-| ---------------- | --------------------------------------------------------- | ----------------------------------------------------- | ------------------- | --------------- | ------------------------------------ |
-| Devin            | `/factory-spec`, `/factory-run 123`, `/factory-triage 45` | `.agents/skills`, `.devin/hooks.v1.json`              | Yes                 | Yes             | Supported                            |
-| Claude Code      | `/factory-spec`, `/factory-run 123`, `/factory-triage 45` | `.claude/skills`, `.claude/settings.json`             | Yes                 | Yes             | Beta                                 |
-| OpenAI Codex     | `$factory-spec`, `$factory-run 123`, `$factory-triage 45` | `.agents/skills`, `.codex/hooks.json`                 | Yes                 | Yes             | Beta; trusted project required       |
-| Cursor           | `/factory-spec`, `/factory-run 123`, `/factory-triage 45` | `.agents/skills`, `.cursor/hooks.json`                | Shell commands only | No              | Beta                                 |
-| Windsurf Cascade | `/factory-spec`, `/factory-run 123`, `/factory-triage 45` | `.windsurf/skills`, workflows, `.windsurf/hooks.json` | Shell commands only | No              | Beta                                 |
-| Gemini CLI       | `/factory-spec`, `/factory-run 123`, `/factory-triage 45` | `.gemini/skills`, commands, `.gemini/settings.json`   | Yes                 | Yes             | Beta; trust/settings may be required |
-| Manual/other     | read `.agents/skills/*/SKILL.md`                          | `.agents/skills` only                                 | No                  | No              | Partial                              |
-| Core CLI         | terminal commands only                                    | no agent files                                        | No                  | No              | Supported                            |
+| Host             | Invocation                                                                         | Generated integration                                 | Guard               | Session context | Status                               |
+| ---------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------- | --------------- | ------------------------------------ |
+| Devin            | `/factory-spec`, `/factory-run 123`, `/factory-triage 45`, `/factory-ci-repair 45` | `.agents/skills`, `.devin/hooks.v1.json`              | Yes                 | Yes             | Supported                            |
+| Claude Code      | `/factory-spec`, `/factory-run 123`, `/factory-triage 45`, `/factory-ci-repair 45` | `.claude/skills`, `.claude/settings.json`             | Yes                 | Yes             | Beta                                 |
+| OpenAI Codex     | `$factory-spec`, `$factory-run 123`, `$factory-triage 45`, `$factory-ci-repair 45` | `.agents/skills`, `.codex/hooks.json`                 | Yes                 | Yes             | Beta; trusted project required       |
+| Cursor           | `/factory-spec`, `/factory-run 123`, `/factory-triage 45`, `/factory-ci-repair 45` | `.agents/skills`, `.cursor/hooks.json`                | Shell commands only | No              | Beta                                 |
+| Windsurf Cascade | `/factory-spec`, `/factory-run 123`, `/factory-triage 45`, `/factory-ci-repair 45` | `.windsurf/skills`, workflows, `.windsurf/hooks.json` | Shell commands only | No              | Beta                                 |
+| Gemini CLI       | `/factory-spec`, `/factory-run 123`, `/factory-triage 45`, `/factory-ci-repair 45` | `.gemini/skills`, commands, `.gemini/settings.json`   | Yes                 | Yes             | Beta; trust/settings may be required |
+| Manual/other     | read `.agents/skills/*/SKILL.md`                                                   | `.agents/skills` only                                 | No                  | No              | Partial                              |
+| Core CLI         | terminal commands only                                                             | no agent files                                        | No                  | No              | Supported                            |
 
 ## Installation examples
 

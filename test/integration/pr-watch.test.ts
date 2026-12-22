@@ -1,0 +1,354 @@
+import path from "node:path";
+import { afterEach, describe, expect, test } from "vitest";
+import { expectCliJsonFailure, expectCliSuccess, parseCliJson, runCli } from "../helpers/cli.js";
+import {
+  cleanupTempDirs,
+  createGitRepo,
+  installFakeGh,
+  makeTempDir,
+  writeFactoryConfig,
+} from "../helpers/git-fixture.js";
+
+afterEach(() => cleanupTempDirs());
+
+const HEAD_SHA = "a".repeat(40);
+
+interface FakeJob {
+  name: string;
+  status: string;
+  conclusion: string | null;
+  runId?: number;
+  jobId?: number;
+  url?: string | null;
+}
+
+function job(name: string, status: string, conclusion: string | null): FakeJob {
+  return { name, status, conclusion };
+}
+
+function fakeWatchApi(options: { snapshots: FakeJob[][]; failPull?: boolean }): string {
+  const stateDir = makeTempDir("sfactory-watch-state-");
+  const counterPath = path.join(stateDir, "count");
+  const snapshots = options.snapshots.map((snapshot) =>
+    snapshot.map((entry, index) => ({
+      id: entry.jobId ?? 202 + index,
+      run_id: entry.runId ?? 101,
+      name: entry.name,
+      status: entry.status,
+      conclusion: entry.conclusion,
+      ...(entry.url === null
+        ? {}
+        : {
+            html_url:
+              entry.url ??
+              `https://github.com/example/repo/actions/runs/${entry.runId ?? 101}/job/${entry.jobId ?? 202 + index}`,
+          }),
+    })),
+  );
+  return `const fs = require("node:fs");
+const args = process.argv.slice(2);
+const endpoint = args[0] ?? "";
+const counterPath = ${JSON.stringify(counterPath)};
+const snapshots = ${JSON.stringify(snapshots)};
+const sha = ${JSON.stringify(HEAD_SHA)};
+function readCount() {
+  try { return Number(fs.readFileSync(counterPath, "utf8")); } catch { return 0; }
+}
+if (/^repos\\/example\\/repo\\/pulls\\/55$/.test(endpoint)) {
+  if (${JSON.stringify(options.failPull === true)}) {
+    console.error("simulated pull metadata failure");
+    process.exit(1);
+  }
+  console.log(JSON.stringify({
+    title: "fixture pull request",
+    head: { ref: "feat/issue-38-ci-watch", sha },
+    base: { ref: "main", sha },
+    user: { login: "factory-agent" },
+  }));
+  process.exit(0);
+}
+const runsMatch = endpoint.match(/^repos\\/example\\/repo\\/actions\\/runs\\?head_sha=([0-9a-f]{40})&per_page=100&page=(\\d+)$/);
+if (runsMatch) {
+  const page = Number(runsMatch[2]);
+  if (runsMatch[1] !== sha) {
+    console.error("unexpected head sha");
+    process.exit(1);
+  }
+  if (page > 1) {
+    console.log(JSON.stringify({ total_count: 0, workflow_runs: [] }));
+    process.exit(0);
+  }
+  const count = readCount();
+  fs.writeFileSync(counterPath, String(count + 1));
+  const jobs = snapshots[Math.min(count, snapshots.length - 1)] || [];
+  const completed = jobs.every((entry) => entry.status === "completed");
+  const failed = jobs.find((entry) => entry.conclusion && entry.conclusion !== "success" && entry.conclusion !== "skipped");
+  const run = {
+    id: 101,
+    name: "CI",
+    status: completed ? "completed" : "in_progress",
+    conclusion: completed ? (failed ? failed.conclusion : "success") : null,
+    html_url: "https://github.com/example/repo/actions/runs/101",
+  };
+  console.log(JSON.stringify({ total_count: jobs.length ? 1 : 0, workflow_runs: jobs.length ? [run] : [] }));
+  process.exit(0);
+}
+const jobsMatch = endpoint.match(/^repos\\/example\\/repo\\/actions\\/runs\\/101\\/jobs\\?per_page=100&page=(\\d+)$/);
+if (jobsMatch) {
+  const page = Number(jobsMatch[1]);
+  if (page > 1) {
+    console.log(JSON.stringify({ total_count: 0, jobs: [] }));
+    process.exit(0);
+  }
+  const count = Math.max(0, readCount() - 1);
+  const jobs = snapshots[Math.min(count, snapshots.length - 1)] || [];
+  console.log(JSON.stringify({ total_count: jobs.length, jobs }));
+  process.exit(0);
+}
+console.error("unexpected gh api invocation: " + args.join(" "));
+process.exit(1);`;
+}
+
+function fixtureRepo(snapshots: FakeJob[][], options: { failPull?: boolean } = {}) {
+  const repo = createGitRepo();
+  writeFactoryConfig(repo);
+  const restore = installFakeGh(repo, { api: fakeWatchApi({ snapshots, ...options }) });
+  return { repo, restore };
+}
+
+describe("sfactory pr watch integration", () => {
+  test("reports successful terminal checks in the documented machine envelope", () => {
+    const { repo, restore } = fixtureRepo([
+      [job("ubuntu-latest / Node 24", "completed", "success")],
+    ]);
+    try {
+      const result = runCli(["pr", "watch", "55", "--json"], repo);
+      expectCliSuccess(result);
+      const payload = parseCliJson<{
+        schemaVersion: number;
+        type: string;
+        pr: number;
+        headSha: string;
+        status: string;
+        conclusion: string;
+        timedOut: boolean;
+        elapsedSeconds: number;
+        checksIncomplete: boolean;
+        checks: Array<Record<string, unknown>>;
+      }>(result);
+      expect(payload.schemaVersion).toBe(1);
+      expect(payload.type).toBe("sfactory.pr-watch");
+      expect(payload.pr).toBe(55);
+      expect(payload.headSha).toBe(HEAD_SHA);
+      expect(payload.status).toBe("completed");
+      expect(payload.conclusion).toBe("success");
+      expect(payload.timedOut).toBe(false);
+      expect(payload.checksIncomplete).toBe(false);
+      expect(typeof payload.elapsedSeconds).toBe("number");
+      expect(payload.checks).toHaveLength(1);
+      expect(payload.checks[0]).toMatchObject({
+        name: "ubuntu-latest / Node 24",
+        workflowName: "CI",
+        status: "completed",
+        conclusion: "success",
+        runId: 101,
+        jobId: 202,
+        url: "https://github.com/example/repo/actions/runs/101/job/202",
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  test.each(["failure", "cancelled"] as const)(
+    "exits nonzero with a typed machine result for %s checks",
+    (conclusion) => {
+      const { repo, restore } = fixtureRepo([
+        [job("windows-latest / Node 24", "completed", conclusion)],
+      ]);
+      try {
+        const result = runCli(["pr", "watch", "55", "--json"], repo);
+        expect(result.status, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`).toBe(1);
+        expect(result.stderr).toBe("");
+        const payload = JSON.parse(result.stdout) as Record<string, unknown>;
+        expect(payload).toMatchObject({
+          schemaVersion: 1,
+          type: "sfactory.pr-watch",
+          pr: 55,
+          headSha: HEAD_SHA,
+          status: "completed",
+          conclusion,
+          timedOut: false,
+        });
+      } finally {
+        restore();
+      }
+    },
+  );
+
+  test("polls active checks until they succeed without skipping the requested interval", () => {
+    const { repo, restore } = fixtureRepo([
+      [job("ubuntu-latest / Node 24", "in_progress", null)],
+      [job("ubuntu-latest / Node 24", "completed", "success")],
+    ]);
+    try {
+      const result = runCli(
+        ["pr", "watch", "55", "--json", "--timeout-seconds", "5", "--interval-seconds", "1"],
+        repo,
+      );
+      expectCliSuccess(result);
+      const payload = JSON.parse(result.stdout) as { conclusion: string; elapsedSeconds: number };
+      expect(payload.conclusion).toBe("success");
+      expect(payload.elapsedSeconds).toBeGreaterThanOrEqual(1);
+      const runPolls = restore
+        .invocations()
+        .filter((entry) => entry.argv[0]?.startsWith("repos/example/repo/actions/runs?head_sha="));
+      expect(runPolls).toHaveLength(2);
+    } finally {
+      restore();
+    }
+  });
+
+  test("returns a typed timeout result when checks remain active", () => {
+    const { repo, restore } = fixtureRepo([[job("ubuntu-latest / Node 24", "in_progress", null)]]);
+    try {
+      const result = runCli(
+        ["pr", "watch", "55", "--json", "--timeout-seconds", "1", "--interval-seconds", "1"],
+        repo,
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr).toBe("");
+      const payload = JSON.parse(result.stdout) as Record<string, unknown>;
+      expect(payload).toMatchObject({
+        type: "sfactory.pr-watch",
+        status: "in_progress",
+        conclusion: "indeterminate",
+        timedOut: true,
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  test("reports missing or empty check state without waiting for the full timeout", () => {
+    const { repo, restore } = fixtureRepo([[]]);
+    try {
+      const result = runCli(
+        ["pr", "watch", "55", "--json", "--timeout-seconds", "30", "--interval-seconds", "1"],
+        repo,
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr).toBe("");
+      const payload = JSON.parse(result.stdout) as Record<string, unknown>;
+      expect(payload).toMatchObject({
+        type: "sfactory.pr-watch",
+        status: "missing",
+        conclusion: "indeterminate",
+        timedOut: false,
+      });
+      const runPolls = restore
+        .invocations()
+        .filter((entry) => entry.argv[0]?.startsWith("repos/example/repo/actions/runs?head_sha="));
+      expect(runPolls).toHaveLength(1);
+    } finally {
+      restore();
+    }
+  });
+
+  test("omits a missing job URL rather than substituting the workflow run URL", () => {
+    const { repo, restore } = fixtureRepo([
+      [{ ...job("ubuntu-latest / Node 24", "completed", "success"), url: null }],
+    ]);
+    try {
+      const payload = parseCliJson<{ conclusion: string; checks: Array<Record<string, unknown>> }>(
+        runCli(["pr", "watch", "55", "--json"], repo),
+      );
+      expect(payload.conclusion).toBe("success");
+      expect(payload.checks[0]).not.toHaveProperty("url");
+    } finally {
+      restore();
+    }
+  });
+
+  test("treats skipped checks as compatible with an otherwise successful run", () => {
+    const { repo, restore } = fixtureRepo([
+      [
+        job("ubuntu-latest / Node 24", "completed", "success"),
+        job("optional", "completed", "skipped"),
+      ],
+    ]);
+    try {
+      const payload = parseCliJson<{ conclusion: string; checks: Array<{ conclusion: string }> }>(
+        runCli(["pr", "watch", "55", "--json"], repo),
+      );
+      expect(payload.conclusion).toBe("success");
+      expect(payload.checks.map((entry) => entry.conclusion)).toEqual(["skipped", "success"]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("does not treat an all-skipped run as successful verification evidence", () => {
+    const { repo, restore } = fixtureRepo([[job("optional", "completed", "skipped")]]);
+    try {
+      const result = runCli(["pr", "watch", "55", "--json"], repo);
+      expect(result.status).toBe(1);
+      const payload = JSON.parse(result.stdout) as Record<string, unknown>;
+      expect(payload).toMatchObject({ status: "completed", conclusion: "skipped" });
+    } finally {
+      restore();
+    }
+  });
+
+  test("rejects invalid timeout and interval values with typed JSON errors", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    for (const args of [
+      ["pr", "watch", "55", "--json", "--timeout-seconds", "0"],
+      ["pr", "watch", "55", "--json", "--timeout-seconds", "3601"],
+      ["pr", "watch", "55", "--json", "--timeout-seconds", "abc"],
+      ["pr", "watch", "55", "--json", "--interval-seconds", "0"],
+      ["pr", "watch", "55", "--json", "--interval-seconds", "301"],
+      ["pr", "watch", "55", "--json", "--interval-seconds", "abc"],
+    ]) {
+      const result = runCli(args, repo);
+      expectCliJsonFailure(result, "INVALID_INPUT");
+    }
+  });
+
+  test("rejects invalid PR numbers before invoking gh", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    for (const input of ["0", "abc", "1.5"]) {
+      const result = runCli(["pr", "watch", input, "--json"], repo);
+      expectCliJsonFailure(result, "INVALID_INPUT");
+    }
+  });
+
+  test("surfaces gh API failures as typed deterministic errors", () => {
+    const { repo, restore } = fixtureRepo([], { failPull: true });
+    try {
+      const result = runCli(["pr", "watch", "55", "--json"], repo);
+      expectCliJsonFailure(result, "GITHUB_API_ERROR");
+    } finally {
+      restore();
+    }
+  });
+
+  test("human output summarizes terminal failure evidence", () => {
+    const { repo, restore } = fixtureRepo([
+      [job("windows-latest / Node 24", "completed", "failure")],
+    ]);
+    try {
+      const result = runCli(["pr", "watch", "55"], repo);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toBe("");
+      expect(result.stdout).toContain("PR #55 CI watch: failure");
+      expect(result.stdout).toContain("windows-latest / Node 24");
+      expect(result.stdout).toContain("run 101");
+      expect(result.stdout).toContain("job 202");
+    } finally {
+      restore();
+    }
+  });
+});

@@ -2,6 +2,11 @@
 
 ## 0.2.1 — Unreleased
 
+### Added
+
+- `sfactory pr watch <pr-number> [--json] [--timeout-seconds <n>] [--interval-seconds <n>]`, a read-only bounded GitHub Actions watcher pinned to the exact PR head SHA with a schema-versioned `sfactory.pr-watch` machine envelope, exact run/job identifiers and URLs, deterministic missing/timeout/indeterminate outcomes, and conservative success semantics.
+- `factory-ci-repair` prompt workflow for ownership-checked bounded repair of failing factory PR CI in the original issue worktree, including log-evidence trust rules, failure classification, repair-budget exhaustion, and deterministic lifecycle escalation.
+
 ### Fixed
 
 - vendored installations maintain a marked `.prettierignore` block excluding `.factory/runtime/`, preserving project-owned entries while preventing copied compiler output from failing whole-repository Prettier gates independent of consumer formatting settings.

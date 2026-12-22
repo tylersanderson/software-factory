@@ -96,6 +96,12 @@ Use `sfactory pr inspect` for static metadata and risk classification before dyn
 
 Issue worktrees are built from trusted project state and use `sfactory worktree verify <issue-number>` for host-side canonical verification. Do not use that host-side command for PR-controlled code.
 
+## GitHub-hosted CI watch and bounded repair
+
+`sfactory pr watch <pr-number>` is a read-only polling command for GitHub Actions status at the exact current PR head SHA. It is intentionally distinct from `sfactory pr verify`: watch observes GitHub-hosted checks, while verify executes the project's verification command locally through the untrusted-PR isolation/approval model.
+
+The `factory-ci-repair` prompt workflow uses that watch output as machine evidence for a conservative repair loop. In the MVP it fails closed unless the PR head branch exactly matches one local factory issue worktree and the associated issue has coherent lifecycle metadata with recorded ready provenance. It never repairs arbitrary external PRs, never merges, never reruns workflows, and never pushes to the base branch. Repair is bounded by the configured `maxRepairCycles`; exhaustion or non-actionable infrastructure/permission/cancellation/indeterminate failures escalate through `sfactory issue transition <issue-number> --to factory:needs-human`.
+
 ## Branch naming
 
 Issue branches use:

@@ -11,6 +11,7 @@
 - **`factory-spec`** — prompt workflow that refines `factory:draft`; a human operator separately runs `issue mark-ready` to approve implementation. It does not implement code.
 - **`factory-run`** — prompt workflow that implements a confirmed `factory:ready` issue.
 - **`factory-triage`** — prompt workflow for verifying/repairing PRs or bounded maintenance work.
+- **`factory-ci-repair`** — prompt workflow for ownership-checked, bounded repair of failing GitHub Actions checks on factory-owned PR branches.
 - **`factory-review`** — independent prompt review run before opening a factory PR.
 - **Primary checkout** — the trusted repository checkout where the operator initializes and orchestrates the factory.
 - **Issue worktree** — isolated sibling git worktree created for trusted issue implementation.
