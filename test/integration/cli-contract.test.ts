@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { factoryLockPath } from "../../src/core/lock.js";
+import { packageVersion } from "../../src/core/package-meta.js";
 import { writeOperationJournal } from "../../src/sync/journal.js";
 import {
   expectCliFailure,
@@ -799,7 +800,7 @@ describe("public CLI structured errors", () => {
     writeOperationJournal(repo, "sync", ["create .factory/context.md"]);
     const result = runCli(["sync"], repo);
     expectCliFailure(result, "RECOVERY_REQUIRED");
-    expect(result.stderr).toContain("sfactory recover");
+    expect(result.stderr).toContain(`npx --yes sfactory@${packageVersion()} recover`);
   });
 
   test("an active mutation lock surfaces OPERATION_IN_PROGRESS", () => {

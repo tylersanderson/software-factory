@@ -1,6 +1,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
+import { packageVersion } from "../../src/core/package-meta.js";
 import { writePrApprovalArtifact } from "../../src/core/pr-approvals.js";
 import {
   expectCliFailure,
@@ -806,7 +807,7 @@ describe("PR inspection operator output", () => {
       expect(human.stdout).toContain("ci-and-agent (.github/workflows/ci.yml)");
       expect(human.stdout).toContain("build-and-dependency (package.json)");
       expect(human.stdout).toContain("repo-config (.vscode/settings.json)");
-      expect(human.stdout).toContain("Next: sfactory pr approve 55");
+      expect(human.stdout).toContain(`Next: npx --yes sfactory@${packageVersion()} pr approve 55`);
 
       const payload = parseCliJson<{
         type: string;
@@ -856,7 +857,11 @@ describe("PR approval artifact maintenance CLI", () => {
     writeFactoryConfig(repo);
     writeFileSync(
       path.join(repo, "package.json"),
-      JSON.stringify({ name: "consumer", scripts: { factory: "sfactory" } }),
+      JSON.stringify({
+        name: "consumer",
+        scripts: { factory: "sfactory" },
+        devDependencies: { sfactory: "0.1.0" },
+      }),
     );
     writePrApprovalArtifact(repo, {
       repository: "example/repo",

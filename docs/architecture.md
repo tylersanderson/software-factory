@@ -30,13 +30,13 @@ Use Node built-ins where practical. Development-only tooling may use dependencie
 
 In `linked` mode, consumers instead commit a single static `.factory/hook.mjs` shim. The shim never changes across sfactory versions: host hook entries invoke `node .factory/hook.mjs <host> <kind>`, and the shim dynamically imports the `sfactory/hook` package export. Node module resolution walks up from the shim, so hoisted monorepo `node_modules` layouts resolve correctly. Because the implementation lives in the installed package, guard and session-hook updates ship with `npm install` and never require a resync. The shim fails closed when the package cannot be loaded: guard invocations emit the host's deny wire encoding with a `run npm install` operator message, and session-start emits a warning context instead of crashing. The vendored tree (`.factory/runtime/`) is removed when switching to linked mode and vice versa.
 
-`.factory/runtime/package.json` contains:
+`.factory/runtime/package.json` contains `"type": "module"` and the generating package version, for example:
 
 ```json
-{ "type": "module" }
+{ "type": "module", "version": "0.2.0" }
 ```
 
-This nested package boundary is essential because consumers may be CommonJS, ESM, or non-Node projects.
+The nested package boundary is essential because consumers may be CommonJS, ESM, or non-Node projects. The version lets copied hook runtimes render exact-version fallback commands without reading installation provenance back out of the mutable manifest.
 
 Hook evaluation uses synchronous subprocess execution (`execFileSync`/`spawnSync`) throughout the core. That is a deliberate pre-1.0 simplification: the CLI is short-lived, and deterministic synchronous control flow keeps the failure model auditable. The cost is full process-spawn latency on every guarded shell command. If hook latency becomes an operational complaint, the leverage point is an async refactor of `runCommand`/`runGit` behind the same call signatures; it is recorded here as known deferred work rather than an oversight.
 

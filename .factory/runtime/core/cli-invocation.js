@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { CLI_BIN_NAME, PACKAGE_NAME } from "./package-meta.js";
+import { CLI_BIN_NAME, PACKAGE_NAME, packageVersion } from "./package-meta.js";
 export const FACTORY_PACKAGE_NAME = PACKAGE_NAME;
 export const FACTORY_PACKAGE_SCRIPT = "factory";
 export const FACTORY_PACKAGE_SCRIPT_COMMAND = CLI_BIN_NAME;
@@ -14,6 +14,12 @@ function readPackageJson(projectRoot) {
     catch {
         return null;
     }
+}
+function exactVersionNpxPrefix() {
+    const version = packageVersion();
+    if (version === "0.0.0")
+        return CLI_BIN_NAME;
+    return `npx --yes ${PACKAGE_NAME}@${version}`;
 }
 export function packageManagerRunner(projectRoot, parsed) {
     const packageManager = parsed.packageManager ?? "";
@@ -51,16 +57,40 @@ function execRunnerPrefix(runner) {
         return `bunx ${CLI_BIN_NAME}`;
     return `npm exec -- ${CLI_BIN_NAME}`;
 }
+function safeFactorySourceBin(bin) {
+    if (!bin || !/^[A-Za-z0-9_./-]+$/.test(bin))
+        return undefined;
+    if (bin.startsWith("/") || bin.split("/").includes(".."))
+        return undefined;
+    return bin;
+}
+function factorySourceBin(parsed) {
+    if (parsed.name !== PACKAGE_NAME)
+        return undefined;
+    if (typeof parsed.bin === "string")
+        return safeFactorySourceBin(parsed.bin);
+    if (typeof parsed.bin === "object" && parsed.bin !== null) {
+        return safeFactorySourceBin(parsed.bin[CLI_BIN_NAME]);
+    }
+    return undefined;
+}
 export function hasFactoryDependency(parsed) {
-    return Boolean(parsed.dependencies?.[FACTORY_PACKAGE_NAME] ??
-        parsed.devDependencies?.[FACTORY_PACKAGE_NAME] ??
-        parsed.optionalDependencies?.[FACTORY_PACKAGE_NAME]);
+    const dependencyBlocks = [
+        parsed.dependencies,
+        parsed.devDependencies,
+        parsed.optionalDependencies,
+    ];
+    return dependencyBlocks.some((dependencies) => typeof dependencies === "object" &&
+        dependencies !== null &&
+        Object.hasOwn(dependencies, FACTORY_PACKAGE_NAME));
 }
 /**
- * Canonical CLI invocation prefix for a project. Every sfactory
- * command in `.factory/context.md` is rendered through this prefix so agents
- * never invoke a bare `sfactory` binary that may not be on PATH when
- * the package is a local devDependency.
+ * Canonical CLI invocation prefix for a project. Package-script and
+ * package-manager exec forms are used only when sfactory is a declared local
+ * dependency. An sfactory source checkout uses its locally built bin because
+ * npm cannot npx a package whose name and exact version match the checkout
+ * itself. Other projects fall back to an exact-version npx invocation rather
+ * than assuming that a global sfactory binary exists.
  */
 export function inferCliPrefix(projectRoot, packageJsonContent) {
     let parsed;
@@ -69,20 +99,21 @@ export function inferCliPrefix(projectRoot, packageJsonContent) {
             parsed = JSON.parse(packageJsonContent);
         }
         catch {
-            return CLI_BIN_NAME;
+            parsed = null;
         }
     }
     else {
         parsed = readPackageJson(projectRoot);
     }
-    if (!parsed)
-        return CLI_BIN_NAME;
-    const runner = packageManagerRunner(projectRoot, parsed);
-    if (parsed.scripts?.[FACTORY_PACKAGE_SCRIPT] === FACTORY_PACKAGE_SCRIPT_COMMAND) {
-        return scriptRunnerPrefix(runner);
-    }
-    if (hasFactoryDependency(parsed)) {
+    if (parsed && hasFactoryDependency(parsed)) {
+        const runner = packageManagerRunner(projectRoot, parsed);
+        if (parsed.scripts?.[FACTORY_PACKAGE_SCRIPT] === FACTORY_PACKAGE_SCRIPT_COMMAND) {
+            return scriptRunnerPrefix(runner);
+        }
         return execRunnerPrefix(runner);
     }
-    return CLI_BIN_NAME;
+    const sourceBin = parsed ? factorySourceBin(parsed) : undefined;
+    if (sourceBin)
+        return `node ${sourceBin}`;
+    return exactVersionNpxPrefix();
 }

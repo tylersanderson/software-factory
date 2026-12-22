@@ -14,6 +14,8 @@ const initFlags = [
   "--no-templates",
   "--skip-package-scripts",
   "--setup-commands",
+  "--agents",
+  "none",
 ];
 
 interface InitConfigShape {
@@ -149,14 +151,16 @@ describe("init package-manager and base-branch detection", () => {
     const config = initAndRead(repo);
     expect(config.baseBranch).toBe("trunk");
   });
-  test("detects check and ci package scripts when verify is absent", () => {
-    const checkRepo = createGitRepo();
-    writePackage(checkRepo, { name: "check-script", scripts: { check: "node check.js" } });
-    expect(initAndRead(checkRepo).verifyCommand).toBe("npm run check");
+  test("detects a check package script when verify is absent", () => {
+    const repo = createGitRepo();
+    writePackage(repo, { name: "check-script", scripts: { check: "node check.js" } });
+    expect(initAndRead(repo).verifyCommand).toBe("npm run check");
+  });
 
-    const ciRepo = createGitRepo();
-    writePackage(ciRepo, { name: "ci-script", scripts: { ci: "node ci.js" } });
-    expect(initAndRead(ciRepo).verifyCommand).toBe("npm run ci");
+  test("detects a ci package script when verify is absent", () => {
+    const repo = createGitRepo();
+    writePackage(repo, { name: "ci-script", scripts: { ci: "node ci.js" } });
+    expect(initAndRead(repo).verifyCommand).toBe("npm run ci");
   });
 
   test("detects a Makefile verify target", () => {

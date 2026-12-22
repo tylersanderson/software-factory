@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 export function packageRoot() {
@@ -11,11 +11,21 @@ export function packageName() {
     return PACKAGE_NAME;
 }
 export function packageVersion() {
-    try {
-        const parsed = JSON.parse(readFileSync(path.join(packageRoot(), "package.json"), "utf8"));
-        return parsed.version ?? "0.0.0";
+    const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+    for (const packageJsonPath of [
+        path.resolve(moduleDir, "../package.json"),
+        path.join(packageRoot(), "package.json"),
+    ]) {
+        if (!existsSync(packageJsonPath))
+            continue;
+        try {
+            const parsed = JSON.parse(readFileSync(packageJsonPath, "utf8"));
+            if (parsed.version)
+                return parsed.version;
+        }
+        catch {
+            continue;
+        }
     }
-    catch {
-        return "0.0.0";
-    }
+    return "0.0.0";
 }

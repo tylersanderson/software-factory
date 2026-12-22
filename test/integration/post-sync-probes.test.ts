@@ -32,7 +32,7 @@ describe("post-sync hook verification", () => {
     const result = runCli(["sync"], repo);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("post-sync hook verification failed");
-    expect(result.stderr).toContain("npm install");
+    expect(result.stderr).toContain("for linked installs, run npm install");
     // The sync itself still completed its writes; only verification failed.
     expect(existsSync(path.join(repo, ".factory", "hook.mjs"))).toBe(true);
   });

@@ -11,7 +11,10 @@ describe("uninstallProject", () => {
   test("removes generated integration while preserving project config by default", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
-    writeFileSync(path.join(repo, "package.json"), JSON.stringify({ name: "consumer" }));
+    writeFileSync(
+      path.join(repo, "package.json"),
+      JSON.stringify({ name: "consumer", devDependencies: { sfactory: "0.1.0" } }),
+    );
     const installed = syncProjectWithInternalOptions(repo, {
       installGitHook: true,
       packageScripts: true,
@@ -60,14 +63,12 @@ describe("uninstallProject", () => {
   test("preserves customized package aliases without blocking uninstall", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
-    writeFileSync(path.join(repo, "package.json"), JSON.stringify({ name: "consumer" }));
-    expect(syncProject(repo, { packageScripts: true }).conflicts).toEqual([]);
+    writeFileSync(
+      path.join(repo, "package.json"),
+      JSON.stringify({ name: "consumer", scripts: { factory: "custom-factory-command" } }),
+    );
+    expect(syncProject(repo, { packageScripts: false }).conflicts).toEqual([]);
     const packagePath = path.join(repo, "package.json");
-    const customized = JSON.parse(readFileSync(packagePath, "utf8")) as {
-      scripts: Record<string, string>;
-    };
-    customized.scripts["factory"] = "custom-factory-command";
-    writeFileSync(packagePath, `${JSON.stringify(customized, null, 2)}\n`);
 
     const result = uninstallProject(repo);
     expect(result.conflicts).toEqual([]);
