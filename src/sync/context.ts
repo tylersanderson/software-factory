@@ -68,7 +68,7 @@ export function renderProjectContext(
     const adapter = AGENT_ADAPTERS[target];
     if (config.agents.skills) {
       lines.push(
-        `- ${adapter.label}${adapter.beta ? " (beta)" : ""}: refine specifications as \`${adapter.invocation("factory-spec", "")}\`; run implementation as \`${adapter.invocation("factory-run", "<issue-number>")}\`; triage as \`${adapter.invocation("factory-triage", "<pr-number>")}\`; review as \`${adapter.invocation(config.review.skill, "<issue-number>")}\`.`,
+        `- ${adapter.label}${adapter.beta ? " (beta)" : ""}: refine specifications as \`${adapter.invocation("factory-spec", "")}\`; run implementation as \`${adapter.invocation("factory-run", "<issue-number>")}\`; triage as \`${adapter.invocation("factory-triage", "<pr-number>")}\`; repair failing factory PR CI as \`${adapter.invocation("factory-ci-repair", "<pr-number>")}\`; review as \`${adapter.invocation(config.review.skill, "<issue-number>")}\`.`,
       );
     } else {
       lines.push(

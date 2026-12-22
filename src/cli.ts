@@ -59,6 +59,7 @@ import { fixConfigSchemaReference } from "./cli/schema-maintenance.js";
 import { isInstalledSchemaReference, linkedSchemaRefFor } from "./cli/schema-resolution.js";
 import { isRecord } from "./core/json-util.js";
 import { inferCliPrefix } from "./core/cli-invocation.js";
+import { watchPrCli } from "./cli/pr-watch-command.js";
 
 const COMMAND_HELP: Record<string, string> = {
   init: `sfactory init [--yes] [--dry-run] [--force] [--json] [--verify-command <command>]
@@ -141,6 +142,7 @@ factory:draft, factory:in-progress, factory:in-review, or factory:needs-human.`,
   pr: `sfactory pr inspect <pr-number> [--json]
   sfactory pr approve <pr-number>
   sfactory pr verify <pr-number> [--json]
+  sfactory pr watch <pr-number> [--json] [--timeout-seconds <n>] [--interval-seconds <n>]
   sfactory pr exec <pr-number> --command <command> [--json]
   sfactory pr apply-risk-label <pr-number> [--json]
   sfactory pr approvals list [--json]
@@ -175,7 +177,7 @@ is the canonical always-up-to-date replacement for .factory/context.md.`,
   sfactory skill list [--json]
 
 Print the authoritative prompt for a factory skill (factory-spec, factory-run,
-factory-triage, factory-review) from the installed sfactory package. Linked-mode
+factory-triage, factory-ci-repair, factory-review) from the installed sfactory package. Linked-mode
 skill stubs invoke this command so prompt updates ship with npm install.`,
 };
 
@@ -272,6 +274,8 @@ const cliOptions = {
   "include-malformed": { type: "boolean" },
   "include-type-labels": { type: "boolean" },
   "fix-schema": { type: "boolean" },
+  "timeout-seconds": { type: "string" },
+  "interval-seconds": { type: "string" },
 } as const;
 
 type CliValues = Record<string, string | boolean | undefined>;
@@ -429,6 +433,7 @@ const PR_SUBCOMMAND_FLAGS: Record<string, string[]> = {
   inspect: ["json"],
   approve: [],
   verify: ["json"],
+  watch: ["json", "timeout-seconds", "interval-seconds"],
   exec: ["json", "command"],
   "apply-risk-label": ["json"],
   approvals: ["json", "dry-run", "include-malformed"],
@@ -995,6 +1000,19 @@ async function main(): Promise<void> {
       verifyPrCli(cwd, rest[0], undefined, bool(values, "json"));
       return;
     }
+    if (subcommand === "watch" && rest[0]) {
+      assertNoUnexpectedPositionals("pr", rest.slice(1));
+      await watchPrCli(cwd, rest[0], {
+        json: bool(values, "json"),
+        ...(stringFlag(values, "timeout-seconds") !== undefined
+          ? { timeoutSeconds: stringFlag(values, "timeout-seconds") }
+          : {}),
+        ...(stringFlag(values, "interval-seconds") !== undefined
+          ? { intervalSeconds: stringFlag(values, "interval-seconds") }
+          : {}),
+      });
+      return;
+    }
     if (subcommand === "exec" && rest[0]) {
       assertNoUnexpectedPositionals("pr", rest.slice(1));
       const execCommand = stringFlag(values, "command");
@@ -1172,6 +1190,8 @@ const VALUE_OPTIONS = new Set([
   "to",
   "state",
   "limit",
+  "timeout-seconds",
+  "interval-seconds",
 ]);
 
 function positionalInvocationTokens(argv: string[]): string[] {
@@ -1213,7 +1233,8 @@ function jsonModeActive(argv: string[]): boolean {
   if (command === "port") return ["issue", "pr"].includes(subcommand ?? "");
   if (command === "skill") return subcommand === "list";
   if (command === "pr") {
-    if (["inspect", "verify", "exec", "apply-risk-label"].includes(subcommand ?? "")) return true;
+    if (["inspect", "verify", "watch", "exec", "apply-risk-label"].includes(subcommand ?? ""))
+      return true;
     return subcommand === "approvals" && ["list", "revoke", "prune"].includes(nested ?? "");
   }
   return false;

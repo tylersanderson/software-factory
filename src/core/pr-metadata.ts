@@ -55,19 +55,15 @@ function parseFile(value: unknown): PrChangedFile {
   return file;
 }
 
-export function fetchPrMetadata(primaryRoot: string, prNumber: number, remote: string): PrMetadata {
-  const raw = ghApiJson(
-    primaryRoot,
-    remote,
-    `pulls/${prNumber}`,
-    `required PR #${prNumber} metadata`,
-  );
+export type PrHeadMetadata = Omit<PrMetadata, "files" | "filesIncomplete">;
+
+function parsePrMetadataBase(raw: unknown, prNumber: number): PrHeadMetadata {
   if (!isRecord(raw))
     throw new FactoryError("GITHUB_API_ERROR", `invalid PR #${prNumber} metadata shape`);
   const head = isRecord(raw.head) ? raw.head : {};
   const base = isRecord(raw.base) ? raw.base : {};
   const user = isRecord(raw.user) ? raw.user : {};
-  const metadataBase = {
+  return {
     number: prNumber,
     title: typeof raw.title === "string" ? raw.title : "",
     headRefName: requireString(head.ref, "PR head ref"),
@@ -77,7 +73,24 @@ export function fetchPrMetadata(primaryRoot: string, prNumber: number, remote: s
     ...(typeof user.login === "string" ? { authorLogin: user.login } : {}),
     ...(typeof raw.changed_files === "number" ? { changedFiles: raw.changed_files } : {}),
   };
+}
 
+export function fetchPrHeadMetadata(
+  primaryRoot: string,
+  prNumber: number,
+  remote: string,
+): PrHeadMetadata {
+  const raw = ghApiJson(
+    primaryRoot,
+    remote,
+    `pulls/${prNumber}`,
+    `required PR #${prNumber} metadata`,
+  );
+  return parsePrMetadataBase(raw, prNumber);
+}
+
+export function fetchPrMetadata(primaryRoot: string, prNumber: number, remote: string): PrMetadata {
+  const metadataBase = fetchPrHeadMetadata(primaryRoot, prNumber, remote);
   const files: PrChangedFile[] = [];
   const maxPages = 100;
   let filesIncomplete = false;

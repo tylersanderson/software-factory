@@ -166,6 +166,47 @@ Removes expired approval artifacts (older than their 7-day validity window). `--
 
 Creates or safely reuses the PR worktree and runs the configured `verifyCommand` for that PR. With the default `security.prExecutionMode: "isolated"`, execution requires configured Docker/Podman/custom isolation. `host` mode is explicit unsafe compatibility configuration; for `any-author` projects it additionally requires a valid `untrusted` approval artifact when the PR author is not trusted. JSON includes exact PR head/base commit SHAs tied to the evidence plus `worktreeHeadBefore`, `worktreeHeadAfter` when readable, boolean `stableHead`, and boolean `workingTreeClean`; nonzero/timeout results fail with `VERIFICATION_FAILED`, as does a command that changes the worktree HEAD, mutates tracked files, or creates new non-ignored files in the host worktree. Dirty existing PR worktrees are refused rather than reused. JSON type: `sfactory.pr-verification`.
 
+### `sfactory pr watch <pr-number> [--json] [--timeout-seconds <n>] [--interval-seconds <n>]`
+
+Watches GitHub Actions workflow runs and jobs for the exact PR head SHA resolved when the command starts. This is hosted CI status inspection only; it is distinct from `pr verify`, which means isolated local verification of untrusted PR-controlled code. The command is read-only: it never reruns or cancels workflows, mutates labels, mutates the PR, or merges.
+
+The MVP watches all GitHub Actions jobs visible for that exact head SHA through the GitHub REST API. It does not infer required-check configuration and does not interpret non-GitHub-Actions commit statuses. Each poll uses `gh api` with argument arrays. Job rows preserve the workflow name, job name, normalized state/conclusion, `runId`, `jobId`, and URL needed for follow-up log inspection. If a workflow run has not yet created jobs, the workflow run itself is reported as a jobless check row with no `jobId`.
+
+`queued`, `pending`/`requested`/`waiting`, and `in_progress` are active states. `completed` is terminal and exposes GitHub conclusions including `success`, `failure`, `cancelled`, `skipped`, `neutral`, `timed_out`, `action_required`, `startup_failure`, and `stale`; unknown values become `indeterminate`. Missing or empty check data is reported immediately as `status: "missing", conclusion: "indeterminate"` rather than hanging. A mix of successful and skipped jobs is successful because the skipped jobs did execute their workflow condition normally; an all-skipped run is not successful verification evidence. Pagination that cannot be proven complete makes an otherwise successful result indeterminate. Timeout results are `timedOut: true` and `conclusion: "indeterminate"` while preserving the last observed active status.
+
+The command exits zero only when every visible relevant job is terminal and the aggregate conclusion is `success`. Failed, cancelled, skipped-only, missing, indeterminate, and timed-out terminal reports exit nonzero but still print the typed report payload to stdout (including with `--json`); fatal usage or GitHub API errors use the normal stderr error contract.
+
+Defaults are `--timeout-seconds 900` and `--interval-seconds 15`. Both must be positive integers; timeout is capped at 3600 seconds and interval at 300 seconds. The first poll happens immediately, later polls are separated by at least the requested interval, and the final sleep is capped at the remaining timeout. Each poll reads the run list plus job lists for visible runs, so the conservative default interval is part of the API-rate-limit posture for repositories with many workflows.
+
+JSON type: `sfactory.pr-watch`. Envelope shape:
+
+```json
+{
+  "schemaVersion": 1,
+  "type": "sfactory.pr-watch",
+  "pr": 35,
+  "headSha": "0000000000000000000000000000000000000000",
+  "status": "completed",
+  "conclusion": "failure",
+  "timedOut": false,
+  "elapsedSeconds": 531,
+  "checksIncomplete": false,
+  "checks": [
+    {
+      "name": "windows-latest / Node 24",
+      "workflowName": "CI",
+      "status": "completed",
+      "conclusion": "failure",
+      "runId": 123,
+      "jobId": 456,
+      "url": "https://github.com/example/repo/actions/runs/123/job/456"
+    }
+  ]
+}
+```
+
+`status` is one of `queued`, `pending`, `in_progress`, `completed`, `missing`, or `unknown`. `conclusion` is null while active; otherwise it is one of the documented conclusion strings. `elapsedSeconds` is rounded to milliseconds. `jobId` is omitted only for a jobless workflow-run row; malformed job entries without a positive numeric ID fail closed. `url` is omitted when GitHub does not provide one.
+
 ### `sfactory pr exec <pr-number> --command <command> [--json]`
 
 Creates or safely reuses the PR worktree and runs one operator-specified dynamic command through the same isolation policy. Use it for targeted diagnostics such as `npm test -- specific`. Do not use it to bypass review of the command being executed. JSON includes exact head/base commit SHAs and the same stable-head and working-tree-clean evidence as `pr verify`; a command that changes the worktree HEAD or mutates the host worktree fails verification. JSON type: `sfactory.pr-command-result`.
@@ -196,7 +237,7 @@ Renders the project operating contract live from `.factory/config.json` in the t
 
 ### `sfactory skill <name>` and `sfactory skill list [--json]`
 
-`sfactory skill <name>` prints the authoritative prompt for one factory skill (`factory-spec`, `factory-run`, `factory-triage`, `factory-review`) from the installed package. Thin `linked`-mode skill stubs invoke this command so prompt improvements ship with `npm install` and never require a sync. `sfactory skill list` prints the available skills with their frontmatter descriptions; `--json` emits a `sfactory.skill-list` envelope. An unknown skill name fails with `INVALID_INPUT`.
+`sfactory skill <name>` prints the authoritative prompt for one factory skill (`factory-spec`, `factory-run`, `factory-triage`, `factory-ci-repair`, `factory-review`) from the installed package. Thin `linked`-mode skill stubs invoke this command so prompt improvements ship with `npm install` and never require a sync. `sfactory skill list` prints the available skills with their frontmatter descriptions; `--json` emits a `sfactory.skill-list` envelope. An unknown skill name fails with `INVALID_INPUT`.
 
 ## Port hints
 

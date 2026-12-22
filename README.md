@@ -189,17 +189,17 @@ Invoke `factory-spec` in your agent host. The agent inspects the repository, ask
 
 ### 2. Implement the issue
 
-After the issue is labeled `factory:ready`, invoke `factory-run <issue>` in your host. The agent claims the issue, creates an isolated sibling worktree, implements and verifies within a bounded repair budget, runs independent `factory-review`, and opens a PR linking `Closes #<issue>`. Use `factory-triage <pr>` only for PR verification/repair work; it is not the implementation entrypoint.
+After the issue is labeled `factory:ready`, invoke `factory-run <issue>` in your host. The agent claims the issue, creates an isolated sibling worktree, implements and verifies within a bounded repair budget, runs independent `factory-review`, and opens a PR linking `Closes #<issue>`. Use `factory-triage <pr>` only for PR verification/repair work; it is not the implementation entrypoint. If factory-owned PR CI fails after the PR is opened, invoke `factory-ci-repair <pr>` in the same host style as the other skills to perform a bounded ownership-checked repair loop.
 
-| Host         | Specification invocation                                  | Implementation invocation                                | Triage invocation                                           |
-| ------------ | --------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------- |
-| Devin        | `/factory-spec`                                           | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
-| Claude Code  | `/factory-spec`                                           | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
-| Codex        | `$factory-spec` or mention the skill                      | `$factory-run <issue>` or mention the skill              | `$factory-triage <pr>` or mention the skill                 |
-| Cursor       | `/factory-spec`                                           | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
-| Windsurf     | `/factory-spec`                                           | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
-| Gemini CLI   | `/factory-spec`                                           | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      |
-| Manual/human | Read `.agents/skills/factory-spec/SKILL.md` and follow it | Read `.agents/skills/factory-run/SKILL.md` and follow it | Read `.agents/skills/factory-triage/SKILL.md` and follow it |
+| Host         | Specification invocation                                  | Implementation invocation                                | Triage invocation                                           | CI repair invocation                                           |
+| ------------ | --------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------- |
+| Devin        | `/factory-spec`                                           | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      | `/factory-ci-repair <pr>`                                      |
+| Claude Code  | `/factory-spec`                                           | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      | `/factory-ci-repair <pr>`                                      |
+| Codex        | `$factory-spec` or mention the skill                      | `$factory-run <issue>` or mention the skill              | `$factory-triage <pr>` or mention the skill                 | `$factory-ci-repair <pr>` or mention the skill                 |
+| Cursor       | `/factory-spec`                                           | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      | `/factory-ci-repair <pr>`                                      |
+| Windsurf     | `/factory-spec`                                           | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      | `/factory-ci-repair <pr>`                                      |
+| Gemini CLI   | `/factory-spec`                                           | `/factory-run <issue>`                                   | `/factory-triage <pr>`                                      | `/factory-ci-repair <pr>`                                      |
+| Manual/human | Read `.agents/skills/factory-spec/SKILL.md` and follow it | Read `.agents/skills/factory-run/SKILL.md` and follow it | Read `.agents/skills/factory-triage/SKILL.md` and follow it | Read `.agents/skills/factory-ci-repair/SKILL.md` and follow it |
 
 These are agent skills/prompts, not shell commands. Do not type `/factory-run` into a terminal. The terminal commands that the workflows use are rendered in the project operating contract (`.factory/context.md` or `sfactory context`, depending on install mode).
 
@@ -298,6 +298,7 @@ sfactory issue transition <issue> --to <lifecycle-label> [--json]
 sfactory pr inspect <pr> [--json]
 sfactory pr approve <pr>
 sfactory pr verify <pr> [--json]
+sfactory pr watch <pr> [--json] [--timeout-seconds <n>] [--interval-seconds <n>]
 sfactory pr exec <pr> --command <command> [--json]
 sfactory pr apply-risk-label <pr> [--json]
 sfactory pr approvals list [--json]
@@ -316,7 +317,7 @@ sfactory skill list [--json]
 
 ### Machine-readable output
 
-Automation-oriented commands accept `--json`, including `sync`, `uninstall`, `recover`, `init --yes`, `doctor`, worktree lifecycle operations, issue/PR inspection, PR execution, `labels create`, `port`, `config show`, `context`, and `skill list`. Successful payloads include `schemaVersion: 1` and a stable `type` discriminator (`sfactory.*`). Worktree results expose structured `nextAction` data rather than host-specific slash-command text. When `--json` is active, fatal CLI errors are written to **stderr** as a `sfactory.error` JSON envelope with `code`, `message`, and `recoveryRequired`, keeping stdout free of partial success data. Plain-text mode keeps the bracketed error-code format documented in [docs/cli.md#structured-errors](docs/cli.md#structured-errors); automation should still treat any nonzero exit as failure.
+Automation-oriented commands accept `--json`, including `sync`, `uninstall`, `recover`, `init --yes`, `doctor`, worktree lifecycle operations, issue/PR inspection, PR execution, PR CI watching, `labels create`, `port`, `config show`, `context`, and `skill list`. Successful payloads include `schemaVersion: 1` and a stable `type` discriminator (`sfactory.*`). `pr watch` also emits its typed `sfactory.pr-watch` stdout envelope for terminal CI failure, cancellation, missing checks, or timeout while exiting nonzero. Worktree results expose structured `nextAction` data rather than host-specific slash-command text. When `--json` is active, fatal CLI errors are written to **stderr** as a `sfactory.error` JSON envelope with `code`, `message`, and `recoveryRequired`, keeping stdout free of partial success data. Plain-text mode keeps the bracketed error-code format documented in [docs/cli.md#structured-errors](docs/cli.md#structured-errors); automation should still treat any nonzero exit as failure.
 
 <details>
 <summary>Complete list of structured error codes</summary>

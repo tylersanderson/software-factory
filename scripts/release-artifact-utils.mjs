@@ -143,6 +143,7 @@ export const EXPECTED_ASSET_FILES = new Set([
   "assets/skills/factory-run/SKILL.md",
   "assets/skills/factory-spec/SKILL.md",
   "assets/skills/factory-triage/SKILL.md",
+  "assets/skills/factory-ci-repair/SKILL.md",
   "assets/templates/AGENTS.factory.md",
   "assets/templates/github/ISSUE_TEMPLATE/factory-bug.yml",
   "assets/templates/github/ISSUE_TEMPLATE/factory-feature.yml",

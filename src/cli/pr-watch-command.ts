@@ -1,0 +1,71 @@
+import { loadConfig } from "../core/config.js";
+import { getPrimaryCheckoutRoot } from "../core/git.js";
+import { JSON_TYPE_PREFIX } from "../core/package-meta.js";
+import { parsePositiveInteger } from "../core/number.js";
+import { sanitizeProcessOutput } from "../core/output-safety.js";
+import { fetchPrHeadMetadata } from "../core/pr-metadata.js";
+import {
+  validatePrWatchTiming,
+  watchPrActionsChecks,
+  type PrWatchOutcome,
+} from "../core/pr-watch.js";
+
+function printJson(payload: object): void {
+  process.stdout.write(`${JSON.stringify({ schemaVersion: 1, ...payload }, null, 2)}\n`);
+}
+
+function printHuman(prNumber: number, headSha: string, outcome: PrWatchOutcome): void {
+  const label =
+    outcome.status === "completed" ? (outcome.conclusion ?? "completed") : outcome.status;
+  process.stdout.write(
+    `PR #${prNumber} CI watch: ${label}${outcome.timedOut ? " (timed out)" : ""} after ${outcome.elapsedSeconds}s\n` +
+      `  Head: ${headSha}\n` +
+      `  Checks: ${outcome.checks.length}${outcome.checksIncomplete ? " (list incomplete)" : ""}\n`,
+  );
+  const shown = outcome.checks.slice(0, 20);
+  for (const check of shown) {
+    const identity = [`run ${check.runId}`];
+    if (check.jobId !== undefined) identity.push(`job ${check.jobId}`);
+    process.stdout.write(
+      `  - ${check.conclusion ?? check.status}: ${sanitizeProcessOutput(check.workflowName, 200)} / ${sanitizeProcessOutput(check.name, 300)} (${identity.join(", ")})\n` +
+        (check.url ? `    ${sanitizeProcessOutput(check.url, 500)}\n` : ""),
+    );
+  }
+  if (outcome.checks.length > shown.length) {
+    process.stdout.write(`  … ${outcome.checks.length - shown.length} additional checks omitted\n`);
+  }
+}
+
+export async function watchPrCli(
+  cwd: string,
+  input: string,
+  options: { json: boolean; timeoutSeconds?: string; intervalSeconds?: string },
+): Promise<void> {
+  const prNumber = parsePositiveInteger(input, "PR number");
+  const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  const config = loadConfig(primaryRoot);
+  const timing = validatePrWatchTiming({
+    ...(options.timeoutSeconds !== undefined
+      ? { timeoutSeconds: parsePositiveInteger(options.timeoutSeconds, "--timeout-seconds") }
+      : {}),
+    ...(options.intervalSeconds !== undefined
+      ? { intervalSeconds: parsePositiveInteger(options.intervalSeconds, "--interval-seconds") }
+      : {}),
+  });
+  const metadata = fetchPrHeadMetadata(primaryRoot, prNumber, config.provider.remote);
+  const outcome = await watchPrActionsChecks(
+    primaryRoot,
+    config.provider.remote,
+    metadata.headRefOid,
+    timing,
+  );
+  const payload = {
+    type: `${JSON_TYPE_PREFIX}.pr-watch`,
+    pr: prNumber,
+    headSha: metadata.headRefOid,
+    ...outcome,
+  };
+  if (options.json) printJson(payload);
+  else printHuman(prNumber, metadata.headRefOid, outcome);
+  if (outcome.conclusion !== "success") process.exitCode = 1;
+}
