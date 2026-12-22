@@ -14,6 +14,8 @@ const initFlags = [
   "--no-templates",
   "--skip-package-scripts",
   "--setup-commands",
+  "--agents",
+  "none",
 ];
 
 interface InitConfigShape {
