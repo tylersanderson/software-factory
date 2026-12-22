@@ -977,7 +977,9 @@ describe("PR worktrees", () => {
         },
       });
       const futurePrHook = path.join(path.dirname(repo), "repo-wt-pr-65", "post-checkout");
-      symlinkSync(futurePrHook, path.join(repo, ".git", "hooks", "post-checkout"));
+      const hooksDir = path.join(repo, ".git", "hooks");
+      mkdirSync(hooksDir);
+      symlinkSync(futurePrHook, path.join(hooksDir, "post-checkout"));
       const restore = installFakeGh(repo, {
         pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
       });

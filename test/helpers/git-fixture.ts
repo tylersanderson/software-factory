@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+  appendFileSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -59,10 +60,12 @@ export function createGitRepo(name = "repo"): string {
   const parent = makeTempDir();
   const repo = path.join(parent, name);
   mkdirSync(repo, { recursive: true });
-  git(repo, ["init", "-q", "-b", "main"]);
-  git(repo, ["config", "user.email", "factory@example.com"]);
-  git(repo, ["config", "user.name", "Factory Test"]);
-  git(repo, ["config", "core.autocrlf", "false"]);
+  git(repo, ["init", "-q", "-b", "main", "--template="]);
+  // Keep Git's platform-specific defaults and set the fixture overrides in one write.
+  appendFileSync(
+    path.join(repo, ".git", "config"),
+    "\n[core]\n\tautocrlf = false\n[user]\n\temail = factory@example.com\n\tname = Factory Test\n",
+  );
   writeFileSync(path.join(repo, "README.md"), "# fixture\n");
   git(repo, ["add", "README.md"]);
   git(repo, ["commit", "-qm", "initial"]);
