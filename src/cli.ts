@@ -747,7 +747,7 @@ async function main(): Promise<void> {
           .join("\n")}\n`,
       );
       process.stderr.write(
-        `run npm install if the sfactory package is missing, then ${inferCliPrefix(projectCwd)} doctor for a full audit\n`,
+        `ensure the sfactory hook runtime can be resolved (for linked installs, run npm install if the package is missing), then ${inferCliPrefix(projectCwd)} doctor for a full audit\n`,
       );
       process.exitCode = 1;
     }

@@ -13,6 +13,7 @@ import { inferCliPrefix } from "../core/cli-invocation.js";
 import { githubRepoArgs } from "../core/github.js";
 import { FACTORY_SKILLS } from "../core/skills.js";
 import { HOST_HOOK_PATHS, HOST_SKILL_ROOTS } from "../core/host-paths.js";
+import { CLI_BIN_NAME } from "../core/package-meta.js";
 import type { FactoryConfig } from "../core/config.js";
 
 function contextIntegrityWarnings(configDir: string): string[] {
@@ -160,7 +161,7 @@ export function buildSessionStartContext(invocationDir: string): string {
       cliPrefix = inferCliPrefix(configDir);
       const githubRepo = githubRepoArgs(configDir, config.provider.remote)[1];
       operatingNotes = [
-        `Factory CLI prefix: \`${cliPrefix}\` — run every sfactory command through this exact prefix; never invoke a bare \`sfactory\` binary.`,
+        `Factory CLI prefix: \`${cliPrefix}\` — run every sfactory command through this exact prefix${cliPrefix === CLI_BIN_NAME ? "" : "; never invoke a bare `sfactory` binary"}.`,
         `Verification gate: ${config.verifyCommand ? `\`${config.verifyCommand}\`` : "not configured"}.`,
         ...(githubRepo
           ? [

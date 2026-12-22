@@ -25,7 +25,7 @@
     ".factory/runtime/core/worktree-paths.js": "0d144ad1c6931c93af70c8e25685dd35bd0b43cda3b7b9748738c3c272ccb251",
     ".factory/runtime/hooks/entrypoint.js": "e62af8286ac86d725e210db2deb7ca274fc772921b9411f01ae8a7dcdb70fe28",
     ".factory/runtime/hooks/host-hook.js": "22b7eb8dc6fa1ed4166823e0ba7bf38632c146ef9c13bfe413451a166d81db34",
-    ".factory/runtime/hooks/session-start.js": "c35f7b874045191ec04e09b51b4e9774a33c13e093cf7f6a682b8236065dd055",
+    ".factory/runtime/hooks/session-start.js": "059313c59b566fc12a7b7b286abbc910620542f5836dcea1b74395559616720d",
     ".factory/runtime/hooks/stream-output.js": "69687010c3881b7777a235064519db475debb9b3e499731e67b6206df1c75d1d",
     ".agents/skills/factory-spec/SKILL.md": "16e9ee7dc988ebf637a9580eec67040d58aa33da5c29b592adc2a88bd072dbff",
     ".agents/skills/factory-run/SKILL.md": "6740e8681c9fd6b4920da8025a0e2fc678c0f0bd2d5cbe2b45955955642b362d",
