@@ -40,6 +40,7 @@ describe("programmatic root export contract", () => {
       "SecurityConfig",
       "IsolationConfig",
       "PrInspection",
+      "PrCleanupGuidance",
       "VerificationExecution",
       "PrApprovalArtifact",
       "PrExceptionKind",

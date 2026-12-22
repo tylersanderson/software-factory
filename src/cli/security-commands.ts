@@ -36,6 +36,7 @@ import { isTrustedPrAuthor } from "../core/trust.js";
 import { assertInteractiveTerminal, askOperator } from "./interactive.js";
 import { JSON_TYPE_PREFIX } from "../core/package-meta.js";
 import { inferCliPrefix } from "../core/cli-invocation.js";
+import { printPrCleanupGuidanceHuman } from "./pr-cleanup-guidance-output.js";
 
 function leadingBoundedEvidence(value: string, maxLength: number): string {
   const sanitized = sanitizeProcessOutput(value, Math.max(maxLength, value.length + 128));
@@ -81,6 +82,7 @@ function printInspectionHuman(inspection: PrInspection, cliPrefix = "sfactory"):
         ? `  Next: ${cliPrefix} pr approve ${inspection.number}\n`
         : ""),
   );
+  if (inspection.cleanupGuidance) printPrCleanupGuidanceHuman(inspection.cleanupGuidance);
 }
 
 export function inspectPrCli(cwd: string, input: string, json: boolean): void {

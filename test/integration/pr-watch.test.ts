@@ -1,9 +1,12 @@
+import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
+import { packageVersion } from "../../src/core/package-meta.js";
 import { expectCliJsonFailure, expectCliSuccess, parseCliJson, runCli } from "../helpers/cli.js";
 import {
   cleanupTempDirs,
   createGitRepo,
+  git,
   installFakeGh,
   makeTempDir,
   writeFactoryConfig,
@@ -30,6 +33,10 @@ function fakeWatchApi(options: {
   snapshots: FakeJob[][];
   failPull?: boolean;
   failSecondPoll?: boolean;
+  headRef?: string;
+  headSha?: string;
+  merged?: boolean;
+  state?: "open" | "closed";
 }): string {
   const stateDir = makeTempDir("sfactory-watch-state-");
   const counterPath = path.join(stateDir, "count");
@@ -54,7 +61,10 @@ const args = process.argv.slice(2);
 const endpoint = args[0] ?? "";
 const counterPath = ${JSON.stringify(counterPath)};
 const snapshots = ${JSON.stringify(snapshots)};
-const sha = ${JSON.stringify(HEAD_SHA)};
+const sha = ${JSON.stringify(options.headSha ?? HEAD_SHA)};
+const headRef = ${JSON.stringify(options.headRef ?? "feat/issue-38-ci-watch")};
+const merged = ${JSON.stringify(options.merged === true)};
+const state = ${JSON.stringify(options.state ?? "open")};
 function readCount() {
   try { return Number(fs.readFileSync(counterPath, "utf8")); } catch { return 0; }
 }
@@ -65,7 +75,10 @@ if (/^repos\\/example\\/repo\\/pulls\\/55$/.test(endpoint)) {
   }
   console.log(JSON.stringify({
     title: "fixture pull request",
-    head: { ref: "feat/issue-38-ci-watch", sha },
+    state,
+    merged,
+    merged_at: merged ? "2026-01-02T00:00:00Z" : null,
+    head: { ref: headRef, sha },
     base: { ref: "main", sha },
     user: { login: "factory-agent" },
   }));
@@ -119,12 +132,35 @@ process.exit(1);`;
 
 function fixtureRepo(
   snapshots: FakeJob[][],
-  options: { failPull?: boolean; failSecondPoll?: boolean } = {},
+  options: {
+    failPull?: boolean;
+    failSecondPoll?: boolean;
+    headRef?: string;
+    headSha?: string;
+    merged?: boolean;
+    state?: "open" | "closed";
+  } = {},
 ) {
   const repo = createGitRepo();
   writeFactoryConfig(repo);
   const restore = installFakeGh(repo, { api: fakeWatchApi({ snapshots, ...options }) });
   return { repo, restore };
+}
+
+function createMergedIssueWorktree(
+  repo: string,
+  issueNumber: number,
+  branch: string,
+  mergeIntoMain = true,
+): { headSha: string; worktreeDir: string } {
+  git(repo, ["checkout", "-q", "-b", branch]);
+  git(repo, ["commit", "-q", "--allow-empty", "-m", "issue work"]);
+  const headSha = git(repo, ["rev-parse", branch]).trim();
+  git(repo, ["checkout", "-q", "main"]);
+  if (mergeIntoMain) git(repo, ["merge", "-q", "--no-ff", branch, "-m", "merge issue work"]);
+  const worktreeDir = path.join(path.dirname(repo), `${path.basename(repo)}-wt-${issueNumber}`);
+  git(repo, ["worktree", "add", "-q", worktreeDir, branch]);
+  return { headSha, worktreeDir };
 }
 
 describe("sfactory pr watch integration", () => {
@@ -380,6 +416,174 @@ describe("sfactory pr watch integration", () => {
     try {
       const result = runCli(["pr", "watch", "55", "--json"], repo);
       expectCliJsonFailure(result, "GITHUB_API_ERROR");
+    } finally {
+      restore();
+    }
+  });
+
+  test("merged successful PR includes read-only dry-run cleanup guidance without mutation", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const branch = "feat/issue-38-ci-watch";
+    const mergedWorktree = createMergedIssueWorktree(repo, 38, branch);
+    const restore = installFakeGh(repo, {
+      api: fakeWatchApi({
+        snapshots: [[job("ubuntu-latest / Node 24", "completed", "success")]],
+        headRef: branch,
+        headSha: mergedWorktree.headSha,
+        merged: true,
+        state: "closed",
+      }),
+    });
+    try {
+      const result = runCli(["pr", "watch", "55", "--json"], repo);
+      expectCliSuccess(result);
+      const payload = parseCliJson<{
+        conclusion: string;
+        cleanupGuidance?: {
+          issue: number;
+          worktreePath: string;
+          branch: string;
+          headSha: string;
+          command: string;
+          dryRun: boolean;
+          operatorMustRun: boolean;
+          wouldDeleteBranch: string;
+          plannedActions: string[];
+        };
+      }>(result);
+      expect(payload.conclusion).toBe("success");
+      expect(payload.cleanupGuidance).toMatchObject({
+        issue: 38,
+        worktreePath: mergedWorktree.worktreeDir,
+        branch,
+        headSha: mergedWorktree.headSha,
+        command: `npx --yes sfactory@${packageVersion()} worktree clean 38 --dry-run --delete-branch`,
+        dryRun: true,
+        operatorMustRun: true,
+        wouldDeleteBranch: branch,
+      });
+      expect(payload.cleanupGuidance?.plannedActions.join("\n")).toContain(
+        `delete local branch ${branch} with -d`,
+      );
+      expect(existsSync(mergedWorktree.worktreeDir)).toBe(true);
+      expect(() =>
+        git(repo, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]),
+      ).not.toThrow();
+      expect(
+        restore
+          .invocations()
+          .filter((entry) => entry.argv.includes("POST") || entry.argv.includes("DELETE")),
+      ).toEqual([]);
+
+      const human = runCli(["pr", "watch", "55"], repo);
+      expectCliSuccess(human);
+      expect(human.stdout).toContain("operator must run");
+      expect(human.stdout).toContain(
+        `npx --yes sfactory@${packageVersion()} worktree clean 38 --dry-run --delete-branch`,
+      );
+      expect(human.stdout).toContain(`Would delete branch (dry-run preview): ${branch}`);
+    } finally {
+      restore();
+    }
+  });
+
+  test("closed-unmerged PRs do not emit branch cleanup guidance", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const branch = "feat/issue-38-ci-watch";
+    const mergedWorktree = createMergedIssueWorktree(repo, 38, branch);
+    const restore = installFakeGh(repo, {
+      api: fakeWatchApi({
+        snapshots: [[job("ubuntu-latest / Node 24", "completed", "success")]],
+        headRef: branch,
+        headSha: mergedWorktree.headSha,
+        merged: false,
+        state: "closed",
+      }),
+    });
+    try {
+      const payload = parseCliJson<{ cleanupGuidance?: unknown }>(
+        runCli(["pr", "watch", "55", "--json"], repo),
+      );
+      expect(payload).not.toHaveProperty("cleanupGuidance");
+    } finally {
+      restore();
+    }
+  });
+
+  test("merged PR guidance is refused when the worktree head does not match the PR head", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const branch = "feat/issue-38-ci-watch";
+    createMergedIssueWorktree(repo, 38, branch);
+    const restore = installFakeGh(repo, {
+      api: fakeWatchApi({
+        snapshots: [[job("ubuntu-latest / Node 24", "completed", "success")]],
+        headRef: branch,
+        headSha: HEAD_SHA,
+        merged: true,
+        state: "closed",
+      }),
+    });
+    try {
+      const payload = parseCliJson<{ cleanupGuidance?: unknown }>(
+        runCli(["pr", "watch", "55", "--json"], repo),
+      );
+      expect(payload).not.toHaveProperty("cleanupGuidance");
+    } finally {
+      restore();
+    }
+  });
+
+  test("merged PR guidance supports squash-style ancestry only as a forced dry-run preview", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const branch = "feat/issue-38-ci-watch";
+    const squashMerged = createMergedIssueWorktree(repo, 38, branch, false);
+    const restore = installFakeGh(repo, {
+      api: fakeWatchApi({
+        snapshots: [[job("ubuntu-latest / Node 24", "completed", "success")]],
+        headRef: branch,
+        headSha: squashMerged.headSha,
+        merged: true,
+        state: "closed",
+      }),
+    });
+    try {
+      const payload = parseCliJson<{
+        cleanupGuidance?: { command: string; wouldDeleteBranch: string };
+      }>(runCli(["pr", "watch", "55", "--json"], repo));
+      expect(payload.cleanupGuidance).toMatchObject({
+        command: `npx --yes sfactory@${packageVersion()} worktree clean 38 --dry-run --delete-branch --force`,
+        wouldDeleteBranch: branch,
+      });
+      expect(existsSync(squashMerged.worktreeDir)).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  test("merged PR guidance is omitted for a dirty worktree even when ancestry requires force", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const branch = "feat/issue-38-ci-watch";
+    const squashMerged = createMergedIssueWorktree(repo, 38, branch, false);
+    writeFileSync(path.join(squashMerged.worktreeDir, "operator-work.txt"), "do not discard\n");
+    const restore = installFakeGh(repo, {
+      api: fakeWatchApi({
+        snapshots: [[job("ubuntu-latest / Node 24", "completed", "success")]],
+        headRef: branch,
+        headSha: squashMerged.headSha,
+        merged: true,
+        state: "closed",
+      }),
+    });
+    try {
+      const payload = parseCliJson<{ cleanupGuidance?: unknown }>(
+        runCli(["pr", "watch", "55", "--json"], repo),
+      );
+      expect(payload).not.toHaveProperty("cleanupGuidance");
     } finally {
       restore();
     }

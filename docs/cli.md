@@ -144,6 +144,8 @@ Reports server-side PR metadata and deterministic classification without executi
 
 When approval is missing, human output ends with the exact next command (`sfactory pr approve <n>` or the project-specific CLI prefix). JSON type: `sfactory.pr-inspection`. Use this before `pr approve` or `worktree create --pr` when risk is uncertain.
 
+When server metadata shows the PR is merged, inspection also attempts read-only issue-worktree cleanup guidance. The factory issue number is inferred from the deterministic `<type>/issue-<number>-<slug>` head branch. Guidance is emitted only when a registered issue worktree for that number is on the same branch and its exact head commit equals the merged PR head commit; unmerged PRs, closed-unmerged PRs, mismatched or moved branches, missing worktrees, and dirty worktrees produce no delete guidance. The optional `cleanupGuidance` object contains the issue number, worktree path, branch, exact head SHA, `plannedActions`, `wouldDeleteBranch`, and an operator-only `command`. That command always includes `--dry-run` (and may include `--force` when local ancestry cannot prove the exact merged head, such as after a squash merge or before the local base ref is updated); it is never executed by inspection, and no non-dry-run cleanup command is suggested.
+
 ### `sfactory pr approve <pr-number>`
 
 Interactive operator command. It requires a terminal, displays the same inspection evidence, and asks the operator to select required exception kinds. It writes a local artifact under `.factory/approvals/` binding the repository, PR number, exact head/base commits, exception kinds, approval time, and best-effort local `gh` actor. Artifacts expire 7 days after their recorded approval time, are only trusted when owner-only permissions and a digest-matching filename are intact, and are never read through symlinked paths.
@@ -178,6 +180,8 @@ If the first snapshot is complete but empty, the watcher gives GitHub up to 30 s
 
 The command exits zero only when every visible relevant job is terminal and the aggregate conclusion is `success`. Failed, cancelled, skipped-only, missing, indeterminate, and timed-out terminal reports exit nonzero but still print the typed report payload to stdout (including with `--json`); fatal usage or GitHub API errors use the normal stderr error contract.
 
+If the PR is already merged when a successful watch completes, the output includes the same optional read-only `cleanupGuidance` object documented for `pr inspect`. The watcher only computes a dry-run preview; it never removes the issue worktree, deletes the branch, mutates labels, or performs cleanup automatically.
+
 Defaults are `--timeout-seconds 900` and `--interval-seconds 15`. Both must be positive integers; timeout is capped at 3600 seconds and interval at 300 seconds. The first poll happens immediately. Later polls wait the requested interval after the previous read, except that the final sleep can be shorter to make a last read at the startup or overall deadline. The deadlines limit polling waits, not the duration of an in-flight GitHub request. Each poll reads the run list plus job lists for visible runs, so the conservative default interval is part of the API-rate-limit posture for repositories with many workflows.
 
 JSON type: `sfactory.pr-watch`. Envelope shape:
@@ -208,6 +212,24 @@ JSON type: `sfactory.pr-watch`. Envelope shape:
 ```
 
 `status` is one of `queued`, `pending`, `in_progress`, `completed`, `missing`, or `unknown`. `conclusion` is null while active; otherwise it is one of the documented conclusion strings. `elapsedSeconds` measures time from the first poll, including API reads and sleeps, rounded to milliseconds. `jobId` is omitted only for a jobless workflow-run row; malformed job entries without a positive numeric ID fail closed. `url` is omitted when GitHub does not provide one.
+
+`cleanupGuidance` is optional and additive to the schema-versioned envelope. When present it has this shape:
+
+```json
+{
+  "issue": 38,
+  "worktreePath": "/path/to/repo-wt-38",
+  "branch": "feat/issue-38-example",
+  "headSha": "0000000000000000000000000000000000000000",
+  "command": "sfactory worktree clean 38 --dry-run --delete-branch",
+  "dryRun": true,
+  "operatorMustRun": true,
+  "wouldDeleteBranch": "feat/issue-38-example",
+  "plannedActions": ["remove git worktree /path/to/repo-wt-38"]
+}
+```
+
+The command string is operator guidance, not a request for automation to execute it. It always includes `--dry-run`; callers must not treat the presence of `wouldDeleteBranch` as cleanup having occurred.
 
 ### `sfactory pr exec <pr-number> --command <command> [--json]`
 
