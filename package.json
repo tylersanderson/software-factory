@@ -1,7 +1,7 @@
 {
   "name": "sfactory",
   "version": "0.2.0",
-  "description": "sfactory, the satisfactory software factory \u2014 a human-in-the-loop harness for coding agents: specs, isolated git worktrees, verification, independent review, and PRs.",
+  "description": "sfactory, the satisfactory software factory — a human-in-the-loop harness for coding agents: specs, isolated git worktrees, verification, independent review, and PRs.",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -54,7 +54,8 @@
     "test:pack": "npm run build && node scripts/pack-smoke.mjs",
     "verify": "npm run format:check && npm run lint && npm run typecheck && npm run build && npm run test:ci && npm run test:pack && npm run release:preflight",
     "test:coverage": "npm run clean && tsc -p tsconfig.coverage.json && vitest run --testTimeout=20000 --coverage",
-    "release:preflight": "node scripts/validate-release.mjs --preflight"
+    "release:preflight": "node scripts/validate-release.mjs --preflight",
+    "factory": "sfactory"
   },
   "keywords": [
     "ai",

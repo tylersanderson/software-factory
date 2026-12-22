@@ -1,0 +1,2 @@
+# sfactory vendored hook runtime: copied tsc build output, not prettier-formatted
+.factory/runtime/
