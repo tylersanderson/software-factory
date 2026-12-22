@@ -71,7 +71,7 @@ For each repair cycle:
 5. inspect the diff and commit with a concise message;
 6. re-check current PR head metadata and local HEAD as described in the eligibility section;
 7. push only the factory issue branch with an explicit same-name refspec such as `git push <provider-remote> <branch>:<branch>`, never the configured base branch and never with force;
-8. run `sfactory pr watch <pr-number> --json` for the replacement head SHA and inspect any new failure evidence. If an immediate result is `status: "missing"` because GitHub has not yet scheduled runs for the new SHA, wait briefly and invoke the watch again once; treat persistent missing checks as no CI evidence rather than success.
+8. run `sfactory pr watch <pr-number> --json` for the replacement head SHA and inspect any new failure evidence. The watch already allows up to 30 seconds for initially absent Actions runs to appear, bounded by the overall timeout. Treat `status: "missing"` as no CI evidence rather than success.
 
 Use at most the configured `maxRepairCycles` repair cycles. A repair cycle is one fix/push/watch iteration, not every individual test run. If the same infrastructure or permission failure repeats, do not consume the budget merely retrying identical work; escalate with evidence.
 

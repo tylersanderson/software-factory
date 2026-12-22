@@ -26,7 +26,11 @@ function job(name: string, status: string, conclusion: string | null): FakeJob {
   return { name, status, conclusion };
 }
 
-function fakeWatchApi(options: { snapshots: FakeJob[][]; failPull?: boolean }): string {
+function fakeWatchApi(options: {
+  snapshots: FakeJob[][];
+  failPull?: boolean;
+  failSecondPoll?: boolean;
+}): string {
   const stateDir = makeTempDir("sfactory-watch-state-");
   const counterPath = path.join(stateDir, "count");
   const snapshots = options.snapshots.map((snapshot) =>
@@ -79,6 +83,10 @@ if (runsMatch) {
     process.exit(0);
   }
   const count = readCount();
+  if (count === 1 && ${JSON.stringify(options.failSecondPoll === true)}) {
+    console.error("simulated workflow runs failure");
+    process.exit(1);
+  }
   fs.writeFileSync(counterPath, String(count + 1));
   const jobs = snapshots[Math.min(count, snapshots.length - 1)] || [];
   const completed = jobs.every((entry) => entry.status === "completed");
@@ -109,7 +117,10 @@ console.error("unexpected gh api invocation: " + args.join(" "));
 process.exit(1);`;
 }
 
-function fixtureRepo(snapshots: FakeJob[][], options: { failPull?: boolean } = {}) {
+function fixtureRepo(
+  snapshots: FakeJob[][],
+  options: { failPull?: boolean; failSecondPoll?: boolean } = {},
+) {
   const repo = createGitRepo();
   writeFactoryConfig(repo);
   const restore = installFakeGh(repo, { api: fakeWatchApi({ snapshots, ...options }) });
@@ -230,11 +241,37 @@ describe("sfactory pr watch integration", () => {
     }
   });
 
-  test("reports missing or empty check state without waiting for the full timeout", () => {
+  test("waits for initially missing checks on the original head SHA", () => {
+    const { repo, restore } = fixtureRepo([[], [job("CI", "completed", "success")]]);
+    try {
+      const result = runCli(
+        ["pr", "watch", "55", "--json", "--timeout-seconds", "5", "--interval-seconds", "1"],
+        repo,
+      );
+      const payload = parseCliJson<{ headSha: string; conclusion: string; elapsedSeconds: number }>(
+        result,
+      );
+      expect(payload).toMatchObject({ headSha: HEAD_SHA, conclusion: "success" });
+      expect(payload.elapsedSeconds).toBeGreaterThanOrEqual(1);
+      const endpoints = restore.invocations().map((entry) => entry.argv[0]);
+      expect(
+        endpoints.filter((endpoint) => endpoint === "repos/example/repo/pulls/55"),
+      ).toHaveLength(1);
+      expect(
+        endpoints.filter((endpoint) => endpoint?.startsWith("repos/example/repo/actions/runs?")),
+      ).toEqual(
+        Array(2).fill(`repos/example/repo/actions/runs?head_sha=${HEAD_SHA}&per_page=100&page=1`),
+      );
+    } finally {
+      restore();
+    }
+  });
+
+  test("reports missing checks when the overall timeout is shorter than the startup grace", () => {
     const { repo, restore } = fixtureRepo([[]]);
     try {
       const result = runCli(
-        ["pr", "watch", "55", "--json", "--timeout-seconds", "30", "--interval-seconds", "1"],
+        ["pr", "watch", "55", "--json", "--timeout-seconds", "1", "--interval-seconds", "1"],
         repo,
       );
       expect(result.status).toBe(1);
@@ -244,12 +281,25 @@ describe("sfactory pr watch integration", () => {
         type: "sfactory.pr-watch",
         status: "missing",
         conclusion: "indeterminate",
-        timedOut: false,
+        timedOut: true,
       });
       const runPolls = restore
         .invocations()
         .filter((entry) => entry.argv[0]?.startsWith("repos/example/repo/actions/runs?head_sha="));
-      expect(runPolls).toHaveLength(1);
+      expect(runPolls).toHaveLength(2);
+    } finally {
+      restore();
+    }
+  });
+
+  test("surfaces an API error while waiting for initially missing checks", () => {
+    const { repo, restore } = fixtureRepo([[]], { failSecondPoll: true });
+    try {
+      const result = runCli(
+        ["pr", "watch", "55", "--json", "--timeout-seconds", "5", "--interval-seconds", "1"],
+        repo,
+      );
+      expectCliJsonFailure(result, "GITHUB_API_ERROR");
     } finally {
       restore();
     }

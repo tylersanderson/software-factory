@@ -317,6 +317,8 @@ sfactory skill list [--json]
 
 ### Machine-readable output
 
+`pr watch` allows up to 30 seconds for initially absent GitHub Actions runs to appear on the original PR head, bounded by the overall timeout. Missing checks are not evidence of passing CI.
+
 Automation-oriented commands accept `--json`, including `sync`, `uninstall`, `recover`, `init --yes`, `doctor`, worktree lifecycle operations, issue/PR inspection, PR execution, PR CI watching, `labels create`, `port`, `config show`, `context`, and `skill list`. Successful payloads include `schemaVersion: 1` and a stable `type` discriminator (`sfactory.*`). `pr watch` also emits its typed `sfactory.pr-watch` stdout envelope for terminal CI failure, cancellation, missing checks, or timeout while exiting nonzero. Worktree results expose structured `nextAction` data rather than host-specific slash-command text. When `--json` is active, fatal CLI errors are written to **stderr** as a `sfactory.error` JSON envelope with `code`, `message`, and `recoveryRequired`, keeping stdout free of partial success data. Plain-text mode keeps the bracketed error-code format documented in [docs/cli.md#structured-errors](docs/cli.md#structured-errors); automation should still treat any nonzero exit as failure.
 
 <details>

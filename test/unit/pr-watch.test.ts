@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { FactoryError } from "../../src/core/errors.js";
 import {
   pollPrWatchSnapshots,
@@ -172,21 +172,97 @@ describe("pr watch check summarization", () => {
 });
 
 describe("pr watch polling loop", () => {
-  test("does not sleep when the first snapshot is already terminal", async () => {
+  test.each(["success", "failure", "cancelled"] as const)(
+    "does not sleep when the first snapshot is already terminal (%s)",
+    async (conclusion) => {
+      const sleep = vi.fn(() => Promise.resolve());
+      const outcome = await pollPrWatchSnapshots({
+        timeoutSeconds: 5,
+        intervalSeconds: 1,
+        loadSnapshot: () => ({
+          checks: [check("done", "completed", conclusion)],
+          checksIncomplete: false,
+        }),
+        sleep,
+      });
+      expect(outcome.conclusion).toBe(conclusion);
+      expect(sleep).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    { timeoutSeconds: 90, intervalSeconds: 15, sleeps: [15000, 15000], timedOut: false },
+    { timeoutSeconds: 90, intervalSeconds: 20, sleeps: [20000, 10000], timedOut: false },
+    { timeoutSeconds: 5, intervalSeconds: 15, sleeps: [5000], timedOut: true },
+    { timeoutSeconds: 30, intervalSeconds: 30, sleeps: [30000], timedOut: true },
+  ])(
+    "bounds startup polling for $timeoutSeconds s timeout at $intervalSeconds s intervals",
+    async ({ timeoutSeconds, intervalSeconds, sleeps, timedOut }) => {
+      let now = 0;
+      const loadSnapshot = vi.fn(() => ({ checks: [], checksIncomplete: false }));
+      const sleep = vi.fn(async (milliseconds: number) => {
+        now += milliseconds;
+      });
+      const outcome = await pollPrWatchSnapshots({
+        timeoutSeconds,
+        intervalSeconds,
+        loadSnapshot,
+        now: () => now,
+        sleep,
+      });
+      expect(sleep.mock.calls).toEqual(sleeps.map((delay) => [delay]));
+      expect(loadSnapshot).toHaveBeenCalledTimes(sleeps.length + 1);
+      expect(outcome).toMatchObject({
+        status: "missing",
+        conclusion: "indeterminate",
+        timedOut,
+        elapsedSeconds: Math.min(timeoutSeconds, 30),
+      });
+    },
+  );
+
+  test("continues normal polling past the grace period once checks appear", async () => {
+    let now = 0;
     const sleeps: number[] = [];
+    const snapshots = [
+      { checks: [], checksIncomplete: false },
+      { checks: [check("running", "in_progress", null)], checksIncomplete: false },
+      { checks: [check("running", "in_progress", null)], checksIncomplete: false },
+      { checks: [check("passed", "completed", "success")], checksIncomplete: false },
+    ];
+    let loads = 0;
     const outcome = await pollPrWatchSnapshots({
-      timeoutSeconds: 5,
-      intervalSeconds: 1,
-      loadSnapshot: () => ({
-        checks: [check("passed", "completed", "success")],
-        checksIncomplete: false,
-      }),
+      timeoutSeconds: 90,
+      intervalSeconds: 15,
+      loadSnapshot: () => snapshots[loads++]!,
+      now: () => now,
       sleep: async (milliseconds) => {
         sleeps.push(milliseconds);
+        now += milliseconds;
       },
     });
-    expect(outcome.conclusion).toBe("success");
-    expect(sleeps).toEqual([]);
+    expect(sleeps).toEqual([15000, 15000, 15000]);
+    expect(outcome).toMatchObject({ conclusion: "success", elapsedSeconds: 45, timedOut: false });
+  });
+
+  test("does not treat an incomplete empty snapshot as a scheduling delay", async () => {
+    const sleep = vi.fn(() => Promise.resolve());
+    const outcome = await pollPrWatchSnapshots({
+      timeoutSeconds: 90,
+      intervalSeconds: 15,
+      loadSnapshot: () => ({
+        checks: [],
+        checksIncomplete: true,
+      }),
+      sleep,
+    });
+    expect(sleep).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({
+      status: "missing",
+      conclusion: "indeterminate",
+      checksIncomplete: true,
+      timedOut: false,
+    });
   });
 
   test("waits the requested interval between active snapshots", async () => {

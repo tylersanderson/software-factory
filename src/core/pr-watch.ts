@@ -8,6 +8,7 @@ export const PR_WATCH_MAX_TIMEOUT_SECONDS = 3600;
 export const PR_WATCH_MAX_INTERVAL_SECONDS = 300;
 
 const MAX_API_PAGES = 10;
+const INITIAL_CHECKS_GRACE_MS = 30_000;
 
 export type PrWatchCheckStatus = "queued" | "in_progress" | "pending" | "completed" | "unknown";
 
@@ -177,10 +178,6 @@ export function summarizePrWatchChecks(
   };
 }
 
-function terminalOutcome(outcome: PrWatchOutcome): boolean {
-  return outcome.status === "completed" || outcome.status === "missing";
-}
-
 function defaultSleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
@@ -198,20 +195,29 @@ export async function pollPrWatchSnapshots(options: {
   const timeoutMs = timing.timeoutSeconds * 1000;
   const intervalMs = timing.intervalSeconds * 1000;
   const started = now();
+  let waitingForInitialChecks = true;
 
-  let snapshot = options.loadSnapshot();
-  let elapsedMs = Math.max(0, now() - started);
-  let outcome = summarizePrWatchChecks(snapshot, elapsedMs / 1000, false);
-  if (terminalOutcome(outcome)) return outcome;
+  for (;;) {
+    const snapshot = options.loadSnapshot();
+    const elapsedMs = Math.max(0, now() - started);
+    const outcome = summarizePrWatchChecks(snapshot, elapsedMs / 1000, false);
+    if (outcome.status === "completed") return outcome;
+    if (outcome.status === "missing") {
+      if (!waitingForInitialChecks || snapshot.checksIncomplete) return outcome;
+    } else {
+      waitingForInitialChecks = false;
+    }
 
-  while (elapsedMs < timeoutMs) {
-    await sleep(Math.min(intervalMs, timeoutMs - elapsedMs));
-    snapshot = options.loadSnapshot();
-    elapsedMs = Math.max(0, now() - started);
-    outcome = summarizePrWatchChecks(snapshot, elapsedMs / 1000, false);
-    if (terminalOutcome(outcome)) return outcome;
+    const deadlineMs = waitingForInitialChecks
+      ? Math.min(INITIAL_CHECKS_GRACE_MS, timeoutMs)
+      : timeoutMs;
+    if (elapsedMs >= deadlineMs) {
+      return deadlineMs < timeoutMs
+        ? outcome
+        : summarizePrWatchChecks(snapshot, elapsedMs / 1000, true);
+    }
+    await sleep(Math.min(intervalMs, deadlineMs - elapsedMs));
   }
-  return summarizePrWatchChecks(snapshot, elapsedMs / 1000, true);
 }
 
 function requirePositiveInteger(value: unknown, field: string): number {

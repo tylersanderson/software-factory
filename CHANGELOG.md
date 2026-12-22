@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- `sfactory pr watch` now gives initially absent GitHub Actions runs up to 30 seconds to appear on the pinned PR head, within the overall timeout. Missing checks still exit nonzero.
 - the `"factory": "sfactory"` package script alias is now managed only when `sfactory` is a declared local dependency. Init/sync no longer create an alias that cannot resolve in vendored/npx-only projects; package-script repair removes the exact factory-owned bare alias there while preserving customized script values as conflicts. Projects without a local dependency render an exact-version `npx --yes sfactory@<version>` CLI prefix instead of assuming a global binary (or the locally built `node dist/cli.js` prefix in an sfactory source checkout), and vendored hook runtime metadata carries the generating package version so hook-issued repair guidance uses the same pinned form. Because that prefix is intentionally version-pinned, upgrading the package used for a no-local-install project regenerates `.factory/context.md` even when other managed content is unchanged.
 - vendored installations maintain a marked `.prettierignore` block excluding `.factory/runtime/`, preserving project-owned entries while preventing copied compiler output from failing whole-repository Prettier gates independent of consumer formatting settings.
 - failure-tolerant external command probes on Windows now treat an executable missing from `PATH` as unavailable instead of throwing `EXTERNAL_TOOL_MISSING`; interactive advanced `init` skips missing Docker/Podman providers as intended.
