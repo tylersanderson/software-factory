@@ -1,0 +1,601 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Software Factory project configuration",
+  "type": "object",
+  "$defs": {
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Relative path inside the project; absolute paths, drive-prefixed paths, traversal segments, Windows-invalid characters, ASCII control characters, trailing spaces/dots, and reserved Windows device basenames are rejected by runtime validation.",
+      "not": {
+        "anyOf": [
+          {
+            "pattern": "^[\\/]"
+          },
+          {
+            "pattern": "^[A-Za-z]:"
+          },
+          {
+            "pattern": "(^|[\\/])\\.\\.(?:[\\/]|$)"
+          }
+        ]
+      }
+    },
+    "envName": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "setupCommon": {
+      "ifFileExists": {
+        "$ref": "#/$defs/relativePath"
+      },
+      "ifMissing": {
+        "$ref": "#/$defs/relativePath"
+      },
+      "timeoutSeconds": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3600,
+        "default": 600
+      },
+      "passEnv": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/envName"
+        },
+        "default": [],
+        "description": "Exact parent environment variable names to pass to this setup command. Avoid secret-like names unless strictly necessary."
+      }
+    }
+  },
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schemaVersion": {
+      "const": 1,
+      "description": "Factory config schema version. Must be exactly 1 for this release."
+    },
+    "installMode": {
+      "enum": ["linked", "vendored"],
+      "default": "vendored",
+      "description": "How factory runtime, skills, schema, and context are delivered. 'linked' installs thin shims that resolve the installed sfactory package (automatic updates on npm install in Node projects). 'vendored' copies runtime, skills, context, and schema into the repository for non-Node or fully self-contained usage."
+    },
+    "agents": {
+      "type": "object",
+      "properties": {
+        "targets": {
+          "type": "array",
+          "items": {
+            "enum": ["devin", "claude", "codex", "cursor", "windsurf", "gemini", "manual"]
+          },
+          "uniqueItems": true,
+          "default": ["devin"],
+          "description": "Agent host integrations to install. Use an empty array for core CLI only. Non-Devin hosts are beta adapters."
+        },
+        "hooks": {
+          "type": "boolean",
+          "default": true,
+          "description": "Install host-specific mechanical guardrail hooks where supported."
+        },
+        "skills": {
+          "type": "boolean",
+          "default": true,
+          "description": "Install factory workflow skills for the selected hosts."
+        },
+        "instructions": {
+          "type": "boolean",
+          "default": true,
+          "description": "Maintain the sfactory block in AGENTS.md."
+        }
+      },
+      "additionalProperties": false
+    },
+    "provider": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "github",
+          "description": "GitHub is the only implemented issue/PR provider in this release."
+        },
+        "remote": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "default": "origin"
+        },
+        "fetch": {
+          "type": "boolean",
+          "default": true,
+          "description": "Fetch the configured remote base branch before creating issue worktrees."
+        }
+      },
+      "additionalProperties": false
+    },
+    "layout": {
+      "type": "object",
+      "properties": {
+        "worktreeParent": {
+          "type": "string",
+          "default": "..",
+          "description": "Relative POSIX-style directory outside the primary checkout where managed worktrees are created; resolved from the primary checkout. Non-traversal segments must use portable filenames across Windows, macOS, and Linux. Must be '..' or a traversal path below it; absolute paths, drive letters, and empty segments are rejected.",
+          "pattern": "^\\.\\.(?:[/\\\\][^/\\\\]+)*$"
+        },
+        "issueName": {
+          "type": "string",
+          "default": "{repo}-wt-{number}",
+          "description": "Single-directory worktree name template; supports {repo} and {number}. The final rendered name must be a portable directory name across Windows, macOS, and Linux.",
+          "pattern": "^(?=.*\\{number\\})(?!.*\\{(?!(?:number|repo)\\})[^{}]*\\}).+$"
+        },
+        "prName": {
+          "type": "string",
+          "default": "{repo}-wt-pr-{number}",
+          "description": "Single-directory worktree name template; supports {repo} and {number}. The final rendered name must be a portable directory name across Windows, macOS, and Linux.",
+          "pattern": "^(?=.*\\{number\\})(?!.*\\{(?!(?:number|repo)\\})[^{}]*\\}).+$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ports": {
+      "type": "object",
+      "properties": {
+        "primary": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 3100
+        },
+        "issueBase": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 3101
+        },
+        "prBase": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 3201
+        },
+        "modulo": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 90
+        }
+      },
+      "additionalProperties": false
+    },
+    "baseBranch": {
+      "type": "string",
+      "default": "main",
+      "allOf": [
+        {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$"
+        },
+        {
+          "not": {
+            "pattern": "\\.\\."
+          }
+        },
+        {
+          "not": {
+            "pattern": "//"
+          }
+        },
+        {
+          "not": {
+            "pattern": "[./]$"
+          }
+        },
+        {
+          "not": {
+            "pattern": "\\.lock(/|$)"
+          }
+        },
+        {
+          "not": {
+            "pattern": "@\\{"
+          }
+        }
+      ]
+    },
+    "verifyCommand": {
+      "type": "string"
+    },
+    "verify": {
+      "type": "object",
+      "properties": {
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 7200,
+          "description": "Timeout for canonical verification in both host and isolated execution. Defaults to isolation.timeoutSeconds."
+        },
+        "passEnv": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/envName"
+          },
+          "default": [],
+          "description": "Exact parent environment variable names to pass to canonical verification. Avoid secret-like names unless strictly necessary."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Optional execution controls for verifyCommand. Environment filtering remains safe by default."
+    },
+    "verificationGuidance": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "projectDocs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/relativePath"
+      }
+    },
+    "worktree": {
+      "type": "object",
+      "properties": {
+        "copyFiles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["from", "to"],
+            "properties": {
+              "from": {
+                "$ref": "#/$defs/relativePath",
+                "description": "Committed, tracked, non-secret template source read from HEAD. Do not use real credential files."
+              },
+              "to": {
+                "$ref": "#/$defs/relativePath",
+                "description": "Destination inside the worktree; it should be ignored by git. Destinations must be unique after separator, Unicode NFC, and case normalization."
+              },
+              "ifMissing": {
+                "type": "boolean",
+                "default": true
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "setupCommands": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "oneOf": [
+              {
+                "required": ["executable"],
+                "properties": {
+                  "executable": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Executable launched without shell interpretation."
+                  },
+                  "args": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "default": []
+                  },
+                  "ifFileExists": {
+                    "$ref": "#/$defs/relativePath"
+                  },
+                  "ifMissing": {
+                    "$ref": "#/$defs/relativePath"
+                  },
+                  "timeoutSeconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3600,
+                    "default": 600
+                  },
+                  "passEnv": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/envName"
+                    },
+                    "default": []
+                  },
+                  "shellCommand": false
+                }
+              },
+              {
+                "required": ["shellCommand"],
+                "properties": {
+                  "shellCommand": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Explicit shell command. Prefer executable/args unless shell behavior is required."
+                  },
+                  "ifFileExists": {
+                    "$ref": "#/$defs/relativePath"
+                  },
+                  "ifMissing": {
+                    "$ref": "#/$defs/relativePath"
+                  },
+                  "timeoutSeconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3600,
+                    "default": 600
+                  },
+                  "passEnv": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/envName"
+                    },
+                    "default": []
+                  },
+                  "executable": false,
+                  "args": false
+                }
+              }
+            ],
+            "unevaluatedProperties": false
+          }
+        },
+        "prCheckout": {
+          "enum": ["never", "trusted-authors", "any-author"],
+          "default": "trusted-authors",
+          "description": "Controls which PRs may be checked out into worktrees. trusted-authors uses complete trustedPrAuthors login forms matched case-insensitively."
+        },
+        "prSetup": {
+          "enum": ["never", "trusted-authors", "always"],
+          "default": "never",
+          "description": "Controls whether setup/copy behavior runs in PR worktrees. Keep this separate from checkout trust."
+        },
+        "trustedPrAuthors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Complete GitHub author login forms trusted for PR checkout/setup policy. Matching is case-insensitive, but distinct login forms are not equivalent."
+        }
+      },
+      "additionalProperties": false
+    },
+    "risk": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "default": "risk:high",
+          "description": "High-risk label applied by pr apply-risk-label. Must not reuse any factory lifecycle label.",
+          "not": {
+            "enum": [
+              "factory:draft",
+              "factory:ready",
+              "factory:in-progress",
+              "factory:in-review",
+              "factory:needs-human"
+            ]
+          }
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "maintenance": {
+      "type": "object",
+      "properties": {
+        "notesPath": {
+          "$ref": "#/$defs/relativePath"
+        }
+      },
+      "additionalProperties": false
+    },
+    "review": {
+      "type": "object",
+      "properties": {
+        "required": {
+          "type": "boolean",
+          "default": true
+        },
+        "skill": {
+          "type": "string",
+          "default": "factory-review"
+        }
+      },
+      "additionalProperties": false
+    },
+    "maxRepairCycles": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 3
+    },
+    "security": {
+      "type": "object",
+      "properties": {
+        "lifecycleMode": {
+          "enum": ["strict", "advisory"],
+          "default": "strict",
+          "description": "Strict mode mechanically requires valid factory lifecycle metadata before implementation starts; advisory preserves local convenience behavior."
+        },
+        "readyApprovers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$"
+          },
+          "uniqueItems": true,
+          "default": [],
+          "description": "Complete GitHub logins allowed to apply factory:ready; matching is case-insensitive because GitHub account identity is case-insensitive. Empty means lifecycle state is strict but actor provenance is optional."
+        },
+        "prExecutionMode": {
+          "enum": ["isolated", "host"],
+          "default": "isolated",
+          "description": "Isolated mode requires configured Docker/Podman/custom isolation for dynamic PR execution; host is an explicit unsafe compatibility mode."
+        },
+        "strictCommandPolicy": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable recursive-shell, mutation, PR execution, catastrophic-removal, and sensitive-path guard heuristics."
+        }
+      },
+      "additionalProperties": false
+    },
+    "isolation": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "enum": ["none", "docker", "podman", "custom"],
+          "default": "none",
+          "description": "Execution isolation provider. None intentionally disables dynamic PR verification rather than executing on the host."
+        },
+        "image": {
+          "type": "string",
+          "pattern": "^$|^[A-Za-z0-9][^\\s]*$",
+          "default": "",
+          "description": "Explicit trusted container image for docker/podman provider."
+        },
+        "network": {
+          "enum": ["none", "bridge"],
+          "default": "none",
+          "description": "Container network mode. Bridge exposes PR-controlled code to the network and is an explicit risk."
+        },
+        "pull": {
+          "enum": ["never", "missing"],
+          "default": "missing",
+          "description": "Whether docker/podman may pull the configured image when absent locally."
+        },
+        "readOnlyRootfs": {
+          "type": "boolean",
+          "default": true
+        },
+        "memory": {
+          "type": "string",
+          "pattern": "^\\d+(?:\\.\\d+)?[kmgtKMGT]b?$",
+          "default": "2g"
+        },
+        "tmpfsSize": {
+          "type": "string",
+          "pattern": "^\\d+(?:\\.\\d+)?[kmgtKMGT]b?$",
+          "default": "256m",
+          "description": "Size of the noexec tmpfs mounts used for /tmp and /factory-tmp in docker/podman isolated execution."
+        },
+        "pidsLimit": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 65536,
+          "default": 256
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 7200,
+          "default": 1800
+        },
+        "customRunner": {
+          "type": "object",
+          "properties": {
+            "executable": {
+              "type": "string",
+              "description": "Absolute executable path or bare command name resolved through PATH. Relative executable paths are rejected by runtime validation."
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "description": "Custom sandbox runner command. Args must include {worktree} and {command} placeholders when provider is custom. The runner launches from a neutral filesystem-root working directory rather than the PR worktree."
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "provider": {
+                "enum": ["docker", "podman"]
+              }
+            },
+            "required": ["provider"]
+          },
+          "then": {
+            "properties": {
+              "image": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["image"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "provider": {
+                "enum": ["none", "custom"]
+              }
+            },
+            "required": ["provider"]
+          },
+          "then": {
+            "properties": {
+              "image": {
+                "const": "",
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "provider": {
+                "const": "custom"
+              }
+            },
+            "required": ["provider"]
+          },
+          "then": {
+            "required": ["customRunner"],
+            "properties": {
+              "customRunner": {
+                "required": ["executable", "args"],
+                "properties": {
+                  "executable": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "args": {
+                    "minItems": 1,
+                    "allOf": [
+                      {
+                        "contains": {
+                          "type": "string",
+                          "pattern": "\\{worktree\\}"
+                        }
+                      },
+                      {
+                        "contains": {
+                          "type": "string",
+                          "pattern": "\\{command\\}"
+                        }
+                      }
+                    ],
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": ["schemaVersion"]
+}

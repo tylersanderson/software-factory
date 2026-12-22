@@ -1,0 +1,25 @@
+{
+  "PreToolUse": [
+    {
+      "matcher": "^exec$",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "node .factory/runtime/hooks/host-hook.js devin guard",
+          "timeout": 5
+        }
+      ]
+    }
+  ],
+  "SessionStart": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "node .factory/runtime/hooks/host-hook.js devin session-start",
+          "timeout": 5
+        }
+      ]
+    }
+  ]
+}

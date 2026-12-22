@@ -1,0 +1,11 @@
+/**
+ * Canonical factory skill list. Lives in core (not agents/) so the hook
+ * runtime closure can reference it for drift detection without pulling in the
+ * adapter layer.
+ */
+export const FACTORY_SKILLS = [
+    "factory-spec",
+    "factory-run",
+    "factory-triage",
+    "factory-review",
+];

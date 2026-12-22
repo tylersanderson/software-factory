@@ -1,0 +1,45 @@
+{
+  "package": "sfactory",
+  "version": "0.2.0",
+  "schemaVersion": 1,
+  "files": {
+    ".factory/.gitignore": "747c59c05ff26839d0ed37dd9a493a6b104ed84d5c5466827d7feef008e64a43",
+    ".factory/config.schema.json": "49fd685803289b26567df5b97077cc29288e3db1ee11ad1316107a47cac6a59d",
+    ".factory/config.local.schema.json": "28dbc08d05734b27b5c6ac3d91973457fea4d87df8118a8cd3bba3910ecdc6cc",
+    ".factory/runtime/agents/hook-codecs.js": "111f315f7cc8e10d60231a4dd6138b1610e84a13e8b5f3f899ecceb17ba72293",
+    ".factory/runtime/core/cli-invocation.js": "304b575dacb4152112c8f0824e84173f614114930680537c6704a27a3b016152",
+    ".factory/runtime/core/config.js": "49d31b313ee0807565b5a8ba9f42110dabf5abc947db637b240f279dc579d53c",
+    ".factory/runtime/core/errors.js": "c08602bbafe9452324ef8a480460f27a457d076f1e75fe67cc539855675dbeaf",
+    ".factory/runtime/core/git.js": "5793bd741e1d1d997f185aaa673896daa6eb7d56d990cb2e21f67082808c26d5",
+    ".factory/runtime/core/github.js": "773979e1517c1f8ccd231113eeae614bec79ebf5003d4e7eb82aacb3e9312f8f",
+    ".factory/runtime/core/guard.js": "899d0782e695fadfd61e762535ceba2cd5a9af3101b343cec802514801cfb444",
+    ".factory/runtime/core/host-paths.js": "7cf2fb827b77f401bfef3721173165bb6669299117edcaf0fa851bc1238f050d",
+    ".factory/runtime/core/json-util.js": "312cc1989440878565e2b920d7f41519a39befd5bebc18daef1da1868904b2e6",
+    ".factory/runtime/core/output-safety.js": "7fd2f3bcd6a1d05de7566b62e8f4a80d0de5f916db6db16cf9e6a98df9e5d841",
+    ".factory/runtime/core/package-meta.js": "6071e9fddef929d4411eb5eecc2ca9d24b3f6d0af7b3b1b8c8041477448ae3db",
+    ".factory/runtime/core/platform-path.js": "a0db772459e2af1bc6bf1c45bccaa33fb354c80e5d1c08989a2f0162abf75b4a",
+    ".factory/runtime/core/portable-path.js": "64441daf785b5272fd8433e6a6ff1d8dd4ef674abd7bc1ecd908507f21c38b3a",
+    ".factory/runtime/core/session-context.js": "243aadffe98f984d4d7eced7c826276cee68a6833154311bd61952d467c008d8",
+    ".factory/runtime/core/skills.js": "61479ef56e8f45be7051f2f0c180b0f485dd5fc2dbd68f9eb34c29c47c19e370",
+    ".factory/runtime/core/windows-executable.js": "653d3c3912f263c8370dbed5c7a0c4f836ded41d2ace11c43a1f006d258583b6",
+    ".factory/runtime/core/worktree-paths.js": "0d144ad1c6931c93af70c8e25685dd35bd0b43cda3b7b9748738c3c272ccb251",
+    ".factory/runtime/hooks/entrypoint.js": "e62af8286ac86d725e210db2deb7ca274fc772921b9411f01ae8a7dcdb70fe28",
+    ".factory/runtime/hooks/host-hook.js": "22b7eb8dc6fa1ed4166823e0ba7bf38632c146ef9c13bfe413451a166d81db34",
+    ".factory/runtime/hooks/session-start.js": "c35f7b874045191ec04e09b51b4e9774a33c13e093cf7f6a682b8236065dd055",
+    ".factory/runtime/hooks/stream-output.js": "69687010c3881b7777a235064519db475debb9b3e499731e67b6206df1c75d1d",
+    ".agents/skills/factory-spec/SKILL.md": "16e9ee7dc988ebf637a9580eec67040d58aa33da5c29b592adc2a88bd072dbff",
+    ".agents/skills/factory-run/SKILL.md": "6740e8681c9fd6b4920da8025a0e2fc678c0f0bd2d5cbe2b45955955642b362d",
+    ".agents/skills/factory-triage/SKILL.md": "3ba37932a352589bfbbb90e64dba268ac42e786d475e9006ce3e674e748b8c22",
+    ".agents/skills/factory-review/SKILL.md": "0217ae64f5d1780e098b27928b89999ef82c3796fa7cad93518c41140606230e",
+    ".factory/context.md": "a4d30cd4c5f21768aa2d4b43fe2f9e0b3877bc65924a74772fc720f27765012d",
+    ".factory/runtime/package.json": "5a065fe7d8eab2a582f428e11c2ea63aaf70607a54f69cfd5c711b5c53d91b32"
+  },
+  "hooks": {
+    ".devin/hooks.v1.json": [
+      "3ce825f4619b2f59182ee5006dbc1710994b31a1c1d300db59e7719272f4a2ae",
+      "7b9fc81129e33ddcaeb05f28310d274886674b09c6cb09498ed7b6abc24d6df3",
+      "9d9552e48604a654bf65a49979e7a21790da15730f2a7d3bac8ab4a9d98ffab2",
+      "f62080ca773d1c8424072236f2d4c75be59053054e32acc1e6bad93affc1a0b4"
+    ]
+  }
+}
