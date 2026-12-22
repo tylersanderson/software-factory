@@ -56,7 +56,6 @@
     "verify": "npm run format:check && npm run lint && npm run typecheck && npm run build && npm run test:ci && npm run test:pack && npm run release:preflight",
     "test:coverage": "npm run clean && tsc -p tsconfig.coverage.json && vitest run --testTimeout=20000 --coverage",
     "release:preflight": "node scripts/validate-release.mjs --preflight",
-    "factory": "sfactory",
     "factory:sync": "npm run build && node dist/cli.js sync"
   },
   "keywords": [
@@ -86,7 +85,7 @@
     "prettier": "3.10.3",
     "semver": "7.8.6",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.75.0",
+    "typescript-eslint": "8.76.0",
     "vitest": "5.1.2"
   }
 }

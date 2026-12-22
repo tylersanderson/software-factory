@@ -12,6 +12,7 @@ import {
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { validateConfig as validateConfigRaw } from "../../src/core/config.js";
+import { packageVersion } from "../../src/core/package-meta.js";
 
 function validateConfig(input: unknown): ReturnType<typeof validateConfigRaw> {
   if (typeof input === "object" && input !== null && !Array.isArray(input)) {
@@ -65,7 +66,7 @@ describe("issue worktrees", () => {
     expect(result.status).toBe("created");
     expect(result.branch).toBe("feat/issue-42-mobile-drawer");
     expect(result.nextAction).toMatchObject({ skill: "factory-run", arguments: ["42"] });
-    expect(result.cleanupCommand).toBe("sfactory worktree clean 42");
+    expect(result.cleanupCommand).toBe(`npx --yes sfactory@${packageVersion()} worktree clean 42`);
     expect(realpathSync.native(result.path)).toBe(
       realpathSync.native(path.join(path.dirname(repo), "repo-wt-42")),
     );
@@ -81,7 +82,11 @@ describe("issue worktrees", () => {
     const repo = createGitRepo();
     writeFileSync(
       path.join(repo, "package.json"),
-      JSON.stringify({ name: "consumer", scripts: { factory: "sfactory" } }),
+      JSON.stringify({
+        name: "consumer",
+        scripts: { factory: "sfactory" },
+        devDependencies: { sfactory: "0.1.0" },
+      }),
     );
     git(repo, ["add", "package.json"]);
     git(repo, ["commit", "-qm", "add package metadata"]);
@@ -763,7 +768,9 @@ describe("PR worktrees", () => {
       expect(result.branch).toBeUndefined();
       expect(git(repo, ["branch", "--list", "dependabot/npm/x"]).trim()).toBe("");
       expect(result.nextAction).toMatchObject({ skill: "factory-triage", arguments: ["55"] });
-      expect(result.cleanupCommand).toBe("sfactory worktree clean --pr 55");
+      expect(result.cleanupCommand).toBe(
+        `npx --yes sfactory@${packageVersion()} worktree clean --pr 55`,
+      );
       expect(result.setup?.status).toBe("skipped");
     } finally {
       restore();

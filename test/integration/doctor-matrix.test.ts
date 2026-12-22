@@ -197,7 +197,7 @@ describe("doctor readiness matrix", () => {
     expect(provenance.required).toBe(true);
     expect(provenance.detail).toContain("0.0.0");
     expect(provenance.detail).toContain(packageVersion());
-    expect(provenance.detail).toContain("sfactory sync");
+    expect(provenance.detail).toContain(`npx --yes sfactory@${packageVersion()} sync`);
   });
 
   test("wrong managed manifest package identity is a required provenance failure", () => {

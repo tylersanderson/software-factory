@@ -57,7 +57,7 @@ sfactory sync
 sfactory doctor
 ```
 
-If invoking through exact-version `npx sfactory@<version>`, update every documented/pinned invocation consistently.
+If invoking through exact-version `npx --yes sfactory@<version>`, run the new exact version for the upgrade sync so the regenerated operating contract pins that same version. Unlike a local-dependency project, this version change is intentional managed-file drift even when every other generated file is unchanged. Never use a floating `npx sfactory` invocation.
 
 ## Drift and conflicts
 

@@ -21,7 +21,7 @@ There is no automatic config migration: if you are adopting Software Factory int
 2. Initialize:
 
    ```bash
-   npx sfactory@0.2.0 init --yes --verify-command "npm run verify"
+   npx --yes sfactory@0.2.0 init --yes --verify-command "npm run verify"
    ```
 
 3. Review `.factory/config.json`. In particular configure:
@@ -99,7 +99,7 @@ A relative or checkout-controlled `core.hooksPath` (including tracked `.githooks
 
 ## npm script compatibility
 
-`init` can add these aliases to `package.json` when present:
+When `sfactory` is a declared local dependency, `init` can add this alias to `package.json`:
 
 ```json
 {
@@ -107,19 +107,20 @@ A relative or checkout-controlled `core.hooksPath` (including tracked `.githooks
 }
 ```
 
-so every factory command is available as `npm run factory -- <args>` (or `pnpm factory`, `yarn factory`, `bun run factory`). This centralizes implementation in the package while keeping invocation familiar for contributors.
+so every factory command is available as `npm run factory -- <args>` (or `pnpm factory`, `yarn factory`, `bun run factory`). This centralizes implementation in the package while keeping invocation familiar for contributors. In vendored/npx-only projects without a declared local dependency, the bare alias is not added; an exact factory-owned `"factory": "sfactory"` alias from an older installation is removed by package-script repair because it cannot be resolved portably. Projects without a local dependency use the exact-version `npx --yes sfactory@<version>` prefix rendered in the operating contract. An sfactory source checkout is the one exception: because npm treats the same-name/same-version checkout as the requested package without linking its bin, the contract uses the repository-root-relative, locally built `node dist/cli.js` prefix instead.
 
 The merge is conservative:
 
-- if the alias is already correct, `package.json` is left byte-for-byte unchanged;
-- if `factory` already has a different value — including a legacy command such as `bash scripts/factory/worktree.sh` — sync reports a conflict and does not overwrite it, even with `--force`;
-- migrate legacy/custom scripts manually, then rerun sync;
-- when only missing aliases need to be added, `package.json` is serialized as JSON. Review that diff because unrelated formatting may be normalized in the file.
+- if the alias is already correct in a local-dependency project, `package.json` is left byte-for-byte unchanged;
+- if `factory` already has a different value in a local-dependency project — including a legacy command such as `bash scripts/factory/worktree.sh` — sync reports a conflict and does not overwrite it, even with `--force`;
+- customized `factory` scripts in no-local-dependency projects are preserved and reported as conflicts, but they are not treated as the canonical invocation;
+- migrate legacy/custom scripts manually when they should become the canonical local-dependency alias, then rerun sync;
+- when missing aliases need to be added or a factory-owned bare alias needs to be removed, `package.json` is serialized as JSON. Review that diff because unrelated formatting may be normalized in the file.
 
 ## Common migration pitfalls
 
 - **Hooks do not run**: check the selected host hook file and `sfactory doctor`; beta hosts may also require workspace trust or host-specific enablement.
-- **Runtime behaves as CommonJS**: `.factory/runtime/package.json` should contain `{ "type": "module" }`; run sync.
+- **Runtime behaves as CommonJS**: `.factory/runtime/package.json` should contain `"type": "module"`; run sync.
 - **PR setup did not install dependencies**: this is the safe default. Configure `prSetup` only intentionally.
 - **A skill was locally customized**: move project-specific knowledge into `AGENTS.md` or configured project docs rather than editing managed skill files.
 - **sync reports user modification**: either keep the file as unmanaged custom content outside managed paths or intentionally run `sync --force` after review.

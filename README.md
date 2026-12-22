@@ -73,7 +73,7 @@ sfactory init --yes --verify-command "make verify"
 sfactory doctor
 
 # or without a global install:
-npx sfactory@0.2.0 init --yes --verify-command "make verify"
+npx --yes sfactory@0.2.0 init --yes --verify-command "make verify"
 ```
 
 Interactive init asks which agent targets to install. Noninteractive init can select them explicitly:
@@ -328,9 +328,9 @@ Automation-oriented commands accept `--json`, including `sync`, `uninstall`, `re
 
 ### CLI invocation in Node projects
 
-When `package.json` is present, `init` adds a single `"factory": "sfactory"` package script alias unless `--skip-package-scripts` is used. `sync --package-scripts` performs the same conservative merge later. An existing `factory` script with a different value is reported as a conflict rather than overwritten. If the alias is already correct, `package.json` is left byte-for-byte unchanged.
+When `package.json` is present and `sfactory` is declared as a local dependency, `init` adds a single `"factory": "sfactory"` package script alias unless `--skip-package-scripts` is used. `sync --package-scripts` performs the same conservative merge later. An existing `factory` script with a different value is reported as a conflict rather than overwritten. If the alias is already correct, `package.json` is left byte-for-byte unchanged. When no local dependency is declared, init/sync does not add the alias: the exact factory-managed alias is removed by package-script repair, while customized script values are preserved as conflicts and are not used as the canonical invocation.
 
-The project operating contract renders one canonical CLI invocation prefix for every factory command — the `factory` package script for the detected package manager (`npm run factory --`, `pnpm factory`, `yarn factory`, or `bun run factory`), a package-manager exec form (`npm exec -- sfactory`, `pnpm exec`, `yarn`, `bunx`) when the package is a local dependency without the alias, or the globally installed `sfactory` binary. In `vendored` install mode the contract is written to `.factory/context.md`; in `linked` mode it is rendered live by `sfactory context` and injected into SessionStart hook context, with `.factory/context.md` retained as a fallback when hooks are disabled or a selected host lacks SessionStart support. Agent skills are instructed to use that prefix for every CLI command. As a last resort, use an explicit exact-version `npx sfactory@<version>` invocation. Never use bare `npx sfactory` without an exact version pin: npm would resolve whatever the latest published version is instead of the project-pinned release.
+The project operating contract renders one canonical CLI invocation prefix for every factory command — the `factory` package script for the detected package manager (`npm run factory --`, `pnpm factory`, `yarn factory`, or `bun run factory`) when the package is a local dependency with the alias, a package-manager exec form (`npm exec -- sfactory`, `pnpm exec`, `yarn`, `bunx`) when the package is a local dependency without the alias, or an exact-version `npx --yes sfactory@<version>` invocation when no local dependency exists. In an sfactory source checkout, where npm cannot resolve an exact `npx` package whose name and version match the checkout itself, the contract instead uses the locally built `node dist/cli.js` CLI from the repository root; run `npm run build` in a fresh checkout or after source changes. In `vendored` install mode the contract is written to `.factory/context.md`; in `linked` mode it is rendered live by `sfactory context` and injected into SessionStart hook context, with `.factory/context.md` retained as a fallback when hooks are disabled or a selected host lacks SessionStart support. Agent skills are instructed to use that prefix for every CLI command. Never use bare `npx sfactory` without an exact version pin: npm would resolve whatever the latest published version is instead of the project-pinned release.
 
 By default worktrees are siblings of the primary checkout:
 

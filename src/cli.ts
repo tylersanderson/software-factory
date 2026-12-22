@@ -109,8 +109,8 @@ Audit environment, configuration, managed files, security posture, and GitHub
 readiness. Warnings do not fail doctor but can block parts of the workflow.`,
   sync: `sfactory sync [--check] [--dry-run] [--force] [--package-scripts] [--fix-schema] [--json]
 
-Install or update factory-managed files. --package-scripts also merges the
-"factory": "sfactory" script alias into package.json.`,
+Install or update factory-managed files. --package-scripts manages the
+"factory": "sfactory" script alias only for declared local dependencies.`,
   uninstall: `sfactory uninstall [--dry-run] [--force] [--include-config] [--json]
 
 Remove factory-managed files. Config is preserved unless --include-config is
@@ -332,6 +332,14 @@ function assertNoConflictingFlags(values: CliValues, pairs: [string, string][]):
 
 function printInitResult(result: InitResult, projectCwd: string): void {
   const cliPrefix = inferCliPrefix(projectCwd);
+  const notes = result.actions
+    .filter((action) => action.startsWith("note: "))
+    .map((action) => action.slice("note: ".length));
+  const printNotes = () => {
+    if (notes.length > 0) {
+      process.stdout.write(`Notes:\n${notes.map((note) => `- ${note}`).join("\n")}\n`);
+    }
+  };
   if (result.dryRun) {
     process.stdout.write(`Dry run: would initialize sfactory config: ${result.configPath}\n`);
     process.stdout.write("No files or git configuration were changed.\n");
@@ -340,6 +348,7 @@ function printInitResult(result: InitResult, projectCwd: string): void {
         `Would change files:\n${result.syncChanged.map((item) => `- ${item}`).join("\n")}\n`,
       );
     }
+    printNotes();
     const projectedGaps: string[] = [];
     if (!result.config.verifyCommand) projectedGaps.push("verify command is not configured");
     if (projectedGaps.length > 0) {
@@ -360,6 +369,7 @@ function printInitResult(result: InitResult, projectCwd: string): void {
       `Changed files:\n${result.syncChanged.map((item) => `- ${item}`).join("\n")}\n`,
     );
   }
+  printNotes();
 
   if (!result.config.verifyCommand) {
     process.stdout.write(
@@ -742,7 +752,7 @@ async function main(): Promise<void> {
           .join("\n")}\n`,
       );
       process.stderr.write(
-        `run npm install if the sfactory package is missing, then ${inferCliPrefix(projectCwd)} doctor for a full audit\n`,
+        `ensure the sfactory hook runtime can be resolved (for linked installs, run npm install if the package is missing), then ${inferCliPrefix(projectCwd)} doctor for a full audit\n`,
       );
       process.exitCode = 1;
     }

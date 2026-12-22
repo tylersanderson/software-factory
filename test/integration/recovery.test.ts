@@ -10,6 +10,7 @@ import {
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { factoryLockPath } from "../../src/core/lock.js";
+import { packageVersion } from "../../src/core/package-meta.js";
 import { writeOperationJournal } from "../../src/sync/journal.js";
 import { backupProjectFile } from "../../src/sync/backup.js";
 import { recoverProject } from "../../src/sync/recover.js";
@@ -35,7 +36,7 @@ describe("operation recovery and locking", () => {
 
     const inspection = recoverProject(repo);
     expect(inspection.status).toBe("requires-force");
-    expect(inspection.message).toContain("sfactory recover --force");
+    expect(inspection.message).toContain(`npx --yes sfactory@${packageVersion()} recover --force`);
     expect(existsSync(path.join(repo, ".factory", "operation-journal.json"))).toBe(true);
   });
 

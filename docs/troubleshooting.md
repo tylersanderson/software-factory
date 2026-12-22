@@ -8,13 +8,13 @@ The exact version is not published or not visible to your npm registry/account. 
 
 ### `sfactory: command not found` from `npm run factory`
 
-The `factory` package script alias invokes the `sfactory` bin. Install the package as a project dependency, install it globally, or use the exact pinned invocation shown in the project operating contract (`.factory/context.md` or `sfactory context`):
+The `factory` package script alias invokes the `sfactory` bin and is managed only when `sfactory` is a declared project dependency. Projects initialized in vendored/npx-only mode should not keep that bare alias; run package-script repair through the exact pinned invocation used to manage the project (for example `npx --yes sfactory@<version> sync --package-scripts`) to remove the factory-owned alias and regenerate the operating contract. Then use the exact pinned invocation shown in that contract (`.factory/context.md` or `sfactory context`):
 
 ```bash
-npx sfactory@<version> worktree create <issue>
+npx --yes sfactory@<version> worktree create <issue>
 ```
 
-Never use bare `npx sfactory` without an exact version pin; npm would resolve the latest published version rather than the project-pinned release.
+Never use bare `npx sfactory` without an exact version pin; npm would resolve the latest published version rather than the project-pinned release. In the sfactory source checkout itself, use the repository-root-relative, locally built `node dist/cli.js` prefix shown by the regenerated contract after `npm run build`; npm cannot use exact-version `npx` for a package whose name and version match the containing checkout.
 
 ## Initialization and readiness
 

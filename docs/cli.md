@@ -18,7 +18,7 @@ Creates `.factory/config.json` and installs managed files. Important options:
 - `--verify-command <command>` — configure the verification gate. Examples: `npm run verify`, `make verify`, `./scripts/verify`.
 - `--agents <targets>` — comma-separated `devin,claude,codex,cursor,windsurf,gemini,manual`, or `none` for core CLI only. Interactive init auto-detects installed agent host directories as its default.
 - `--agent-hooks` / `--no-agent-hooks`, `--agent-skills` / `--no-agent-skills`, `--agent-instructions` / `--no-agent-instructions` — control integration layers.
-- `--skip-package-scripts` — do not add the `"factory": "sfactory"` package script alias.
+- `--skip-package-scripts` — do not add or repair the `"factory": "sfactory"` package script alias. The alias is managed only when `sfactory` is a declared local dependency.
 - `--install-git-hooks` / `--no-install-git-hooks` — opt in or out of `.githooks/pre-push` and `core.hooksPath`. The hook is POSIX `sh`; on Windows it relies on the shell bundled with Git for Windows. Enabling checkout-controlled hooks makes PR worktree creation unavailable.
 - `--templates` / `--no-templates` — install or omit generic GitHub issue/PR templates.
 - `--copy-config` / `--no-copy-config` — opt in or out of the detected `.env.example` copy rule.
@@ -49,7 +49,7 @@ Reconciles managed files with `.factory/config.json` and the installed package v
 - `--check` reports drift without repair and exits nonzero if changes are needed; when combined with `--fix-schema`, a needed `$schema` correction also counts as pending drift.
 - `--dry-run` prints planned actions without writing.
 - `--force` deliberately replaces modified managed content after backup.
-- `--package-scripts` conservatively merges the `"factory": "sfactory"` script alias into `package.json`.
+- `--package-scripts` conservatively merges the `"factory": "sfactory"` script alias into `package.json` when `sfactory` is a declared local dependency. In projects without one it removes only the exact factory-owned bare alias and preserves customized values as conflicts.
 - `--fix-schema` explicitly updates the user-owned `.factory/config.json` `$schema` reference after an install-mode transition (backing it up first). Without this flag sync prints/reports a warning but does not mutate project-owned config.
 - `--json` emits `sfactory.sync` with `check`, `dryRun`, `changed`, `conflicts`, `actions`, hook `probes`, and schema-fix/warning details.
 
