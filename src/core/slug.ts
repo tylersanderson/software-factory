@@ -27,7 +27,7 @@ export function issueBranchName(issueNumber: number, slug: string, prefix = "cho
 }
 
 export function issueNumberFromBranch(branch: string): number | undefined {
-  const match = /^[^/]+\/issue-(\d+)(?:-|$)/.exec(branch);
+  const match = /^[^/]+\/issue-([1-9]\d*)(?:-|$)/.exec(branch);
   if (!match) return undefined;
   const issueNumber = Number(match[1]);
   return Number.isSafeInteger(issueNumber) && issueNumber > 0 ? issueNumber : undefined;

@@ -73,7 +73,7 @@ function parsePrMetadataBase(raw: unknown, prNumber: number): PrHeadMetadata {
     headRefOid: requireOid(head.sha, "PR head SHA"),
     baseRefName: requireString(base.ref, "PR base ref"),
     baseRefOid: requireOid(base.sha, "PR base SHA"),
-    merged: raw.merged === true || mergedAt !== undefined,
+    merged: raw.merged === true || (raw.merged === undefined && mergedAt !== undefined),
     ...(mergedAt ? { mergedAt } : {}),
     ...(typeof user.login === "string" ? { authorLogin: user.login } : {}),
     ...(typeof raw.changed_files === "number" ? { changedFiles: raw.changed_files } : {}),

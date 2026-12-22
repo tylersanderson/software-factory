@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { inferCliPrefix } from "./cli-invocation.js";
 import { FactoryError } from "./errors.js";
 import { runGit } from "./git.js";
@@ -19,10 +20,10 @@ export interface PrCleanupGuidance {
   plannedActions: string[];
 }
 
-function worktreeDirty(worktreeDir: string): boolean {
-  return Boolean(
-    runGit(worktreeDir, ["status", "--porcelain=v1"], { allowFailure: true }).stdout.trim(),
-  );
+function worktreeDirtyOrUnreadable(worktreeDir: string): boolean {
+  if (!existsSync(worktreeDir)) return false;
+  const status = runGit(worktreeDir, ["status", "--porcelain=v1"], { allowFailure: true });
+  return !status.ok || Boolean(status.stdout.trim());
 }
 
 function previewCleanup(
@@ -45,12 +46,20 @@ export function buildPrCleanupGuidance(
   const issueNumber = issueNumberFromBranch(metadata.headRefName);
   if (issueNumber === undefined) return undefined;
 
-  const target = worktreeTarget(primaryRoot, String(issueNumber), "issue");
-  const registered = findRegisteredWorktree(primaryRoot, target.worktreeDir);
+  let target: ReturnType<typeof worktreeTarget>;
+  let registered: ReturnType<typeof findRegisteredWorktree>;
+  try {
+    target = worktreeTarget(primaryRoot, String(issueNumber), "issue");
+    registered = findRegisteredWorktree(primaryRoot, target.worktreeDir);
+  } catch (error) {
+    if (error instanceof FactoryError) return undefined;
+    throw error;
+  }
   if (!registered || registered.branch !== metadata.headRefName) return undefined;
   if (!registered.head || registered.head.toLowerCase() !== metadata.headRefOid) {
     return undefined;
   }
+  if (worktreeDirtyOrUnreadable(target.worktreeDir)) return undefined;
 
   let preview: RemovedWorktreeResult;
   let forcePreview = false;
@@ -59,7 +68,6 @@ export function buildPrCleanupGuidance(
   } catch (error) {
     if (!(error instanceof FactoryError)) throw error;
     if (error.code !== "WORKTREE_BRANCH_EXISTS") return undefined;
-    if (worktreeDirty(target.worktreeDir)) return undefined;
     try {
       preview = previewCleanup(primaryRoot, issueNumber, true);
       forcePreview = true;

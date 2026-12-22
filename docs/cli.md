@@ -144,7 +144,7 @@ Reports server-side PR metadata and deterministic classification without executi
 
 When approval is missing, human output ends with the exact next command (`sfactory pr approve <n>` or the project-specific CLI prefix). JSON type: `sfactory.pr-inspection`. Use this before `pr approve` or `worktree create --pr` when risk is uncertain.
 
-When server metadata shows the PR is merged, inspection also attempts read-only issue-worktree cleanup guidance. The factory issue number is inferred from the deterministic `<type>/issue-<number>-<slug>` head branch. Guidance is emitted only when a registered issue worktree for that number is on the same branch and its exact head commit equals the merged PR head commit; unmerged PRs, closed-unmerged PRs, mismatched or moved branches, missing worktrees, and dirty worktrees produce no delete guidance. The optional `cleanupGuidance` object contains the issue number, worktree path, branch, exact head SHA, `plannedActions`, `wouldDeleteBranch`, and an operator-only `command`. That command always includes `--dry-run` (and may include `--force` when local ancestry cannot prove the exact merged head, such as after a squash merge or before the local base ref is updated); it is never executed by inspection, and no non-dry-run cleanup command is suggested.
+When server metadata shows the PR is merged, inspection also attempts read-only issue-worktree cleanup guidance. The factory issue number is inferred from the deterministic `<type>/issue-<number>-<slug>` head branch. Guidance is emitted only when a registered issue worktree for that number is on the same branch and its exact head commit equals the merged PR head commit; unmerged PRs, closed-unmerged PRs, mismatched or moved branches, unregistered worktrees, unreadable worktrees, and dirty worktrees produce no delete guidance. The optional `cleanupGuidance` object contains the issue number, worktree path, branch, exact head SHA, `plannedActions`, `wouldDeleteBranch`, and an operator-only `command`. That command always includes `--dry-run` (and may include `--force` when local ancestry cannot prove the exact merged head, such as after a squash merge or before the local base ref is updated); it is never executed by inspection, and no non-dry-run cleanup command is suggested.
 
 ### `sfactory pr approve <pr-number>`
 
@@ -225,7 +225,11 @@ JSON type: `sfactory.pr-watch`. Envelope shape:
   "dryRun": true,
   "operatorMustRun": true,
   "wouldDeleteBranch": "feat/issue-38-example",
-  "plannedActions": ["remove git worktree /path/to/repo-wt-38"]
+  "plannedActions": [
+    "remove git worktree /path/to/repo-wt-38",
+    "remove factory preparation state",
+    "delete local branch feat/issue-38-example with -d"
+  ]
 }
 ```
 
