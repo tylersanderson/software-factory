@@ -245,7 +245,11 @@ describe("doctor security checks", () => {
     const repo = createGitRepo();
     writeFileSync(
       path.join(repo, "package.json"),
-      JSON.stringify({ name: "consumer", scripts: { factory: "sfactory" } }),
+      JSON.stringify({
+        name: "consumer",
+        scripts: { factory: "sfactory" },
+        devDependencies: { sfactory: "0.1.0" },
+      }),
     );
     writeFactoryConfig(repo);
     writePrApprovalArtifact(repo, {

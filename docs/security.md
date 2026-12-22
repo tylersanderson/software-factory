@@ -225,7 +225,7 @@ Software Factory itself has zero runtime dependencies and no install lifecycle s
 - pin exact versions;
 - review package updates;
 - use lockfiles;
-- invoke fallback `npx sfactory@<version>` commands with an exact package version rather than mutable latest resolution;
+- invoke fallback `npx --yes sfactory@<version>` commands with an exact package version rather than mutable latest resolution;
 - run `sfactory sync --check` in CI;
 - publish/consume with npm provenance where available.
 

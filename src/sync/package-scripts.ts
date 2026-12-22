@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { hasFactoryDependency } from "../core/cli-invocation.js";
 import { isRecord } from "../core/json-util.js";
 import { CLI_BIN_NAME } from "../core/package-meta.js";
 
@@ -54,6 +55,44 @@ export function mergePackageJsonWithFactoryScripts(
       };
     }
     Object.assign(scripts, rawScripts);
+  }
+
+  const hasLocalFactoryDependency = hasFactoryDependency(parsed);
+  if (!hasLocalFactoryDependency) {
+    const removable: string[] = [];
+    const customized: string[] = [];
+    for (const [name, command] of Object.entries(FACTORY_PACKAGE_SCRIPTS)) {
+      if (scripts[name] === command) removable.push(name);
+      else if (name in scripts) customized.push(name);
+    }
+    const customizationConflicts = customized.map(
+      (name) =>
+        `package.json script '${name}' already exists with a different value and will not be overwritten; because sfactory is not a local dependency it is not used as the canonical factory invocation`,
+    );
+    if (removable.length === 0) {
+      return {
+        content: currentContent,
+        changed: false,
+        conflicts: customizationConflicts,
+        notes: [
+          "package.json factory alias was not added because sfactory is not a local dependency; use the canonical factory CLI invocation rather than the bare sfactory bin",
+        ],
+      };
+    }
+
+    const mergedScripts: Record<string, string> = { ...scripts };
+    for (const name of removable) delete mergedScripts[name];
+    const merged: Record<string, unknown> = { ...parsed };
+    if (Object.keys(mergedScripts).length > 0) merged.scripts = mergedScripts;
+    else delete merged.scripts;
+    return {
+      content: `${JSON.stringify(merged, null, 2)}\n`,
+      changed: true,
+      conflicts: customizationConflicts,
+      notes: [
+        `removed package.json factory alias(es) because sfactory is not a local dependency: ${removable.join(", ")}`,
+      ],
+    };
   }
 
   const missing: string[] = [];

@@ -4,11 +4,13 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
+import { packageVersion } from "../../src/core/package-meta.js";
 import { syncProject, syncProjectWithInternalOptions } from "../../src/sync/sync-project.js";
 import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
 
@@ -224,6 +226,102 @@ describe("syncProject", () => {
     expect(context).toContain("`npm run factory -- worktree create --pr <pr-number>`");
   });
 
+  test("does not add a bare factory alias when sfactory is not a local dependency", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    writeFileSync(path.join(repo, "package.json"), JSON.stringify({ name: "node-consumer" }));
+
+    const result = syncProject(repo, { packageScripts: true });
+
+    expect(result.conflicts).toEqual([]);
+    const packageJson = JSON.parse(readFileSync(path.join(repo, "package.json"), "utf8")) as {
+      scripts?: Record<string, string>;
+    };
+    expect(packageJson.scripts?.factory).toBeUndefined();
+    expect(
+      result.actions.some(
+        (action) => action.includes("factory") && action.includes("not a local dependency"),
+      ),
+    ).toBe(true);
+    const context = readFileSync(path.join(repo, ".factory/context.md"), "utf8");
+    expect(context).toMatch(/`npx --yes sfactory@[^`]+ worktree create <issue-number>`/);
+    expect(context).toContain("already pinned to the exact sfactory package version");
+    expect(context).not.toContain("pinned in this project's package.json or lockfile");
+    expect(context).not.toContain("`npm run factory -- worktree create <issue-number>`");
+  });
+
+  test("uses the locally built CLI in an sfactory source checkout without adding the alias", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    writeFileSync(
+      path.join(repo, "package.json"),
+      JSON.stringify({ name: "sfactory", bin: { sfactory: "dist/cli.js" } }),
+    );
+
+    const result = syncProject(repo, { packageScripts: true });
+
+    expect(result.conflicts).toEqual([]);
+    const packageJson = JSON.parse(readFileSync(path.join(repo, "package.json"), "utf8")) as {
+      scripts?: Record<string, string>;
+    };
+    expect(packageJson.scripts?.factory).toBeUndefined();
+    const context = readFileSync(path.join(repo, ".factory/context.md"), "utf8");
+    expect(context).toContain("`node dist/cli.js worktree create <issue-number>`");
+    expect(context).toContain("uses the locally built sfactory CLI");
+    expect(context).not.toContain("`npm run factory -- worktree create <issue-number>`");
+  });
+
+  test("removes the exact factory alias when sfactory is not a local dependency", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    writeFileSync(
+      path.join(repo, "package.json"),
+      `${JSON.stringify(
+        {
+          name: "node-consumer",
+          scripts: { factory: "sfactory", test: "node --test" },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+
+    const result = syncProject(repo, { packageScripts: true });
+
+    expect(result.conflicts).toEqual([]);
+    const packageJson = JSON.parse(readFileSync(path.join(repo, "package.json"), "utf8")) as {
+      scripts?: Record<string, string>;
+    };
+    expect(packageJson.scripts).toEqual({ test: "node --test" });
+    expect(
+      result.actions.some(
+        (action) => action.includes("removed") && action.includes("not a local dependency"),
+      ),
+    ).toBe(true);
+    const context = readFileSync(path.join(repo, ".factory/context.md"), "utf8");
+    expect(context).toMatch(/`npx --yes sfactory@[^`]+ worktree create <issue-number>`/);
+  });
+
+  test("preserves a custom factory alias as a conflict when no local dependency exists", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const original = `${JSON.stringify(
+      {
+        name: "node-consumer",
+        scripts: { factory: "custom-factory-command" },
+      },
+      null,
+      2,
+    )}\n`;
+    writeFileSync(path.join(repo, "package.json"), original);
+
+    const result = syncProject(repo, { packageScripts: true });
+
+    expect(result.conflicts.some((item) => item.includes("factory"))).toBe(true);
+    expect(result.conflicts.some((item) => item.includes("not a local dependency"))).toBe(true);
+    expect(readFileSync(path.join(repo, "package.json"), "utf8")).toBe(original);
+  });
+
   test("preserves package.json bytes when factory aliases are already correct", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
@@ -248,6 +346,7 @@ describe("syncProject", () => {
       {
         name: "node-consumer",
         scripts: { factory: "bash scripts/factory/worktree.sh" },
+        devDependencies: { sfactory: "0.1.0" },
       },
       null,
       2,
@@ -503,7 +602,7 @@ describe("syncProject", () => {
     expect(result.conflicts).toEqual([]);
     expect(
       JSON.parse(readFileSync(path.join(repo, ".factory/runtime/package.json"), "utf8")),
-    ).toEqual({ type: "module" });
+    ).toEqual({ type: "module", version: packageVersion() });
     const hook = spawnSync(
       process.execPath,
       [path.join(repo, ".factory/runtime/hooks/host-hook.js"), "devin", "guard"],
@@ -515,6 +614,19 @@ describe("syncProject", () => {
     );
     expect(hook.status).toBe(2);
     expect(hook.stdout).toContain('"decision":"block"');
+
+    rmSync(path.join(repo, ".factory/context.md"));
+    const session = spawnSync(
+      process.execPath,
+      [path.join(repo, ".factory/runtime/hooks/host-hook.js"), "devin", "session-start"],
+      {
+        input: JSON.stringify({ tool_input: { command: "git status", workdir: repo } }),
+        encoding: "utf8",
+        env: { ...process.env, DEVIN_PROJECT_DIR: repo },
+      },
+    );
+    expect(session.status).toBe(0);
+    expect(session.stdout).toContain(`npx --yes sfactory@${packageVersion()} sync`);
   });
 
   test.skipIf(process.platform === "win32")("rejects symlinks in managed output paths", () => {

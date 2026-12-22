@@ -438,6 +438,7 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
     if (packageMerge) {
       renderedPackage = packageMerge.content;
       for (const conflict of packageMerge.conflicts) addConflict(result, conflict);
+      for (const note of packageMerge.notes ?? []) result.actions.push(`note: ${note}`);
       if (packageMerge.changed && packageMerge.conflicts.length === 0) {
         writeGeneratedFile(projectRoot, "package.json", packageMerge.content, result, options);
       }
@@ -550,7 +551,7 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
     syncManagedGeneratedFile(
       projectRoot,
       ".factory/runtime/package.json",
-      '{ "type": "module" }\n',
+      `{ "type": "module", "version": "${currentPackageVersion}" }\n`,
       oldFiles,
       newFiles,
       result,

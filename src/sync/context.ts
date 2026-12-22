@@ -7,6 +7,13 @@ export function renderProjectContext(
   cliPrefix = CLI_BIN_NAME,
   githubRepo?: string,
 ): string {
+  const exactNpxPrefix = cliPrefix.startsWith(`npx --yes ${PACKAGE_NAME}@`);
+  const sourceCheckoutPrefix = cliPrefix.startsWith("node ");
+  const fallbackGuidance = exactNpxPrefix
+    ? `- The CLI invocation prefix is already pinned to the exact sfactory package version that manages this project; use it exactly as shown and never substitute a floating \`npx ${PACKAGE_NAME}\` invocation.`
+    : sourceCheckoutPrefix
+      ? "- The CLI invocation prefix uses the locally built sfactory CLI; run commands from the repository root and use `npm run build` in a fresh source checkout or after changing source before relying on it."
+      : `- If the prefix does not resolve in this environment, install the project dependencies first; as a last resort use \`npx --yes ${PACKAGE_NAME}@<exact-version> ...\` in place of the prefix, using the exact sfactory version pinned in this project's package.json or lockfile (never a floating \`npx ${PACKAGE_NAME}\` without a version).`;
   const headerNote =
     (config.installMode ?? "vendored") === "linked"
       ? "Rendered live by sfactory from `.factory/config.json`; edit the config to change this contract — no `sfactory sync` or file regeneration is needed."
@@ -37,7 +44,7 @@ export function renderProjectContext(
     `- Clean issue worktree: \`${cliPrefix} worktree clean <issue-number>\``,
     `- PR worktree: \`${cliPrefix} worktree create --pr <pr-number>\``,
     `- Clean PR worktree: \`${cliPrefix} worktree clean --pr <pr-number>\``,
-    `- If the prefix does not resolve in this environment, install the project dependencies first; as a last resort use \`npx ${PACKAGE_NAME}@<exact-version> ...\` in place of the prefix, using the exact sfactory version pinned in this project's package.json or lockfile (never a floating \`npx ${PACKAGE_NAME}\` without a version).`,
+    fallbackGuidance,
     `- Verification gate: ${config.verifyCommand ? `\`${config.verifyCommand}\`` : "not configured"}`,
     githubRepo
       ? `- GitHub issue/PR/label operations target \`${githubRepo}\`; pass \`--repo ${githubRepo}\` to \`gh\` commands that support it rather than relying on remote-resolution heuristics.`

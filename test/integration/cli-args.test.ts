@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { validateConfig as validateConfigRaw } from "../../src/core/config.js";
+import { packageVersion } from "../../src/core/package-meta.js";
 import { runCli } from "../helpers/cli.js";
 import { afterEach, describe, expect, test } from "vitest";
 import { cleanupTempDirs, createGitRepo, writeFactoryConfig } from "../helpers/git-fixture.js";
@@ -203,7 +204,7 @@ describe("CLI worktree output", () => {
     expect(payload.schemaVersion).toBe(1);
     expect(payload.type).toBe("sfactory.worktree-result");
     expect(payload.nextAction).toMatchObject({ skill: "factory-run", arguments: ["42"] });
-    expect(payload.cleanupCommand).toBe("sfactory worktree clean 42");
+    expect(payload.cleanupCommand).toBe(`npx --yes sfactory@${packageVersion()} worktree clean 42`);
     expect(payload.port).toBe(3101 + (42 % 90));
   });
 
@@ -485,6 +486,31 @@ describe("init behavior", () => {
     };
     expect(config.schemaVersion).toBe(1);
     expect(config.$schema).toBe("./config.schema.json");
+  });
+
+  test("init explains why the factory alias is skipped without a local dependency", () => {
+    const repo = createGitRepo();
+    writeFileSync(path.join(repo, "package.json"), JSON.stringify({ name: "consumer" }));
+
+    const result = runCli(
+      [
+        "init",
+        "--yes",
+        "--no-install-git-hooks",
+        "--no-templates",
+        "--verify-command",
+        "npm run verify",
+      ],
+      repo,
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("Notes:");
+    expect(result.stdout).toContain("factory alias was not added");
+    expect(result.stdout).toContain("not a local dependency");
+    expect(
+      JSON.parse(readFileSync(path.join(repo, "package.json"), "utf8")).scripts,
+    ).toBeUndefined();
   });
 
   test("dry-run output says what would happen without claiming initialization", () => {

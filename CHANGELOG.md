@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 — Unreleased
+
+### Fixed
+
+- the `"factory": "sfactory"` package script alias is now managed only when `sfactory` is a declared local dependency. Init/sync no longer create an alias that cannot resolve in vendored/npx-only projects; package-script repair removes the exact factory-owned bare alias there while preserving customized script values as conflicts. Projects without a local dependency render an exact-version `npx --yes sfactory@<version>` CLI prefix instead of assuming a global binary (or the locally built `node dist/cli.js` prefix in an sfactory source checkout), and vendored hook runtime metadata carries the generating package version so hook-issued repair guidance uses the same pinned form. Because that prefix is intentionally version-pinned, upgrading the package used for a no-local-install project regenerates `.factory/context.md` even when other managed content is unchanged.
+
 ## 0.2.0 — 2026-12-21
 
 ### Security
