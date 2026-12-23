@@ -125,17 +125,62 @@ if (args[0] !== "list") {
   console.error("unexpected gh issue invocation: " + args.join(" "));
   process.exit(1);
 }
-console.log(JSON.stringify(${JSON.stringify(issues)}));`;
+const issues = ${JSON.stringify(issues)};
+function valueAfter(flag) {
+  const index = args.indexOf(flag);
+  return index >= 0 ? args[index + 1] : undefined;
+}
+function fail(message) {
+  console.error(message + ": " + args.join(" "));
+  process.exit(1);
+}
+function labelNames(issue) {
+  return (issue.labels || []).flatMap((label) => (label && typeof label.name === "string" ? [label.name] : []));
+}
+let rows = issues.slice();
+const search = valueAfter("--search");
+if (search) {
+  if (!search.includes("sort:created-desc")) fail("missing created-desc sort");
+  const labelPattern = /(?:^|\\s)label:([^\\s]+)/g;
+  const labelGroups = [];
+  let match;
+  while ((match = labelPattern.exec(search)) !== null) {
+    labelGroups.push(
+      match[1].split(",").map((part) => part.replace(/^"|"$/g, "")),
+    );
+  }
+  if (labelGroups.length === 0) fail("missing lifecycle label query");
+  rows = rows.filter((issue) => {
+    const names = labelNames(issue);
+    return labelGroups.every((alternatives) =>
+      alternatives.some((label) => names.includes(label)),
+    );
+  });
+}
+const labelFilter = valueAfter("--label");
+if (labelFilter) {
+  rows = rows.filter((issue) => labelNames(issue).includes(labelFilter));
+}
+const limit = Number(valueAfter("--limit") || "50");
+rows = rows.slice(0, limit);
+console.log(JSON.stringify(rows));`;
 }
 
 describe("issue list", () => {
   const issues = [
     {
-      number: 12,
-      title: "Draft work item",
+      number: 99,
+      title: "Newer unrelated issue",
       state: "open",
-      labels: [{ name: "factory:draft" }],
-      updatedAt: "2026-01-01T00:00:00Z",
+      labels: [],
+      updatedAt: "2026-01-05T00:00:00Z",
+    },
+    {
+      number: 78,
+      title: "In-review work item",
+      state: "open",
+      labels: [{ name: "factory:in-review" }],
+      updatedAt: "2026-01-04T00:00:00Z",
     },
     {
       number: 34,
@@ -145,11 +190,11 @@ describe("issue list", () => {
       updatedAt: "2026-01-02T00:00:00Z",
     },
     {
-      number: 56,
-      title: "Unlabeled ordinary issue",
+      number: 12,
+      title: "Draft work item",
       state: "open",
-      labels: [],
-      updatedAt: "2026-01-03T00:00:00Z",
+      labels: [{ name: "factory:draft" }],
+      updatedAt: "2026-01-01T00:00:00Z",
     },
   ];
 
@@ -163,16 +208,20 @@ describe("issue list", () => {
       expect(result.stdout).toContain("#12");
       expect(result.stdout).toContain("factory:draft");
       expect(result.stdout).toContain("#34");
+      expect(result.stdout).toContain("factory:ready");
+      expect(result.stdout).toContain("#78");
+      expect(result.stdout).toContain("factory:in-review");
       expect(result.stdout).toContain("Draft work item");
-      expect(result.stdout).not.toContain("Unlabeled ordinary issue");
+      expect(result.stdout).not.toContain("Newer unrelated issue");
       const invocation = restore
         .invocations()
         .find((entry) => entry.argv[0] === "list" || entry.argv.includes("list"));
       expect(invocation).toBeDefined();
       const searchIndex = invocation!.argv.indexOf("--search");
       expect(searchIndex).toBeGreaterThanOrEqual(0);
-      expect(invocation!.argv[searchIndex + 1]).toContain('label:"factory:draft"');
-      expect(invocation!.argv[searchIndex + 1]).toContain('label:"factory:ready"');
+      expect(invocation!.argv[searchIndex + 1]).toBe(
+        'label:"factory:draft","factory:ready","factory:in-progress","factory:in-review","factory:needs-human" sort:created-desc',
+      );
       expect(invocation!.argv).not.toContain("--label");
     } finally {
       restore();
@@ -186,13 +235,107 @@ describe("issue list", () => {
     try {
       const json = parseCliJson<{
         type: string;
-        issues: { number: number; lifecycle?: string; labels: string[] }[];
+        issues: {
+          number: number;
+          lifecycle?: string;
+          lifecycleLabels?: string[];
+          lifecycleConflict?: boolean;
+          labels: string[];
+        }[];
       }>(runCli(["issue", "list", "--json"], repo));
       expect(json.type).toBe("sfactory.issue-list");
-      expect(json.issues).toHaveLength(2);
-      expect(json.issues[0]).toMatchObject({ number: 12, lifecycle: "factory:draft" });
-      expect(json.issues[1]).toMatchObject({ number: 34, lifecycle: "factory:ready" });
+      expect(json.issues).toHaveLength(3);
+      expect(json.issues[0]).toMatchObject({
+        number: 78,
+        lifecycle: "factory:in-review",
+        lifecycleLabels: ["factory:in-review"],
+        lifecycleConflict: false,
+      });
+      expect(json.issues[1]).toMatchObject({
+        number: 34,
+        lifecycle: "factory:ready",
+        lifecycleLabels: ["factory:ready"],
+        lifecycleConflict: false,
+      });
+      expect(json.issues[2]).toMatchObject({
+        number: 12,
+        lifecycle: "factory:draft",
+        lifecycleLabels: ["factory:draft"],
+        lifecycleConflict: false,
+      });
       expect(json.issues[1]!.labels).toContain("bug");
+    } finally {
+      restore();
+    }
+  });
+
+  test("marks multiple lifecycle labels as conflicting in human and JSON output", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const conflictingIssues = [
+      {
+        number: 91,
+        title: "Conflicting lifecycle item",
+        state: "open",
+        labels: [{ name: "factory:draft" }, { name: "factory:ready" }, { name: "bug" }],
+        updatedAt: "2026-01-06T00:00:00Z",
+      },
+    ];
+    const restore = installFakeGh(repo, { issue: fakeIssueListHandler(conflictingIssues) });
+    try {
+      const human = runCli(["issue", "list"], repo);
+      expectCliSuccess(human);
+      const conflictLine = human.stdout.split(/\r?\n/).find((line) => line.startsWith("#91"));
+      expect(conflictLine).toBeDefined();
+      expect(conflictLine).toContain("conflicting");
+      expect(conflictLine).toContain("factory:draft");
+      expect(conflictLine).toContain("factory:ready");
+
+      const json = parseCliJson<{
+        issues: {
+          number: number;
+          title: string;
+          state: string;
+          lifecycle?: string;
+          lifecycleLabels?: string[];
+          lifecycleConflict?: boolean;
+          labels: string[];
+          updatedAt?: string;
+        }[];
+      }>(runCli(["issue", "list", "--json"], repo));
+      expect(json.issues).toHaveLength(1);
+      expect(json.issues[0]).toMatchObject({
+        number: 91,
+        title: "Conflicting lifecycle item",
+        state: "open",
+        lifecycle: "factory:draft",
+        lifecycleLabels: ["factory:draft", "factory:ready"],
+        lifecycleConflict: true,
+        updatedAt: "2026-01-06T00:00:00Z",
+      });
+      expect(json.issues[0]!.labels).toEqual(["factory:draft", "factory:ready", "bug"]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("applies lifecycle filtering before the result limit", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const restore = installFakeGh(repo, { issue: fakeIssueListHandler(issues) });
+    try {
+      const json = parseCliJson<{ issues: { number: number }[] }>(
+        runCli(["issue", "list", "--json", "--limit", "2"], repo),
+      );
+      expect(json.issues.map((issue) => issue.number)).toEqual([78, 34]);
+      const invocation = restore
+        .invocations()
+        .find((entry) => entry.argv[0] === "list" || entry.argv.includes("list"));
+      expect(invocation).toBeDefined();
+      const limitIndex = invocation!.argv.indexOf("--limit");
+      expect(limitIndex).toBeGreaterThanOrEqual(0);
+      expect(invocation!.argv[limitIndex + 1]).toBe("2");
+      expect(invocation!.argv).toContain("--search");
     } finally {
       restore();
     }

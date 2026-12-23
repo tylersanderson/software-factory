@@ -547,7 +547,7 @@ export function listIssuesCli(
     // lifecycle label. A plain `gh issue list --limit N` window of the newest
     // repo-wide issues could otherwise exclude every lifecycle-labeled issue
     // before client-side filtering ever sees them.
-    const labelQuery = `${LIFECYCLE_LABELS.map((label) => `label:"${label}"`).join(" ")} sort:created-desc`;
+    const labelQuery = `label:${LIFECYCLE_LABELS.map((label) => `"${label}"`).join(",")} sort:created-desc`;
     args.push("--search", labelQuery);
   }
   const result = gh(args, primaryRoot, { allowFailure: true });
@@ -575,14 +575,17 @@ export function listIssuesCli(
       const labelNames = (issue.labels ?? []).flatMap((label) =>
         typeof label.name === "string" ? [label.name] : [],
       );
-      const lifecycle = labelNames.find((label) =>
+      const lifecycleLabels = labelNames.filter((label): label is LifecycleLabel =>
         (LIFECYCLE_LABELS as readonly string[]).includes(label),
       );
+      const lifecycle = lifecycleLabels[0];
       return {
         number: issue.number,
         title: issue.title,
         state: issue.state,
         ...(lifecycle ? { lifecycle } : {}),
+        lifecycleLabels,
+        lifecycleConflict: lifecycleLabels.length > 1,
         labels: labelNames,
         ...(issue.updatedAt ? { updatedAt: issue.updatedAt } : {}),
       };
@@ -597,8 +600,11 @@ export function listIssuesCli(
     return;
   }
   for (const issue of rows) {
+    const lifecycle = issue.lifecycleConflict
+      ? `conflicting (${issue.lifecycleLabels.join(",")})`
+      : (issue.lifecycle ?? "-");
     process.stdout.write(
-      `#${issue.number}  ${(issue.lifecycle ?? "-").padEnd(20)}  ${sanitizeProcessOutput(issue.title, 120)}\n`,
+      `#${issue.number}  ${lifecycle.padEnd(20)}  ${sanitizeProcessOutput(issue.title, 120)}\n`,
     );
   }
 }

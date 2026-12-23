@@ -86,7 +86,7 @@ JSON type: `sfactory.issue-inspection`.
 
 ### `sfactory issue list [--state <lifecycle-label>] [--limit <n>] [--json]`
 
-Lists open issues carrying factory lifecycle labels, with their current lifecycle state. `--state` filters to one lifecycle label (through a server-side `--label` filter); without `--state`, the query is restricted server-side to issues carrying any lifecycle label so non-factory issues cannot crowd them out of the result window. `--limit` caps the number of fetched results (default ordering is GitHub's). JSON type: `sfactory.issue-list`.
+Lists open issues carrying factory lifecycle labels, with their current lifecycle state. `--state` filters to one lifecycle label (through a server-side `--label` filter); without `--state`, the query is restricted server-side to issues carrying any lifecycle label so non-factory issues cannot crowd them out of the result window. `--limit` caps the number of fetched results (default ordering is GitHub's). An issue carrying multiple lifecycle labels is shown as conflicting in human output; JSON rows preserve the existing `lifecycle` compatibility field and add `lifecycleLabels` plus `lifecycleConflict` so automation can distinguish that invalid state. JSON type: `sfactory.issue-list`.
 
 ### `sfactory issue mark-ready <issue-number>`
 
