@@ -775,6 +775,7 @@ function classifyRequiredCheck(
     conclusion = checkRun.conclusion;
     url = checkRun.url;
   } else if (commitStatus) {
+    providerInspectable = false;
     status = commitStatus.status;
     conclusion = commitStatus.conclusion;
     url = commitStatus.url;

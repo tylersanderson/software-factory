@@ -403,6 +403,43 @@ describe("sfactory pr watch integration", () => {
     }
   });
 
+  test("does not treat a commit status as a required Actions check run", () => {
+    const { repo, restore } = fixtureRepo(
+      [[job("ubuntu-latest / Node 24", "completed", "success")]],
+      {
+        requiredRules: [
+          {
+            type: "required_status_checks",
+            parameters: {
+              required_status_checks: [{ context: "verify-complete", integration_id: 15368 }],
+            },
+          },
+        ],
+        commitStatuses: [{ context: "verify-complete", state: "success" }],
+      },
+    );
+    try {
+      const result = runCli(["pr", "watch", "55", "--json"], repo);
+      expect(result.status).toBe(1);
+      const payload = JSON.parse(result.stdout) as {
+        conclusion: string;
+        requiredChecks: Array<Record<string, unknown>>;
+      };
+      expect(payload.conclusion).toBe("indeterminate");
+      expect(payload.requiredChecks).toEqual([
+        expect.objectContaining({
+          context: "verify-complete",
+          provider: "github-actions",
+          providerInspectable: false,
+          status: "completed",
+          conclusion: "success",
+        }),
+      ]);
+    } finally {
+      restore();
+    }
+  });
+
   test("reads classic branch protection required contexts and commit statuses", () => {
     const { repo, restore } = fixtureRepo(
       [[job("ubuntu-latest / Node 24", "completed", "success")]],
