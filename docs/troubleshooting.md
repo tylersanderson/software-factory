@@ -153,14 +153,14 @@ Refine underspecified work through `factory-spec`. Human readiness approval uses
 
 ### `ISSUE_OWNERSHIP_REFUSED`
 
-The requested claim or strict issue-worktree reuse conflicts with visible ownership metadata: the issue may be owned by another actor/session, legacy `factory:in-progress` without any owner, ambiguous because the newest marked comment is malformed, or unknown because comment history/API visibility cannot be proven. Start with read-only inspection:
+The requested claim or strict issue-worktree creation/reuse conflicts with visible ownership metadata: the issue may have no recorded implementation owner yet, be owned by another actor/session, be legacy `factory:in-progress` without any owner, be ambiguous because the newest marked comment is malformed, or be unknown because comment history/API visibility cannot be proven. Start with read-only inspection:
 
 ```bash
 sfactory issue inspect <issue>
 sfactory worktree status <issue>   # when a local worktree is present
 ```
 
-If continuity matches, use `--claim resume`. If the former owner is unavailable or the legacy/unowned state is intentional to take over, use `sfactory issue transition <issue> --to factory:in-progress --claim takeover` only after the handoff is deliberate. Takeover writes a new ownership comment; it does not discard dirty worktree content, rewrite branches, or change readiness approval. Do not edit GitHub ownership comments or `.factory/issue-ownership/` mirrors to force continuity. If ownership remains unknown because permissions or GitHub visibility are broken, restore visibility before claiming.
+If the issue is eligible but simply has no owner yet, use `--claim fresh`. If continuity matches and you are continuing the same interrupted implementation run, use `--claim resume`. Remember that the local mirror is checkout-local rather than host-process identity: another simultaneous session sharing the same GitHub account and checkout can also match it, so coordinate manually when stronger separation matters. If the former owner is unavailable or the legacy/unowned state is intentional to take over, use `sfactory issue transition <issue> --to factory:in-progress --claim takeover` only after the handoff is deliberate. Takeover writes a new ownership comment; it does not discard dirty worktree content, rewrite branches, or change readiness approval. Do not edit GitHub ownership comments or `.factory/issue-ownership/` mirrors to force continuity. If ownership remains unknown because permissions or GitHub visibility are broken, restore visibility before claiming.
 
 ### `ISOLATION_UNAVAILABLE`
 

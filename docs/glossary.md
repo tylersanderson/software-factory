@@ -20,7 +20,7 @@
 - **Verification gate** — project command stored in `verifyCommand`; implementation must run it before PR completion.
 - **Exec guard** — deterministic hook-time shell command accident prevention. It is not a sandbox.
 - **Control plane** — files that can control agents, hooks, factory behavior, dependency/build execution, CI, or repository automation.
-- **Issue ownership record** — cooperative implementation-ownership metadata whose shared form is the newest valid marked GitHub issue comment. A gitignored local continuity mirror helps recognize the session that wrote it; neither form is approval, authorization, author trust, merge eligibility, or repository-wide mutual exclusion.
+- **Issue ownership record** — cooperative implementation-ownership metadata whose shared form is the newest valid marked GitHub issue comment. A gitignored local continuity mirror helps recognize checkout-local continuity for the session that wrote it, but it is not host-process identity and cannot distinguish simultaneous agents sharing the same GitHub account and checkout; neither form is approval, authorization, author trust, merge eligibility, or repository-wide mutual exclusion.
 - **Approval artifact** — local interactive operator record under gitignored `.factory/approvals/`, binding exact PR head/base commits to specific checkout exceptions. It is integrity-checked but not portable cryptographic proof.
 - **Isolated PR execution** — dynamic dependency/build/test/verification execution inside configured Docker/Podman/custom isolation rather than directly on the host.
 - **Managed file** — exact factory-generated content tracked by `.factory/manifest.json`; edit config/templates upstream, not the output.

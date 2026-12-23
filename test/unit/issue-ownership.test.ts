@@ -38,6 +38,23 @@ describe("issue ownership records", () => {
     expect(parsed.record).toBeUndefined();
   });
 
+  test("rejects ownership tokens outside printable ASCII as malformed schema", () => {
+    const ownership = record({
+      owner: { actorLogin: "operator\u202e", sessionId: "session-1" },
+    });
+    const parsed = parseIssueOwnershipComment(renderIssueOwnershipComment(ownership), 42);
+    expect(parsed.marked).toBe(true);
+    expect(parsed.record).toBeUndefined();
+    expect(parsed.problem).toContain("invalid ownership record schema");
+  });
+
+  test("rejects malformed claim timestamps", () => {
+    const ownership = record({ claimedAt: "not a date" });
+    const parsed = parseIssueOwnershipComment(renderIssueOwnershipComment(ownership), 42);
+    expect(parsed.record).toBeUndefined();
+    expect(parsed.problem).toContain("invalid ownership record schema");
+  });
+
   test("reports absent ownership and marks legacy unowned in-progress issues distinctly", () => {
     const result = inspectIssueOwnership({
       issueNumber: 42,
@@ -77,6 +94,7 @@ describe("issue ownership records", () => {
       },
     });
     expect(result.state).toBe("claimed");
+    expect(result.legacyInProgress).toBe(false);
     expect(result.record?.owner).toEqual(newer.owner);
     expect(result.actorMatch).toBe(true);
     expect(result.sessionMatch).toBe(true);

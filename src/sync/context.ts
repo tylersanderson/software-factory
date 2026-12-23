@@ -36,6 +36,7 @@ export function renderProjectContext(
     "- Never attempt to bypass PR approval requirements; untrusted or control-plane PR changes require a human operator to create a local approval artifact with `pr approve`.",
     "- Never create, edit, copy, or delete files under `.factory/approvals/`; those are human-operator approval artifacts.",
     "- Never create, edit, copy, or delete files under `.factory/issue-ownership/`; those are local ownership-continuity mirrors, not authority to edit directly.",
+    "- Strict issue-worktree creation/reuse requires matching implementation ownership; never bypass an ownership refusal with manual git worktree or branch operations.",
     `- Never execute dependency installation, build, test, or verification commands directly inside a factory PR worktree; use \`${cliPrefix} pr verify\` or \`${cliPrefix} pr exec\` so configured isolation is used.`,
     "",
     "## Commands",

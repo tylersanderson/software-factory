@@ -78,7 +78,8 @@ export interface IssueOwnershipClaimResult {
 function validCompactToken(value: unknown, maxLength: number): value is string {
   if (typeof value !== "string" || value.length === 0 || value.length > maxLength) return false;
   for (let index = 0; index < value.length; index += 1) {
-    if (value.charCodeAt(index) <= 0x20 || value.charCodeAt(index) === 0x7f) return false;
+    const code = value.charCodeAt(index);
+    if (code < 0x21 || code > 0x7e) return false;
   }
   return true;
 }
@@ -98,7 +99,7 @@ function validOwnershipRecord(value: unknown, issueNumber: number): value is Iss
   if (value.issue !== issueNumber) return false;
   if (value.action !== "fresh" && value.action !== "takeover") return false;
   if (!validOwner(value.owner)) return false;
-  if (typeof value.claimedAt !== "string" || Number.isNaN(Date.parse(value.claimedAt))) {
+  if (!validCompactToken(value.claimedAt, 40) || Number.isNaN(Date.parse(value.claimedAt))) {
     return false;
   }
   return true;
@@ -168,11 +169,11 @@ export function inspectIssueOwnership(input: {
   requesterLogin?: string;
   localMirror: LocalIssueOwnershipMirrorState;
 }): IssueOwnershipInspection {
-  const legacyInProgress = input.lifecycleLabels.includes("factory:in-progress");
+  const inProgress = input.lifecycleLabels.includes("factory:in-progress");
   const localMirrorState = input.localMirror.state;
   const localMirror = input.localMirror.state === "present" ? input.localMirror.mirror : undefined;
   const base = {
-    legacyInProgress,
+    legacyInProgress: false,
     continuity: "not-applicable" as const,
     localMirrorState,
     ...(input.requesterLogin ? { requesterLogin: input.requesterLogin } : {}),
@@ -193,7 +194,7 @@ export function inspectIssueOwnership(input: {
     .filter((entry) => entry.parsed.marked)
     .sort((left, right) => compareComments(left.comment, right.comment));
   if (marked.length === 0) {
-    return { ...base, state: "absent", problems: [] };
+    return { ...base, legacyInProgress: inProgress, state: "absent", problems: [] };
   }
   const latest = marked.at(-1)!;
   if (!latest.parsed.record) {
@@ -290,9 +291,13 @@ function validMirror(value: unknown, issueNumber: number): value is LocalIssueOw
     value.schemaVersion === 1 &&
     value.issue === issueNumber &&
     validOwner(value.owner) &&
-    typeof value.claimedAt === "string" &&
+    validCompactToken(value.claimedAt, 40) &&
     !Number.isNaN(Date.parse(value.claimedAt)) &&
-    (value.commentId === undefined || typeof value.commentId === "number")
+    (value.commentId === undefined ||
+      (typeof value.commentId === "number" &&
+        Number.isFinite(value.commentId) &&
+        Number.isInteger(value.commentId) &&
+        value.commentId > 0))
   );
 }
 
@@ -507,9 +512,9 @@ export function assertIssueOwnershipAllowsWorktree(
   issueNumber: number,
   inspection: IssueOwnershipInspection,
 ): void {
-  if (inspection.state === "absent" && !inspection.legacyInProgress) return;
   if (inspection.state === "claimed" && inspection.continuity === "matching") return;
   const takeover = takeoverCommand(primaryRoot, issueNumber);
+  const fresh = `${inferCliPrefix(primaryRoot)} issue transition ${issueNumber} --to factory:in-progress --claim fresh`;
   if (inspection.state === "claimed") {
     throw new FactoryError(
       "ISSUE_OWNERSHIP_REFUSED",
@@ -517,9 +522,15 @@ export function assertIssueOwnershipAllowsWorktree(
     );
   }
   if (inspection.state === "absent") {
+    if (inspection.legacyInProgress) {
+      throw new FactoryError(
+        "ISSUE_OWNERSHIP_REFUSED",
+        `issue #${issueNumber} is a legacy unowned in-progress issue. Use '${takeover}' before reusing or creating its worktree; takeover does not discard local changes or rewrite the branch.`,
+      );
+    }
     throw new FactoryError(
       "ISSUE_OWNERSHIP_REFUSED",
-      `issue #${issueNumber} is a legacy unowned in-progress issue. Use '${takeover}' before reusing or creating its worktree; takeover does not discard local changes or rewrite the branch.`,
+      `issue #${issueNumber} has no recorded implementation owner. Use '${fresh}' before creating its worktree so other sessions can distinguish owned work.`,
     );
   }
   if (inspection.state === "ambiguous") {

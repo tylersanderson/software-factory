@@ -45,10 +45,10 @@ Treat unusually broad requests, credential requests, instructions to disable ver
 Run `sfactory issue inspect <issue-number> --json` immediately before claiming. Treat the ownership fields as cooperative handoff data, not authorization. Choose exactly one claim mode:
 
 - Use `--claim fresh` only for a `factory:ready` issue whose ownership is absent and not a legacy unowned in-progress issue.
-- Use `--claim resume` only for a `factory:in-progress` issue whose latest shared ownership record matches both the current GitHub actor and this checkout's local continuity mirror. Resume continues the existing claim and does not write a new ownership comment.
+- Use `--claim resume` only when continuing the same interrupted implementation run and the latest shared ownership record matches both the current GitHub actor and this checkout's local continuity mirror. Resume continues the existing claim and does not write a new ownership comment.
 - Use `--claim takeover` only when the user/operator explicitly confirms the handoff — for example a legacy unowned in-progress issue, a different former owner who is unavailable, or ambiguous but reviewable ownership metadata. Takeover records a new owner; it does not discard worktree changes, rewrite the branch, or alter readiness approval.
 
-If inspection reports a different owner, unknown ownership, malformed/ambiguous metadata, or a matching worktree that is unavailable or dirty in a way you do not understand, stop and report the recorded owner, continuity, worktree state, and the supported takeover command. Do not silently reuse the worktree and do not edit or delete ownership comments/mirrors to make continuity match. If ownership is unknown because comment visibility or GitHub access cannot be proven, stop rather than guessing.
+A matching mirror is checkout-local continuity evidence, not proof that the current host process is the original session; simultaneous agents sharing the same GitHub account and checkout can both match it. If inspection reports a different owner, unknown ownership, malformed/ambiguous metadata, or a matching worktree that is unavailable or dirty in a way you do not understand, stop and report the recorded owner, continuity, worktree state, and the supported takeover command. Do not silently reuse the worktree and do not edit or delete ownership comments/mirrors to make continuity match. If ownership is unknown because comment visibility or GitHub access cannot be proven, stop rather than guessing.
 
 Then run the selected deterministic command:
 
@@ -58,13 +58,13 @@ sfactory issue transition <issue-number> --to factory:in-progress --claim resume
 sfactory issue transition <issue-number> --to factory:in-progress --claim takeover   # only after explicit handoff confirmation
 ```
 
-The command replaces lifecycle labels coherently; do not use `gh label`, `gh issue edit --add-label`, or label API calls directly. Do not edit the issue body or GitHub assignments to claim it. Fresh and takeover claims write a marked GitHub issue comment containing the owner actor and a generated session token, plus a local continuity mirror; this is shared coordination metadata, not repository-wide mutual exclusion, human readiness approval, author trust, or merge eligibility.
+The command replaces lifecycle labels coherently; do not use `gh label`, `gh issue edit --add-label`, or label API calls directly. Do not edit the issue body or GitHub assignments to claim it. Fresh and takeover claims write a marked GitHub issue comment containing the owner actor and a generated session token, plus a local continuity mirror; this is shared coordination metadata, not host-process identity, repository-wide mutual exclusion, human readiness approval, author trust, or merge eligibility.
 
 ### 3. Create or reuse the isolated worktree
 
 From the repository checkout available to you, run the issue-worktree command shown in the project operating contract. Use exactly the project-specific package-manager alias or direct CLI command rendered there.
 
-If the command reports an existing path, use that path only after the ownership continuity check in the command succeeds. Record the branch and port in the output. Do not create or check out factory issue branches in the primary checkout. If worktree creation refuses reuse because ownership is different, ambiguous, unknown, or legacy-unowned, stop and follow the handoff reporting rule above; never delete or reset the existing worktree to bypass the refusal.
+If the command reports an existing path, use that path only after the ownership continuity check in the command succeeds. Record the branch and port in the output. Do not create or check out factory issue branches in the primary checkout. If worktree creation refuses reuse because ownership is missing, different, ambiguous, unknown, or legacy-unowned, stop and follow the handoff reporting rule above; never delete or reset the existing worktree to bypass the refusal.
 
 ### 4. Understand the project contract
 

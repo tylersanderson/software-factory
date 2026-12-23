@@ -376,7 +376,7 @@ function describeOwnershipForHuman(ownership: IssueOwnershipInspection): string 
   if (ownership.state === "claimed" && ownership.record) {
     return (
       `claimed by ${sanitizeProcessOutput(ownership.record.owner.actorLogin, 200)} ` +
-      `(session ${sanitizeProcessOutput(ownership.record.owner.sessionId, 200)}, recorded ${ownership.record.claimedAt})`
+      `(session ${sanitizeProcessOutput(ownership.record.owner.sessionId, 200)}, action ${ownership.record.action}, recorded ${ownership.record.claimedAt})`
     );
   }
   if (ownership.state === "absent") {

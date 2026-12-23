@@ -161,7 +161,7 @@ describe("strict issue lifecycle integration", () => {
       },
     });
     const restore = installFakeGh(repo, {
-      api: fakeGithubApi({ issueLabels: ["factory:ready"], issueEvents: [readyEvent()] }),
+      api: fakeGithubIssueApi({ issueLabels: ["factory:ready"], issueEvents: [readyEvent()] }),
     });
     try {
       const inspection = parseCliJson<{
@@ -175,6 +175,11 @@ describe("strict issue lifecycle integration", () => {
       expect(inspection.readyActor).toBe("human-operator");
       expect(inspection.readyActorTrusted).toBe(true);
 
+      const claim = runCli(
+        ["issue", "transition", "42", "--to", "factory:in-progress", "--claim", "fresh", "--json"],
+        repo,
+      );
+      expectCliSuccess(claim);
       const created = runCli(["worktree", "create", "42", "--json"], repo);
       expectCliSuccess(created);
     } finally {
@@ -278,7 +283,7 @@ describe("issue ownership and handoff integration", () => {
       const before = restore.invocations().length;
       const json = parseCliJson<{
         ownership: { state: string; legacyInProgress: boolean };
-        worktree: { available: boolean; exists: boolean; registered: boolean };
+        worktree: { available: boolean; exists: boolean; registered: boolean; path: string };
       }>(runCli(["issue", "inspect", "42", "--json"], repo));
       expect(json.ownership).toMatchObject({ state: "absent", legacyInProgress: true });
       expect(json.worktree).toMatchObject({ available: false, exists: false, registered: false });
@@ -287,6 +292,26 @@ describe("issue ownership and handoff integration", () => {
         .slice(before)
         .filter((entry) => entry.argv.includes("POST") || entry.argv.includes("DELETE"));
       expect(mutations).toEqual([]);
+      expect(existsSync(json.worktree.path)).toBe(false);
+      expect(existsSync(path.join(repo, ".factory", "issue-ownership", "42.json"))).toBe(false);
+      expect(existsSync(path.join(repo, ".fake-github-issue-state.json"))).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  test("strict worktree creation refuses an unclaimed ready issue and points at fresh claim", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({ issueLabels: ["factory:ready"], issueComments: [] }),
+    });
+    try {
+      const result = runCli(["worktree", "create", "42", "--json"], repo);
+      expectCliJsonFailure(result, "ISSUE_OWNERSHIP_REFUSED");
+      const payload = JSON.parse(result.stderr) as { message: string };
+      expect(payload.message).toContain("--claim fresh");
+      expect(payload.message).toContain("no recorded implementation owner");
     } finally {
       restore();
     }
@@ -324,10 +349,14 @@ describe("issue ownership and handoff integration", () => {
       expectCliSuccess(created);
       const createdPayload = JSON.parse(created.stdout) as { path: string };
       const inspection = parseCliJson<{
-        ownership: { state: string; continuity: string };
+        ownership: { state: string; continuity: string; legacyInProgress: boolean };
         worktree: { available: boolean; dirty: boolean };
       }>(runCli(["issue", "inspect", "42", "--json"], repo));
-      expect(inspection.ownership).toMatchObject({ state: "claimed", continuity: "matching" });
+      expect(inspection.ownership).toMatchObject({
+        state: "claimed",
+        continuity: "matching",
+        legacyInProgress: false,
+      });
       expect(inspection.worktree).toMatchObject({ available: true, dirty: false });
       expect(existsSync(createdPayload.path)).toBe(true);
 
@@ -389,6 +418,11 @@ describe("issue ownership and handoff integration", () => {
       expect(inspection.ownership.state).toBe("claimed");
       expect(inspection.ownership.record?.owner.actorLogin).toBe("other-operator");
       expect(inspection.ownership.continuity).toBe("different");
+      const human = runCli(["issue", "inspect", "42"], repo);
+      expectCliSuccess(human);
+      expect(human.stdout).toContain("Ownership: claimed by other-operator");
+      expect(human.stdout).toContain("action fresh");
+      expect(human.stdout).toContain("Ownership continuity: different");
 
       const resume = runCli(
         ["issue", "transition", "42", "--to", "factory:in-progress", "--claim", "resume", "--json"],

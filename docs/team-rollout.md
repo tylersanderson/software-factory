@@ -38,8 +38,8 @@ Teams should also agree on the ownership handoff playbook before running paralle
 
 - implementation ownership is shared through marked GitHub issue comments, so it is visible across machines to anyone who can read the issue; it does not use or overwrite assignees;
 - the authenticated account needs permission to read issue metadata/events/comments for inspection and to create comments for `fresh`/`takeover` claims;
-- `.factory/issue-ownership/` is gitignored local continuity state, not a team secret, approval record, or portable proof;
-- interrupted work is resumed only when `sfactory issue inspect` reports matching continuity; a different or unavailable owner requires an explicit `--claim takeover` decision;
+- `.factory/issue-ownership/` is gitignored local continuity state, not a team secret, approval record, host-process identity, or portable proof. Two simultaneous agents sharing the same GitHub account and checkout can both match it, so stronger separation requires coordination or separate checkouts/accounts;
+- interrupted work is resumed only when continuing the same run and `sfactory issue inspect` reports matching continuity; a different or unavailable owner requires an explicit `--claim takeover` decision;
 - takeover preserves dirty worktrees and branch history. Discarding work remains a separate human decision;
 - ownership is cooperative duplicate-work avoidance, not a distributed lease, GitHub authorization rule, or repository-wide mutual-exclusion lock. Comment races and visibility failures are possible and must be handled through inspection rather than assumptions.
 
