@@ -137,7 +137,7 @@ function printPathScopedVerification(
   process.stdout.write(
     `Verification ${result.passed ? "passed" : "failed"}: path-scoped selection
 ` +
-      `  Changed files: ${result.changedFiles.length}
+      `  Changed files: ${result.changedFiles.length}${result.filesIncomplete ? " (metadata incomplete)" : ""}
 ` +
       `  Fallback to root command: ${result.fallback ? "yes" : "no"}
 ` +
@@ -233,8 +233,9 @@ export function verifyPrCli(
         pathScoped: runPathScopedVerification(
           config,
           active.path,
-          metadata.filesIncomplete ? [] : prMetadataPaths(metadata),
+          prMetadataPaths(metadata),
           mode,
+          { filesIncomplete: metadata.filesIncomplete },
         ),
       }
     : {

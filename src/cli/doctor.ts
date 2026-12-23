@@ -34,7 +34,7 @@ import { factoryLabelsForProject, listLabelNames } from "./labels.js";
 import { renderWorktreeName } from "../core/slug.js";
 import {
   probeIsolationProvider,
-  setupCommandAsShellText,
+  commandConfigAsShellText,
   type IsolationProviderProbe,
 } from "../core/isolation.js";
 import {
@@ -708,7 +708,8 @@ export function runDoctor(
               config.pathScopes,
             )
               .map(
-                ([prefix, scope]) => `${prefix} -> ${setupCommandAsShellText(scope.verifyCommand)}`,
+                ([prefix, scope]) =>
+                  `${prefix} -> ${commandConfigAsShellText(scope.verifyCommand)}`,
               )
               .join(
                 "; ",

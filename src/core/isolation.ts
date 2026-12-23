@@ -34,9 +34,9 @@ function quotePosixShell(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-export function setupCommandAsShellText(setup: CommandConfig | SetupCommandConfig): string {
-  if (setup.shellCommand !== undefined) return setup.shellCommand;
-  return [setup.executable, ...setup.args].map(quotePosixShell).join(" ");
+export function commandConfigAsShellText(command: CommandConfig | SetupCommandConfig): string {
+  if (command.shellCommand !== undefined) return command.shellCommand;
+  return [command.executable, ...command.args].map(quotePosixShell).join(" ");
 }
 
 export function isolationUnavailable(config: FactoryConfig, detail: string): FactoryError {

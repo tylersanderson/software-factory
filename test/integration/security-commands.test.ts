@@ -862,6 +862,55 @@ describe("isolated PR verification and risk labeling integration", () => {
     }
   });
 
+  test("pr verify reports incomplete scoped metadata evidence and falls back to the root command", () => {
+    const repo = createGitRepo();
+    const runnerDir = makeTempDir("sfactory-runner-");
+    const runnerScript = path.join(runnerDir, "runner.cjs");
+    writeFileSync(
+      runnerScript,
+      'console.log("runner saw " + process.argv.slice(2).join(" | "));\n',
+    );
+    customRunnerConfig(repo, runnerScript, {
+      pathScopes: {
+        "packages/app": { verifyCommand: { shellCommand: "verify app scope" } },
+      },
+    });
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({
+        prFiles: [{ filename: "packages/app/index.ts" }],
+        changedFiles: 2,
+      }),
+    });
+    approveCurrentHead(repo, ["control-plane"]);
+    try {
+      const payload = parseCliJson<{
+        pathScopes: {
+          fallback: boolean;
+          changedFiles: string[];
+          unmatchedFiles: string[];
+          filesIncomplete?: boolean;
+          executions: Array<{ scope?: string; passed: boolean; command: string }>;
+        };
+      }>(runCli(["pr", "verify", "55", "--json"], repo));
+
+      expect(payload.pathScopes).toMatchObject({
+        fallback: true,
+        filesIncomplete: true,
+        changedFiles: ["packages/app/index.ts"],
+        unmatchedFiles: [],
+      });
+      expect(payload.pathScopes.executions).toHaveLength(1);
+      expect(payload.pathScopes.executions[0]).toMatchObject({
+        passed: true,
+        command: "npm run verify",
+      });
+      expect(payload.pathScopes.executions[0]?.scope).toBeUndefined();
+    } finally {
+      restore();
+    }
+  });
+
   test("pr exec emits stable-head evidence when the command mutates the worktree revision", () => {
     const repo = createGitRepo();
     const runnerDir = makeTempDir("sfactory-runner-");

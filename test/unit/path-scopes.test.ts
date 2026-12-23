@@ -46,6 +46,18 @@ describe("path scope selection", () => {
     expect(selection.scopes[0]?.matchedFiles).toEqual(["packages/app"]);
   });
 
+  test("matches prefixes using documented Unicode and case normalization", () => {
+    const configured = scopes({
+      "packages/café": { verifyCommand: { shellCommand: "verify cafe" } },
+    });
+
+    const selection = selectPathScopes(configured, ["PACKAGES/cafe\u0301/src/index.ts"]);
+
+    expect(selection.fallback).toBe(false);
+    expect(selection.scopes[0]?.prefix).toBe("packages/café");
+    expect(selection.scopes[0]?.matchedFiles).toEqual(["PACKAGES/cafe\u0301/src/index.ts"]);
+  });
+
   test("falls back to the root command when there are no files or no scope matches", () => {
     const configured = scopes({
       "packages/app": { verifyCommand: { shellCommand: "verify app" } },

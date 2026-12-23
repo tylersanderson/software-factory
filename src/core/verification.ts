@@ -1,13 +1,11 @@
-import path from "node:path";
 import type { CommandConfig, FactoryConfig } from "./config.js";
 import { selectPathScopes } from "./path-scopes.js";
 import { FactoryError } from "./errors.js";
-import { executeIsolatedCommand, setupCommandAsShellText } from "./isolation.js";
+import { executeIsolatedCommand, commandConfigAsShellText } from "./isolation.js";
 import { sanitizeProcessOutput } from "./output-safety.js";
 import { buildSetupEnvironment } from "./process-env.js";
 import { runManagedProcess, type ManagedProcessResult } from "./setup-process.js";
-import { resolveWindowsExecutable } from "./windows-executable.js";
-import { quoteWindowsBatchArgument, quoteWindowsBatchCommand } from "./worktree-prepare.js";
+import { runStructuredHostCommand } from "./structured-command.js";
 
 export interface VerificationExecution {
   command: string;
@@ -52,70 +50,7 @@ function resultToExecution(
 export type VerificationCommandInput = string | CommandConfig;
 
 function displayVerificationCommand(command: VerificationCommandInput): string {
-  return typeof command === "string" ? command : setupCommandAsShellText(command);
-}
-
-function launchFailure(message: string): ManagedProcessResult {
-  return {
-    status: null,
-    signal: null,
-    stdout: "",
-    stderr: "",
-    error: new Error(message),
-    timedOut: false,
-  };
-}
-
-function runStructuredHostCommand(
-  command: Extract<CommandConfig, { executable: string }>,
-  cwd: string,
-  env: NodeJS.ProcessEnv,
-  timeoutMs: number,
-): ManagedProcessResult {
-  if (process.platform !== "win32") {
-    return runManagedProcess({
-      command: command.executable,
-      args: command.args,
-      cwd,
-      env,
-      timeoutMs,
-    });
-  }
-  const resolution = resolveWindowsExecutable(command.executable, cwd, env);
-  if (!resolution) {
-    return launchFailure(
-      `No executable matching ${command.executable} was found using PATHEXT. Bare command names are resolved only from PATH; use an explicit relative path for repository-local scripts.`,
-    );
-  }
-  if (resolution.kind === "unsupported") {
-    return launchFailure(
-      `${resolution.extension} scripts are not launched implicitly on Windows; invoke the intended interpreter explicitly or use intentional shellCommand configuration.`,
-    );
-  }
-  if (resolution.kind !== "batch") {
-    return runManagedProcess({
-      command: resolution.executable,
-      args: command.args,
-      cwd,
-      env,
-      timeoutMs,
-    });
-  }
-  const executable = path.normalize(resolution.executable);
-  const commandLine = [
-    quoteWindowsBatchCommand(executable),
-    ...command.args.map(quoteWindowsBatchArgument),
-  ].join(" ");
-  const comspec =
-    Object.entries(env).find(([key]) => key.toLowerCase() === "comspec")?.[1] ?? "cmd.exe";
-  return runManagedProcess({
-    command: comspec,
-    args: ["/d", "/e:on", "/v:off", "/s", "/c", `"${commandLine}"`],
-    cwd,
-    env,
-    timeoutMs,
-    windowsVerbatimArguments: true,
-  });
+  return typeof command === "string" ? command : commandConfigAsShellText(command);
 }
 
 export function runVerificationCommand(
@@ -165,6 +100,7 @@ export interface PathScopedVerificationResult {
   fallback: boolean;
   changedFiles: string[];
   unmatchedFiles: string[];
+  filesIncomplete?: boolean;
   executions: ScopedVerificationExecution[];
   passed: boolean;
 }
@@ -174,8 +110,9 @@ export function runPathScopedVerification(
   cwd: string,
   files: string[],
   mode: "isolated" | "host",
+  options: { filesIncomplete?: boolean } = {},
 ): PathScopedVerificationResult {
-  const selection = selectPathScopes(config.pathScopes, files);
+  const selection = selectPathScopes(config.pathScopes, options.filesIncomplete ? [] : files);
   const executions: ScopedVerificationExecution[] = [];
   if (selection.fallback) {
     executions.push(runVerificationCommand(config, cwd, config.verifyCommand, mode));
@@ -190,8 +127,11 @@ export function runPathScopedVerification(
   }
   return {
     fallback: selection.fallback,
-    changedFiles: selection.changedFiles,
-    unmatchedFiles: selection.unmatchedFiles,
+    changedFiles: options.filesIncomplete
+      ? [...new Set(files)].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+      : selection.changedFiles,
+    unmatchedFiles: options.filesIncomplete ? [] : selection.unmatchedFiles,
+    ...(options.filesIncomplete ? { filesIncomplete: true } : {}),
     executions,
     passed: executions.every((execution) => execution.passed),
   };

@@ -1,5 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { quoteWindowsBatchArgument, quoteWindowsBatchCommand } from "../../src/core/worktree.js";
+import {
+  quoteWindowsBatchArgument,
+  quoteWindowsBatchCommand,
+} from "../../src/core/structured-command.js";
 import {
   quoteScriptWindowsBatchArgument,
   quoteScriptWindowsBatchCommand,

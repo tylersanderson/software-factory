@@ -30,6 +30,7 @@ import {
   worktreeStatus,
 } from "../../src/core/worktree.js";
 import { writePrApprovalArtifact } from "../../src/core/pr-approvals.js";
+import { changedWorktreePathsSinceBase } from "../../src/core/worktree-mutation.js";
 import { fakeGhPrHandler } from "../helpers/fake-gh-scripts.js";
 import {
   cleanupTempDirs,
@@ -57,6 +58,15 @@ function approvePrHead(
 }
 
 afterEach(() => cleanupTempDirs());
+
+describe("changed path evidence", () => {
+  test("fails closed instead of guessing when the configured base ref is unavailable", () => {
+    const repo = createGitRepo();
+    expect(() => changedWorktreePathsSinceBase(repo, "missing-base")).toThrow(
+      /unable to resolve configured base ref/,
+    );
+  });
+});
 
 describe("issue worktrees", () => {
   test("creates and idempotently reuses an isolated sibling worktree", () => {

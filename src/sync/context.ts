@@ -61,7 +61,7 @@ export function renderProjectContext(
             .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
             .map(([prefix, scope]) => `\`${prefix}\` → \`${displayCommand(scope.verifyCommand)}\``)
             .join("; ")}.`,
-          "- Path-scoped setup commands are additional to repository-global setup commands. They are selected when worktree preparation observes matching committed or uncommitted changes; a brand-new issue worktree normally has no changed paths yet, so scoped setup can run when it is later reused.",
+          "- Path-scoped commands start at the worktree root; package selection must be explicit in the configured command. Path-scoped setup commands are additional to repository-global setup commands. They are selected when worktree preparation observes matching committed or uncommitted changes; a brand-new issue worktree normally has no changed paths yet, so scoped setup can run when it is later reused.",
         ]
       : []),
     githubRepo
