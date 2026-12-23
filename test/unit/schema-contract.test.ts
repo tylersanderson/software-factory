@@ -444,7 +444,9 @@ describe("published JSON schema contract", () => {
       expect(runtimeAccepts(input), `runtime should reject ${JSON.stringify(input)}`).toBe(false);
     }
   });
+});
 
+describe("repository factory config contract", () => {
   test("repository factory config commits validated digest-pinned Docker isolation", () => {
     const raw = JSON.parse(readFileSync(path.resolve(".factory/config.json"), "utf8")) as unknown;
     const validate = validator();

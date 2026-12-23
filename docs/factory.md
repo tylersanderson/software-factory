@@ -40,6 +40,12 @@ The committed policy keeps `isolation.network` at `none`, keeps `verify.passEnv`
 
 Treat image refreshes as supply-chain-control-plane changes requiring human review.
 
+## Dependency installation and network scope
+
+This repository intentionally does not enable `worktree.prSetup` or bridge container networking in this change. The selected image contains the Node.js/npm/git toolchain, but a fresh PR worktree does not contain `node_modules`; with `isolation.network` at `none`, `npm ci` cannot reach a package registry inside the container. Consequently, the current operator check proves that `pr verify` and `pr exec` launch through Docker instead of failing closed for missing isolation, but it does not claim that a fresh PR worktree can produce a green `npm run verify` end to end.
+
+A green end-to-end PR verification policy needs a separately reviewed dependency-installation design, such as trusted setup commands plus either an explicit network exception or a hermetic cache/image strategy. Because no installation path is enabled here, adding bridge networking now would increase exposure without making verification pass; network therefore remains `none`. Do not interpret a verification failure caused by missing development dependencies as evidence of a defect in the PR being verified.
+
 ## Operator check for provider selection
 
 On a machine with Docker installed, run:
@@ -56,4 +62,4 @@ For an operator-reviewed PR that is otherwise eligible for checkout and executio
 node dist/cli.js pr verify <pr-number> --json
 ```
 
-Inspect the machine-readable evidence: `execution.mode` should be `isolated` and `execution.runner` should be `docker`. That evidence shows `pr verify` selected the configured provider. A verification failure caused by the project command is separate evidence; an `ISOLATION_UNAVAILABLE` failure containing `isolation.provider is none` means the repository isolation configuration regressed or was not loaded.
+Inspect the machine-readable evidence: `execution.mode` should be `isolated` and `execution.runner` should be `docker`. That evidence shows `pr verify` selected the configured provider. A verification failure caused by the project command — including the currently expected missing-dependency failure described above — is separate evidence; an `ISOLATION_UNAVAILABLE` failure containing `isolation.provider is none` means the repository isolation configuration regressed or was not loaded.
