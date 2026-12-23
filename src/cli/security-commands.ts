@@ -354,6 +354,12 @@ export function inspectIssueCli(cwd: string, inputValue: string, json: boolean):
     return;
   }
   const ownershipLine = describeOwnershipForHuman(ownership);
+  const acceptanceCriteriaLine =
+    inspection.acceptanceCriteria.state === "valid"
+      ? `  Acceptance criteria: ${inspection.acceptanceCriteria.ids.map((id) => sanitizeProcessOutput(id, 100)).join(", ")}\n`
+      : inspection.acceptanceCriteria.state === "invalid"
+        ? `  Acceptance criteria warning: ${sanitizeProcessOutput(inspection.acceptanceCriteria.warnings.join("; "), 800)}\n`
+        : "";
   process.stdout.write(
     `Issue #${inspection.issue.number}: ${sanitizeProcessOutput(inspection.issue.title, 500)}\n` +
       `  Lifecycle: ${inspection.lifecycleState ?? "invalid/none"}\n` +
@@ -362,6 +368,7 @@ export function inspectIssueCli(cwd: string, inputValue: string, json: boolean):
         ? "  Notice: issue was edited or commented after the latest factory:ready event; re-review the current specification in GitHub.\n"
         : "") +
       `  Ready actor: ${inspection.readyActor ?? "unknown"}${config.security.readyApprovers.length === 0 ? " (actor provenance optional)" : ""}\n` +
+      acceptanceCriteriaLine +
       `  Ownership: ${ownershipLine}\n` +
       (ownership.state === "claimed" ? `  Ownership continuity: ${ownership.continuity}\n` : "") +
       `  Issue worktree: ${worktree.available ? `available at ${worktree.path}` : `not available (${worktree.exists ? "present but invalid/incomplete" : "absent"})`}${worktree.dirty ? "; dirty" : ""}\n` +

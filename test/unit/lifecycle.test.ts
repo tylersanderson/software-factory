@@ -126,4 +126,51 @@ describe("issue lifecycle inspection", () => {
     expect(result.implementationAllowed).toBe(false);
     expect(result.problems.join("\n")).toContain("event history is incomplete");
   });
+
+  test("valid structured acceptance criteria expose ids without changing lifecycle eligibility", () => {
+    const body = [
+      "## Acceptance criteria",
+      "",
+      "```factory-acceptance-criteria",
+      '[{"id":"ac-1","criterion":"The behavior is implemented.","verification":"test:unit"}]',
+      "```",
+    ].join("\n");
+    const result = inspectIssueLifecycle(
+      validateConfig({}),
+      { ...issue(["factory:ready"]), body },
+      [readyEvent()],
+    );
+    expect(result.acceptanceCriteria).toEqual({ state: "valid", ids: ["ac-1"] });
+    expect(result.implementationAllowed).toBe(true);
+    expect(result.problems).toEqual([]);
+  });
+
+  test("malformed structured acceptance criteria warn without blocking implementation", () => {
+    const body = [
+      "## Acceptance criteria",
+      "",
+      "```factory-acceptance-criteria",
+      "not json",
+      "```",
+    ].join("\n");
+    const result = inspectIssueLifecycle(
+      validateConfig({}),
+      { ...issue(["factory:ready"]), body },
+      [readyEvent()],
+    );
+    expect(result.acceptanceCriteria?.state).toBe("invalid");
+    expect(result.implementationAllowed).toBe(true);
+    expect(result.problems).toEqual([]);
+  });
+
+  test("an issue body without a structured block remains lifecycle-clean", () => {
+    const result = inspectIssueLifecycle(
+      validateConfig({}),
+      { ...issue(["factory:ready"]), body: "Prose acceptance criteria remain supported." },
+      [readyEvent()],
+    );
+    expect(result.acceptanceCriteria).toEqual({ state: "absent" });
+    expect(result.implementationAllowed).toBe(true);
+    expect(result.problems).toEqual([]);
+  });
 });

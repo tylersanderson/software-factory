@@ -187,6 +187,8 @@ gh issue create \
 
 Invoke `factory-spec` in your agent host. The agent inspects the repository, asks only necessary questions, proposes testable acceptance criteria, and waits for confirmation. Only after confirmation does it publish the specification and ask the human operator to run `sfactory issue mark-ready <issue-number>` interactively to apply `factory:ready`. Agents never mutate lifecycle labels directly.
 
+Acceptance criteria may remain prose. They can optionally use one bounded `factory-acceptance-criteria` fenced JSON block with stable ids, criterion text, and `manual`/project-command verification labels; `sfactory issue inspect --json` reports valid ids and warns about malformed opted-in blocks without making them lifecycle errors. Verification labels are untrusted metadata and are never executed automatically. See [docs/workflow.md](docs/workflow.md#optional-structured-acceptance-criteria) for the exact format.
+
 ### 2. Implement the issue
 
 After the issue is labeled `factory:ready`, invoke `factory-run <issue>` in your host. The agent explicitly claims or resumes issue ownership, creates an isolated sibling worktree, implements and verifies within a bounded repair budget, runs independent `factory-review`, and opens a PR linking `Closes #<issue>`. Use `factory-triage <pr>` only for PR verification/repair work; it is not the implementation entrypoint. If factory-owned PR CI fails after the PR is opened, invoke `factory-ci-repair <pr>` in the same host style as the other skills to perform a bounded ownership-checked repair loop.

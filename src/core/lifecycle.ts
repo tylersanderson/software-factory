@@ -1,3 +1,7 @@
+import {
+  parseAcceptanceCriteriaBlock,
+  type AcceptanceCriteriaInspection,
+} from "./acceptance-criteria.js";
 import { isRecord } from "./json-util.js";
 import { ghApiJson, ghApiMutation } from "./github-cli.js";
 import {
@@ -42,6 +46,7 @@ export interface IssueLifecycleInspection {
   readyEvent?: LabelEvent;
   readyActor?: string;
   readyActorTrusted?: boolean;
+  acceptanceCriteria: AcceptanceCriteriaInspection;
   problems: string[];
 }
 
@@ -192,6 +197,7 @@ export function inspectIssueLifecycle(
     ...(readyEvent ? { readyEvent } : {}),
     ...(readyEvent?.actorLogin ? { readyActor: readyEvent.actorLogin } : {}),
     ...(readyActorTrusted !== undefined ? { readyActorTrusted } : {}),
+    acceptanceCriteria: parseAcceptanceCriteriaBlock(issue.body),
     problems,
   };
 }

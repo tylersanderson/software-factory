@@ -86,9 +86,10 @@ Fetches issue labels and lifecycle events, then reports:
 - configured approver enforcement or optional-actor mode;
 - shared implementation ownership state (`claimed`, `absent`, `ambiguous`, or `unknown`), legacy unowned in-progress detection, and actor/session continuity;
 - whether the matching factory issue worktree exists locally, is registered and usable, and is dirty;
+- optional structured acceptance-criteria state: valid blocks report bounded stable ids, malformed opted-in blocks report warnings, and prose-only bodies report `absent`;
 - structured diagnostics when lifecycle or ownership metadata is missing or inconsistent.
 
-Ownership inspection is read-only. It does not create comments, alter labels, write local continuity mirrors, or mutate worktrees. Additive JSON fields are `ownership` and `worktree`; ownership is coordination metadata only, not readiness approval, author trust, authorization, or merge eligibility.
+Ownership inspection is read-only. It does not create comments, alter labels, write local continuity mirrors, or mutate worktrees. Additive JSON fields are `acceptanceCriteria`, `ownership`, and `worktree`; ownership is coordination metadata only, not readiness approval, author trust, authorization, or merge eligibility. Acceptance-criteria warnings are advisory specification metadata and do not change `implementationAllowed`; verification labels in the block are never executed by inspection. See [workflow.md](workflow.md#optional-structured-acceptance-criteria) for the block format and bounds.
 
 JSON type: `sfactory.issue-inspection`.
 

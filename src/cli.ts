@@ -149,7 +149,9 @@ workflow; do not weaken lifecycle policy to get past a validation error.`,
 Inspect and drive the issue lifecycle. mark-ready is the only way to apply
 factory:ready and is interactive by design; transition may move an issue to
 factory:draft, factory:in-progress, factory:in-review, or factory:needs-human.
-Moving to factory:in-progress requires explicit --claim fresh, resume, or takeover.`,
+Moving to factory:in-progress requires explicit --claim fresh, resume, or takeover.
+inspect also reports optional structured acceptance-criteria ids or warnings as
+advisory metadata; malformed blocks never execute embedded verification labels.`,
   pr: `sfactory pr inspect <pr-number> [--json]
   sfactory pr approve <pr-number>
   sfactory pr verify <pr-number> [--json]
