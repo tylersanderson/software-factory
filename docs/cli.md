@@ -156,11 +156,20 @@ Reports server-side PR metadata and deterministic classification without executi
 - changed file count, completeness, and rename-aware paths;
 - control-plane paths, partitioned into `ci-and-agent`, `build-and-dependency`, and `repo-config` categories so reviewers can focus on the most execution-relevant changes first;
 - configured and deterministic high-risk/execution-sensitive classification;
-- required approval exceptions and whether the local artifact is satisfied.
+- required approval exceptions and whether the local artifact is satisfied;
+- independent review evidence status: `missing`, `fresh`, or `stale` relative to the current PR head, locally computable merge-base, repository, and spec-issue link.
 
-When approval is missing, human output ends with the exact next command (`sfactory pr approve <n>` or the project-specific CLI prefix). JSON type: `sfactory.pr-inspection`. Use this before `pr approve` or `worktree create --pr` when risk is uncertain.
+When approval is missing, human output ends with the exact next command (`sfactory pr approve <n>` or the project-specific CLI prefix). Missing or stale review evidence is a warning when `review.required` is true; it never blocks inspection, approval, checkout, verification, or merge commands owned outside the factory. JSON type: `sfactory.pr-inspection`. The typed `review` object contains `required`, `status`, `warning`, optional `mergeBaseOid`, optional evidence path/record, and bounded problems. Use this before `pr approve` or `worktree create --pr` when risk is uncertain.
+
+Review freshness compares local evidence in the trusted primary checkout with the exact server-side head and the locally computed `git merge-base` of the PR base/head commits. If those objects are unavailable locally, freshness cannot be proven and matching head evidence is stale rather than trusted. The spec issue is read only from closing keywords such as `Closes #123` or `Closes: #123` in the server-side PR body. Records in PR-controlled files are never authority.
 
 When server metadata shows the PR is merged, inspection also attempts read-only issue-worktree cleanup guidance. The factory issue number is inferred from the deterministic `<type>/issue-<number>-<slug>` head branch. Guidance is emitted only when a registered issue worktree for that number is on the same branch and its exact head commit equals the merged PR head commit; unmerged PRs, closed-unmerged PRs, mismatched or moved branches, unregistered worktrees, unreadable worktrees, and dirty worktrees produce no delete guidance. The optional `cleanupGuidance` object contains the issue number, worktree path, branch, exact head SHA, `plannedActions`, `wouldDeleteBranch`, and an operator-only `command`. That command always includes `--dry-run` (and may include `--force` when local ancestry cannot prove the exact merged head, such as after a squash merge or before the local base ref is updated); it is never executed by inspection, and no non-dry-run cleanup command is suggested.
+
+### `sfactory pr record-review --issue <issue-number> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--json]`
+
+Records structured independent-review workflow evidence for the exact reviewed head, merge-base, spec issue, finding counts by Standards/Spec axis, configured review skill, and package version. The record is written under `.factory/reviews/` in the trusted primary checkout, outside `.factory/approvals/`; it contains counts and commit identifiers rather than finding prose or diff content. JSON type: `sfactory.pr-review-evidence-record`.
+
+This evidence is not a human approval artifact, not a substitute for `sfactory pr approve`, not authorization, and not merge eligibility. Agents must not treat a self-written record as independent approval. Use the `factory-review` workflow to produce the review and invoke this command only for the final reviewed head and final unresolved finding counts. Never hand-write or edit files under `.factory/reviews/`.
 
 ### `sfactory pr approve <pr-number>`
 

@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "schemaVersion": 1,
   "files": {
-    ".factory/.gitignore": "ffa566ccd63b3d98fd393b8d659676de35cf19e997ae127ab490c11c08462bec",
+    ".factory/.gitignore": "5a9ad40635fbb597ef2ca40cf317cb3df6660aa7ddcdc6b13bbfa2da0480bb4a",
     ".factory/config.schema.json": "49fd685803289b26567df5b97077cc29288e3db1ee11ad1316107a47cac6a59d",
     ".factory/config.local.schema.json": "28dbc08d05734b27b5c6ac3d91973457fea4d87df8118a8cd3bba3910ecdc6cc",
     ".factory/runtime/agents/hook-codecs.js": "111f315f7cc8e10d60231a4dd6138b1610e84a13e8b5f3f899ecceb17ba72293",
@@ -31,8 +31,8 @@
     ".agents/skills/factory-run/SKILL.md": "16a4796edee1fa13ea6790b0fc09f587ac3ec59e66fbb2aae171b5ecffb590e3",
     ".agents/skills/factory-triage/SKILL.md": "3ba37932a352589bfbbb90e64dba268ac42e786d475e9006ce3e674e748b8c22",
     ".agents/skills/factory-ci-repair/SKILL.md": "0ab31c69d304a80f06c5ab8db087ad17bafda7cf52c16486cb18b0cb9065e5ea",
-    ".agents/skills/factory-review/SKILL.md": "0217ae64f5d1780e098b27928b89999ef82c3796fa7cad93518c41140606230e",
-    ".factory/context.md": "69856f223f24195a9b3d406af438481ade0e76d25a5cab070e46cad4331f55ca",
+    ".agents/skills/factory-review/SKILL.md": "d732c4a2448c7987f14ac8961fd2df55824fa0ba94a54d4f6f41f5d59c05ca08",
+    ".factory/context.md": "f62ce539424cf2a7feeaa2904dd049bfd8a0f5e66bef1dde44282abc8e254dbf",
     ".factory/runtime/package.json": "bb3849156a0915289f15cf801d91878f3f76bcfa69f29d2a3296029d2f9ee58f"
   },
   "hooks": {
