@@ -27,7 +27,7 @@
     ".factory/runtime/hooks/host-hook.js": "22b7eb8dc6fa1ed4166823e0ba7bf38632c146ef9c13bfe413451a166d81db34",
     ".factory/runtime/hooks/session-start.js": "059313c59b566fc12a7b7b286abbc910620542f5836dcea1b74395559616720d",
     ".factory/runtime/hooks/stream-output.js": "69687010c3881b7777a235064519db475debb9b3e499731e67b6206df1c75d1d",
-    ".agents/skills/factory-spec/SKILL.md": "735672e9cbdcd0f59cf7ba0391a9ebd4c93c96e959548dbb5f7c1aba907431bc",
+    ".agents/skills/factory-spec/SKILL.md": "27b9bf35e5d714f2badf891109f1c1b9eb4b997f01a90bc08dfa0f78cb43247f",
     ".agents/skills/factory-run/SKILL.md": "16a4796edee1fa13ea6790b0fc09f587ac3ec59e66fbb2aae171b5ecffb590e3",
     ".agents/skills/factory-triage/SKILL.md": "3ba37932a352589bfbbb90e64dba268ac42e786d475e9006ce3e674e748b8c22",
     ".agents/skills/factory-ci-repair/SKILL.md": "466dec4a974ee2c7ddfde0a1534143b3aa2b1e4b5137111b6df28ec5321c2f43",

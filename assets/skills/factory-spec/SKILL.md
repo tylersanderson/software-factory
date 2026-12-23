@@ -60,7 +60,7 @@ Produce a concise issue body with:
    ```
    ````
 
-   Keep ids stable and small (letters, digits, `.`, `_`, or `-`; maximum 64 characters). Use at most 25 entries; criterion text is limited to 500 characters, verification names to 100 characters, and the complete block to 20,000 characters.
+   Keep ids stable and small (letters, digits, `.`, `_`, or `-`; maximum 64 characters). Use at most 25 entries; criterion text is limited to 500 characters, verification names to 100 characters, and the complete block to 20,000 characters. Place both fences at top level at the start of a line with no leading spaces; the complete info string must be exactly `factory-acceptance-criteria`. Do not nest the block in Markdown containers, other fences, HTML comments, or raw HTML.
 
 3. **Affected areas** — files/routes/systems identified from actual inspection.
 4. **Out of scope** — explicit non-goals needed to prevent scope creep.

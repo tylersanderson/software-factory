@@ -110,6 +110,24 @@ describe("acceptance criteria block parsing", () => {
     expect(parseAcceptanceCriteriaBlock(`<!--\n${validBody}\n-->`)).toEqual({ state: "absent" });
   });
 
+  test("ignores structured fences nested in Markdown containers", () => {
+    const quoted = validBody
+      .split("\n")
+      .map((line) => `> ${line}`)
+      .join("\n");
+    const listed = validBody
+      .split("\n")
+      .map((line, index) => (index === 0 ? `- ${line}` : `  ${line}`))
+      .join("\n");
+    expect(parseAcceptanceCriteriaBlock(quoted)).toEqual({ state: "absent" });
+    expect(parseAcceptanceCriteriaBlock(listed)).toEqual({ state: "absent" });
+  });
+
+  test("treats raw HTML as ordinary source context rather than rendered Markdown context", () => {
+    const result = parseAcceptanceCriteriaBlock(`<pre>\n${validBody}\n</pre>`);
+    expect(result).toEqual({ state: "valid", ids: ["parser-valid", "manual-review"] });
+  });
+
   test("rejects multiple structured blocks as ambiguous", () => {
     const result = parseAcceptanceCriteriaBlock(`${validBody}\n${validBody}`);
     expect(result.state).toBe("invalid");

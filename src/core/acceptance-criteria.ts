@@ -23,7 +23,7 @@ interface FenceMarker {
 }
 
 function fenceMarker(line: string): FenceMarker | undefined {
-  const match = /^ {0,3}(`{3,}|~{3,})[ \t]*(.*)$/.exec(line);
+  const match = /^(`{3,}|~{3,})[ \t]*(.*)$/.exec(line);
   if (!match) return undefined;
   const marker = match[1]!;
   const character = marker[0] as "`" | "~";
