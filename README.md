@@ -50,7 +50,7 @@ The core CLI supports macOS, Linux, and Windows on Node 22/24; see [docs/platfor
 - a project verification command such as `npm run verify`, `make verify`, or `./scripts/verify`;
 - `gh auth login` and a git remote matching `provider.remote` (default `origin`) for full readiness.
 
-Manual issue worktrees with an explicit slug/prefix can work without GitHub metadata, but labels, PR worktrees, issue metadata inference, and the packaged end-to-end workflow are GitHub-scoped.
+Manual issue worktrees without GitHub metadata are limited to repositories deliberately configured for advisory lifecycle mode. Labels, PR worktrees, issue metadata inference, and the packaged end-to-end workflow are GitHub-scoped.
 
 ## Quick start
 
@@ -316,6 +316,8 @@ sfactory context [--json]
 sfactory skill <name>
 sfactory skill list [--json]
 ```
+
+For `worktree create`, `--no-fetch` skips only the git fetch for the base ref; it does not skip the issue metadata, strict lifecycle validation, or ownership checks required in strict mode. Explicit slug and prefix values are branch-naming inputs, not authorization or readiness evidence. Offline issue worktree creation without GitHub metadata requires a repository deliberately configured for advisory lifecycle mode. For strict mode, use the supported GitHub-backed issue workflow; do not weaken lifecycle policy to get past a validation error.
 
 ### Machine-readable output
 

@@ -130,7 +130,15 @@ Inspect and recover from an interrupted sync/init/uninstall operation.`,
 
 Create, inspect, repair, verify, and clean factory issue and PR worktrees.
 Pass --pr to target PR worktrees instead of issue worktrees. Issue-only flags
-(--reuse-branch, --delete-branch) are rejected together with --pr.`,
+(--reuse-branch, --delete-branch) are rejected together with --pr.
+
+--no-fetch skips only the git fetch for the base ref; it does not skip the
+issue metadata, strict lifecycle validation, or ownership checks required in
+strict mode. Explicit slug and prefix values are branch-naming inputs, not
+authorization or readiness evidence. Offline issue worktree creation without
+GitHub metadata requires a repository deliberately configured for advisory
+lifecycle mode. For strict mode, use the supported GitHub-backed issue
+workflow; do not weaken lifecycle policy to get past a validation error.`,
   issue: `sfactory issue inspect <issue-number> [--json]
   sfactory issue list [--state <lifecycle-label>] [--limit <n>] [--json]
   sfactory issue mark-ready <issue-number>

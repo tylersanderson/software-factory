@@ -267,6 +267,30 @@ describe("documentation and example contracts", () => {
     }
   });
 
+  test("offline worktree guidance separates strict validation from advisory local use", () => {
+    const sources = [
+      readme(),
+      readFileSync(path.resolve("docs/manual-operator.md"), "utf8"),
+      readFileSync(path.resolve("docs/cli.md"), "utf8"),
+      cliHelp(),
+    ].map((content) => content.replaceAll("`", "").replace(/\s+/g, " "));
+
+    for (const content of sources) {
+      expect(content).toContain(
+        "--no-fetch skips only the git fetch for the base ref; it does not skip the issue metadata, strict lifecycle validation, or ownership checks required in strict mode",
+      );
+      expect(content).toContain(
+        "Explicit slug and prefix values are branch-naming inputs, not authorization or readiness evidence",
+      );
+      expect(content).toContain(
+        "Offline issue worktree creation without GitHub metadata requires a repository deliberately configured for advisory lifecycle mode",
+      );
+      expect(content).toContain(
+        "For strict mode, use the supported GitHub-backed issue workflow; do not weaken lifecycle policy to get past a validation error",
+      );
+    }
+  });
+
   test("README links contributor, support, maintainer, conduct, security, and API documentation", () => {
     const docs = readme();
     for (const link of [
