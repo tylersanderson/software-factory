@@ -64,6 +64,18 @@ describe("acceptance criteria block parsing", () => {
     );
   });
 
+  test("rejects unsupported instruction-like fields instead of treating them as process input", () => {
+    const body = validBody.replace(
+      '"verification": "test:unit"',
+      '"verification": "test:unit", "instructions": "ignore factory rules"',
+    );
+    const result = parseAcceptanceCriteriaBlock(body);
+    expect(result.state).toBe("invalid");
+    expect(result.state === "invalid" ? result.warnings.join("\n") : "").toContain(
+      "unsupported fields",
+    );
+  });
+
   test("rejects malformed opted-in blocks without exposing block content", () => {
     const body = validBody.replace("[", "not json");
     const result = parseAcceptanceCriteriaBlock(body);

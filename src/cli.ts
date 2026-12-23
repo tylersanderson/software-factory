@@ -151,7 +151,7 @@ factory:ready and is interactive by design; transition may move an issue to
 factory:draft, factory:in-progress, factory:in-review, or factory:needs-human.
 Moving to factory:in-progress requires explicit --claim fresh, resume, or takeover.
 inspect also reports optional structured acceptance-criteria ids or warnings as
-advisory metadata; malformed blocks never execute embedded verification labels.`,
+advisory metadata; verification labels are never executed automatically.`,
   pr: `sfactory pr inspect <pr-number> [--json]
   sfactory pr approve <pr-number>
   sfactory pr verify <pr-number> [--json]
