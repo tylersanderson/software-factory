@@ -66,7 +66,7 @@ Prose acceptance criteria remain supported. When stable references are useful fo
 ```
 ````
 
-The format is deliberately small and bounded: at most 25 entries; ids use letters, digits, `.`, `_`, or `-` and are at most 64 characters; criterion text is at most 500 characters; verification is either `manual` or one project command/test name token of at most 100 characters. Duplicate or empty ids, malformed JSON, multiple blocks, unsupported fields, and oversized entries make the block invalid. The verification value names existing project evidence for humans and reviewers; it is untrusted requirements metadata and must never be executed automatically merely because it appears in an issue.
+The format is deliberately small and bounded: at most 25 entries and 20,000 total block characters; ids use letters, digits, `.`, `_`, or `-` and are at most 64 characters; criterion text is at most 500 characters; verification is either `manual` or one project command/test name token of at most 100 characters. Duplicate or empty ids, malformed JSON, multiple blocks, unsupported fields, and oversized entries make the block invalid. The verification value names existing project evidence for humans and reviewers; it is untrusted requirements metadata and must never be executed automatically merely because it appears in an issue.
 
 `sfactory issue inspect <issue-number> --json` reports an additive `acceptanceCriteria` object. Valid blocks expose only the parsed stable `ids`; invalid opted-in blocks expose warnings instead, and absent blocks report `state: "absent"`. Acceptance-block validity is advisory specification metadata: malformed blocks warn in human and JSON inspection but do not change lifecycle eligibility or `implementationAllowed` by themselves.
 

@@ -60,7 +60,7 @@ Produce a concise issue body with:
    ```
    ````
 
-   Keep ids stable and small (letters, digits, `.`, `_`, or `-`; maximum 64 characters). Use at most 25 entries; criterion text is limited to 500 characters and verification names to 100 characters.
+   Keep ids stable and small (letters, digits, `.`, `_`, or `-`; maximum 64 characters). Use at most 25 entries; criterion text is limited to 500 characters, verification names to 100 characters, and the complete block to 20,000 characters.
 
 3. **Affected areas** — files/routes/systems identified from actual inspection.
 4. **Out of scope** — explicit non-goals needed to prevent scope creep.
