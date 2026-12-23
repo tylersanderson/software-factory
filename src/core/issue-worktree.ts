@@ -1,5 +1,6 @@
 import { existsSync, rmSync } from "node:fs";
 import { planIssueBranchSelection } from "./issue-branch-plan.js";
+import { inferCliPrefix } from "./cli-invocation.js";
 import { gh } from "./github-cli.js";
 import { FactoryError } from "./errors.js";
 import { getCurrentBranch, runGit } from "./git.js";
@@ -92,14 +93,15 @@ export function issueBranchOwnershipProblem(
   preparation: WorktreePreparationState | null,
 ): string | null {
   if (target.kind !== "issue") return null;
+  const displayBranch = branch || "unknown";
   if (preparation?.branch) {
     return branch === preparation.branch
       ? null
-      : `worktree is on branch '${branch}', but factory preparation recorded '${preparation.branch}'`;
+      : `worktree is on branch '${displayBranch}', but factory preparation recorded '${preparation.branch}'`;
   }
   return isIssueBranchForNumber(branch, target.number)
     ? null
-    : `worktree is on branch '${branch}', which does not match the factory issue-branch pattern for issue #${target.number}`;
+    : `worktree is on branch '${displayBranch}', which does not match the factory issue-branch pattern for issue #${target.number}`;
 }
 
 export function assertIssueBranchOwnership(
@@ -160,13 +162,15 @@ function createIssueWorktreeInternal(
     assertReusableWorktree(worktreeDir, primaryRoot);
     const currentBranch = getCurrentBranch(worktreeDir);
     const priorPreparation = readWorktreeState(primaryRoot, worktreeDir);
+    if (!priorPreparation?.branch) {
+      throw new FactoryError(
+        "WORKTREE_STALE_METADATA",
+        `factory preparation provenance for the existing worktree at ${worktreeDir} is missing, unreadable, or does not record its original branch; refusing to reuse it because branch-name similarity alone cannot prove issue ownership. Inspect the worktree, then run '${inferCliPrefix(primaryRoot)} worktree repair ${target.number}' only after confirming it is the intended issue #${target.number} worktree.`,
+      );
+    }
     assertIssueBranchOwnership(target, currentBranch, priorPreparation, "reuse this worktree");
     const currentHead = gitHead(worktreeDir);
-    if (!priorPreparation) {
-      warnings.push(
-        "factory preparation provenance is missing or unreadable; copy/setup state will be rebuilt before reuse",
-      );
-    } else if (
+    if (
       priorPreparation.branchOid &&
       currentHead &&
       priorPreparation.branchOid !== currentHead &&
