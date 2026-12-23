@@ -2,6 +2,18 @@
 
 The canonical pre-1.0 compatibility and deprecation rules are in [compatibility.md](compatibility.md). Exact-version pinning is the supported consumer posture.
 
+## 0.3.0 readiness digest migration
+
+Versions implementing ready specification digest binding fail closed in strict lifecycle mode for issues that were marked `factory:ready` before the feature existed. Those issues have no server-visible binding comment, so `issue inspect` reports `readySpecBinding.state: "missing"` and strict implementation/worktree creation is refused even though the ready label and label-event provenance may still be valid. This is intentional rather than a silent dual-mode migration.
+
+For each affected open issue:
+
+1. review the current title and body in GitHub, including any edits made since the original approval;
+2. run `sfactory issue mark-ready <issue-number>` personally in an interactive terminal — existing `factory:ready` and `factory:in-progress` states are supported for this renewal, so no lifecycle rollback is needed;
+3. confirm `sfactory issue inspect <issue-number> --json` reports `readySpecBinding.state: "matched"` before implementation or worktree creation.
+
+Ordinary issue comments do not invalidate a binding. Title or body edits intentionally produce `mismatch` and require the same human re-approval path. Machine JSON additive fields under `readySpecBinding` are part of the pre-1.0 CLI contract evolution; automation that treats unknown additive fields as errors must be updated when upgrading.
+
 ## Normal npm project upgrade (linked install mode)
 
 Projects with `"installMode": "linked"` (the auto-selected default for Node projects that depend on sfactory) resolve the hook runtime, skill prompts, schemas, and operating contract from the installed package. When hooks are disabled or a selected host lacks SessionStart support, linked sync still manages `.factory/context.md` as its on-disk fallback. Most upgrades are therefore just the dependency bump:

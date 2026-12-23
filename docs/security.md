@@ -60,9 +60,10 @@ The default `security.lifecycleMode` is `strict`. Factory implementation start m
 - exactly one lifecycle label from `factory:draft`, `factory:ready`, `factory:in-progress`, `factory:in-review`, or `factory:needs-human`;
 - current state `factory:ready` or `factory:in-progress` for implementation;
 - a recorded `factory:ready` labeling event;
-- when `security.readyApprovers` is nonempty, the latest ready-label event actor must match one of those complete GitHub logins; comparison is case-insensitive because GitHub account identity is case-insensitive.
+- a server-visible specification digest binding written through interactive `issue mark-ready`, tied to the latest ready-label event and matching the current issue title/body digest;
+- when `security.readyApprovers` is nonempty, the visible digest-binding author must match one of those complete GitHub logins; comparison is case-insensitive because GitHub account identity is case-insensitive. The historical ready-label actor remains diagnostic evidence, but the current binding author is the effective approval identity, so an allowlisted operator can renew an existing `factory:ready` or `factory:in-progress` issue without rolling back lifecycle state.
 
-When `readyApprovers` is empty — the default — lifecycle state is still strict but actor provenance is optional. This is the selected compatibility posture: any actor who applied the ready label is accepted. Configure exact human logins for stronger enforcement:
+When `readyApprovers` is empty — the default — lifecycle state is still strict but approval-actor allowlisting is optional. This is the selected compatibility posture: a well-formed binding from any visible GitHub author is accepted, although the visible author must still match the actor named in its payload. Configure exact human logins for stronger enforcement:
 
 ```json
 {
@@ -72,7 +73,9 @@ When `readyApprovers` is empty — the default — lifecycle state is still stri
 }
 ```
 
-GitHub label events are API evidence, not cryptographic proof. They do not immutably bind the issue body or title: later specification edits are not represented as reliable approval-invalidating events through the public API shape used here. Interactive `issue mark-ready` displays bounded body evidence, but operators must review the complete current issue in GitHub and treat later edits as requiring renewed human review. `issue inspect` surfaces an advisory notice when the issue's `updated_at` timestamp is newer than the latest recorded ready-labeling event; the signal is intentionally non-blocking because comments and metadata edits also move that timestamp. A compromised maintainer token, incorrect GitHub permission model, or API behavior outside this package's control can still affect lifecycle metadata. Introducing or changing `readyApprovers` does not rewrite historical ready events; operators must re-approve open ready issues when their latest recorded actor is absent or no longer allowlisted. `doctor` warns while actor provenance is unconfigured.
+GitHub label events and comments are API evidence, not cryptographic proof. Interactive `issue mark-ready` displays bounded body evidence, requires terminal confirmation, and then writes a marked GitHub issue comment containing a SHA-256 digest of a length-prefixed UTF-8 encoding of the exact title and body plus approval/latest-ready-event metadata. The comment does not contain the specification text. Inspection recomputes the digest from current GitHub issue metadata and requires the newest marked binding comment to be well-formed, tied to the latest ready-label event, authored by the actor named in its payload, allowed by `security.readyApprovers` when that list is configured, and equal to the current digest. Title or body edits therefore invalidate implementation eligibility; ordinary comments do not. If the binding is missing, malformed, stale, unproven, or mismatched, strict implementation fails closed with guidance to review the issue and re-run interactive `issue mark-ready`.
+
+The digest is an integrity check of GitHub content at approval time, not a signature and not proof that a human read the full specification. A compromised allowlisted token can still re-approve or forge the same server-visible evidence, and GitHub permission/API behavior outside this package's control can affect lifecycle metadata. `issue inspect` continues to surface an advisory notice when `updated_at` is newer than the latest verified approval evidence; the signal remains non-blocking because ordinary comments and metadata edits also move that timestamp. Issues approved before digest binding existed have no binding and fail closed until a human re-runs `issue mark-ready`; there is no silent legacy eligibility mode. Introducing or changing `readyApprovers` does not rewrite historical ready events or binding comments; operators must re-approve open ready issues when their binding author is absent or no longer allowlisted. The `readyActor`/`readyActorTrusted` fields describe the historical label event for inspection rather than superseding a current matched binding. `doctor` warns while actor provenance is unconfigured.
 
 Human readiness approval is performed through the interactive command. Terminal interactivity is an operator-workflow control, not cryptographic proof that a human typed the answer: a compromised local agent may be able to allocate a pseudo-terminal, use the same `gh` credentials, or edit local state. External account separation and GitHub enforcement remain authoritative.
 
@@ -80,7 +83,7 @@ Human readiness approval is performed through the interactive command. Terminal 
 sfactory issue mark-ready <issue-number>
 ```
 
-Agents must not mutate lifecycle labels directly with `gh` or the API. Deterministic non-ready transitions use:
+Agents must not mutate lifecycle labels or ready specification digest bindings directly with `gh` or the API. Deterministic non-ready transitions use:
 
 ```bash
 sfactory issue transition <issue-number> --to factory:in-progress --claim fresh

@@ -99,7 +99,7 @@ The CLI and guard enforce a small set of deterministic invariants: worktree owne
 - git/GitHub identifiers and branch names are passed using argument arrays, not shell interpolation;
 - configured setup commands are trusted project configuration and may execute arbitrary code;
 - setup commands use explicit executable/argv or explicit shell forms, filtered environments, timeouts, and sanitized bounded error output;
-- strict lifecycle mode validates exactly-one lifecycle state, implementation eligibility, recorded readiness, and optional ready actors matched as complete case-insensitive GitHub login identities; lifecycle transitions go through factory commands rather than direct agent label mutation;
+- strict lifecycle mode validates exactly-one lifecycle state, implementation eligibility, recorded readiness, current specification digest bindings, and optional approval authors matched as complete case-insensitive GitHub login identities; lifecycle transitions go through factory commands rather than direct agent label mutation;
 - PR metadata uses paginated REST changed-file data and rename-aware control-plane detection; incomplete metadata fails closed;
 - PR checkout is restricted by author trust policy and fails closed for control-plane modifications or checkout-controlled hooks;
 - PR exceptions require local interactive approval artifacts bound to exact head/base commits. Artifact digests are integrity checks, not portable cryptographic proof;

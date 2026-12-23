@@ -145,13 +145,13 @@ If doctor says artifacts are older than 7 days, they are expired rather than mer
 
 ### `ISSUE_LIFECYCLE_REFUSED`
 
-The issue does not have valid strict lifecycle metadata: it may have zero or multiple lifecycle labels, be in `factory:draft`/`factory:in-review`/`factory:needs-human`, lack a recorded `factory:ready` labeling event, or have a ready actor outside `security.readyApprovers`. Inspect with:
+The issue does not have valid strict lifecycle metadata: it may have zero or multiple lifecycle labels, be in `factory:draft`/`factory:in-review`/`factory:needs-human`, lack a recorded `factory:ready` labeling event, have a digest-binding author outside `security.readyApprovers`, or have a missing, malformed, stale, unproven, or mismatched ready specification digest binding. Inspect with:
 
 ```bash
 sfactory issue inspect <issue>
 ```
 
-Refine underspecified work through `factory-spec`. Human readiness approval uses interactive `issue mark-ready`; deterministic escalation/claim/review transitions use `issue transition`. Do not repair lifecycle state by direct `gh` label mutation from an agent session.
+Refine underspecified work through `factory-spec`. Human readiness approval and digest renewal use interactive `issue mark-ready`; existing `factory:ready` and `factory:in-progress` issues can be re-approved after human review without rolling back lifecycle state. Deterministic escalation/claim/review transitions use `issue transition`. Do not repair lifecycle state or ready-binding comments by direct `gh` label/comment mutation from an agent session.
 
 ### `ISSUE_OWNERSHIP_REFUSED`
 

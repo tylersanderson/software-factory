@@ -1,6 +1,10 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
+import {
+  makeIssueReadyBindingRecord,
+  renderIssueReadyBindingComment,
+} from "../../src/core/issue-ready-binding.js";
 import { packageVersion } from "../../src/core/package-meta.js";
 import { writePrApprovalArtifact } from "../../src/core/pr-approvals.js";
 import {
@@ -208,6 +212,90 @@ describe("strict issue lifecycle integration", () => {
       expectCliSuccess(claim);
       const created = runCli(["worktree", "create", "42", "--json"], repo);
       expectCliSuccess(created);
+    } finally {
+      restore();
+    }
+  });
+
+  test("strict mode fails closed for a pre-migration ready issue without a digest binding", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:ready"],
+        issueEvents: [readyEvent()],
+        includeReadyBinding: false,
+      }),
+    });
+    try {
+      const inspection = parseCliJson<{
+        implementationAllowed: boolean;
+        readySpecBinding?: { state: string };
+        problems: string[];
+      }>(runCli(["issue", "inspect", "42", "--json"], repo));
+      expect(inspection.implementationAllowed).toBe(false);
+      expect(inspection.readySpecBinding?.state).toBe("missing");
+      expect(inspection.problems.join("\n")).toContain("re-run the interactive 'issue mark-ready'");
+
+      const created = runCli(["worktree", "create", "42", "--json"], repo);
+      expectCliJsonFailure(created, "ISSUE_LIFECYCLE_REFUSED");
+      expect(created.stderr).toContain("no specification digest binding");
+    } finally {
+      restore();
+    }
+  });
+
+  test("a server-visible digest binding validates through issue inspect", () => {
+    const repo = createGitRepo();
+    secureConfig(repo, {
+      security: {
+        lifecycleMode: "strict",
+        readyApprovers: ["human-operator"],
+        prExecutionMode: "isolated",
+        strictCommandPolicy: true,
+      },
+    });
+    const record = makeIssueReadyBindingRecord({
+      issueNumber: 42,
+      title: "fixture issue",
+      body: "approved specification",
+      readyEventCreatedAt: "2026-01-01T00:00:00Z",
+      actorLogin: "human-operator",
+      recordedAt: "2026-01-01T00:00:01Z",
+    });
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:ready"],
+        issueEvents: [readyEvent()],
+        issueBody: "approved specification",
+        issueComments: [
+          {
+            id: 90,
+            body: renderIssueReadyBindingComment(record),
+            created_at: "2026-01-01T00:00:01Z",
+            user: { login: "human-operator" },
+          },
+        ],
+        includeReadyBinding: false,
+      }),
+    });
+    try {
+      const inspection = parseCliJson<{
+        implementationAllowed: boolean;
+        readySpecBinding?: {
+          state: string;
+          bindingDigest: string;
+          bindingCommentId: number;
+          bindingCommentAuthorLogin: string;
+        };
+      }>(runCli(["issue", "inspect", "42", "--json"], repo));
+      expect(inspection.implementationAllowed).toBe(true);
+      expect(inspection.readySpecBinding).toMatchObject({
+        state: "matched",
+        bindingDigest: record.specDigest,
+        bindingCommentId: 90,
+        bindingCommentAuthorLogin: "human-operator",
+      });
     } finally {
       restore();
     }

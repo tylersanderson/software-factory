@@ -9,6 +9,6 @@ This repository uses `sfactory` for issue-to-PR agent work.
 - The exec guard is accident prevention, not a sandbox. Never open a PR worktree as a new agent project root; use it only as a working directory from a trusted session.
 - Before opening a factory PR, run the canonical factory verification command and the independent factory-review workflow.
 - For failing GitHub-hosted CI on a factory-owned PR, use the ownership-checked, bounded factory-ci-repair workflow; it never merges and never repairs arbitrary external PRs automatically.
-- Never mutate lifecycle labels directly with `gh` or the GitHub API; use the factory lifecycle commands. Human readiness approval belongs to the interactive operator command.
+- Never mutate lifecycle labels directly with `gh` or the GitHub API; use the factory lifecycle commands. Never create, edit, copy, or delete ready specification digest bindings outside the interactive operator command; human readiness approval and its digest binding belong to that command.
 - Never create, edit, copy, or delete `.factory/approvals/` artifacts, never attempt to bypass PR approval requirements, and never execute dependency/build/test commands directly inside PR worktrees. Use the factory isolated PR verification commands.
 - Never create, edit, copy, or delete `.factory/issue-ownership/` mirrors; use issue inspection and explicit lifecycle claim modes for ownership handoffs.

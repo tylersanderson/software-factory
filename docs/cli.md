@@ -25,7 +25,7 @@ Creates `.factory/config.json` and installs managed files. Important options:
 - `--setup-commands` / `--no-setup-commands` — opt in or out of detected dependency-install setup.
 - `--remote <name>` and `--no-fetch` — configure provider remote and fetch behavior.
 - `--install-mode <linked|vendored>` — choose how managed files reach the repository. `linked` installs thin shims that resolve the hook runtime, skill prompts, schema, and context from the installed sfactory package (so `npm install` delivers upgrades); `vendored` copies them into the repository. When the flag is omitted, interactive/`--yes` init auto-selects `linked` for Node projects that already depend on sfactory and `vendored` otherwise.
-- `--advanced` — additionally prompt for base branch, PR checkout policy, ready-actor hardening, container isolation, git pre-push hook installation, and install mode. Basic interactive mode intentionally omits the advanced `readyApprovers` hardening prompt.
+- `--advanced` — additionally prompt for base branch, PR checkout policy, ready-approval hardening, container isolation, git pre-push hook installation, and install mode. Basic interactive mode intentionally omits the advanced `readyApprovers` hardening prompt.
 - `--dry-run` — preview without writing. JSON readiness output for a dry run is limited to gaps knowable from the planned config (not a post-install doctor audit of the currently uninitialized checkout).
 - `--force` — overwrite an existing config after backup/review.
 - `--json` — emit an `sfactory.init` result envelope; because prompts cannot be represented in automation output, this requires `--yes`.
@@ -75,20 +75,21 @@ Inspects an interrupted mutation journal. Without `--force`, prints recovery gui
 
 ### `sfactory issue inspect <issue-number> [--json]`
 
-Fetches issue labels and lifecycle events, then reports:
+Fetches issue labels, lifecycle events, and comments, then reports:
 
 - title and, when returned by the API, body evidence (untrusted specification text in JSON form);
 - exactly-one lifecycle-label validity;
 - current lifecycle state;
 - whether implementation is allowed;
-- an advisory notice when the issue was edited or commented after the latest `factory:ready` event (non-blocking because comments and metadata edits also move the timestamp);
+- an advisory notice when the issue was edited or commented after the latest verified ready approval evidence (non-blocking because comments and metadata edits also move the timestamp);
 - recorded `factory:ready` provenance and its actor;
+- the ready specification digest binding state, including the current title/body digest, bound digest, binding comment/author evidence, and `matched`, `missing`, `malformed`, `stale`, `mismatch`, or `unproven` status;
 - configured approver enforcement or optional-actor mode;
 - shared implementation ownership state (`claimed`, `absent`, `ambiguous`, or `unknown`), legacy unowned in-progress detection, and actor/session continuity;
 - whether the matching factory issue worktree exists locally, is registered and usable, and is dirty;
-- structured diagnostics when lifecycle or ownership metadata is missing or inconsistent.
+- structured diagnostics when lifecycle, digest-binding, or ownership metadata is missing or inconsistent.
 
-Ownership inspection is read-only. It does not create comments, alter labels, write local continuity mirrors, or mutate worktrees. Additive JSON fields are `ownership` and `worktree`; ownership is coordination metadata only, not readiness approval, author trust, authorization, or merge eligibility.
+Ownership inspection is read-only. It does not create comments, alter labels, write local continuity mirrors, or mutate worktrees. Additive JSON fields are `readySpecBinding`, `ownership`, and `worktree`; ownership is coordination metadata only, not readiness approval, author trust, authorization, or merge eligibility. `readySpecBinding` is server-visible integrity evidence, not a signature. Legacy `readyActor`/`readyActorTrusted` fields describe the historical label event; when they differ, the visible author of a current matched binding is the effective approval provenance.
 
 JSON type: `sfactory.issue-inspection`.
 
@@ -98,7 +99,7 @@ Lists open issues carrying factory lifecycle labels, with their current lifecycl
 
 ### `sfactory issue mark-ready <issue-number>`
 
-Interactive human-readiness approval. It requires an interactive terminal, requires current state `factory:draft` or `factory:needs-human` (re-approval after a blocked run), displays the issue title, and requires the operator to type `ready` before coherently replacing lifecycle labels with `factory:ready`. Agents must not use `gh` or API label mutation as a substitute.
+Interactive human-readiness approval. It requires an interactive terminal. `factory:draft` and `factory:needs-human` are initial-approval states; `factory:ready` and `factory:in-progress` are supported for deliberate re-approval when a digest is missing, stale, or mismatched. The command displays bounded issue evidence, requires the operator to type `ready`, re-fetches the title/body and aborts before mutation if either changed during review, applies `factory:ready` only for initial-approval states, and writes a marked GitHub issue comment containing a SHA-256 digest of the length-prefixed UTF-8 title/body encoding plus approval and latest-ready-event metadata. It then reloads GitHub state and fails closed if the binding cannot be confirmed as current. There is no non-interactive flag or supported public API for writing this binding; agents must not use `gh` or API label/comment mutation as a substitute.
 
 ### `sfactory issue transition <issue-number> --to <lifecycle-label> [--claim <fresh|resume|takeover>] [--json]`
 
