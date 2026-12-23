@@ -6,6 +6,7 @@ import { parsePositiveInteger } from "../core/number.js";
 import { FactoryError } from "../core/errors.js";
 import { githubRepoArgs, githubRepoTarget } from "../core/github.js";
 import { runCommand, getPrimaryCheckoutRoot } from "../core/git.js";
+import { isCommitOid } from "../core/oid.js";
 import {
   LIFECYCLE_LABELS,
   loadIssueLifecycleInspection,
@@ -109,7 +110,7 @@ function parseNonNegativeInteger(input: string | undefined, flag: string): numbe
 }
 
 function requiredOidFlag(input: string | undefined, flag: string): string {
-  if (input === undefined || !/^[0-9a-f]{40}$/i.test(input)) {
+  if (input === undefined || !isCommitOid(input)) {
     throw new FactoryError("CLI_USAGE", `${flag} requires a 40-character commit SHA`);
   }
   return input.toLowerCase();
@@ -127,6 +128,13 @@ export function recordPrReviewCli(
   json: boolean,
 ): void {
   if (!input.issue) throw new FactoryError("CLI_USAGE", "pr record-review requires --issue <n>");
+  const specIssue = parsePositiveInteger(input.issue, "--issue", "CLI_USAGE");
+  const headOid = requiredOidFlag(input.head, "--head");
+  const mergeBaseOid = requiredOidFlag(input.mergeBase, "--merge-base");
+  const findingCounts = {
+    standards: parseNonNegativeInteger(input.standardsFindings, "--standards-findings"),
+    spec: parseNonNegativeInteger(input.specFindings, "--spec-findings"),
+  };
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
   const repository = githubRepoTarget(primaryRoot, config.provider.remote)?.spec;
@@ -138,13 +146,10 @@ export function recordPrReviewCli(
   }
   const written = writePrReviewEvidence(primaryRoot, {
     repository,
-    specIssue: parsePositiveInteger(input.issue, "--issue"),
-    headOid: requiredOidFlag(input.head, "--head"),
-    mergeBaseOid: requiredOidFlag(input.mergeBase, "--merge-base"),
-    findingCounts: {
-      standards: parseNonNegativeInteger(input.standardsFindings, "--standards-findings"),
-      spec: parseNonNegativeInteger(input.specFindings, "--spec-findings"),
-    },
+    specIssue,
+    headOid,
+    mergeBaseOid,
+    findingCounts,
     skill: config.review.skill,
     packageVersion: packageVersion(),
   });

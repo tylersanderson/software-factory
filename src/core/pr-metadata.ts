@@ -1,4 +1,5 @@
 import { isRecord } from "./json-util.js";
+import { isCommitOid } from "./oid.js";
 import { ghApiJson } from "./github-cli.js";
 import { FactoryError } from "./errors.js";
 
@@ -35,7 +36,7 @@ function requireString(value: unknown, field: string): string {
 
 function requireOid(value: unknown, field: string): string {
   const oid = requireString(value, field);
-  if (!/^[0-9a-f]{40}$/i.test(oid))
+  if (!isCommitOid(oid))
     throw new FactoryError(
       "GITHUB_API_ERROR",
       `invalid ${field}: expected a 40-character commit SHA`,

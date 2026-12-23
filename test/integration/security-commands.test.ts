@@ -1240,7 +1240,7 @@ describe("PR inspection operator output", () => {
     git(repo, ["checkout", "-q", "main"]);
     const restore = installFakeGh(repo, {
       api: fakeGithubApi({
-        prBody: "Closes #42",
+        prBody: "Closes: #42",
         prHeadRef: "reviewed-feature",
         prHeadSha: reviewedHead,
       }),

@@ -4,6 +4,7 @@ import path from "node:path";
 import { FactoryError } from "./errors.js";
 import { ensureNoSymlinkPath, normalizeRelative } from "./fs-safety.js";
 import { isRecord } from "./json-util.js";
+import { isCommitOid } from "./oid.js";
 import { writeFileAtomicBuffer } from "./worktree-state.js";
 
 export interface PrReviewFindingCounts {
@@ -56,10 +57,6 @@ export function prReviewEvidenceDigest(evidence: Omit<PrReviewEvidence, "digest"
   return createHash("sha256").update(canonicalEvidencePayload(evidence)).digest("hex");
 }
 
-function validOid(value: unknown): value is string {
-  return typeof value === "string" && /^[0-9a-f]{40}$/i.test(value);
-}
-
 function validCompactToken(value: unknown, maxLength: number): value is string {
   if (typeof value !== "string" || value.length === 0 || value.length > maxLength) return false;
   for (let index = 0; index < value.length; index += 1) {
@@ -89,7 +86,7 @@ export function parsePrReviewEvidence(value: unknown): PrReviewEvidence {
   if (!Number.isSafeInteger(value.specIssue) || Number(value.specIssue) < 1) {
     throw new FactoryError("INVALID_INPUT", "review evidence spec issue is invalid");
   }
-  if (!validOid(value.mergeBaseOid) || !validOid(value.headOid)) {
+  if (!isCommitOid(value.mergeBaseOid) || !isCommitOid(value.headOid)) {
     throw new FactoryError(
       "INVALID_INPUT",
       "review evidence merge-base/head commit IDs are invalid",
