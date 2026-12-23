@@ -1,5 +1,8 @@
 {
   "$schema": "./config.schema.json",
   "schemaVersion": 1,
-  "verifyCommand": "npm run verify"
+  "verifyCommand": "npm run verify",
+  "security": {
+    "readyApprovers": ["tylersanderson"]
+  }
 }
