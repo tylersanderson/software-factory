@@ -272,7 +272,7 @@ Creates or safely reuses the PR worktree and runs one operator-specified dynamic
 
 ### `sfactory pr apply-risk-label <pr-number> [--json]`
 
-Recomputes PR risk from server-side file metadata and deterministic path/configured classifiers, then applies the configured `risk.label` through the GitHub API only when the PR is high risk. It does not remove a manually applied label and does not use PR comments or release notes as authority. JSON type: `sfactory.pr-risk-label`.
+Recomputes PR risk from server-side file metadata and deterministic path/configured classifiers, then applies the configured `risk.label` through the GitHub API only when the PR is high risk. This is the canonical way to apply the risk label; do not hand-edit it ad hoc as a substitute for server-metadata classification. The command does not remove a manually applied label and does not use PR comments or release notes as authority. JSON type: `sfactory.pr-risk-label`.
 
 ## Label commands
 
