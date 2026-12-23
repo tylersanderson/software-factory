@@ -22,6 +22,7 @@ import {
   renderIssueReadyBindingComment,
   type IssueReadyBindingRecord,
 } from "../core/issue-ready-binding.js";
+import { fetchIssueComments } from "../core/issue-comments.js";
 import {
   loadIssueOwnershipInspection,
   type IssueOwnershipInspection,
@@ -481,6 +482,13 @@ export async function markIssueReadyCli(cwd: string, inputValue: string): Promis
       `issue #${issueNumber} event history is incomplete, so the latest factory:ready binding point cannot be proven; no approval mutation was performed`,
     );
   }
+  const preMutationComments = fetchIssueComments(primaryRoot, issueNumber, config.provider.remote);
+  if (preMutationComments.incomplete) {
+    throw new FactoryError(
+      "ISSUE_LIFECYCLE_REFUSED",
+      `issue #${issueNumber} comment history is incomplete, so existing ready binding metadata cannot be proven; no approval mutation was performed`,
+    );
+  }
   const reviewedDigest = digestIssueSpec(inspection.issue.title, inspection.issue.body ?? "");
   const body = inspection.issue.body
     ? leadingBoundedEvidence(inspection.issue.body, 6000)
@@ -521,6 +529,12 @@ export async function markIssueReadyCli(cwd: string, inputValue: string): Promis
     ? transitionIssueLifecycle(primaryRoot, issueNumber, "factory:ready", config)
     : undefined;
   const events = fetchIssueLabelEvents(primaryRoot, issueNumber, config.provider.remote);
+  if (events.incomplete) {
+    throw new FactoryError(
+      "ISSUE_LIFECYCLE_REFUSED",
+      `issue #${issueNumber} event history became incomplete before the ready binding could be written; inspect the issue before retrying`,
+    );
+  }
   const readyEvent = latestFactoryReadyEvent(events.events);
   if (!readyEvent?.createdAt) {
     throw new FactoryError(
