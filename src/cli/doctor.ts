@@ -102,6 +102,13 @@ const CATEGORY_LABELS: Record<DoctorCategory, string> = {
   github: "GitHub readiness",
 };
 
+const DOCTOR_CHECK_NAMES = {
+  gh: "gh",
+  labels: "labels",
+  gitHooksTrust: "git hooks trust",
+} as const;
+const MISSING_LABELS_DETAIL_PREFIX = "missing:";
+
 function workflowCheckName(workflow: DoctorWorkflow): string {
   return workflow === "issue" ? "issue workflow readiness" : "PR triage workflow readiness";
 }
@@ -145,14 +152,14 @@ export function formatDoctorReport(result: {
       lines.push(
         `  ${colored} ${check.name}: ${check.detail}${check.remediation ? ` — ${check.remediation}` : ""}`,
       );
-      if (result.workflow && check.name === workflowCheckName(result.workflow.name)) {
-        for (const blocker of result.workflow.blockers) {
-          lines.push(
-            `    blocker ${blocker.name}: ${blocker.detail}${blocker.remediation ? ` — ${blocker.remediation}` : ""}`,
-          );
-        }
-        for (const note of result.workflow.notes) lines.push(`    note: ${note}`);
+    }
+    if (category === "workflow" && result.workflow) {
+      for (const blocker of result.workflow.blockers) {
+        lines.push(
+          `    blocker ${blocker.name}: ${blocker.detail}${blocker.remediation ? ` — ${blocker.remediation}` : ""}`,
+        );
       }
+      for (const note of result.workflow.notes) lines.push(`    note: ${note}`);
     }
   }
   const summary = result.summary ?? doctorSummary(result.checks);
@@ -471,25 +478,23 @@ function assessWorkflowReadiness(input: {
 
   for (const check of checks.filter((item) => item.level === "fail")) addCheckBlocker(check);
 
-  const ghCheck = named("gh");
+  const ghCheck = named(DOCTOR_CHECK_NAMES.gh);
   const ghUnavailable = ghCheck?.ok === false;
   if (ghUnavailable) {
     addBlocker(
-      "gh",
+      DOCTOR_CHECK_NAMES.gh,
       "gh executable is unavailable; GitHub issue/PR lifecycle operations cannot run",
       "install GitHub CLI, authenticate with 'gh auth login', and rerun the workflow preflight",
     );
   }
 
-  const labels = named("labels");
+  const labels = named(DOCTOR_CHECK_NAMES.labels);
   if (labels && !labels.ok && !ghUnavailable) {
-    const missingLabels = labels.detail.startsWith("missing:");
+    const missingLabels = labels.detail.startsWith(MISSING_LABELS_DETAIL_PREFIX);
     const remediation = missingLabels
       ? `run '${cliPrefix} labels create' after confirming gh authentication`
       : "configure the git remote and GitHub CLI authentication, then rerun the workflow preflight";
-    if (workflow === "issue" || !missingLabels) {
-      addBlocker("labels", labels.detail, remediation);
-    }
+    addBlocker(DOCTOR_CHECK_NAMES.labels, labels.detail, remediation);
   }
 
   if (workflow === "issue") {
@@ -506,7 +511,7 @@ function assessWorkflowReadiness(input: {
           "set worktree.prCheckout to trusted-authors in reviewed project configuration only if this repository supports PR triage",
         );
       }
-      const hooks = named("git hooks trust");
+      const hooks = named(DOCTOR_CHECK_NAMES.gitHooksTrust);
       if (hooks && !hooks.ok) {
         addBlocker(
           hooks.name,
@@ -541,6 +546,11 @@ function assessWorkflowReadiness(input: {
       if (isolationProbe?.state === "custom-available") {
         notes.push(
           "custom runner availability is not proof of isolation strength or policy enforcement; review the runner trust boundary separately",
+        );
+      }
+      if (config.worktree.prSetup !== "never") {
+        notes.push(
+          `worktree.prSetup is ${config.worktree.prSetup}; PR-controlled setup commands may execute during worktree preparation under this configured policy`,
         );
       }
       if (
@@ -643,7 +653,12 @@ export function runDoctor(
       ? `${gitVersion.stdout.trim()}${gitVersionOk ? "" : " (git 2.36 or newer required)"}`
       : "git executable unavailable",
   );
-  add("gh", commandAvailable("gh", ["--version"], cwd), "gh executable available", false);
+  add(
+    DOCTOR_CHECK_NAMES.gh,
+    commandAvailable("gh", ["--version"], cwd),
+    "gh executable available",
+    false,
+  );
   const inRepo = isGitRepository(cwd);
   add("git repository", inRepo, inRepo ? cwd : "not inside a git repository");
 
@@ -1145,7 +1160,7 @@ export function runDoctor(
     );
     section = "security";
     add(
-      "git hooks trust",
+      DOCTOR_CHECK_NAMES.gitHooksTrust,
       hooksProblem === null,
       hooksProblem
         ? `${hooksProblem}; PR worktree creation will refuse this layout`
@@ -1157,7 +1172,7 @@ export function runDoctor(
     section = "github";
     if (!hasGitRemote(cwd, projectConfig?.provider.remote ?? "origin")) {
       add(
-        "labels",
+        DOCTOR_CHECK_NAMES.labels,
         false,
         `remote ${projectConfig?.provider.remote ?? "origin"} is not configured; label state unknown. Core CLI worktrees may still be usable, but the GitHub issue lifecycle is unavailable`,
         false,
@@ -1169,16 +1184,16 @@ export function runDoctor(
           .filter((label) => !labels.names.has(label.name))
           .map((label) => label.name);
         add(
-          "labels",
+          DOCTOR_CHECK_NAMES.labels,
           missing.length === 0,
           missing.length > 0
-            ? `missing: ${missing.join(", ")}; core CLI worktrees remain usable, but the issue lifecycle is incomplete`
+            ? `${MISSING_LABELS_DETAIL_PREFIX} ${missing.join(", ")}; core CLI worktrees remain usable, but the issue lifecycle is incomplete`
             : "factory labels exist",
           false,
         );
       } else {
         add(
-          "labels",
+          DOCTOR_CHECK_NAMES.labels,
           false,
           "gh label list unavailable or unauthorized; core CLI worktrees may still be usable, but the GitHub issue lifecycle is unavailable",
           false,
@@ -1188,7 +1203,7 @@ export function runDoctor(
   }
 
   for (const check of checks) {
-    if (check.name === "labels" && check.level === "warn") {
+    if (check.name === DOCTOR_CHECK_NAMES.labels && check.level === "warn") {
       check.remediation = `run '${cliPrefix} labels create' after confirming gh authentication`;
     }
     if (check.name === "managed files" && !check.ok) {

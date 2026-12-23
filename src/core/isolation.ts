@@ -392,10 +392,17 @@ export function probeIsolationProvider(config: FactoryConfig, cwd: string): Isol
           detail: `${provider} client is available, but its daemon or service is inaccessible; dynamic PR isolation cannot run`,
         };
       }
-      const image = runCommand(provider, ["image", "inspect", config.isolation.image], runnerCwd, {
-        allowFailure: true,
-        timeoutMs: 10_000,
-      });
+      const image = runCommand(
+        provider,
+        provider === "podman"
+          ? ["image", "exists", config.isolation.image]
+          : ["image", "inspect", config.isolation.image],
+        runnerCwd,
+        {
+          allowFailure: true,
+          timeoutMs: 10_000,
+        },
+      );
       if (image.ok) {
         return {
           ok: true,
@@ -403,7 +410,11 @@ export function probeIsolationProvider(config: FactoryConfig, cwd: string): Isol
           detail: `${provider} client and daemon/service are available and the configured image is local`,
         };
       }
-      if (looksLikeMissingLocalImage(image.stdout, image.stderr)) {
+      const missingLocalImage =
+        provider === "podman"
+          ? image.status === 1 && !image.stdout.trim() && !image.stderr.trim()
+          : looksLikeMissingLocalImage(image.stdout, image.stderr);
+      if (missingLocalImage) {
         if (config.isolation.pull === "missing") {
           return {
             ok: true,

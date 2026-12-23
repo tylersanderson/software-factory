@@ -218,6 +218,13 @@ case "$1" in
         *) echo "image metadata backend unavailable" >&2; exit 1 ;;
       esac
     fi
+    if [ "$2" = "exists" ]; then
+      case "${inspect}" in
+        local) exit 0 ;;
+        missing) exit 1 ;;
+        *) echo "image metadata backend unavailable" >&2; exit 125 ;;
+      esac
+    fi
     ;;
 esac
 exit 0
@@ -284,6 +291,43 @@ exit 0
 
       const localBin = writeFakeContainerProvider(root, "docker", { inspect: "local" });
       const local = probeWithOnlyPath(localBin, () => probeIsolationProvider(config, root));
+      expect(local.ok).toBe(true);
+      expect(local.state).toBe("image-local");
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "podman probing uses documented image-exists exit codes for missing and uninspectable images",
+    () => {
+      const root = tempDir();
+      const missingConfig = validateConfig({
+        isolation: { provider: "podman", image: "fixture-image", pull: "missing" },
+      });
+      const neverConfig = validateConfig({
+        isolation: { provider: "podman", image: "fixture-image", pull: "never" },
+      });
+
+      const missingBin = writeFakeContainerProvider(root, "podman", { inspect: "missing" });
+      const deferred = probeWithOnlyPath(missingBin, () =>
+        probeIsolationProvider(missingConfig, root),
+      );
+      expect(deferred.ok).toBe(true);
+      expect(deferred.state).toBe("image-missing-deferred-pull");
+      const missingNever = probeWithOnlyPath(missingBin, () =>
+        probeIsolationProvider(neverConfig, root),
+      );
+      expect(missingNever.ok).toBe(false);
+      expect(missingNever.state).toBe("image-missing");
+
+      const errorBin = writeFakeContainerProvider(root, "podman", { inspect: "error" });
+      const uninspectable = probeWithOnlyPath(errorBin, () =>
+        probeIsolationProvider(missingConfig, root),
+      );
+      expect(uninspectable.ok).toBe(false);
+      expect(uninspectable.state).toBe("image-uninspectable");
+
+      const localBin = writeFakeContainerProvider(root, "podman", { inspect: "local" });
+      const local = probeWithOnlyPath(localBin, () => probeIsolationProvider(missingConfig, root));
       expect(local.ok).toBe(true);
       expect(local.state).toBe("image-local");
     },

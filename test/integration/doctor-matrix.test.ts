@@ -105,6 +105,27 @@ describe("doctor readiness matrix", () => {
     }
   });
 
+  test("PR triage workflow elevates missing factory labels to a workflow blocker", () => {
+    const repo = createGitRepo();
+    const restore = installFakeGh(repo, { label: 'console.log("[]");' });
+    installManagedProject(repo, strictIsolatedConfig());
+    try {
+      const report = runDoctor(repo, {}, { workflow: "pr-triage" });
+      expect(report.ok).toBe(false);
+      expect(report.workflow?.blockers).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            name: "labels",
+            detail: expect.stringContaining("missing:"),
+            remediation: expect.stringContaining("labels create"),
+          }),
+        ]),
+      );
+    } finally {
+      restore();
+    }
+  });
+
   test.skipIf(process.platform === "win32")(
     "PR triage workflow treats a permitted deferred image pull as a caveat rather than proof",
     () => {
@@ -152,6 +173,25 @@ exit 0
       }
     },
   );
+
+  test("PR triage workflow notes when configured setup commands may execute PR-controlled code", () => {
+    const repo = createGitRepo();
+    const restore = installFakeGh(repo, { label: fakeLabelListHandler() });
+    installManagedProject(repo, {
+      security: {
+        lifecycleMode: "strict",
+        prExecutionMode: "isolated",
+        strictCommandPolicy: true,
+      },
+      worktree: { prSetup: "always" },
+    });
+    try {
+      const report = runDoctor(repo, {}, { workflow: "pr-triage" });
+      expect(report.workflow?.notes.join("\n")).toContain("worktree.prSetup is always");
+    } finally {
+      restore();
+    }
+  });
 
   test("PR triage workflow reports disabled checkout, host execution, and checkout-controlled hooks as blockers", () => {
     const repo = createGitRepo();
