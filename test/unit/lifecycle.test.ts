@@ -232,6 +232,35 @@ describe("issue lifecycle inspection", () => {
     expect(result.readySpecBinding).toMatchObject({ state: "malformed", bindingCommentId: 2 });
   });
 
+  test("configured approvers prevent unauthorized marked comments from superseding a valid binding", () => {
+    const config = validateConfig({ security: { readyApprovers: ["human"] } });
+    const valid = readyBindingComment({ id: 1, actorLogin: "human" });
+    const unauthorizedForge = readyBindingComment({
+      id: 2,
+      title: "forged title",
+      actorLogin: "commenter",
+      commentCreatedAt: "2026-01-02T00:00:00Z",
+    });
+    const unauthorizedMalformed: IssueComment = {
+      id: 3,
+      body: "<!-- sfactory:issue-ready-binding-v1\nnot-json\n-->",
+      createdAt: "2026-01-03T00:00:00Z",
+      authorLogin: "commenter",
+    };
+
+    for (const unauthorized of [unauthorizedForge, unauthorizedMalformed]) {
+      const result = inspectIssueLifecycle(
+        config,
+        issue(["factory:ready"]),
+        [readyEvent()],
+        false,
+        [valid, unauthorized],
+      );
+      expect(result.readySpecBinding).toMatchObject({ state: "matched", bindingCommentId: 1 });
+      expect(result.implementationAllowed).toBe(true);
+    }
+  });
+
   test("configured approvers also constrain the visible binding author", () => {
     const result = inspectIssueLifecycle(
       validateConfig({ security: { readyApprovers: ["human"] } }),

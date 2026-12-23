@@ -222,7 +222,18 @@ export function evaluateIssueReadyBinding(input: {
     };
   }
 
-  const latest = marked.at(-1)!;
+  const approverBindings =
+    input.config.security.readyApprovers.length > 0
+      ? marked.filter(
+          (entry) =>
+            entry.comment.authorLogin &&
+            input.config.security.readyApprovers.some(
+              (login) => login.toLowerCase() === entry.comment.authorLogin!.toLowerCase(),
+            ),
+        )
+      : [];
+  const candidates = approverBindings.length > 0 ? approverBindings : marked;
+  const latest = candidates.at(-1)!;
   if (!latest.parsed.record) {
     return {
       ...base,

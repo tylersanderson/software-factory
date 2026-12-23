@@ -397,10 +397,15 @@ export function inspectIssueCli(cwd: string, inputValue: string, json: boolean):
     return;
   }
   const ownershipLine = describeOwnershipForHuman(ownership);
+  const readyBinding = inspection.readySpecBinding;
+  const readyBindingLine = readyBinding
+    ? `  Ready specification binding: ${readyBinding.state}${readyBinding.bindingCommentId !== undefined ? ` (comment ${readyBinding.bindingCommentId}${readyBinding.bindingCommentAuthorLogin ? ` by ${sanitizeProcessOutput(readyBinding.bindingCommentAuthorLogin, 200)}` : ""})` : ""}\n`
+    : "  Ready specification binding: unavailable (no recorded ready event)\n";
   process.stdout.write(
     `Issue #${inspection.issue.number}: ${sanitizeProcessOutput(inspection.issue.title, 500)}\n` +
       `  Lifecycle: ${inspection.lifecycleState ?? "invalid/none"}\n` +
       `  Implementation allowed: ${inspection.implementationAllowed ? "yes" : "no"}\n` +
+      readyBindingLine +
       (inspection.editedAfterReady
         ? "  Notice: issue was edited or commented after the latest verified ready approval evidence; re-review the current specification in GitHub.\n"
         : "") +
@@ -469,6 +474,13 @@ export async function markIssueReadyCli(cwd: string, inputValue: string): Promis
       `GitHub actor ${operatorLogin} is not in security.readyApprovers; issue #${issueNumber} was not mutated`,
     );
   }
+  const preMutationEvents = fetchIssueLabelEvents(primaryRoot, issueNumber, config.provider.remote);
+  if (preMutationEvents.incomplete) {
+    throw new FactoryError(
+      "ISSUE_LIFECYCLE_REFUSED",
+      `issue #${issueNumber} event history is incomplete, so the latest factory:ready binding point cannot be proven; no approval mutation was performed`,
+    );
+  }
   const reviewedDigest = digestIssueSpec(inspection.issue.title, inspection.issue.body ?? "");
   const body = inspection.issue.body
     ? leadingBoundedEvidence(inspection.issue.body, 6000)
@@ -523,10 +535,16 @@ export async function markIssueReadyCli(cwd: string, inputValue: string): Promis
     actorLogin: operatorLogin,
   });
   const confirmation = loadIssueLifecycleInspection(primaryRoot, issueNumber, config);
-  if (confirmation.readySpecBinding?.state !== "matched") {
+  const expectedLifecycleState = movedToReady ? "factory:ready" : inspection.lifecycleState;
+  if (
+    confirmation.lifecycleState !== expectedLifecycleState ||
+    confirmation.lifecycleLabels.length !== 1 ||
+    confirmation.readySpecBinding?.state !== "matched" ||
+    !confirmation.implementationAllowed
+  ) {
     throw new FactoryError(
       "ISSUE_LIFECYCLE_REFUSED",
-      `issue #${issueNumber} ready specification binding could not be confirmed after writing it (${confirmation.readySpecBinding?.problem ?? confirmation.problems.join("; ")}). Stop and inspect the issue for concurrent edits or competing approval metadata before retrying.`,
+      `issue #${issueNumber} ready approval could not be confirmed as implementation-eligible after writing the binding (${confirmation.readySpecBinding?.problem ?? confirmation.problems.join("; ")}). Stop and inspect the issue for concurrent edits, incomplete metadata, or competing approval metadata before retrying.`,
     );
   }
   process.stdout.write(
