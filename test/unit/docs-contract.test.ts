@@ -268,11 +268,13 @@ describe("documentation and example contracts", () => {
   });
 
   test("offline worktree guidance separates strict validation from advisory local use", () => {
+    const worktreeHelp = runCli(["help", "worktree"], process.cwd());
+    expectCliSuccess(worktreeHelp);
     const sources = [
       readme(),
       readFileSync(path.resolve("docs/manual-operator.md"), "utf8"),
       readFileSync(path.resolve("docs/cli.md"), "utf8"),
-      cliHelp(),
+      worktreeHelp.stdout,
     ].map((content) => content.replaceAll("`", "").replace(/\s+/g, " "));
 
     for (const content of sources) {

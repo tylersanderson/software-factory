@@ -98,7 +98,7 @@ Use `sfactory pr exec 456 --command <command>` for targeted dynamic diagnostics 
 
 ### GitHub-backed strict lifecycle mode (default)
 
-Strict mode is the supported default path. It requires current GitHub issue metadata, valid lifecycle state, and matching implementation ownership even when the base-ref fetch is skipped:
+Strict mode is the supported default path. It requires current GitHub issue metadata, valid lifecycle state, and matching implementation ownership even when the base-ref fetch is skipped. For an eligible, unowned issue, the GitHub-backed path is:
 
 ```bash
 sfactory issue inspect 123
