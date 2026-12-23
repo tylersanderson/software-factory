@@ -28,6 +28,10 @@
 - worktree creation documentation and CLI help now consistently distinguish `--no-fetch` base-ref fetch suppression from strict GitHub lifecycle/ownership validation, describe explicit slug/prefix values as branch naming only, and limit no-metadata offline examples to deliberately advisory-mode repositories.
 - failure-tolerant external command probes on Windows now treat an executable missing from `PATH` as unavailable instead of throwing `EXTERNAL_TOOL_MISSING`; interactive advanced `init` skips missing Docker/Podman providers as intended.
 
+### Internal
+
+- added an offline exec-guard latency measurement harness (`scripts/measure-guard-latency.mjs`) that validates representative allow/deny fixture outcomes, reports duration samples by command class without printing command lines, and documents the evidence for keeping the synchronous pre-1.0 hook runtime design.
+
 ## 0.2.0 — 2026-12-21
 
 ### Security
