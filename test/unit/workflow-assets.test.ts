@@ -115,6 +115,7 @@ describe("workflow asset safety contracts", () => {
       "accident prevention, not a sandbox",
       "never mutate lifecycle labels directly",
       "never create, edit, copy, or delete .factory/approvals/ artifacts",
+      "never create, edit, copy, or delete .factory/issue-ownership/ mirrors",
       "bounded factory-ci-repair workflow",
     ]);
   });

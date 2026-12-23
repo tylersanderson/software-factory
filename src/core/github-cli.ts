@@ -68,7 +68,7 @@ export function ghApiMutation(
   method: "POST" | "DELETE",
   fields: string[],
   failureContext: string,
-): void {
+): unknown {
   const args = ghApiArgsOrThrow(primaryRoot, remote, endpointSuffix).concat([
     "--method",
     method,
@@ -76,6 +76,12 @@ export function ghApiMutation(
   ]);
   const result = gh(args, primaryRoot, { allowFailure: true });
   if (!result.ok) throw new FactoryError("GITHUB_API_ERROR", failureContext);
+  if (!result.stdout.trim()) return undefined;
+  try {
+    return JSON.parse(result.stdout) as unknown;
+  } catch {
+    return undefined;
+  }
 }
 
 export function ghRepoArgs(primaryRoot: string, remote: string): string[] {

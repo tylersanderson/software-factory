@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { packageVersion } from "../../src/core/package-meta.js";
@@ -11,6 +11,7 @@ import {
   runCli,
 } from "../helpers/cli.js";
 import { fakeGhPrHandler } from "../helpers/fake-gh-scripts.js";
+import { fakeGithubIssueApi } from "../helpers/fake-github-issue-api.js";
 import {
   cleanupTempDirs,
   createGitRepo,
@@ -59,6 +60,14 @@ if (/^repos\\/example\\/repo\\/issues\\/42\\/events\\?per_page=100&page=1$/.test
   process.exit(0);
 }
 if (/^repos\\/example\\/repo\\/issues\\/42\\/events\\?per_page=100&page=\\d+$/.test(endpoint)) {
+  console.log("[]");
+  process.exit(0);
+}
+if (/^repos\\/example\\/repo\\/issues\\/42\\/comments\\?per_page=100&page=1$/.test(endpoint)) {
+  console.log("[]");
+  process.exit(0);
+}
+if (/^repos\\/example\\/repo\\/issues\\/42\\/comments\\?per_page=100&page=\\d+$/.test(endpoint)) {
   console.log("[]");
   process.exit(0);
 }
@@ -178,7 +187,7 @@ describe("strict issue lifecycle integration", () => {
       },
     });
     const restore = installFakeGh(repo, {
-      api: fakeGithubApi({ issueLabels: ["factory:ready"], issueEvents: [readyEvent()] }),
+      api: fakeGithubIssueApi({ issueLabels: ["factory:ready"], issueEvents: [readyEvent()] }),
     });
     try {
       const inspection = parseCliJson<{
@@ -192,6 +201,11 @@ describe("strict issue lifecycle integration", () => {
       expect(inspection.readyActor).toBe("human-operator");
       expect(inspection.readyActorTrusted).toBe(true);
 
+      const claim = runCli(
+        ["issue", "transition", "42", "--to", "factory:in-progress", "--claim", "fresh", "--json"],
+        repo,
+      );
+      expectCliSuccess(claim);
       const created = runCli(["worktree", "create", "42", "--json"], repo);
       expectCliSuccess(created);
     } finally {
@@ -203,11 +217,11 @@ describe("strict issue lifecycle integration", () => {
     const repo = createGitRepo();
     secureConfig(repo);
     const restore = installFakeGh(repo, {
-      api: fakeGithubApi({ issueLabels: ["factory:draft"], issueEvents: [] }),
+      api: fakeGithubIssueApi({ issueLabels: ["factory:draft"], issueEvents: [] }),
     });
     try {
       const result = runCli(
-        ["issue", "transition", "42", "--to", "factory:in-progress", "--json"],
+        ["issue", "transition", "42", "--to", "factory:in-progress", "--claim", "fresh", "--json"],
         repo,
       );
       expectCliSuccess(result);
@@ -216,7 +230,7 @@ describe("strict issue lifecycle integration", () => {
         .filter((entry) => entry.endpoint === "api")
         .map((entry) => entry.argv)
         .filter((argv) => argv.includes("POST") || argv.includes("DELETE"));
-      expect(mutationInvocations).toEqual([
+      expect(mutationInvocations.filter((argv) => argv[0]?.includes("/labels"))).toEqual([
         [
           "repos/example/repo/issues/42/labels",
           "--method",
@@ -226,6 +240,11 @@ describe("strict issue lifecycle integration", () => {
         ],
         ["repos/example/repo/issues/42/labels/factory%3Adraft", "--method", "DELETE"],
       ]);
+      expect(
+        mutationInvocations.some(
+          (argv) => argv[0] === "repos/example/repo/issues/42/comments" && argv.includes("POST"),
+        ),
+      ).toBe(true);
     } finally {
       restore();
     }
@@ -259,6 +278,358 @@ describe("strict issue lifecycle integration", () => {
     const result = runCli(["issue", "mark-ready", "42"], repo, "ready\n");
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("requires an interactive terminal");
+  });
+});
+
+function ownershipCommentBody(options: {
+  actorLogin: string;
+  sessionId: string;
+  action?: "fresh" | "takeover";
+  claimedAt?: string;
+}): string {
+  const record = {
+    schemaVersion: 1,
+    kind: "sfactory.issue-ownership",
+    issue: 42,
+    action: options.action ?? "fresh",
+    owner: { actorLogin: options.actorLogin, sessionId: options.sessionId },
+    claimedAt: options.claimedAt ?? "2026-01-01T00:00:00Z",
+  };
+  return `<!-- sfactory:issue-ownership-v1\n${JSON.stringify(record)}\n-->\n\nSoftware Factory ownership record.\n`;
+}
+
+describe("issue ownership and handoff integration", () => {
+  test("read-only inspection distinguishes legacy absent ownership and local worktree availability", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({ issueLabels: ["factory:in-progress"], issueComments: [] }),
+    });
+    try {
+      const before = restore.invocations().length;
+      const json = parseCliJson<{
+        ownership: { state: string; legacyInProgress: boolean };
+        worktree: { available: boolean; exists: boolean; registered: boolean; path: string };
+      }>(runCli(["issue", "inspect", "42", "--json"], repo));
+      expect(json.ownership).toMatchObject({ state: "absent", legacyInProgress: true });
+      expect(json.worktree).toMatchObject({ available: false, exists: false, registered: false });
+      const mutations = restore
+        .invocations()
+        .slice(before)
+        .filter((entry) => entry.argv.includes("POST") || entry.argv.includes("DELETE"));
+      expect(mutations).toEqual([]);
+      expect(existsSync(json.worktree.path)).toBe(false);
+      expect(existsSync(path.join(repo, ".factory", "issue-ownership", "42.json"))).toBe(false);
+      expect(existsSync(path.join(repo, ".fake-github-issue-state.json"))).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  test("strict worktree creation refuses an unclaimed ready issue and points at fresh claim", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({ issueLabels: ["factory:ready"], issueComments: [] }),
+    });
+    try {
+      const result = runCli(["worktree", "create", "42", "--json"], repo);
+      expectCliJsonFailure(result, "ISSUE_OWNERSHIP_REFUSED");
+      const payload = JSON.parse(result.stderr) as { message: string };
+      expect(payload.message).toContain("--claim fresh");
+      expect(payload.message).toContain("no recorded implementation owner");
+    } finally {
+      restore();
+    }
+  });
+
+  test("fresh claim records shared ownership, resume reuses it, and strict worktree creation accepts continuity", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({ issueLabels: ["factory:ready"], issueComments: [] }),
+    });
+    try {
+      const transition = parseCliJson<{
+        claim?: { mode: string; outcome: string; owner: { actorLogin: string; sessionId: string } };
+      }>(
+        runCli(
+          [
+            "issue",
+            "transition",
+            "42",
+            "--to",
+            "factory:in-progress",
+            "--claim",
+            "fresh",
+            "--json",
+          ],
+          repo,
+        ),
+      );
+      expect(transition.claim).toMatchObject({ mode: "fresh", outcome: "recorded" });
+      expect(transition.claim?.owner.actorLogin).toBe("human-operator");
+      expect(transition.claim?.owner.sessionId).toBeTruthy();
+
+      const created = runCli(["worktree", "create", "42", "--json"], repo);
+      expectCliSuccess(created);
+      const createdPayload = JSON.parse(created.stdout) as { path: string };
+      const inspection = parseCliJson<{
+        ownership: { state: string; continuity: string; legacyInProgress: boolean };
+        worktree: { available: boolean; dirty: boolean };
+      }>(runCli(["issue", "inspect", "42", "--json"], repo));
+      expect(inspection.ownership).toMatchObject({
+        state: "claimed",
+        continuity: "matching",
+        legacyInProgress: false,
+      });
+      expect(inspection.worktree).toMatchObject({ available: true, dirty: false });
+      expect(existsSync(createdPayload.path)).toBe(true);
+
+      const stateBefore = JSON.parse(
+        readFileSync(path.join(repo, ".fake-github-issue-state.json"), "utf8"),
+      ) as { comments: unknown[] };
+      const resume = parseCliJson<{ claim?: { mode: string; outcome: string } }>(
+        runCli(
+          [
+            "issue",
+            "transition",
+            "42",
+            "--to",
+            "factory:in-progress",
+            "--claim",
+            "resume",
+            "--json",
+          ],
+          repo,
+        ),
+      );
+      expect(resume.claim).toMatchObject({ mode: "resume", outcome: "continued" });
+      const stateAfter = JSON.parse(
+        readFileSync(path.join(repo, ".fake-github-issue-state.json"), "utf8"),
+      ) as { comments: unknown[] };
+      expect(stateAfter.comments).toHaveLength(stateBefore.comments.length);
+    } finally {
+      restore();
+    }
+  });
+
+  test("resume refuses a different recorded owner and reports takeover as the supported handoff", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:in-progress"],
+        issueComments: [
+          {
+            id: 1,
+            body: ownershipCommentBody({
+              actorLogin: "other-operator",
+              sessionId: "other-session",
+            }),
+            created_at: "2026-01-01T00:00:00Z",
+            user: { login: "other-operator" },
+          },
+        ],
+      }),
+    });
+    try {
+      const inspection = parseCliJson<{
+        ownership: {
+          state: string;
+          continuity: string;
+          record?: { owner: { actorLogin: string } };
+        };
+      }>(runCli(["issue", "inspect", "42", "--json"], repo));
+      expect(inspection.ownership.state).toBe("claimed");
+      expect(inspection.ownership.record?.owner.actorLogin).toBe("other-operator");
+      expect(inspection.ownership.continuity).toBe("different");
+      const human = runCli(["issue", "inspect", "42"], repo);
+      expectCliSuccess(human);
+      expect(human.stdout).toContain("Ownership: claimed by other-operator");
+      expect(human.stdout).toContain("action fresh");
+      expect(human.stdout).toContain("Ownership continuity: different");
+
+      const resume = runCli(
+        ["issue", "transition", "42", "--to", "factory:in-progress", "--claim", "resume", "--json"],
+        repo,
+      );
+      expectCliJsonFailure(resume, "ISSUE_OWNERSHIP_REFUSED");
+      expect(resume.stderr).toContain("--claim takeover");
+    } finally {
+      restore();
+    }
+  });
+
+  test("legacy unowned in-progress issues require explicit takeover rather than fresh or resume", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({ issueLabels: ["factory:in-progress"], issueComments: [] }),
+    });
+    try {
+      for (const mode of ["fresh", "resume"]) {
+        const result = runCli(
+          ["issue", "transition", "42", "--to", "factory:in-progress", "--claim", mode, "--json"],
+          repo,
+        );
+        expectCliJsonFailure(result, "ISSUE_OWNERSHIP_REFUSED");
+        expect(result.stderr).toContain("--claim takeover");
+      }
+      const takeover = parseCliJson<{ claim?: { mode: string; outcome: string } }>(
+        runCli(
+          [
+            "issue",
+            "transition",
+            "42",
+            "--to",
+            "factory:in-progress",
+            "--claim",
+            "takeover",
+            "--json",
+          ],
+          repo,
+        ),
+      );
+      expect(takeover.claim).toMatchObject({ mode: "takeover", outcome: "recorded" });
+    } finally {
+      restore();
+    }
+  });
+
+  test("interrupted takeover preserves dirty worktree content instead of discarding or rewriting it", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({ issueLabels: ["factory:ready"], issueComments: [] }),
+    });
+    try {
+      expectCliSuccess(
+        runCli(
+          [
+            "issue",
+            "transition",
+            "42",
+            "--to",
+            "factory:in-progress",
+            "--claim",
+            "fresh",
+            "--json",
+          ],
+          repo,
+        ),
+      );
+      const created = parseCliJson<{ path: string }>(
+        runCli(["worktree", "create", "42", "--json"], repo),
+      );
+      const dirtyFile = path.join(created.path, "interrupted-work.txt");
+      writeFileSync(dirtyFile, "preserve me\n");
+
+      rmSync(path.join(repo, ".factory", "issue-ownership", "42.json"), { force: true });
+      const resume = runCli(
+        ["issue", "transition", "42", "--to", "factory:in-progress", "--claim", "resume", "--json"],
+        repo,
+      );
+      expectCliJsonFailure(resume, "ISSUE_OWNERSHIP_REFUSED");
+      expect(resume.stderr).toContain("--claim takeover");
+
+      const reuseBeforeTakeover = runCli(["worktree", "create", "42", "--json"], repo);
+      expectCliJsonFailure(reuseBeforeTakeover, "ISSUE_OWNERSHIP_REFUSED");
+
+      expectCliSuccess(
+        runCli(
+          [
+            "issue",
+            "transition",
+            "42",
+            "--to",
+            "factory:in-progress",
+            "--claim",
+            "takeover",
+            "--json",
+          ],
+          repo,
+        ),
+      );
+      expect(readFileSync(dirtyFile, "utf8")).toBe("preserve me\n");
+      const reused = parseCliJson<{ status: string; path: string }>(
+        runCli(["worktree", "create", "42", "--json"], repo),
+      );
+      expect(reused).toMatchObject({ status: "reused", path: created.path });
+      expect(readFileSync(dirtyFile, "utf8")).toBe("preserve me\n");
+    } finally {
+      restore();
+    }
+  });
+
+  test("a conflicting concurrent ownership comment wins visibility and stops the claim", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:ready"],
+        issueComments: [],
+        injectCommentOnPost: {
+          id: 99,
+          body: ownershipCommentBody({
+            actorLogin: "concurrent-operator",
+            sessionId: "concurrent-session",
+            claimedAt: "2026-01-03T00:00:00Z",
+          }),
+          created_at: "2026-01-03T00:00:00Z",
+          user: { login: "concurrent-operator" },
+        },
+      }),
+    });
+    try {
+      const result = runCli(
+        ["issue", "transition", "42", "--to", "factory:in-progress", "--claim", "fresh", "--json"],
+        repo,
+      );
+      expectCliJsonFailure(result, "ISSUE_OWNERSHIP_REFUSED");
+      expect(result.stderr).toContain("another session may have claimed the issue concurrently");
+      const labelMutations = restore
+        .invocations()
+        .map((entry) => entry.argv)
+        .filter(
+          (argv) =>
+            argv[0]?.includes("/labels") && (argv.includes("POST") || argv.includes("DELETE")),
+        );
+      expect(labelMutations).toEqual([]);
+      const inspection = parseCliJson<{
+        ownership: {
+          state: string;
+          continuity: string;
+          record?: { owner: { actorLogin: string } };
+        };
+      }>(runCli(["issue", "inspect", "42", "--json"], repo));
+      expect(inspection.ownership.state).toBe("claimed");
+      expect(inspection.ownership.record?.owner.actorLogin).toBe("concurrent-operator");
+      expect(inspection.ownership.continuity).toBe("different");
+    } finally {
+      restore();
+    }
+  });
+
+  test("transition to in-progress requires an explicit claim mode before any mutation", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({ issueLabels: ["factory:ready"], issueComments: [] }),
+    });
+    try {
+      const result = runCli(
+        ["issue", "transition", "42", "--to", "factory:in-progress", "--json"],
+        repo,
+      );
+      expectCliJsonFailure(result, "CLI_USAGE");
+      const mutations = restore
+        .invocations()
+        .filter((entry) => entry.argv.includes("POST") || entry.argv.includes("DELETE"));
+      expect(mutations).toEqual([]);
+    } finally {
+      restore();
+    }
   });
 });
 

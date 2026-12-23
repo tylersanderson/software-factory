@@ -1,9 +1,18 @@
 # Changelog
 
-## 0.2.1 — Unreleased
+## 0.3.0 — Unreleased
+
+### Breaking
+
+- moving an issue to `factory:in-progress` now requires an explicit `--claim fresh`, `--claim resume`, or `--claim takeover` mode, and strict issue-worktree creation/reuse requires recorded ownership whose continuity matches the current actor/checkout.
+
+### Migration required
+
+- update lifecycle automation to run read-only `sfactory issue inspect <issue>` and choose the appropriate claim mode before transitioning to `factory:in-progress` or creating its worktree. Use `fresh` for eligible unowned work, `resume` only when continuing the same interrupted run with matching continuity, and deliberate `takeover` for legacy unowned or unavailable-owner handoffs.
 
 ### Added
 
+- issue implementation ownership and explicit handoff semantics: `sfactory issue inspect` now reports read-only shared ownership state, actor/session continuity, legacy unowned in-progress state, and matching local issue-worktree availability; moving to `factory:in-progress` requires explicit `--claim fresh`, `--claim resume`, or `--claim takeover`. Fresh/takeover claims are recorded as marked GitHub issue comments with a gitignored local continuity mirror, strict worktree creation/reuse requires matching ownership and refuses unclaimed, mismatched, ambiguous, or unknown ownership with `ISSUE_OWNERSHIP_REFUSED`, and the documented recovery path preserves dirty worktree content rather than discarding or rewriting it. Ownership is documented as cooperative coordination metadata rather than approval, authorization, distributed leasing, or repository-wide mutual exclusion.
 - `sfactory pr watch <pr-number> [--json] [--timeout-seconds <n>] [--interval-seconds <n>]`, a read-only bounded GitHub Actions watcher pinned to the exact PR head SHA with a schema-versioned `sfactory.pr-watch` machine envelope, exact run/job identifiers and URLs, deterministic missing/timeout/indeterminate outcomes, and conservative success semantics.
 - `factory-ci-repair` prompt workflow for ownership-checked bounded repair of failing factory PR CI in the original issue worktree, including log-evidence trust rules, failure classification, repair-budget exhaustion, and deterministic lifecycle escalation.
 - merged factory PR cleanup guidance in `sfactory pr inspect` (and in successful `sfactory pr watch` output when the PR is already merged): exact branch/head matching identifies the registered issue worktree, the machine/human output includes a `wouldDeleteBranch` dry-run preview, and the only rendered cleanup command is operator-run `worktree clean ... --dry-run`, with no lifecycle-label or worktree mutation.

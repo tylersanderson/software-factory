@@ -13,6 +13,10 @@ import {
   type LifecycleLabel,
 } from "../core/lifecycle.js";
 import {
+  loadIssueOwnershipInspection,
+  type IssueOwnershipInspection,
+} from "../core/issue-ownership.js";
+import {
   findMatchingPrApproval,
   listPrApprovals,
   prunePrApprovals,
@@ -326,15 +330,30 @@ export async function approvePrCli(cwd: string, input: string): Promise<void> {
 export function inspectIssueCli(cwd: string, inputValue: string, json: boolean): void {
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
-  const inspection = loadIssueLifecycleInspection(
+  const issueNumber = parsePositiveInteger(inputValue, "issue number");
+  const inspection = loadIssueLifecycleInspection(primaryRoot, issueNumber, config);
+  const ownership = loadIssueOwnershipInspection(
     primaryRoot,
-    parsePositiveInteger(inputValue, "issue number"),
+    issueNumber,
     config,
+    inspection.issue.labels,
   );
+  const status = worktreeStatus(primaryRoot, inputValue, "issue");
+  const worktree = {
+    path: status.path,
+    exists: status.exists,
+    registered: status.registered,
+    available: status.exists && status.registered && status.issues.length === 0,
+    dirty: status.dirty,
+    ...(status.branch ? { branch: status.branch } : {}),
+    issues: status.issues,
+    warnings: status.warnings,
+  };
   if (json) {
-    printJson({ type: `${JSON_TYPE_PREFIX}.issue-inspection`, ...inspection });
+    printJson({ type: `${JSON_TYPE_PREFIX}.issue-inspection`, ...inspection, ownership, worktree });
     return;
   }
+  const ownershipLine = describeOwnershipForHuman(ownership);
   process.stdout.write(
     `Issue #${inspection.issue.number}: ${sanitizeProcessOutput(inspection.issue.title, 500)}\n` +
       `  Lifecycle: ${inspection.lifecycleState ?? "invalid/none"}\n` +
@@ -343,10 +362,32 @@ export function inspectIssueCli(cwd: string, inputValue: string, json: boolean):
         ? "  Notice: issue was edited or commented after the latest factory:ready event; re-review the current specification in GitHub.\n"
         : "") +
       `  Ready actor: ${inspection.readyActor ?? "unknown"}${config.security.readyApprovers.length === 0 ? " (actor provenance optional)" : ""}\n` +
+      `  Ownership: ${ownershipLine}\n` +
+      (ownership.state === "claimed" ? `  Ownership continuity: ${ownership.continuity}\n` : "") +
+      `  Issue worktree: ${worktree.available ? `available at ${worktree.path}` : `not available (${worktree.exists ? "present but invalid/incomplete" : "absent"})`}${worktree.dirty ? "; dirty" : ""}\n` +
+      (ownership.problems.length
+        ? `  Ownership diagnostics:\n${ownership.problems.map((item) => `  - ${item}`).join("\n")}\n`
+        : "") +
       (inspection.problems.length
         ? `  Problems:\n${inspection.problems.map((item) => `  - ${item}`).join("\n")}\n`
         : ""),
   );
+}
+
+function describeOwnershipForHuman(ownership: IssueOwnershipInspection): string {
+  if (ownership.state === "claimed" && ownership.record) {
+    return (
+      `claimed by ${sanitizeProcessOutput(ownership.record.owner.actorLogin, 200)} ` +
+      `(session ${sanitizeProcessOutput(ownership.record.owner.sessionId, 200)}, action ${ownership.record.action}, recorded ${ownership.record.claimedAt})`
+    );
+  }
+  if (ownership.state === "absent") {
+    return ownership.legacyInProgress
+      ? "absent (legacy in-progress issue; explicit takeover required)"
+      : "absent (no recorded owner)";
+  }
+  if (ownership.state === "ambiguous") return "ambiguous";
+  return "unknown";
 }
 
 export async function markIssueReadyCli(cwd: string, inputValue: string): Promise<void> {
@@ -380,11 +421,31 @@ export async function markIssueReadyCli(cwd: string, inputValue: string): Promis
   );
 }
 
+function parseClaimMode(
+  target: string,
+  value: string | undefined,
+): "fresh" | "resume" | "takeover" | undefined {
+  if (target !== "factory:in-progress") {
+    if (value !== undefined) {
+      throw new FactoryError("CLI_USAGE", "--claim is only valid with --to factory:in-progress");
+    }
+    return undefined;
+  }
+  if (value !== "fresh" && value !== "resume" && value !== "takeover") {
+    throw new FactoryError(
+      "CLI_USAGE",
+      "--claim must be one of: fresh, resume, takeover when transitioning to factory:in-progress",
+    );
+  }
+  return value;
+}
+
 export function transitionIssueCli(
   cwd: string,
   inputValue: string,
   target: string | undefined,
   json: boolean,
+  values: Record<string, string | boolean | undefined>,
 ): void {
   if (!target || !(LIFECYCLE_LABELS as readonly string[]).includes(target)) {
     throw new FactoryError("CLI_USAGE", `--to must be one of: ${LIFECYCLE_LABELS.join(", ")}`);
@@ -398,11 +459,14 @@ export function transitionIssueCli(
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
   const issueNumber = parsePositiveInteger(inputValue, "issue number");
+  const claimInput = values.claim;
+  const claimMode = parseClaimMode(target, typeof claimInput === "string" ? claimInput : undefined);
   const result = transitionIssueLifecycle(
     primaryRoot,
     issueNumber,
     target as LifecycleLabel,
     config,
+    { ...(claimMode ? { claimMode } : {}) },
   );
   const payload = {
     type: `${JSON_TYPE_PREFIX}.issue-transition`,
@@ -410,7 +474,13 @@ export function transitionIssueCli(
     ...result,
   };
   if (json) printJson(payload);
-  else process.stdout.write(`Issue #${issueNumber} transitioned to ${target}\n`);
+  else
+    process.stdout.write(
+      `Issue #${issueNumber} transitioned to ${target}\n` +
+        (result.claim
+          ? `  Ownership: ${result.claim.outcome === "continued" ? "continued existing claim" : `${result.claim.mode} claim recorded`} for ${sanitizeProcessOutput(result.claim.owner.actorLogin, 200)} (session ${sanitizeProcessOutput(result.claim.owner.sessionId, 200)})\n`
+          : ""),
+    );
 }
 
 export function applyPrRiskLabelCli(cwd: string, inputValue: string, json: boolean): void {
