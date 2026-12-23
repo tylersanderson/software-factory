@@ -135,7 +135,7 @@ Issue worktrees are built from trusted project state and use `sfactory worktree 
 
 ## GitHub-hosted CI watch and bounded repair
 
-`sfactory pr watch <pr-number>` is a read-only polling command for GitHub Actions status at the exact current PR head SHA. It is intentionally distinct from `sfactory pr verify`: watch observes GitHub-hosted checks, while verify executes the project's verification command locally through the untrusted-PR isolation/approval model.
+`sfactory pr watch <pr-number>` is a read-only polling command for GitHub Actions status and applicable required-check metadata at the exact current PR head SHA. It is intentionally distinct from `sfactory pr verify`: watch observes GitHub-hosted checks, while verify executes the project's verification command locally through the untrusted-PR isolation/approval model. Overall watch success is stricter than Actions success: required non-Actions, unknown, missing, uninspectable, or incompletely paginated check evidence fails closed as indeterminate, and third-party check logs are never fetched or executed by the watcher.
 
 After a human merge, `sfactory pr inspect <pr-number>` is the read-only cleanup inspection point. When the merged PR head branch names a factory issue and a registered issue worktree is still at exactly that branch and commit, it reports dry-run-only `worktree clean` guidance plus the `wouldDeleteBranch` preview. If `pr watch` is run after the PR has already merged, successful output includes the same guidance. Agents and automation must not execute the command as a side effect; the operator decides whether to preview and clean. No `factory:merged` lifecycle label exists.
 

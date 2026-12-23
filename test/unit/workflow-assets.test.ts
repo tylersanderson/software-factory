@@ -69,6 +69,9 @@ describe("workflow asset safety contracts", () => {
       "it must be clean before the first repair edit",
       "explicit same-name refspec",
       "never with force",
+      "do not treat actions job success alone as ci success",
+      "is never repairable success",
+      "never attempt to rerun or repair an external checker",
     ]);
   });
 

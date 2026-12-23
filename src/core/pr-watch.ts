@@ -1,4 +1,4 @@
-import { ghApiJson } from "./github-cli.js";
+import { ghApiJson, ghApiJsonAttempt } from "./github-cli.js";
 import { FactoryError } from "./errors.js";
 import { isRecord } from "./json-util.js";
 
@@ -9,6 +9,7 @@ export const PR_WATCH_MAX_INTERVAL_SECONDS = 300;
 
 const MAX_API_PAGES = 10;
 const INITIAL_CHECKS_GRACE_MS = 30_000;
+const GITHUB_ACTIONS_APP_ID = 15368;
 
 export type PrWatchCheckStatus = "queued" | "in_progress" | "pending" | "completed" | "unknown";
 
@@ -37,12 +38,28 @@ export interface PrWatchCheck {
   url?: string;
 }
 
+export type PrWatchRequiredCheckProvider = "github-actions" | "external" | "unknown";
+export type PrWatchRequiredCheckStatus = PrWatchCheckStatus | "missing";
+
+export interface PrWatchRequiredCheck {
+  context: string;
+  provider: PrWatchRequiredCheckProvider;
+  providerInspectable: boolean;
+  status: PrWatchRequiredCheckStatus;
+  conclusion: PrWatchCheckConclusion | null;
+  url?: string;
+}
+
 export interface PrWatchSnapshot {
   checks: PrWatchCheck[];
   checksIncomplete: boolean;
+  requiredChecks?: PrWatchRequiredCheck[];
+  requiredChecksIncomplete?: boolean;
 }
 
 export interface PrWatchOutcome extends PrWatchSnapshot {
+  requiredChecks: PrWatchRequiredCheck[];
+  requiredChecksIncomplete: boolean;
   status: PrWatchStatus;
   conclusion: PrWatchCheckConclusion | null;
   timedOut: boolean;
@@ -116,20 +133,38 @@ function normalizeConclusion(value: unknown): PrWatchCheckConclusion | null {
   return "indeterminate";
 }
 
-function aggregateStatus(checks: PrWatchCheck[]): PrWatchStatus {
+function aggregateStatus(
+  checks: PrWatchCheck[],
+  requiredChecks: PrWatchRequiredCheck[],
+): PrWatchStatus {
   if (checks.length === 0) return "missing";
-  if (checks.some((check) => check.status === "in_progress")) return "in_progress";
-  if (checks.some((check) => check.status === "pending")) return "pending";
-  if (checks.some((check) => check.status === "queued")) return "queued";
-  if (checks.some((check) => check.status === "unknown")) return "unknown";
+  const statuses: PrWatchRequiredCheckStatus[] = [
+    ...checks.map((check) => check.status),
+    ...requiredChecks.map((check) => check.status),
+  ];
+  if (statuses.includes("in_progress")) return "in_progress";
+  if (statuses.includes("pending") || statuses.includes("missing")) return "pending";
+  if (statuses.includes("queued")) return "queued";
+  if (statuses.includes("unknown")) return "unknown";
   return "completed";
+}
+
+function requiredCheckTerminalConclusion(check: PrWatchRequiredCheck): PrWatchCheckConclusion {
+  if (check.provider !== "github-actions" || !check.providerInspectable) return "indeterminate";
+  return check.conclusion ?? "indeterminate";
 }
 
 function terminalConclusion(
   checks: PrWatchCheck[],
   checksIncomplete: boolean,
+  requiredChecks: PrWatchRequiredCheck[],
+  requiredChecksIncomplete: boolean,
 ): PrWatchCheckConclusion {
-  const conclusions = checks.map((check) => check.conclusion ?? "indeterminate");
+  if (requiredChecksIncomplete) return "indeterminate";
+  const conclusions = [
+    ...checks.map((check) => check.conclusion ?? "indeterminate"),
+    ...requiredChecks.map(requiredCheckTerminalConclusion),
+  ];
   for (const conclusion of [
     "failure",
     "cancelled",
@@ -142,9 +177,10 @@ function terminalConclusion(
   ] as const) {
     if (conclusions.includes(conclusion)) return conclusion;
   }
+  const incomplete = checksIncomplete;
   const nonSkipped = conclusions.filter((conclusion) => conclusion !== "skipped");
-  if (nonSkipped.length === 0) return checksIncomplete ? "indeterminate" : "skipped";
-  if (!checksIncomplete && nonSkipped.every((conclusion) => conclusion === "success")) {
+  if (nonSkipped.length === 0) return incomplete ? "indeterminate" : "skipped";
+  if (!incomplete && nonSkipped.every((conclusion) => conclusion === "success")) {
     return "success";
   }
   return "indeterminate";
@@ -159,18 +195,27 @@ export function summarizePrWatchChecks(
   elapsedSeconds: number,
   timedOut: boolean,
 ): PrWatchOutcome {
-  const status = aggregateStatus(snapshot.checks);
+  const requiredChecks = snapshot.requiredChecks ?? [];
+  const requiredChecksIncomplete = snapshot.requiredChecksIncomplete === true;
+  const status = aggregateStatus(snapshot.checks, requiredChecks);
   let conclusion: PrWatchCheckConclusion | null = null;
   if (timedOut) {
     conclusion = "indeterminate";
   } else if (status === "missing") {
     conclusion = "indeterminate";
   } else if (status === "completed") {
-    conclusion = terminalConclusion(snapshot.checks, snapshot.checksIncomplete);
+    conclusion = terminalConclusion(
+      snapshot.checks,
+      snapshot.checksIncomplete,
+      requiredChecks,
+      requiredChecksIncomplete,
+    );
   }
   return {
     checks: snapshot.checks,
     checksIncomplete: snapshot.checksIncomplete,
+    requiredChecks,
+    requiredChecksIncomplete,
     status,
     conclusion,
     timedOut,
@@ -338,10 +383,462 @@ function fetchWorkflowJobs(
   return { jobs, incomplete };
 }
 
+interface RequiredCheckDefinition {
+  context: string;
+  integrationId?: number;
+  integrationConflict: boolean;
+}
+
+function optionalPositiveInteger(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+function addRequiredDefinition(
+  definitions: Map<string, RequiredCheckDefinition>,
+  context: string,
+  integrationId: number | undefined,
+): void {
+  const existing = definitions.get(context);
+  if (!existing) {
+    definitions.set(context, {
+      context,
+      ...(integrationId === undefined ? {} : { integrationId }),
+      integrationConflict: false,
+    });
+    return;
+  }
+  if (existing.integrationId !== integrationId) {
+    existing.integrationConflict = true;
+    if (existing.integrationId === undefined && integrationId !== undefined) {
+      existing.integrationId = integrationId;
+    }
+  }
+}
+
+function parseRulesetRequiredDefinitions(value: unknown): {
+  definitions: Array<{ context: string; integrationId?: number }>;
+  invalid: boolean;
+} {
+  if (!Array.isArray(value)) return { definitions: [], invalid: true };
+  const definitions: Array<{ context: string; integrationId?: number }> = [];
+  let invalid = false;
+  for (const rule of value) {
+    if (!isRecord(rule)) {
+      invalid = true;
+      continue;
+    }
+    if (rule.type !== "required_status_checks") continue;
+    if (!isRecord(rule.parameters) || !Array.isArray(rule.parameters.required_status_checks)) {
+      invalid = true;
+      continue;
+    }
+    for (const entry of rule.parameters.required_status_checks) {
+      if (!isRecord(entry) || typeof entry.context !== "string" || entry.context.length === 0) {
+        invalid = true;
+        continue;
+      }
+      let integrationId: number | undefined;
+      if (entry.integration_id !== undefined && entry.integration_id !== null) {
+        integrationId = optionalPositiveInteger(entry.integration_id);
+        if (integrationId === undefined) {
+          invalid = true;
+          continue;
+        }
+      }
+      definitions.push({
+        context: entry.context,
+        ...(integrationId === undefined ? {} : { integrationId }),
+      });
+    }
+  }
+  return { definitions, invalid };
+}
+
+function fetchRulesetRequiredDefinitions(
+  primaryRoot: string,
+  remote: string,
+  baseRef: string,
+): { definitions: Map<string, RequiredCheckDefinition>; incomplete: boolean } {
+  const definitions = new Map<string, RequiredCheckDefinition>();
+  let incomplete = false;
+  const encodedBaseRef = encodeURIComponent(baseRef);
+  for (let page = 1; page <= MAX_API_PAGES; page += 1) {
+    const attempt = ghApiJsonAttempt(
+      primaryRoot,
+      remote,
+      `rules/branches/${encodedBaseRef}?per_page=100&page=${page}`,
+    );
+    if (!attempt.ok) {
+      incomplete = true;
+      break;
+    }
+    const parsed = parseRulesetRequiredDefinitions(attempt.value);
+    if (parsed.invalid) incomplete = true;
+    for (const definition of parsed.definitions) {
+      addRequiredDefinition(definitions, definition.context, definition.integrationId);
+    }
+    const pageLength = Array.isArray(attempt.value) ? attempt.value.length : 0;
+    if (pageLength < 100) break;
+    if (page === MAX_API_PAGES) incomplete = true;
+  }
+  return { definitions, incomplete };
+}
+
+function branchProtectionNotFound(stdout: string, stderr: string): boolean {
+  if (stderr.toLowerCase().includes("branch not protected")) return true;
+  try {
+    const parsed = JSON.parse(stdout) as unknown;
+    return (
+      isRecord(parsed) &&
+      typeof parsed.message === "string" &&
+      parsed.message.toLowerCase().includes("branch not protected")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function parseProtectionRequiredDefinitions(value: unknown): {
+  definitions: Array<{ context: string; integrationId?: number }>;
+  invalid: boolean;
+} {
+  if (!isRecord(value)) return { definitions: [], invalid: true };
+  const byContext = new Map<string, number | undefined>();
+  let invalid = false;
+  if (value.checks !== undefined) {
+    if (!Array.isArray(value.checks)) {
+      invalid = true;
+    } else {
+      for (const entry of value.checks) {
+        if (!isRecord(entry) || typeof entry.context !== "string" || entry.context.length === 0) {
+          invalid = true;
+          continue;
+        }
+        let integrationId: number | undefined;
+        if (entry.app_id !== undefined && entry.app_id !== null) {
+          integrationId = optionalPositiveInteger(entry.app_id);
+          if (integrationId === undefined) {
+            invalid = true;
+            continue;
+          }
+        }
+        byContext.set(entry.context, integrationId);
+      }
+    }
+  }
+  if (value.contexts !== undefined) {
+    if (!Array.isArray(value.contexts)) {
+      invalid = true;
+    } else {
+      for (const context of value.contexts) {
+        if (typeof context !== "string" || context.length === 0) {
+          invalid = true;
+          continue;
+        }
+        if (!byContext.has(context)) byContext.set(context, undefined);
+      }
+    }
+  }
+  return {
+    definitions: [...byContext.entries()].map(([context, integrationId]) => ({
+      context,
+      ...(integrationId === undefined ? {} : { integrationId }),
+    })),
+    invalid,
+  };
+}
+
+function fetchProtectionRequiredDefinitions(
+  primaryRoot: string,
+  remote: string,
+  baseRef: string,
+): { definitions: Map<string, RequiredCheckDefinition>; incomplete: boolean } {
+  const definitions = new Map<string, RequiredCheckDefinition>();
+  const encodedBaseRef = encodeURIComponent(baseRef);
+  const attempt = ghApiJsonAttempt(
+    primaryRoot,
+    remote,
+    `branches/${encodedBaseRef}/protection/required_status_checks`,
+  );
+  if (!attempt.ok) {
+    if (attempt.reason === "command" && branchProtectionNotFound(attempt.stdout, attempt.stderr)) {
+      return { definitions, incomplete: false };
+    }
+    return { definitions, incomplete: true };
+  }
+  const parsed = parseProtectionRequiredDefinitions(attempt.value);
+  for (const definition of parsed.definitions) {
+    addRequiredDefinition(definitions, definition.context, definition.integrationId);
+  }
+  return { definitions, incomplete: parsed.invalid };
+}
+
+function mergeRequiredDefinitions(
+  target: Map<string, RequiredCheckDefinition>,
+  source: Map<string, RequiredCheckDefinition>,
+): void {
+  for (const definition of source.values()) {
+    addRequiredDefinition(target, definition.context, definition.integrationId);
+  }
+}
+
+interface CheckRunEvidence {
+  id: number;
+  name: string;
+  status: PrWatchCheckStatus;
+  conclusion: PrWatchCheckConclusion | null;
+  url?: string;
+  appId?: number;
+  appSlug?: string;
+}
+
+function parseCheckRunEvidence(value: unknown, headSha: string): CheckRunEvidence | undefined {
+  if (!isRecord(value) || typeof value.name !== "string" || value.name.length === 0) {
+    return undefined;
+  }
+  if (
+    typeof value.head_sha !== "string" ||
+    value.head_sha.toLowerCase() !== headSha.toLowerCase()
+  ) {
+    return undefined;
+  }
+  const id = optionalPositiveInteger(value.id) ?? 0;
+  const url = optionalUrl(value.html_url);
+  const app = isRecord(value.app) ? value.app : undefined;
+  const appId = app ? optionalPositiveInteger(app.id) : undefined;
+  const appSlug = app && typeof app.slug === "string" && app.slug.length > 0 ? app.slug : undefined;
+  return {
+    id,
+    name: value.name,
+    status: normalizeStatus(value.status),
+    conclusion: normalizeConclusion(value.conclusion),
+    ...(url ? { url } : {}),
+    ...(appId === undefined ? {} : { appId }),
+    ...(appSlug === undefined ? {} : { appSlug }),
+  };
+}
+
+function fetchCheckRunEvidence(
+  primaryRoot: string,
+  remote: string,
+  headSha: string,
+): { checkRuns: CheckRunEvidence[]; incomplete: boolean } {
+  const checkRuns: CheckRunEvidence[] = [];
+  let incomplete = false;
+  let expectedTotal: number | undefined;
+  for (let page = 1; page <= MAX_API_PAGES; page += 1) {
+    const attempt = ghApiJsonAttempt(
+      primaryRoot,
+      remote,
+      `commits/${headSha}/check-runs?per_page=100&page=${page}`,
+    );
+    if (!attempt.ok || !isRecord(attempt.value) || !Array.isArray(attempt.value.check_runs)) {
+      incomplete = true;
+      break;
+    }
+    if (
+      typeof attempt.value.total_count === "number" &&
+      Number.isSafeInteger(attempt.value.total_count)
+    ) {
+      expectedTotal = attempt.value.total_count;
+    }
+    for (const entry of attempt.value.check_runs) {
+      const parsed = parseCheckRunEvidence(entry, headSha);
+      if (!parsed) incomplete = true;
+      else checkRuns.push(parsed);
+    }
+    if (attempt.value.check_runs.length < 100) break;
+    if (page === MAX_API_PAGES) incomplete = true;
+  }
+  if (expectedTotal !== undefined && expectedTotal !== checkRuns.length) incomplete = true;
+  return { checkRuns, incomplete };
+}
+
+interface CommitStatusEvidence {
+  context: string;
+  status: PrWatchCheckStatus;
+  conclusion: PrWatchCheckConclusion | null;
+  url?: string;
+}
+
+function parseCommitStatusEvidence(value: unknown): CommitStatusEvidence | undefined {
+  if (!isRecord(value) || typeof value.context !== "string" || value.context.length === 0) {
+    return undefined;
+  }
+  const url = optionalUrl(value.target_url);
+  let status: PrWatchCheckStatus;
+  let conclusion: PrWatchCheckConclusion | null;
+  if (value.state === "success") {
+    status = "completed";
+    conclusion = "success";
+  } else if (value.state === "failure" || value.state === "error") {
+    status = "completed";
+    conclusion = "failure";
+  } else if (value.state === "pending") {
+    status = "pending";
+    conclusion = null;
+  } else {
+    status = "unknown";
+    conclusion = "indeterminate";
+  }
+  return { context: value.context, status, conclusion, ...(url ? { url } : {}) };
+}
+
+function fetchCommitStatusEvidence(
+  primaryRoot: string,
+  remote: string,
+  headSha: string,
+): { statuses: CommitStatusEvidence[]; incomplete: boolean } {
+  const statuses: CommitStatusEvidence[] = [];
+  let incomplete = false;
+  for (let page = 1; page <= MAX_API_PAGES; page += 1) {
+    const attempt = ghApiJsonAttempt(
+      primaryRoot,
+      remote,
+      `commits/${headSha}/statuses?per_page=100&page=${page}`,
+    );
+    if (!attempt.ok || !Array.isArray(attempt.value)) {
+      incomplete = true;
+      break;
+    }
+    for (const entry of attempt.value) {
+      const parsed = parseCommitStatusEvidence(entry);
+      if (!parsed) incomplete = true;
+      else statuses.push(parsed);
+    }
+    if (attempt.value.length < 100) break;
+    if (page === MAX_API_PAGES) incomplete = true;
+  }
+  return { statuses, incomplete };
+}
+
+function providerForIntegration(integrationId: number | undefined): PrWatchRequiredCheckProvider {
+  if (integrationId === undefined) return "unknown";
+  return integrationId === GITHUB_ACTIONS_APP_ID ? "github-actions" : "external";
+}
+
+function providerForApp(
+  appId: number | undefined,
+  appSlug: string | undefined,
+): PrWatchRequiredCheckProvider {
+  if (appId === GITHUB_ACTIONS_APP_ID || appSlug === "github-actions") return "github-actions";
+  if (appId !== undefined || appSlug !== undefined) return "external";
+  return "unknown";
+}
+
+function latestMatchingCheckRun(
+  context: string,
+  checkRuns: CheckRunEvidence[],
+): CheckRunEvidence | undefined {
+  return checkRuns
+    .filter((checkRun) => checkRun.name === context)
+    .sort((left, right) => right.id - left.id)[0];
+}
+
+function latestMatchingCommitStatus(
+  context: string,
+  statuses: CommitStatusEvidence[],
+): CommitStatusEvidence | undefined {
+  return statuses.find((status) => status.context === context);
+}
+
+function classifyRequiredCheck(
+  definition: RequiredCheckDefinition,
+  checkRuns: CheckRunEvidence[],
+  statuses: CommitStatusEvidence[],
+): PrWatchRequiredCheck {
+  const checkRun = latestMatchingCheckRun(definition.context, checkRuns);
+  const commitStatus = latestMatchingCommitStatus(definition.context, statuses);
+  const expectedProvider = providerForIntegration(definition.integrationId);
+  let provider = definition.integrationConflict ? "unknown" : expectedProvider;
+  let providerInspectable = !definition.integrationConflict && expectedProvider !== "unknown";
+  let status: PrWatchRequiredCheckStatus = "missing";
+  let conclusion: PrWatchCheckConclusion | null = null;
+  let url: string | undefined;
+
+  if (checkRun) {
+    const actualProvider = providerForApp(checkRun.appId, checkRun.appSlug);
+    if (definition.integrationConflict) {
+      provider = "unknown";
+      providerInspectable = false;
+    } else if (definition.integrationId !== undefined) {
+      const providerMatches =
+        checkRun.appId === definition.integrationId ||
+        (definition.integrationId === GITHUB_ACTIONS_APP_ID && actualProvider === "github-actions");
+      provider = providerMatches ? expectedProvider : "unknown";
+      providerInspectable = providerMatches;
+    } else {
+      provider = actualProvider;
+      providerInspectable = actualProvider !== "unknown";
+    }
+    status = checkRun.status;
+    conclusion = checkRun.conclusion;
+    url = checkRun.url;
+  } else if (commitStatus) {
+    status = commitStatus.status;
+    conclusion = commitStatus.conclusion;
+    url = commitStatus.url;
+  }
+
+  return {
+    context: definition.context,
+    provider,
+    providerInspectable,
+    status,
+    conclusion,
+    ...(url ? { url } : {}),
+  };
+}
+
+interface RequiredCheckDefinitionsResult {
+  definitions: Map<string, RequiredCheckDefinition>;
+  incomplete: boolean;
+}
+
+function fetchRequiredCheckDefinitions(
+  primaryRoot: string,
+  remote: string,
+  baseRef: string,
+): RequiredCheckDefinitionsResult {
+  const ruleset = fetchRulesetRequiredDefinitions(primaryRoot, remote, baseRef);
+  const protection = fetchProtectionRequiredDefinitions(primaryRoot, remote, baseRef);
+  const definitions = new Map<string, RequiredCheckDefinition>();
+  mergeRequiredDefinitions(definitions, ruleset.definitions);
+  mergeRequiredDefinitions(definitions, protection.definitions);
+  return {
+    definitions,
+    incomplete: ruleset.incomplete || protection.incomplete,
+  };
+}
+
+function fetchRequiredChecks(
+  primaryRoot: string,
+  remote: string,
+  baseRef: string,
+  headSha: string,
+  cachedDefinitions?: RequiredCheckDefinitionsResult,
+): { requiredChecks: PrWatchRequiredCheck[]; incomplete: boolean } {
+  const definitionResult =
+    cachedDefinitions ?? fetchRequiredCheckDefinitions(primaryRoot, remote, baseRef);
+  const definitions = definitionResult.definitions;
+  let incomplete = definitionResult.incomplete;
+  if (definitions.size === 0) return { requiredChecks: [], incomplete };
+
+  const checkRuns = fetchCheckRunEvidence(primaryRoot, remote, headSha);
+  const statuses = fetchCommitStatusEvidence(primaryRoot, remote, headSha);
+  incomplete = incomplete || checkRuns.incomplete || statuses.incomplete;
+  const requiredChecks = [...definitions.values()]
+    .map((definition) => classifyRequiredCheck(definition, checkRuns.checkRuns, statuses.statuses))
+    .sort((left, right) => left.context.localeCompare(right.context));
+  return { requiredChecks, incomplete };
+}
+
 export function fetchPrActionsSnapshot(
   primaryRoot: string,
   remote: string,
   headSha: string,
+  baseRef: string,
+  requiredDefinitions?: RequiredCheckDefinitionsResult,
 ): PrWatchSnapshot {
   const { runs, incomplete: runsIncomplete } = fetchWorkflowRuns(primaryRoot, remote, headSha);
   const checks: PrWatchCheck[] = [];
@@ -380,7 +877,13 @@ export function fetchPrActionsSnapshot(
       `${right.workflowName}\0${right.name}\0${right.runId}\0${right.jobId ?? 0}`,
     ),
   );
-  return { checks, checksIncomplete };
+  const required = fetchRequiredChecks(primaryRoot, remote, baseRef, headSha, requiredDefinitions);
+  return {
+    checks,
+    checksIncomplete,
+    requiredChecks: required.requiredChecks,
+    requiredChecksIncomplete: required.incomplete,
+  };
 }
 
 export async function watchPrActionsChecks(
@@ -388,10 +891,17 @@ export async function watchPrActionsChecks(
   remote: string,
   headSha: string,
   timing: PrWatchTiming,
+  baseRef: string,
 ): Promise<PrWatchOutcome> {
+  let requiredDefinitions: RequiredCheckDefinitionsResult | undefined;
   return pollPrWatchSnapshots({
     timeoutSeconds: timing.timeoutSeconds,
     intervalSeconds: timing.intervalSeconds,
-    loadSnapshot: () => fetchPrActionsSnapshot(primaryRoot, remote, headSha),
+    loadSnapshot: () => {
+      if (!requiredDefinitions || requiredDefinitions.incomplete) {
+        requiredDefinitions = fetchRequiredCheckDefinitions(primaryRoot, remote, baseRef);
+      }
+      return fetchPrActionsSnapshot(primaryRoot, remote, headSha, baseRef, requiredDefinitions);
+    },
   });
 }
