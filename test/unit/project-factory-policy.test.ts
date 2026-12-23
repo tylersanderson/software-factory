@@ -14,12 +14,23 @@ function committedFactoryConfig(): FactoryConfig {
 }
 
 const EXPECTED_RISK_PATHS = [
+  ".factory/",
+  ".agents/",
+  ".devin/",
+  ".github/CODEOWNERS",
+  ".github/dependabot.yml",
+  "AGENTS.md",
+  "src/cli/labels.ts",
+  "src/cli/security-commands.ts",
+  "src/core/config.ts",
   "src/core/guard.ts",
   "src/core/trust.ts",
   "src/core/control-plane.ts",
   "src/core/pr-approvals.ts",
+  "src/core/issue-ownership.ts",
   "src/core/lifecycle.ts",
   "src/core/isolation.ts",
+  "src/core/verification.ts",
   "src/core/risk.ts",
   "src/core/execution-sensitive.ts",
   "src/core/pr-inspection.ts",
@@ -74,9 +85,18 @@ describe("self-hosted factory security policy", () => {
     });
   });
 
-  test("committed risk classifier covers worktree, hook, sync, workflow, and packaged authority paths", () => {
+  test("committed risk classifier covers control-plane, worktree, hook, sync, workflow, and packaged authority paths", () => {
     const config = committedFactoryConfig();
     for (const filePath of [
+      ".factory/config.json",
+      ".agents/skills/factory-run/SKILL.md",
+      ".devin/hooks.v1.json",
+      ".github/CODEOWNERS",
+      "AGENTS.md",
+      "src/cli/labels.ts",
+      "src/cli/security-commands.ts",
+      "src/core/config.ts",
+      "src/core/issue-ownership.ts",
       "src/core/worktree-mutation.ts",
       "src/core/pr-worktree.ts",
       "src/hooks/entrypoint.ts",
