@@ -94,13 +94,29 @@ Use `sfactory pr exec 456 --command <command>` for targeted dynamic diagnostics 
 
 ## Offline or metadata-limited use
 
-Without GitHub metadata, pass an explicit slug and branch prefix:
+`--no-fetch` skips only the git fetch for the base ref; it does not skip the issue metadata, strict lifecycle validation, or ownership checks required in strict mode. Explicit slug and prefix values are branch-naming inputs, not authorization or readiness evidence.
+
+### GitHub-backed strict lifecycle mode (default)
+
+Strict mode is the supported default path. It requires current GitHub issue metadata, valid lifecycle state, and matching implementation ownership even when the base-ref fetch is skipped. For an eligible, unowned issue, the GitHub-backed path is:
+
+```bash
+sfactory issue inspect 123
+sfactory issue transition 123 --to factory:in-progress --claim fresh
+sfactory worktree create 123
+```
+
+For strict mode, use the supported GitHub-backed issue workflow; do not weaken lifecycle policy to get past a validation error.
+
+### Advisory lifecycle mode offline use
+
+Offline issue worktree creation without GitHub metadata requires a repository deliberately configured for advisory lifecycle mode. When project maintainers have intentionally selected advisory lifecycle use, pass an explicit slug and branch prefix:
 
 ```bash
 sfactory worktree create 123 small-task chore --no-fetch
 ```
 
-Labels, PR metadata, issue title inference, and the packaged end-to-end workflow require GitHub/`gh`.
+In this example, `small-task` and `chore` only shape the branch name. Labels, PR metadata, issue title inference, and the packaged end-to-end workflow require GitHub/`gh`.
 
 ## Recovery
 
