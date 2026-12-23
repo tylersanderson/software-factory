@@ -9,6 +9,7 @@ const MAX_CRITERION_LENGTH = 500;
 const MAX_VERIFICATION_LENGTH = 100;
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const COMMAND_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/;
+const ALLOWED_ENTRY_KEYS = new Set(["id", "criterion", "verification"]);
 
 export type AcceptanceCriteriaInspection =
   | { state: "absent" }
@@ -22,14 +23,13 @@ interface FenceMarker {
 }
 
 function fenceMarker(line: string): FenceMarker | undefined {
-  const match = /^ {0,3}(`{3,}|~{3,})[ \t]*([^`]*)$/.exec(line);
+  const match = /^ {0,3}(`{3,}|~{3,})[ \t]*(.*)$/.exec(line);
   if (!match) return undefined;
   const marker = match[1]!;
-  return {
-    character: marker[0] as "`" | "~",
-    length: marker.length,
-    info: (match[2] ?? "").trim(),
-  };
+  const character = marker[0] as "`" | "~";
+  const info = (match[2] ?? "").trim();
+  if (character === "`" && info.includes("`")) return undefined;
+  return { character, length: marker.length, info };
 }
 
 function closesFence(line: string, opening: FenceMarker): boolean {
@@ -42,12 +42,32 @@ function closesFence(line: string, opening: FenceMarker): boolean {
   );
 }
 
+function updateHtmlCommentState(line: string, initialState: boolean): boolean {
+  let inComment = initialState;
+  let position = 0;
+  while (position < line.length) {
+    if (inComment) {
+      const end = line.indexOf("-->", position);
+      if (end === -1) return true;
+      inComment = false;
+      position = end + 3;
+    } else {
+      const start = line.indexOf("<!--", position);
+      if (start === -1) return false;
+      inComment = true;
+      position = start + 4;
+    }
+  }
+  return inComment;
+}
+
 function extractFencedBlocks(body: string): { blocks: string[]; incomplete: boolean } {
   const lines = body.split(/\r?\n/);
   const blocks: string[] = [];
   let activeFence: FenceMarker | undefined;
   let collectingFence: FenceMarker | undefined;
   let collectingLines: string[] | undefined;
+  let inHtmlComment = false;
 
   for (const line of lines) {
     if (collectingFence && collectingLines) {
@@ -66,8 +86,16 @@ function extractFencedBlocks(body: string): { blocks: string[]; incomplete: bool
       continue;
     }
 
+    if (inHtmlComment) {
+      inHtmlComment = updateHtmlCommentState(line, true);
+      continue;
+    }
+
     const marker = fenceMarker(line);
-    if (!marker) continue;
+    if (!marker) {
+      inHtmlComment = updateHtmlCommentState(line, false);
+      continue;
+    }
     if (marker.info.toLowerCase() === ACCEPTANCE_CRITERIA_FENCE) {
       collectingFence = marker;
       collectingLines = [];
@@ -93,14 +121,13 @@ function validateEntries(value: unknown): { ids: string[]; warnings: string[] } 
 
   const ids: string[] = [];
   const seen = new Set<string>();
-  for (const [index, entry] of value.entries()) {
+  for (const [index, entry] of value.slice(0, MAX_ENTRIES).entries()) {
     const position = index + 1;
     if (!isRecord(entry) || Array.isArray(entry)) {
       warnings.push(`acceptance-criteria entry ${position} must be an object`);
       continue;
     }
-    const allowedKeys = new Set(["id", "criterion", "verification"]);
-    if (Object.keys(entry).some((key) => !allowedKeys.has(key))) {
+    if (Object.keys(entry).some((key) => !ALLOWED_ENTRY_KEYS.has(key))) {
       warnings.push(`acceptance-criteria entry ${position} contains unsupported fields`);
     }
 

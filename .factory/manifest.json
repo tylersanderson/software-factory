@@ -27,10 +27,10 @@
     ".factory/runtime/hooks/host-hook.js": "22b7eb8dc6fa1ed4166823e0ba7bf38632c146ef9c13bfe413451a166d81db34",
     ".factory/runtime/hooks/session-start.js": "059313c59b566fc12a7b7b286abbc910620542f5836dcea1b74395559616720d",
     ".factory/runtime/hooks/stream-output.js": "69687010c3881b7777a235064519db475debb9b3e499731e67b6206df1c75d1d",
-    ".agents/skills/factory-spec/SKILL.md": "9913a2a66e76bc3df5ec4df7de06ef481bb28dc0d76c65dfbc0b8e52ace5c662",
+    ".agents/skills/factory-spec/SKILL.md": "735672e9cbdcd0f59cf7ba0391a9ebd4c93c96e959548dbb5f7c1aba907431bc",
     ".agents/skills/factory-run/SKILL.md": "16a4796edee1fa13ea6790b0fc09f587ac3ec59e66fbb2aae171b5ecffb590e3",
     ".agents/skills/factory-triage/SKILL.md": "3ba37932a352589bfbbb90e64dba268ac42e786d475e9006ce3e674e748b8c22",
-    ".agents/skills/factory-ci-repair/SKILL.md": "8b5598c6f14f50f703f7dfc3be059074301f89b5891c3e56f4f651b32c08fc88",
+    ".agents/skills/factory-ci-repair/SKILL.md": "45d112567b928fff5d3d552e72fd741a5660c60cd105a5f4df134a063c0a4047",
     ".agents/skills/factory-review/SKILL.md": "3e6bdb8a5315c64305d6103492c13c9c1913ed8264299dc1ca392d3024e4b0ef",
     ".factory/context.md": "7606a0a8a974060088f611b78405c92808473fb51b1d69f8c5127d0c34f8fc9c",
     ".factory/runtime/package.json": "bb3849156a0915289f15cf801d91878f3f76bcfa69f29d2a3296029d2f9ee58f"

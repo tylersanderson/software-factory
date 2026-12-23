@@ -85,6 +85,31 @@ describe("acceptance criteria block parsing", () => {
     expect(warnings).not.toContain("not json");
   });
 
+  test("bounds warnings when an oversized block contains many malformed entries", () => {
+    const entries = Array.from({ length: 500 }, () => "{}").join(",");
+    const body = ["```factory-acceptance-criteria", `[${entries}]`, "```"].join("\n");
+    const result = parseAcceptanceCriteriaBlock(body);
+    expect(result.state).toBe("invalid");
+    const warnings = result.state === "invalid" ? result.warnings : [];
+    expect(warnings.join("\n")).toContain("more than 25 entries");
+    expect(warnings.length).toBeLessThanOrEqual(76);
+  });
+
+  test("ignores structured-looking blocks inside tilde fences whose info contains a backtick", () => {
+    const nested = [
+      "~~~example`with-backtick",
+      "```factory-acceptance-criteria",
+      '[{"id":"nested","criterion":"Only an example.","verification":"manual"}]',
+      "```",
+      "~~~",
+    ].join("\n");
+    expect(parseAcceptanceCriteriaBlock(nested)).toEqual({ state: "absent" });
+  });
+
+  test("ignores structured blocks hidden inside HTML comments", () => {
+    expect(parseAcceptanceCriteriaBlock(`<!--\n${validBody}\n-->`)).toEqual({ state: "absent" });
+  });
+
   test("rejects multiple structured blocks as ambiguous", () => {
     const result = parseAcceptanceCriteriaBlock(`${validBody}\n${validBody}`);
     expect(result.state).toBe("invalid");
