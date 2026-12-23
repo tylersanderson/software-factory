@@ -32,7 +32,7 @@
     ".agents/skills/factory-triage/SKILL.md": "3ba37932a352589bfbbb90e64dba268ac42e786d475e9006ce3e674e748b8c22",
     ".agents/skills/factory-ci-repair/SKILL.md": "0ab31c69d304a80f06c5ab8db087ad17bafda7cf52c16486cb18b0cb9065e5ea",
     ".agents/skills/factory-review/SKILL.md": "0217ae64f5d1780e098b27928b89999ef82c3796fa7cad93518c41140606230e",
-    ".factory/context.md": "0c3635d4cc30085fb259b0909ae8cd78e284ecf377e14b2ab541b668119ba7ec",
+    ".factory/context.md": "5e9654c80aeed2c05ac35f839930cad72967ed08710930de9346ae56f0d0c89f",
     ".factory/runtime/package.json": "bb3849156a0915289f15cf801d91878f3f76bcfa69f29d2a3296029d2f9ee58f"
   },
   "hooks": {

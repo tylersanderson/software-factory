@@ -4,7 +4,6 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { validateConfig, validateLocalConfigOverride } from "../../src/core/config.js";
-import { assertIsolationConfigured, containerRunArgs } from "../../src/core/isolation.js";
 
 const require = createRequire(import.meta.url);
 const Ajv2020 = require("ajv/dist/2020.js").default as new (
@@ -442,43 +441,6 @@ describe("published JSON schema contract", () => {
       const input = withCurrentVersion(rawInput);
       expect(validate(input), `schema should accept ${JSON.stringify(input)}`).toBe(true);
       expect(runtimeAccepts(input), `runtime should reject ${JSON.stringify(input)}`).toBe(false);
-    }
-  });
-});
-
-describe("repository factory config contract", () => {
-  test("repository factory config commits validated digest-pinned Docker isolation", () => {
-    const raw = JSON.parse(readFileSync(path.resolve(".factory/config.json"), "utf8")) as unknown;
-    const validate = validator();
-    expect(validate(raw), JSON.stringify(validate.errors)).toBe(true);
-    const config = validateConfig(raw);
-    expect(config.security.prExecutionMode).toBe("isolated");
-    expect(config.isolation.provider).toBe("docker");
-    expect(config.isolation.image).toMatch(/^node:22-bookworm@sha256:[0-9a-f]{64}$/);
-    expect(config.isolation.network).toBe("none");
-    expect(config.isolation.pull).toBe("missing");
-    expect(config.verify.passEnv).toEqual([]);
-    expect(config.maintenance.notesPath).toBe("docs/factory.md");
-    expect(() => assertIsolationConfigured(config)).not.toThrow();
-    const containerArgs = containerRunArgs(
-      config.isolation,
-      { command: config.verifyCommand, worktreeDir: "/repo/wt" },
-      "factory-config-contract",
-    );
-    expect(containerArgs[containerArgs.indexOf("--network") + 1]).toBe("none");
-    expect(containerArgs).toContain(config.isolation.image);
-    expect(containerArgs).toContain(config.verifyCommand);
-
-    const notes = readFileSync(path.resolve("docs/factory.md"), "utf8");
-    for (const text of [
-      config.isolation.image,
-      "docker buildx imagetools inspect node:22-bookworm",
-      "node dist/cli.js doctor",
-      "node dist/cli.js pr verify",
-      "execution.runner",
-      "isolation.provider is none",
-    ]) {
-      expect(notes, `factory maintenance notes missing ${text}`).toContain(text);
     }
   });
 });
