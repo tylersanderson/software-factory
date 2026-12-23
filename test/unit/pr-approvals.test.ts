@@ -128,6 +128,20 @@ describe("PR approval artifacts", () => {
     });
     expect(missingKind.approved).toBe(false);
     expect(missingKind.headBaseMismatch).toBeUndefined();
+
+    writePrApprovalArtifact(root, {
+      repository: "example/repo",
+      prNumber: 7,
+      headRefOid: base,
+      baseRefOid: base,
+      exceptionKinds: ["untrusted"],
+    });
+    const incompleteExactArtifactWithStaleArtifact = findMatchingPrApproval(root, {
+      ...requirement,
+      exceptionKinds: ["control-plane"],
+    });
+    expect(incompleteExactArtifactWithStaleArtifact.approved).toBe(false);
+    expect(incompleteExactArtifactWithStaleArtifact.headBaseMismatch).toBe(true);
   });
 
   test("writer validates artifact content before creating a local record", () => {

@@ -1266,7 +1266,11 @@ function jsonModeActive(argv: string[]): boolean {
   if (command === "port") return ["issue", "pr"].includes(subcommand ?? "");
   if (command === "skill") return subcommand === "list";
   if (command === "pr") {
-    if (["inspect", "verify", "watch", "exec", "apply-risk-label"].includes(subcommand ?? ""))
+    if (
+      ["inspect", "verify", "watch", "merge-readiness", "exec", "apply-risk-label"].includes(
+        subcommand ?? "",
+      )
+    )
       return true;
     return subcommand === "approvals" && ["list", "revoke", "prune"].includes(nested ?? "");
   }

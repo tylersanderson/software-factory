@@ -79,6 +79,8 @@ function input(
     actionsError?: string;
     isolationAvailable?: boolean;
     isolationRequired?: boolean;
+    isolationProvider?: PrMergeReadinessInput["isolation"]["provider"];
+    metadataConfirmation?: PrMergeReadinessInput["metadataConfirmation"];
     branchIssue?: number | null;
     closingIssues?: number[];
     issue?: NonNullable<PrMergeReadinessInput["linkage"]["issue"]>;
@@ -88,6 +90,7 @@ function input(
   return {
     inspection: overrides.inspection ?? inspection({}),
     prState: overrides.prState ?? "open",
+    metadataConfirmation: overrides.metadataConfirmation ?? { state: "stable" },
     actions: overrides.actionsError
       ? { available: false, detail: overrides.actionsError }
       : {
@@ -100,7 +103,7 @@ function input(
     isolation: {
       required: overrides.isolationRequired ?? true,
       available: overrides.isolationAvailable ?? true,
-      provider: "docker",
+      provider: overrides.isolationProvider ?? "docker",
       state: "image-local",
       detail: "configured isolation is available",
     },
@@ -240,9 +243,59 @@ describe("merge-readiness assessment", () => {
     );
   });
 
+  test("forces indeterminate when pinned PR metadata changes or cannot be confirmed", () => {
+    for (const metadataConfirmation of [
+      { state: "changed" },
+      { state: "unavailable", detail: "confirmation API unavailable" },
+    ] as const) {
+      const result = assessPrMergeReadiness(
+        input({
+          metadataConfirmation,
+          inspection: inspection({ requiredExceptions: ["control-plane"], approved: false }),
+          issue: inReviewIssue(),
+        }),
+      );
+      expect(result.status).toBe("indeterminate");
+      expect(result.reasons).toContainEqual(
+        expect.objectContaining({
+          code:
+            metadataConfirmation.state === "changed"
+              ? "pr-metadata-changed"
+              : "pr-metadata-unavailable",
+          impact: "indeterminate",
+        }),
+      );
+    }
+  });
+
+  test("redacts secret-like external error detail in machine-readable reasons and evidence", () => {
+    const secret = "Bearer abcdefghijklmnop";
+    const result = assessPrMergeReadiness(
+      input({ actionsError: `request failed with ${secret}`, issue: inReviewIssue() }),
+    );
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain(secret);
+    expect(serialized).toContain("Bearer [redacted]");
+  });
+
   test("reports unavailable required isolation as indeterminate", () => {
     const result = assessPrMergeReadiness(
       input({ isolationAvailable: false, issue: inReviewIssue() }),
+    );
+    expect(result.status).toBe("indeterminate");
+    expect(result.reasons).toContainEqual(
+      expect.objectContaining({ code: "isolation-unavailable", impact: "indeterminate" }),
+    );
+  });
+
+  test("reports provider none as indeterminate even when isolated execution is not required", () => {
+    const result = assessPrMergeReadiness(
+      input({
+        isolationProvider: "none",
+        isolationRequired: false,
+        isolationAvailable: false,
+        issue: inReviewIssue(),
+      }),
     );
     expect(result.status).toBe("indeterminate");
     expect(result.reasons).toContainEqual(

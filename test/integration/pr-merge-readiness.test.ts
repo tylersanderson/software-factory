@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "vitest";
-import { expectCliSuccess, parseCliJson, runCli } from "../helpers/cli.js";
+import { expectCliJsonFailure, expectCliSuccess, parseCliJson, runCli } from "../helpers/cli.js";
 import {
   cleanupTempDirs,
   createGitRepo,
@@ -24,10 +24,12 @@ function fakeMergeReadinessApi(options: {
   body?: string;
   files?: unknown[];
   issueLabels?: string[];
+  confirmationHeadSha?: string;
 }): string {
   const files = options.files ?? [{ filename: "src/example.ts" }];
   const issueLabels = options.issueLabels ?? ["factory:in-review"];
   return `const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
 const args = process.argv.slice(2);
 const endpoint = args[0] ?? "";
 const oid = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
@@ -36,12 +38,18 @@ if (endpoint === "user") {
   process.exit(0);
 }
 if (endpoint === "repos/example/repo/pulls/55") {
+  const counterPath = ".merge-readiness-pr-read-count";
+  let metadataReads = 0;
+  try { metadataReads = Number(fs.readFileSync(counterPath, "utf8")) || 0; } catch {}
+  metadataReads += 1;
+  fs.writeFileSync(counterPath, String(metadataReads));
+  const confirmationHeadSha = ${JSON.stringify(options.confirmationHeadSha ?? "")};
   console.log(JSON.stringify({
     title: "fixture pull request",
     state: "open",
     merged: false,
     body: ${JSON.stringify(options.body ?? "## Summary\n\nCloses #42\n\nPR_BODY_SECRET_MARKER")},
-    head: { ref: "feat/issue-42-example", sha: oid },
+    head: { ref: "feat/issue-42-example", sha: metadataReads > 1 && confirmationHeadSha ? confirmationHeadSha : oid },
     base: { ref: "main", sha: oid },
     changed_files: ${files.length},
     user: { login: ${JSON.stringify(options.author ?? "app/dependabot")} },
@@ -225,6 +233,39 @@ describe("pr merge-readiness command", () => {
     } finally {
       restore();
     }
+  });
+
+  test("reports indeterminate instead of mixing evidence when the pinned head changes during collection", () => {
+    const repo = createGitRepo();
+    writeReadinessConfig(repo);
+    const replacementHead = "c".repeat(40);
+    const restore = installFakeGh(repo, {
+      api: fakeMergeReadinessApi({ actions: "success", confirmationHeadSha: replacementHead }),
+    });
+    try {
+      const result = runCli(["pr", "merge-readiness", "55", "--json"], repo);
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(1);
+      expect(result.stderr).toBe("");
+      const payload = JSON.parse(result.stdout) as {
+        headSha: string;
+        status: string;
+        reasons: Array<{ code: string; impact: string }>;
+      };
+      expect(payload.status).toBe("indeterminate");
+      expect(payload.headSha).not.toBe(replacementHead);
+      expect(payload.reasons).toContainEqual(
+        expect.objectContaining({ code: "pr-metadata-changed", impact: "indeterminate" }),
+      );
+    } finally {
+      restore();
+    }
+  });
+
+  test("uses the versioned JSON error envelope for fatal errors in JSON mode", () => {
+    const repo = createGitRepo();
+    writeReadinessConfig(repo);
+    expectCliJsonFailure(runCli(["pr", "merge-readiness", "0", "--json"], repo), "INVALID_INPUT");
   });
 
   test("help states that readiness is not a merge instruction", () => {

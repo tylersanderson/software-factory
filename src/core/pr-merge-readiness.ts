@@ -11,8 +11,9 @@ import {
   type LabelEvent,
   type LifecycleLabel,
 } from "./lifecycle.js";
+import { sanitizeProcessOutput } from "./output-safety.js";
 import { inspectPrMetadata, type PrInspection } from "./pr-inspection.js";
-import { fetchPrMetadata } from "./pr-metadata.js";
+import { fetchPrHeadMetadata, fetchPrMetadata, type PrMetadata } from "./pr-metadata.js";
 import {
   fetchPrActionsSnapshot,
   summarizePrWatchChecks,
@@ -27,6 +28,8 @@ export type PrMergeReadinessImpact = "blocker" | "indeterminate" | "warning";
 
 export type PrMergeReadinessReasonCode =
   | "pr-not-open"
+  | "pr-metadata-changed"
+  | "pr-metadata-unavailable"
   | "files-incomplete"
   | "approval-missing"
   | "approval-head-base-mismatch"
@@ -67,6 +70,8 @@ export interface PrMergeReadinessIssueEvidence {
 export interface PrMergeReadinessInput {
   inspection: PrInspection;
   prState?: string;
+  metadataConfirmation:
+    { state: "stable" } | { state: "changed" } | { state: "unavailable"; detail: string };
   actions: { available: true; snapshot: PrWatchSnapshot } | { available: false; detail: string };
   isolation: {
     required: boolean;
@@ -133,7 +138,7 @@ function reason(
   impact: PrMergeReadinessImpact,
   message: string,
 ): PrMergeReadinessReason {
-  return { code, impact, message };
+  return { code, impact, message: sanitizeProcessOutput(message, 500) };
 }
 
 function uniquePositiveIntegers(values: number[]): number[] {
@@ -161,157 +166,114 @@ function candidateIssue(linkage: PrMergeReadinessInput["linkage"]): number | und
   return closing.length === 1 ? closing[0] : undefined;
 }
 
-export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeReadinessAssessment {
-  const { inspection } = input;
+interface CheckAssessment {
+  evidence: PrMergeReadinessAssessment["evidence"]["checks"];
+  reasons: PrMergeReadinessReason[];
+}
+
+function assessChecks(actions: PrMergeReadinessInput["actions"]): CheckAssessment {
   const reasons: PrMergeReadinessReason[] = [];
-
-  if (inspection.merged || input.prState?.toLowerCase() === "closed") {
-    reasons.push(
-      reason(
-        "pr-not-open",
-        "blocker",
-        inspection.merged
-          ? "the pull request is already merged"
-          : "the pull request is closed without being merged",
-      ),
-    );
-  }
-
-  if (inspection.filesIncomplete) {
-    reasons.push(
-      reason(
-        "files-incomplete",
-        "indeterminate",
-        "changed-file metadata is incomplete, so control-plane and risk classification cannot be proven complete",
-      ),
-    );
-  }
-
-  if (inspection.approval.requiredExceptions.length > 0 && !inspection.approval.approved) {
-    if (inspection.approval.headBaseMismatch) {
-      reasons.push(
-        reason(
-          "approval-head-base-mismatch",
-          "blocker",
-          "a local approval artifact exists for this pull request, but it is bound to a different head or base commit",
-        ),
-      );
-    } else {
-      reasons.push(
-        reason(
-          "approval-missing",
-          "blocker",
-          `missing local approval for required exception(s): ${inspection.approval.requiredExceptions.join(", ")}`,
-        ),
-      );
-    }
-  }
-
-  let checksEvidence: PrMergeReadinessAssessment["evidence"]["checks"];
-  if (!input.actions.available) {
+  if (!actions.available) {
     reasons.push(
       reason(
         "checks-unavailable",
         "indeterminate",
-        `GitHub Actions metadata is unavailable: ${input.actions.detail}`,
+        `GitHub Actions metadata is unavailable: ${sanitizeProcessOutput(actions.detail, 500)}`,
       ),
     );
-    checksEvidence = { available: false, detail: input.actions.detail };
-  } else {
-    const outcome = summarizePrWatchChecks(input.actions.snapshot, 0, false);
-    checksEvidence = {
-      available: true,
-      status: outcome.status,
-      conclusion: outcome.conclusion,
-      total: input.actions.snapshot.checks.length,
-      incomplete: input.actions.snapshot.checksIncomplete,
+    return {
+      reasons,
+      evidence: {
+        available: false,
+        detail: sanitizeProcessOutput(actions.detail, 500),
+      },
     };
-    if (input.actions.snapshot.checksIncomplete) {
-      reasons.push(
-        reason(
-          "checks-incomplete",
-          "indeterminate",
-          "GitHub Actions check pagination is incomplete, so successful-looking checks cannot prove the head state",
-        ),
-      );
-    }
-    if (outcome.status === "missing") {
-      reasons.push(
-        reason(
-          "checks-missing",
-          "indeterminate",
-          "no GitHub Actions checks are visible for the exact PR head SHA",
-        ),
-      );
-    } else if (outcome.status !== "completed") {
-      reasons.push(
-        reason(
-          "checks-nonterminal",
-          "indeterminate",
-          `GitHub Actions checks are not terminal (current state: ${outcome.status})`,
-        ),
-      );
-    } else if (hardCheckFailure(outcome.conclusion)) {
-      reasons.push(
-        reason(
-          "checks-failing",
-          "blocker",
-          `GitHub Actions checks ended with conclusion '${outcome.conclusion}' for the exact PR head SHA`,
-        ),
-      );
-    } else if (outcome.conclusion !== "success") {
-      reasons.push(
-        reason(
-          "checks-not-successful",
-          "indeterminate",
-          `GitHub Actions checks do not provide successful verification evidence (conclusion: ${outcome.conclusion ?? "none"})`,
-        ),
-      );
-    }
   }
 
-  if (input.isolation.required && !input.isolation.available) {
+  const outcome = summarizePrWatchChecks(actions.snapshot, 0, false);
+  const evidence: PrMergeReadinessAssessment["evidence"]["checks"] = {
+    available: true,
+    status: outcome.status,
+    conclusion: outcome.conclusion,
+    total: actions.snapshot.checks.length,
+    incomplete: actions.snapshot.checksIncomplete,
+  };
+  if (actions.snapshot.checksIncomplete) {
     reasons.push(
       reason(
-        "isolation-unavailable",
+        "checks-incomplete",
         "indeterminate",
-        `isolation required for dynamic PR verification is unavailable: ${input.isolation.detail}`,
+        "GitHub Actions check pagination is incomplete, so successful-looking checks cannot prove the head state",
       ),
     );
   }
-
-  if (input.inspection.risk.effectiveHighRisk) {
+  if (outcome.status === "missing") {
     reasons.push(
       reason(
-        "high-risk-paths",
-        "warning",
-        `${input.riskLabel} is relevant to the changed paths; this requires explicit human risk review but is not by itself a factory-visible blocker`,
+        "checks-missing",
+        "indeterminate",
+        "no GitHub Actions checks are visible for the exact PR head SHA",
+      ),
+    );
+  } else if (outcome.status !== "completed") {
+    reasons.push(
+      reason(
+        "checks-nonterminal",
+        "indeterminate",
+        `GitHub Actions checks are not terminal (current state: ${outcome.status})`,
+      ),
+    );
+  } else if (hardCheckFailure(outcome.conclusion)) {
+    reasons.push(
+      reason(
+        "checks-failing",
+        "blocker",
+        `GitHub Actions checks ended with conclusion '${outcome.conclusion}' for the exact PR head SHA`,
+      ),
+    );
+  } else if (outcome.conclusion !== "success") {
+    reasons.push(
+      reason(
+        "checks-not-successful",
+        "indeterminate",
+        `GitHub Actions checks do not provide successful verification evidence (conclusion: ${outcome.conclusion ?? "none"})`,
       ),
     );
   }
+  return { evidence, reasons };
+}
 
-  const closingIssues = uniquePositiveIntegers(input.linkage.closingIssues);
-  const lifecycleVisible = input.linkage.branchIssue !== undefined || closingIssues.length > 0;
+interface LifecycleAssessment {
+  reasons: PrMergeReadinessReason[];
+  closingIssues: number[];
+  lifecycleVisible: boolean;
+  linkedIssue?: number;
+}
+
+function assessLifecycleLinkage(linkage: PrMergeReadinessInput["linkage"]): LifecycleAssessment {
+  const reasons: PrMergeReadinessReason[] = [];
+  const closingIssues = uniquePositiveIntegers(linkage.closingIssues);
+  const lifecycleVisible = linkage.branchIssue !== undefined || closingIssues.length > 0;
   let linkedIssue: number | undefined;
-  if (input.linkage.branchIssue !== undefined && closingIssues.length === 0) {
-    linkedIssue = input.linkage.branchIssue;
+  if (linkage.branchIssue !== undefined && closingIssues.length === 0) {
+    linkedIssue = linkage.branchIssue;
     reasons.push(
       reason(
         "issue-link-missing-close-reference",
         "blocker",
-        `the factory branch names issue #${input.linkage.branchIssue}, but the PR body has no same-repository closing reference to it`,
+        `the factory branch names issue #${linkage.branchIssue}, but the PR body has no same-repository closing reference to it`,
       ),
     );
   } else if (
-    input.linkage.branchIssue !== undefined &&
+    linkage.branchIssue !== undefined &&
     closingIssues.length === 1 &&
-    closingIssues[0] !== input.linkage.branchIssue
+    closingIssues[0] !== linkage.branchIssue
   ) {
     reasons.push(
       reason(
         "issue-link-conflict",
         "blocker",
-        `the factory branch names issue #${input.linkage.branchIssue}, but the PR closing reference names issue #${closingIssues[0]}`,
+        `the factory branch names issue #${linkage.branchIssue}, but the PR closing reference names issue #${closingIssues[0]}`,
       ),
     );
   } else if (closingIssues.length > 1) {
@@ -323,11 +285,11 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
       ),
     );
   } else {
-    linkedIssue = candidateIssue(input.linkage);
+    linkedIssue = candidateIssue(linkage);
   }
 
-  if (linkedIssue !== undefined && input.linkage.issue?.number === linkedIssue) {
-    const issue = input.linkage.issue;
+  if (linkedIssue !== undefined && linkage.issue?.number === linkedIssue) {
+    const issue = linkage.issue;
     if (!issue.validLifecycleState) {
       reasons.push(
         reason(
@@ -378,16 +340,123 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
       reason(
         "issue-metadata-unavailable",
         "indeterminate",
-        `linked issue #${linkedIssue} metadata is unavailable${input.linkage.loadError ? `: ${input.linkage.loadError}` : ""}`,
+        `linked issue #${linkedIssue} metadata is unavailable${linkage.loadError ? `: ${linkage.loadError}` : ""}`,
       ),
     );
   }
 
-  const status: PrMergeReadinessStatus = reasons.some((item) => item.impact === "blocker")
-    ? "blocked"
-    : reasons.some((item) => item.impact === "indeterminate")
+  return {
+    reasons,
+    closingIssues,
+    lifecycleVisible,
+    ...(linkedIssue !== undefined ? { linkedIssue } : {}),
+  };
+}
+
+export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeReadinessAssessment {
+  const { inspection } = input;
+  const reasons: PrMergeReadinessReason[] = [];
+
+  if (inspection.merged || input.prState?.toLowerCase() === "closed") {
+    reasons.push(
+      reason(
+        "pr-not-open",
+        "blocker",
+        inspection.merged
+          ? "the pull request is already merged"
+          : "the pull request is closed without being merged",
+      ),
+    );
+  }
+
+  if (input.metadataConfirmation.state === "changed") {
+    reasons.push(
+      reason(
+        "pr-metadata-changed",
+        "indeterminate",
+        "PR metadata changed while evidence was being collected; rerun the command for the new exact head instead of trusting mixed evidence",
+      ),
+    );
+  } else if (input.metadataConfirmation.state === "unavailable") {
+    reasons.push(
+      reason(
+        "pr-metadata-unavailable",
+        "indeterminate",
+        `the pinned PR metadata could not be confirmed after evidence collection: ${input.metadataConfirmation.detail}`,
+      ),
+    );
+  }
+
+  if (inspection.filesIncomplete) {
+    reasons.push(
+      reason(
+        "files-incomplete",
+        "indeterminate",
+        "changed-file metadata is incomplete, so control-plane and risk classification cannot be proven complete",
+      ),
+    );
+  }
+
+  if (inspection.approval.requiredExceptions.length > 0 && !inspection.approval.approved) {
+    if (inspection.approval.headBaseMismatch) {
+      reasons.push(
+        reason(
+          "approval-head-base-mismatch",
+          "blocker",
+          "a local approval artifact exists for this pull request, but it is bound to a different head or base commit",
+        ),
+      );
+    } else {
+      reasons.push(
+        reason(
+          "approval-missing",
+          "blocker",
+          `missing local approval for required exception(s): ${inspection.approval.requiredExceptions.join(", ")}`,
+        ),
+      );
+    }
+  }
+
+  const checkAssessment = assessChecks(input.actions);
+  reasons.push(...checkAssessment.reasons);
+
+  if (
+    input.isolation.provider === "none" ||
+    (input.isolation.required && !input.isolation.available)
+  ) {
+    reasons.push(
+      reason(
+        "isolation-unavailable",
+        "indeterminate",
+        input.isolation.provider === "none"
+          ? "isolation.provider is none, so isolated dynamic PR verification evidence is unavailable"
+          : `isolation required for dynamic PR verification is unavailable: ${input.isolation.detail}`,
+      ),
+    );
+  }
+
+  if (input.inspection.risk.effectiveHighRisk) {
+    reasons.push(
+      reason(
+        "high-risk-paths",
+        "warning",
+        `${input.riskLabel} is relevant to the changed paths; this requires explicit human risk review but is not by itself a factory-visible blocker`,
+      ),
+    );
+  }
+
+  const lifecycleAssessment = assessLifecycleLinkage(input.linkage);
+  reasons.push(...lifecycleAssessment.reasons);
+  const { closingIssues, lifecycleVisible, linkedIssue } = lifecycleAssessment;
+
+  const status: PrMergeReadinessStatus =
+    input.metadataConfirmation.state !== "stable"
       ? "indeterminate"
-      : "ready";
+      : reasons.some((item) => item.impact === "blocker")
+        ? "blocked"
+        : reasons.some((item) => item.impact === "indeterminate")
+          ? "indeterminate"
+          : "ready";
 
   return {
     number: inspection.number,
@@ -401,12 +470,12 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
         approved: inspection.approval.approved,
         headBaseMismatch: inspection.approval.headBaseMismatch === true,
       },
-      checks: checksEvidence,
+      checks: checkAssessment.evidence,
       isolation: {
         required: input.isolation.required,
         available: input.isolation.available,
         provider: input.isolation.provider,
-        detail: input.isolation.detail,
+        detail: sanitizeProcessOutput(input.isolation.detail, 500),
         ...(input.isolation.state ? { state: input.isolation.state } : {}),
       },
       risk: {
@@ -430,6 +499,33 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
       },
     },
   };
+}
+
+function sameNumbers(left: number[] | undefined, right: number[] | undefined): boolean {
+  const leftValues = left ?? [];
+  const rightValues = right ?? [];
+  return (
+    leftValues.length === rightValues.length &&
+    leftValues.every((value, index) => value === rightValues[index])
+  );
+}
+
+function samePinnedPrMetadata(
+  initial: PrMetadata,
+  confirmation: ReturnType<typeof fetchPrHeadMetadata>,
+): boolean {
+  return (
+    initial.headRefName === confirmation.headRefName &&
+    initial.headRefOid === confirmation.headRefOid &&
+    initial.baseRefName === confirmation.baseRefName &&
+    initial.baseRefOid === confirmation.baseRefOid &&
+    initial.state === confirmation.state &&
+    initial.merged === confirmation.merged &&
+    initial.mergedAt === confirmation.mergedAt &&
+    initial.authorLogin === confirmation.authorLogin &&
+    initial.changedFiles === confirmation.changedFiles &&
+    sameNumbers(initial.closingIssues, confirmation.closingIssues)
+  );
 }
 
 function errorDetail(error: unknown): string {
@@ -497,9 +593,20 @@ export function loadPrMergeReadiness(
     }
   }
 
+  let metadataConfirmation: PrMergeReadinessInput["metadataConfirmation"];
+  try {
+    const confirmation = fetchPrHeadMetadata(primaryRoot, prNumber, config.provider.remote);
+    metadataConfirmation = samePinnedPrMetadata(metadata, confirmation)
+      ? { state: "stable" }
+      : { state: "changed" };
+  } catch (error) {
+    metadataConfirmation = { state: "unavailable", detail: errorDetail(error) };
+  }
+
   return assessPrMergeReadiness({
     inspection,
     ...(metadata.state ? { prState: metadata.state } : {}),
+    metadataConfirmation,
     actions,
     isolation: isolationRequired
       ? {
@@ -513,10 +620,12 @@ export function loadPrMergeReadiness(
         }
       : {
           required: false,
-          available: true,
+          available: config.isolation.provider !== "none",
           provider: config.isolation.provider,
           detail:
-            "security.prExecutionMode is host, so isolation is not required by repository policy",
+            config.isolation.provider === "none"
+              ? "isolation.provider is none; dynamic PR verification cannot produce isolated evidence"
+              : "security.prExecutionMode is host, so isolation is not required by repository policy",
         },
     linkage,
     riskLabel: config.risk.label,

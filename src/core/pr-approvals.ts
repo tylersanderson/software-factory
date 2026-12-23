@@ -262,7 +262,6 @@ export function findMatchingPrApproval(
   }
   const problems: string[] = [];
   let headBaseMismatch = false;
-  let exactCommitArtifactSeen = false;
   const required = new Set(requirement.exceptionKinds);
   for (const file of readdirSync(directory).sort()) {
     if (!file.endsWith(".json")) continue;
@@ -302,7 +301,6 @@ export function findMatchingPrApproval(
       if (sameRepositoryAndPr) headBaseMismatch = true;
       continue;
     }
-    exactCommitArtifactSeen = true;
     const missing = [...required].filter((kind) => !artifact.exceptionKinds.includes(kind));
     if (missing.length === 0) return { approved: true, problems, artifactPath: filePath };
     problems.push(`approval artifact ${file} does not approve: ${missing.join(", ")}`);
@@ -313,7 +311,7 @@ export function findMatchingPrApproval(
   return {
     approved: false,
     problems,
-    ...(headBaseMismatch && !exactCommitArtifactSeen ? { headBaseMismatch } : {}),
+    ...(headBaseMismatch ? { headBaseMismatch } : {}),
   };
 }
 
