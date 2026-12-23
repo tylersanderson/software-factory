@@ -195,11 +195,15 @@ Creates or safely reuses the PR worktree and runs the configured `verifyCommand`
 
 ### `sfactory pr watch <pr-number> [--json] [--timeout-seconds <n>] [--interval-seconds <n>]`
 
-Watches GitHub Actions workflow runs and jobs for the exact PR head SHA resolved when the command starts. This is hosted CI status inspection only; it is distinct from `pr verify`, which means isolated local verification of untrusted PR-controlled code. The command is read-only: it never reruns or cancels workflows, mutates labels, mutates the PR, or merges.
+Watches GitHub Actions workflow runs/jobs and required status-check metadata for the exact PR head SHA resolved when the command starts. This is hosted CI status inspection only; it is distinct from `pr verify`, which means isolated local verification of untrusted PR-controlled code. The command is read-only: it never reruns or cancels workflows, mutates labels, mutates the PR, or merges.
 
-The MVP watches all GitHub Actions jobs visible for that exact head SHA through the GitHub REST API. It does not infer required-check configuration and does not interpret non-GitHub-Actions commit statuses. Each poll uses `gh api` with argument arrays. Job rows preserve the workflow name, job name, normalized state/conclusion, `runId`, `jobId`, and URL needed for follow-up log inspection. If a workflow run has not yet created jobs, the workflow run itself is reported as a jobless check row with no `jobId`.
+The watcher reads all GitHub Actions jobs visible for that exact head SHA through the GitHub REST API. It also reads required status/check contexts that apply to the PR base branch from active rulesets (`rules/branches/<base>`) and classic branch protection, then matches those contexts to check-run or commit-status metadata on the exact head SHA. Each poll uses `gh api` with argument arrays. Job rows preserve the workflow name, job name, normalized state/conclusion, `runId`, `jobId`, and URL needed for follow-up log inspection. If a workflow run has not yet created jobs, the workflow run itself is reported as a jobless check row with no `jobId`.
 
 `queued`, `pending`/`requested`/`waiting`, and `in_progress` are active states. `completed` is terminal and exposes GitHub conclusions including `success`, `failure`, `cancelled`, `skipped`, `neutral`, `timed_out`, `action_required`, `startup_failure`, and `stale`; unknown values become `indeterminate`. A mix of successful and skipped jobs is successful because the skipped jobs did execute their workflow condition normally; an all-skipped run is not successful verification evidence. Pagination that cannot be proven complete makes an otherwise successful result indeterminate.
+
+Required-check rows are additive metadata with `context`, `provider`, `providerInspectable`, `status`, `conclusion`, and optional `url`. `provider` is `github-actions`, `external`, or `unknown`; a required row whose evidence has not appeared yet has `status: "missing"`. Required-check names and URLs are metadata only. The watcher never fetches or executes third-party check logs and never reruns external checks.
+
+Overall success is deliberately stricter than Actions success. A required context contributes its own terminal result only when it can be matched to an inspectable GitHub Actions check on the same head. Any required non-Actions context, unknown/uninspectable provider, missing required evidence, unreadable required-check source, or incomplete required-check/rules/check-run/status pagination prevents `conclusion: "success"` and produces `indeterminate` once the watch is terminal. This means even a required external check reporting failure or success does not become merge-green evidence for this Actions-oriented watcher; the individual row still preserves the reported status/conclusion as metadata. Actions-only success remains possible when no such external, unknown, missing, or incomplete required context exists.
 
 If the first snapshot is complete but empty, the watcher gives GitHub up to 30 seconds from the start of polling to schedule runs for the pinned SHA, bounded by the overall timeout. Once a run or job is visible, normal handling applies immediately and the overall timeout does not restart. If checks remain absent, the result is `status: "missing", conclusion: "indeterminate"`: `timedOut` is `false` when the startup grace expires first and `true` when the overall timeout is reached first or both deadlines coincide. If the overall timeout expires while checks are active, the last observed status is preserved with `timedOut: true` and `conclusion: "indeterminate"`.
 
@@ -207,7 +211,7 @@ The command exits zero only when every visible relevant job is terminal and the 
 
 If the PR is already merged when a successful watch completes, the output includes the same optional read-only `cleanupGuidance` object documented for `pr inspect`. The watcher only computes a dry-run preview; it never removes the issue worktree, deletes the branch, mutates labels, or performs cleanup automatically.
 
-Defaults are `--timeout-seconds 900` and `--interval-seconds 15`. Both must be positive integers; timeout is capped at 3600 seconds and interval at 300 seconds. The first poll happens immediately. Later polls wait the requested interval after the previous read, except that the final sleep can be shorter to make a last read at the startup or overall deadline. The deadlines limit polling waits, not the duration of an in-flight GitHub request. Each poll reads the run list plus job lists for visible runs, so the conservative default interval is part of the API-rate-limit posture for repositories with many workflows.
+Defaults are `--timeout-seconds 900` and `--interval-seconds 15`. Both must be positive integers; timeout is capped at 3600 seconds and interval at 300 seconds. The first poll happens immediately. Later polls wait the requested interval after the previous read, except that the final sleep can be shorter to make a last read at the startup or overall deadline. The deadlines limit polling waits, not the duration of an in-flight GitHub request. Each poll reads the run list plus job lists for visible runs and the required-check metadata described above, so the conservative default interval is part of the API-rate-limit posture for repositories with many workflows or required checks.
 
 JSON type: `sfactory.pr-watch`. Envelope shape:
 
@@ -222,6 +226,17 @@ JSON type: `sfactory.pr-watch`. Envelope shape:
   "timedOut": false,
   "elapsedSeconds": 531,
   "checksIncomplete": false,
+  "requiredChecksIncomplete": false,
+  "requiredChecks": [
+    {
+      "context": "verify-complete",
+      "provider": "github-actions",
+      "providerInspectable": true,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/example/repo/actions/runs/123/job/789"
+    }
+  ],
   "checks": [
     {
       "name": "windows-latest / Node 24",
@@ -236,7 +251,7 @@ JSON type: `sfactory.pr-watch`. Envelope shape:
 }
 ```
 
-`status` is one of `queued`, `pending`, `in_progress`, `completed`, `missing`, or `unknown`. `conclusion` is null while active; otherwise it is one of the documented conclusion strings. `elapsedSeconds` measures time from the first poll, including API reads and sleeps, rounded to milliseconds. `jobId` is omitted only for a jobless workflow-run row; malformed job entries without a positive numeric ID fail closed. `url` is omitted when GitHub does not provide one.
+`status` is one of `queued`, `pending`, `in_progress`, `completed`, `missing`, or `unknown`. `conclusion` is null while active; otherwise it is one of the documented conclusion strings. `elapsedSeconds` measures time from the first poll, including API reads and sleeps, rounded to milliseconds. `jobId` is omitted only for a jobless workflow-run row; malformed job entries without a positive numeric ID fail closed. `url` is omitted when GitHub does not provide one. `requiredChecks` and `requiredChecksIncomplete` are additive schema-versioned envelope fields; required-row `status` uses the same normalization as job rows plus `missing` for a required context with no same-head evidence.
 
 `cleanupGuidance` is optional and additive to the schema-versioned envelope. When present it has this shape:
 

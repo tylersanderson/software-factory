@@ -41,6 +41,24 @@ function printHuman(
   if (outcome.checks.length > shown.length) {
     process.stdout.write(`  … ${outcome.checks.length - shown.length} additional checks omitted\n`);
   }
+  if (outcome.requiredChecks.length > 0 || outcome.requiredChecksIncomplete) {
+    process.stdout.write(
+      `  Required checks: ${outcome.requiredChecks.length}${outcome.requiredChecksIncomplete ? " (list incomplete)" : ""}\n`,
+    );
+    const shownRequired = outcome.requiredChecks.slice(0, 20);
+    for (const check of shownRequired) {
+      const inspectability = check.providerInspectable ? "inspectable" : "provider not inspectable";
+      process.stdout.write(
+        `  - required ${check.conclusion ?? check.status}: ${sanitizeProcessOutput(check.context, 300)} (${check.provider}, ${inspectability})\n` +
+          (check.url ? `    ${sanitizeProcessOutput(check.url, 500)}\n` : ""),
+      );
+    }
+    if (outcome.requiredChecks.length > shownRequired.length) {
+      process.stdout.write(
+        `  … ${outcome.requiredChecks.length - shownRequired.length} additional required checks omitted\n`,
+      );
+    }
+  }
   if (cleanupGuidance) printPrCleanupGuidanceHuman(cleanupGuidance);
 }
 
@@ -66,6 +84,7 @@ export async function watchPrCli(
     config.provider.remote,
     metadata.headRefOid,
     timing,
+    metadata.baseRefName,
   );
   const cleanupGuidance =
     outcome.conclusion === "success" ? buildPrCleanupGuidance(primaryRoot, metadata) : undefined;
