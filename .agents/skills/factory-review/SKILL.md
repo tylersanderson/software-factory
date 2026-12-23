@@ -55,6 +55,18 @@ Evaluate:
 
 Regardless of axis, flag clear instances of Fowler-style smells when introduced or worsened by the diff: long methods, large classes, duplicated logic, feature envy, shotgun surgery, dead code, deeply nested conditionals, or obscure naming.
 
+## Evidence record
+
+After the final review of the exact head you are reporting, record structured workflow evidence through the CLI prefix from the trusted project operating contract:
+
+```bash
+sfactory pr record-review --issue <issue-number> --head <40-char-head-sha> --merge-base <40-char-fixed-point-sha> --standards-findings <count> --spec-findings <count>
+```
+
+Use the final reviewed head and resolve the fixed point to its exact 40-character commit SHA. Count unresolved findings separately on the Standards and Spec axes; do not copy finding text, diff content, secrets, or credentials into the evidence record. If review was repeated after fixes, record evidence only for the final head and final finding counts.
+
+The command writes `.factory/reviews/` in the trusted primary checkout. Never create, edit, copy, or delete those files directly, never place review evidence under `.factory/approvals/`, and never treat a record — especially a self-written record — as independent approval, PR exception approval, authorization, or merge eligibility. If the record command is unavailable or fails, report that evidence is missing rather than hand-writing JSON.
+
 ## Output format
 
 Report Standards and Spec findings side by side. For each finding include:

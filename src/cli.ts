@@ -46,6 +46,7 @@ import {
   listPrApprovalsCli,
   markIssueReadyCli,
   prunePrApprovalsCli,
+  recordPrReviewCli,
   revokePrApprovalsCli,
   transitionIssueCli,
   verifyIssueWorktreeCli,
@@ -151,6 +152,7 @@ factory:ready and is interactive by design; transition may move an issue to
 factory:draft, factory:in-progress, factory:in-review, or factory:needs-human.
 Moving to factory:in-progress requires explicit --claim fresh, resume, or takeover.`,
   pr: `sfactory pr inspect <pr-number> [--json]
+  sfactory pr record-review --issue <issue-number> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--json]
   sfactory pr approve <pr-number>
   sfactory pr verify <pr-number> [--json]
   sfactory pr watch <pr-number> [--json] [--timeout-seconds <n>] [--interval-seconds <n>]
@@ -160,7 +162,9 @@ Moving to factory:in-progress requires explicit --claim fresh, resume, or takeov
   sfactory pr approvals revoke <pr-number> [--json]
   sfactory pr approvals prune [--dry-run] [--include-malformed] [--json]
 
-Inspect, approve, and verify pull requests. approve is interactive and writes a
+Inspect, review-evidence, approve, and verify pull requests. record-review writes
+agent-generated independent-review workflow evidence outside .factory/approvals;
+it is not approval or merge eligibility. approve is interactive and writes a
 local approval artifact; approvals list/revoke/prune manage those artifacts.`,
   labels: `sfactory labels create [--dry-run] [--json]
   sfactory labels check [--json] [--include-type-labels]
@@ -278,6 +282,11 @@ const cliOptions = {
   "reuse-branch": { type: "boolean" },
   "delete-branch": { type: "boolean" },
   command: { type: "string" },
+  issue: { type: "string" },
+  head: { type: "string" },
+  "merge-base": { type: "string" },
+  "standards-findings": { type: "string" },
+  "spec-findings": { type: "string" },
   to: { type: "string" },
   claim: { type: "string" },
   state: { type: "string" },
@@ -444,6 +453,7 @@ const ISSUE_SUBCOMMAND_FLAGS: Record<string, string[]> = {
 
 const PR_SUBCOMMAND_FLAGS: Record<string, string[]> = {
   inspect: ["json"],
+  "record-review": ["json", "issue", "head", "merge-base", "standards-findings", "spec-findings"],
   approve: [],
   verify: ["json"],
   watch: ["json", "timeout-seconds", "interval-seconds"],
@@ -1012,6 +1022,21 @@ async function main(): Promise<void> {
     if (subcommand === "inspect" && rest[0]) {
       assertNoUnexpectedPositionals("pr", rest.slice(1));
       inspectPrCli(cwd, rest[0], bool(values, "json"));
+      return;
+    }
+    if (subcommand === "record-review") {
+      assertNoUnexpectedPositionals("pr", rest);
+      recordPrReviewCli(
+        cwd,
+        {
+          issue: stringFlag(values, "issue"),
+          head: stringFlag(values, "head"),
+          mergeBase: stringFlag(values, "merge-base"),
+          standardsFindings: stringFlag(values, "standards-findings"),
+          specFindings: stringFlag(values, "spec-findings"),
+        },
+        bool(values, "json"),
+      );
       return;
     }
     if (subcommand === "approve" && rest[0]) {

@@ -25,6 +25,7 @@ import {
   type PrExceptionKind,
 } from "../core/pr-approvals.js";
 import { inspectPr, inspectPrMetadata, type PrInspection } from "../core/pr-inspection.js";
+import { writePrReviewEvidence } from "../core/pr-review-evidence.js";
 import { fetchPrMetadata, type PrMetadata } from "../core/pr-metadata.js";
 import {
   assertVerificationPassed,
@@ -38,7 +39,7 @@ import { sanitizeProcessOutput } from "../core/output-safety.js";
 import { withFactoryLock } from "../core/lock.js";
 import { isTrustedPrAuthor } from "../core/trust.js";
 import { assertInteractiveTerminal, askOperator } from "./interactive.js";
-import { JSON_TYPE_PREFIX } from "../core/package-meta.js";
+import { JSON_TYPE_PREFIX, packageVersion } from "../core/package-meta.js";
 import { inferCliPrefix } from "../core/cli-invocation.js";
 import { printPrCleanupGuidanceHuman } from "./pr-cleanup-guidance-output.js";
 
@@ -82,11 +83,87 @@ function printInspectionHuman(inspection: PrInspection, cliPrefix = "sfactory"):
       `  Risk: ${inspection.risk.effectiveHighRisk ? "high" : "not classified high"}\n` +
       `  Required exceptions: ${inspection.approval.requiredExceptions.join(", ") || "none"}\n` +
       `  Approval: ${inspection.approval.approved ? "satisfied" : "missing"}\n` +
+      `  Review evidence: ${inspection.review.status}${
+        inspection.review.warning
+          ? ` (warning${inspection.review.problems[0] ? `: ${sanitizeProcessOutput(inspection.review.problems[0], 300)}` : ""})`
+          : inspection.review.required
+            ? ""
+            : " (not required)"
+      }\n` +
       (!inspection.approval.approved && inspection.approval.requiredExceptions.length > 0
         ? `  Next: ${cliPrefix} pr approve ${inspection.number}\n`
         : ""),
   );
   if (inspection.cleanupGuidance) printPrCleanupGuidanceHuman(inspection.cleanupGuidance);
+}
+
+function parseNonNegativeInteger(input: string | undefined, flag: string): number {
+  if (input === undefined || !/^\d+$/.test(input)) {
+    throw new FactoryError("CLI_USAGE", `${flag} requires a non-negative integer`);
+  }
+  const value = Number(input);
+  if (!Number.isSafeInteger(value) || value > 1_000_000) {
+    throw new FactoryError("CLI_USAGE", `${flag} is outside the supported range`);
+  }
+  return value;
+}
+
+function requiredOidFlag(input: string | undefined, flag: string): string {
+  if (input === undefined || !/^[0-9a-f]{40}$/i.test(input)) {
+    throw new FactoryError("CLI_USAGE", `${flag} requires a 40-character commit SHA`);
+  }
+  return input.toLowerCase();
+}
+
+export function recordPrReviewCli(
+  cwd: string,
+  input: {
+    issue?: string;
+    head?: string;
+    mergeBase?: string;
+    standardsFindings?: string;
+    specFindings?: string;
+  },
+  json: boolean,
+): void {
+  if (!input.issue) throw new FactoryError("CLI_USAGE", "pr record-review requires --issue <n>");
+  const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  const config = loadConfig(primaryRoot);
+  const repository = githubRepoTarget(primaryRoot, config.provider.remote)?.spec;
+  if (!repository) {
+    throw new FactoryError(
+      "GITHUB_API_ERROR",
+      "repository remote could not be resolved safely; review evidence was not recorded",
+    );
+  }
+  const written = writePrReviewEvidence(primaryRoot, {
+    repository,
+    specIssue: parsePositiveInteger(input.issue, "--issue"),
+    headOid: requiredOidFlag(input.head, "--head"),
+    mergeBaseOid: requiredOidFlag(input.mergeBase, "--merge-base"),
+    findingCounts: {
+      standards: parseNonNegativeInteger(input.standardsFindings, "--standards-findings"),
+      spec: parseNonNegativeInteger(input.specFindings, "--spec-findings"),
+    },
+    skill: config.review.skill,
+    packageVersion: packageVersion(),
+  });
+  if (json) {
+    printJson({
+      type: `${JSON_TYPE_PREFIX}.pr-review-evidence-record`,
+      path: written.path,
+      evidence: written.evidence,
+    });
+    return;
+  }
+  process.stdout.write(
+    `Review evidence recorded: ${written.path}\n` +
+      `  Spec issue: #${written.evidence.specIssue}\n` +
+      `  Head: ${written.evidence.headOid}\n` +
+      `  Merge-base: ${written.evidence.mergeBaseOid}\n` +
+      `  Findings: standards=${written.evidence.findingCounts.standards}, spec=${written.evidence.findingCounts.spec}\n` +
+      "  Note: workflow evidence only; it is not approval, authorization, or merge eligibility.\n",
+  );
 }
 
 export function inspectPrCli(cwd: string, input: string, json: boolean): void {

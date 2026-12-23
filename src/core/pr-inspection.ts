@@ -8,6 +8,7 @@ import {
   assessExecutionSensitivePaths,
   type ExecutionSensitiveMatch,
 } from "./execution-sensitive.js";
+import { runGit } from "./git.js";
 import { githubRepoTarget } from "./github.js";
 import { buildPrCleanupGuidance, type PrCleanupGuidance } from "./pr-cleanup-guidance.js";
 import {
@@ -17,6 +18,11 @@ import {
   type PrMetadata,
 } from "./pr-metadata.js";
 import { findMatchingPrApproval, type PrExceptionKind } from "./pr-approvals.js";
+import {
+  assessPrReviewEvidence,
+  type PrReviewEvidence,
+  type PrReviewEvidenceStatus,
+} from "./pr-review-evidence.js";
 import { assessRiskPaths, type RiskAssessment } from "./risk.js";
 import { isTrustedPrAuthor } from "./trust.js";
 
@@ -55,6 +61,32 @@ export interface PrInspection {
     artifactPath?: string;
     problems: string[];
   };
+  review: {
+    required: boolean;
+    status: PrReviewEvidenceStatus;
+    warning: boolean;
+    mergeBaseOid?: string;
+    evidencePath?: string;
+    evidence?: PrReviewEvidence;
+    problems: string[];
+  };
+}
+
+function linkedIssueNumbers(body: string | undefined): number[] {
+  if (!body) return [];
+  const issues = new Set<number>();
+  const pattern =
+    /\b(?:close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved)\s+#(\d+)\b/gi;
+  for (const match of body.matchAll(pattern)) issues.add(Number(match[1]));
+  return [...issues].sort((left, right) => left - right);
+}
+
+function currentMergeBaseOid(primaryRoot: string, metadata: PrMetadata): string | undefined {
+  const result = runGit(primaryRoot, ["merge-base", metadata.baseRefOid, metadata.headRefOid], {
+    allowFailure: true,
+  });
+  const oid = result.stdout.trim().toLowerCase();
+  return result.ok && /^[0-9a-f]{40}$/.test(oid) ? oid : undefined;
 }
 
 function authorTrusted(config: FactoryConfig, metadata: PrMetadata): boolean {
@@ -95,6 +127,18 @@ export function inspectPrMetadata(
   const risk = assessRiskPaths(paths, config.risk.paths);
   const executionSensitive = assessExecutionSensitivePaths(paths);
   const cleanupGuidance = buildPrCleanupGuidance(primaryRoot, metadata);
+  const mergeBaseOid = currentMergeBaseOid(primaryRoot, metadata);
+  const reviewAssessment = repository
+    ? assessPrReviewEvidence(primaryRoot, {
+        repository,
+        headOid: metadata.headRefOid,
+        ...(mergeBaseOid ? { mergeBaseOid } : {}),
+        linkedIssueNumbers: linkedIssueNumbers(metadata.body),
+      })
+    : {
+        status: "missing" as const,
+        problems: ["repository remote could not be resolved safely"],
+      };
   return {
     number: metadata.number,
     title: metadata.title,
@@ -130,6 +174,15 @@ export function inspectPrMetadata(
       approved: requiredExceptions.length === 0 || approvalMatch.approved,
       ...(approvalMatch.artifactPath ? { artifactPath: approvalMatch.artifactPath } : {}),
       problems: requiredExceptions.length === 0 ? [] : approvalMatch.problems,
+    },
+    review: {
+      required: config.review.required,
+      status: reviewAssessment.status,
+      warning: config.review.required && reviewAssessment.status !== "fresh",
+      ...(mergeBaseOid ? { mergeBaseOid } : {}),
+      ...(reviewAssessment.evidencePath ? { evidencePath: reviewAssessment.evidencePath } : {}),
+      ...(reviewAssessment.evidence ? { evidence: reviewAssessment.evidence } : {}),
+      problems: reviewAssessment.problems,
     },
   };
 }

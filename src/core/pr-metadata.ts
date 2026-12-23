@@ -19,6 +19,7 @@ export interface PrMetadata {
   baseRefName: string;
   baseRefOid: string;
   authorLogin?: string;
+  body?: string;
   merged: boolean;
   mergedAt?: string;
   files: PrChangedFile[];
@@ -74,6 +75,7 @@ function parsePrMetadataBase(raw: unknown, prNumber: number): PrHeadMetadata {
     baseRefName: requireString(base.ref, "PR base ref"),
     baseRefOid: requireOid(base.sha, "PR base SHA"),
     merged: raw.merged === true || (raw.merged === undefined && mergedAt !== undefined),
+    ...(typeof raw.body === "string" ? { body: raw.body } : {}),
     ...(mergedAt ? { mergedAt } : {}),
     ...(typeof user.login === "string" ? { authorLogin: user.login } : {}),
     ...(typeof raw.changed_files === "number" ? { changedFiles: raw.changed_files } : {}),

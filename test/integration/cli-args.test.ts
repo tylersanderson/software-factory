@@ -65,6 +65,7 @@ describe("CLI argument validation", () => {
     for (const args of [
       ["pr", "verify", "5", "--command", "npm test"],
       ["pr", "inspect", "5", "--command", "npm test"],
+      ["pr", "record-review", "--command", "npm test"],
       ["pr", "approve", "5", "--json"],
       ["pr", "apply-risk-label", "5", "--command", "npm test"],
       ["pr", "exec", "5", "--to", "factory:draft"],
@@ -128,6 +129,7 @@ describe("CLI positional argument validation", () => {
       ["issue", "mark-ready", "5", "extra"],
       ["issue", "transition", "5", "extra"],
       ["pr", "inspect", "5", "extra"],
+      ["pr", "record-review", "extra"],
       ["pr", "approve", "5", "extra"],
       ["pr", "verify", "5", "extra"],
       ["pr", "watch", "5", "extra"],

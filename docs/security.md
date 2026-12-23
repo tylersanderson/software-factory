@@ -122,6 +122,14 @@ Approval artifacts are **local machine records**, not portable cryptographic pro
 
 Operators should run `pr approve` personally, outside agent-driven sessions, rather than asking an agent to run it: the interactive terminal prompt is an operator-workflow control and loses its meaning when the operator never sees the displayed metadata. `doctor` reports approval artifacts that are invalid, unexpected, expired, or readable/writable beyond the owner as part of the approval-hygiene check. Use `sfactory pr approvals prune` (optionally `--dry-run` first) to remove expired artifacts cleanly; malformed artifacts are retained unless `--include-malformed` is explicitly chosen. Approval listing, revocation, and pruning refuse a symlinked approvals containment path instead of following it outside the checkout, and pruning never reads through symlinked artifact files.
 
+## Review evidence
+
+Independent `factory-review` evidence lives under `.factory/reviews/` in the trusted primary checkout and binds a repository, spec issue number, exact reviewed head commit, exact merge-base/fixed-point commit, Standards/Spec finding counts, review skill, package version, review time, and a digest over those fields. It intentionally omits finding prose and diff content so the evidence format does not become a secret-copying channel.
+
+`sfactory pr inspect` treats evidence as fresh only when the repository, head, locally computable current merge-base, and closing-issue link all match. A moved head, changed merge-base, different or absent spec-issue link, malformed record, or unprovable merge-base produces stale/missing workflow evidence and a warning when review is required. This is coordination evidence, not a hard merge gate.
+
+Review evidence is not approval evidence. It never satisfies untrusted-author or control-plane exceptions, never substitutes for `sfactory pr approve`, and never creates merge eligibility. A self-written agent record is especially not independent approval. Agents are instructed to write records only through `sfactory pr record-review` and never to hand-edit `.factory/reviews/` or place review records under `.factory/approvals/`. As with other local files, anyone with local write access can alter the store; use external review controls for audit-grade evidence. PR-controlled files are never evidence authority.
+
 ## PR worktree trust boundary
 
 PR worktrees are restricted by `worktree.prCheckout`:
