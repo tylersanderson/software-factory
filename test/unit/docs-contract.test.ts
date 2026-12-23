@@ -207,6 +207,21 @@ describe("documentation and example contracts", () => {
     expect(troubleshooting).toContain("MAX_PATH");
   });
 
+  test("architecture records the guard latency measurement method and synchronous-design decision", () => {
+    const architecture = readFileSync(path.resolve("docs/architecture.md"), "utf8");
+    for (const text of [
+      "scripts/measure-guard-latency.mjs",
+      "static-evaluation",
+      "in-process-hook",
+      "end-to-end-hook",
+      "does not print fixture command lines",
+      "async refactor is closed as not needed",
+      "accident prevention, not a sandbox",
+    ]) {
+      expect(architecture, `architecture missing ${text}`).toContain(text);
+    }
+  });
+
   test("quick start teaches specification before implementation", () => {
     const docs = readme();
     const draft = docs.indexOf("--label factory:draft");

@@ -38,7 +38,36 @@ In `linked` mode, consumers instead commit a single static `.factory/hook.mjs` s
 
 The nested package boundary is essential because consumers may be CommonJS, ESM, or non-Node projects. The version lets copied hook runtimes render exact-version fallback commands without reading installation provenance back out of the mutable manifest.
 
-Hook evaluation uses synchronous subprocess execution (`execFileSync`/`spawnSync`) throughout the core. That is a deliberate pre-1.0 simplification: the CLI is short-lived, and deterministic synchronous control flow keeps the failure model auditable. The cost is full process-spawn latency on every guarded shell command. If hook latency becomes an operational complaint, the leverage point is an async refactor of `runCommand`/`runGit` behind the same call signatures; it is recorded here as known deferred work rather than an oversight.
+Hook evaluation uses synchronous subprocess execution (`execFileSync`/`spawnSync`) throughout the core. That is a deliberate pre-1.0 simplification: the CLI is short-lived, and deterministic synchronous control flow keeps the failure model auditable. The cost is full process-spawn latency on every guarded shell command.
+
+### Guard latency evidence
+
+Measure the current cost offline after building the project:
+
+```bash
+npm run build && node scripts/measure-guard-latency.mjs --json
+```
+
+The harness creates a temporary primary checkout and linked worktree, measures representative allow and deny decisions (including nested-shell analysis at the current depth limit and one over-limit denial), checks that every fixture outcome still matches its expected allow/deny decision, and reports durations by command class. It does not print fixture command lines or command arguments, so measurement output cannot copy a secret embedded in a command. JSON output contains the complete duration samples; the default human output is an aggregate summary. The three measurement layers are:
+
+- `static-evaluation` — parsing and policy decisions with injected branch/worktree resolvers;
+- `in-process-hook` — the same primary-checkout resolution, config loading, real git probes, and evaluation performed by the host hook, without a fresh Node process;
+- `end-to-end-hook` — the complete Devin guard hook child process, including Node startup, stdio payload handling, evaluation, and wire-format emission.
+
+A 2026-12-23 measurement on macOS arm64 with Node v24.14.1 used 30 recorded iterations after 2 warmup iterations. Results are machine-dependent evidence, not a product metric or service-level objective:
+
+| command class              | static median | in-process median | end-to-end median | end-to-end p95 |
+| -------------------------- | ------------: | ----------------: | ----------------: | -------------: |
+| `allow.read-only`          |       0.005ms |            40.9ms |            81.7ms |         88.3ms |
+| `allow.branch-sensitive`   |       0.006ms |            48.4ms |            89.3ms |         93.6ms |
+| `deny.merge`               |       0.006ms |            41.4ms |            82.5ms |         84.8ms |
+| `deny.protected-push`      |       0.006ms |            42.2ms |            82.5ms |         86.3ms |
+| `allow.nested-depth-limit` |       0.020ms |            42.2ms |            83.0ms |         88.6ms |
+| `deny.nested-over-limit`   |       0.014ms |            41.4ms |            82.6ms |         89.3ms |
+
+The Node child-process startup baseline had a 26.4ms median and 29.6ms p95. Guard parsing and policy evaluation are therefore effectively noise, including at the nested-shell depth limit; fixed process startup plus serial filesystem/git probes account for nearly all observed latency. Individual maxima reached 111.2ms, but p95 values stayed below 100ms in this run.
+
+No numeric latency budget existed before this measurement. The pre-1.0 decision recorded here uses ordinary representative end-to-end median latency below about 100ms, no persistent p95 above 100ms, and no material cost in guard parsing itself. On this evidence the async refactor is closed as not needed: making `runCommand`/`runGit` asynchronous cannot remove Node startup or the need to spawn git probes, and much of the expensive probe sequence is data-dependent, so asynchronous execution would not remove the dominant serial spawn cost. Keep the synchronous model unless repeated current measurements exceed that budget or host evidence demonstrates an operational problem. Any future refactor must preserve the existing allow/deny outcomes, host wire formats, fail-closed malformed-input behavior, timeout behavior, and the invariant that the guard is accident prevention, not a sandbox.
 
 ## Adapter capabilities
 
