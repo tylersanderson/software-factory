@@ -1,7 +1,11 @@
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
+import { loadConfig } from "../../src/core/config.js";
+import { transitionIssueLifecycle } from "../../src/core/lifecycle.js";
 import { createIssueWorktree } from "../../src/core/worktree.js";
 import { fakeGhIssueHandler } from "../helpers/fake-gh-scripts.js";
+import { fakeGithubIssueApi } from "../helpers/fake-github-issue-api.js";
 import {
   cleanupTempDirs,
   createGitRepo,
@@ -47,6 +51,132 @@ describe("issue metadata driven branch naming", () => {
     try {
       const result = createIssueWorktree(repo, "43");
       expect(result.branch).toBe("feat/issue-43-add-import-export-v2");
+    } finally {
+      restore();
+    }
+  });
+
+  test("reuses the recorded branch when issue title and type metadata change", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const metadataPath = path.join(repo, ".fake-github-issue-metadata.json");
+    writeFileSync(
+      metadataPath,
+      `${JSON.stringify({ title: "Crash on save!", labels: ["bug"] })}\n`,
+    );
+    const restore = installFakeGh(repo, {
+      issue: fakeGhIssueHandler(42, "Crash on save!", ["bug"]),
+    });
+    try {
+      const created = createIssueWorktree(repo, "42");
+      expect(created.status).toBe("created");
+      expect(created.branch).toBe("fix/issue-42-crash-on-save");
+      const originalHead = git(created.path, ["rev-parse", "HEAD"]).trim();
+      writeFileSync(path.join(created.path, "README.md"), "# fixture\nlocal edit\n");
+      writeFileSync(path.join(created.path, "untracked-work.txt"), "preserve me\n");
+
+      writeFileSync(
+        metadataPath,
+        `${JSON.stringify({ title: "Renamed durable worktree", labels: ["enhancement"] })}\n`,
+      );
+      const reused = createIssueWorktree(repo, "42");
+      expect(reused.status).toBe("reused");
+      expect(reused.path).toBe(created.path);
+      expect(reused.branch).toBe(created.branch);
+      expect(git(created.path, ["branch", "--show-current"]).trim()).toBe(created.branch);
+      expect(git(created.path, ["rev-parse", "HEAD"]).trim()).toBe(originalHead);
+      expect(readFileSync(path.join(created.path, "README.md"), "utf8")).toBe(
+        "# fixture\nlocal edit\n",
+      );
+      expect(readFileSync(path.join(created.path, "untracked-work.txt"), "utf8")).toBe(
+        "preserve me\n",
+      );
+      expect(reused.warnings.join("\n")).not.toMatch(/clean|cleanup/i);
+    } finally {
+      restore();
+    }
+  });
+
+  test("strict lifecycle and ownership validation still gate metadata-changed reuse", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      security: {
+        lifecycleMode: "strict",
+        prExecutionMode: "host",
+      },
+    });
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({ issueLabels: ["factory:ready"] }),
+    });
+    try {
+      transitionIssueLifecycle(repo, 42, "factory:in-progress", loadConfig(repo), {
+        claimMode: "fresh",
+      });
+      const created = createIssueWorktree(repo, "42");
+      expect(created.status).toBe("created");
+      const statePath = path.join(repo, ".fake-github-issue-state.json");
+      const state = JSON.parse(readFileSync(statePath, "utf8")) as {
+        title: string;
+        labels: string[];
+      };
+      state.title = "Renamed strict issue";
+      state.labels = ["factory:in-progress", "enhancement"];
+      writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
+
+      const reused = createIssueWorktree(repo, "42");
+      expect(reused.status).toBe("reused");
+      expect(reused.branch).toBe(created.branch);
+
+      state.labels = ["factory:draft", "enhancement"];
+      writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
+      expect(() => createIssueWorktree(repo, "42")).toThrow(/not approved for implementation/);
+    } finally {
+      restore();
+    }
+  });
+
+  test("metadata changes do not bypass a genuinely mismatched ownership record", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      security: {
+        lifecycleMode: "strict",
+        prExecutionMode: "host",
+      },
+    });
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({ issueLabels: ["factory:ready"] }),
+    });
+    try {
+      transitionIssueLifecycle(repo, 42, "factory:in-progress", loadConfig(repo), {
+        claimMode: "fresh",
+      });
+      const created = createIssueWorktree(repo, "42");
+      writeFileSync(path.join(created.path, "untracked-work.txt"), "preserve me\n");
+      const statePath = path.join(repo, ".fake-github-issue-state.json");
+      const state = JSON.parse(readFileSync(statePath, "utf8")) as {
+        title: string;
+        labels: string[];
+        comments: Array<{ body: string }>;
+      };
+      state.title = "Renamed strict issue";
+      state.labels = ["factory:in-progress", "enhancement"];
+      const ownershipBody = state.comments[0]?.body ?? "";
+      const payload = ownershipBody.match(/<!-- sfactory:issue-ownership-v1\n([^\n]+)\n-->/)?.[1];
+      expect(payload).toBeTruthy();
+      const record = JSON.parse(payload!) as {
+        owner: { actorLogin: string; sessionId: string };
+      };
+      record.owner = { actorLogin: "human-operator", sessionId: "other-session" };
+      state.comments[0]!.body = ownershipBody.replace(payload!, JSON.stringify(record));
+      writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
+
+      expect(() => createIssueWorktree(repo, "42")).toThrow(
+        /owned by human-operator in session other-session/,
+      );
+      expect(git(created.path, ["branch", "--show-current"]).trim()).toBe(created.branch);
+      expect(readFileSync(path.join(created.path, "untracked-work.txt"), "utf8")).toBe(
+        "preserve me\n",
+      );
     } finally {
       restore();
     }

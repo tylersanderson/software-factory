@@ -1,5 +1,7 @@
 export function fakeGhIssueHandler(issueNumber: number, title: string, labels: string[]): string {
-  return `const args = process.argv.slice(2);
+  return `const fs = require("node:fs");
+const path = require("node:path");
+const args = process.argv.slice(2);
 if (
   args[0] !== "view" ||
   args[1] !== ${JSON.stringify(String(issueNumber))} ||
@@ -9,9 +11,17 @@ if (
   console.error("unexpected gh issue invocation: " + args.join(" "));
   process.exit(1);
 }
-console.log(JSON.stringify({
+let metadata = {
   title: ${JSON.stringify(title)},
-  labels: ${JSON.stringify(labels)}.map((name) => ({ name })),
+  labels: ${JSON.stringify(labels)},
+};
+const metadataPath = path.join(process.cwd(), ".fake-github-issue-metadata.json");
+if (fs.existsSync(metadataPath)) {
+  metadata = { ...metadata, ...JSON.parse(fs.readFileSync(metadataPath, "utf8")) };
+}
+console.log(JSON.stringify({
+  title: metadata.title,
+  labels: metadata.labels.map((name) => ({ name })),
 }));`;
 }
 

@@ -127,6 +127,8 @@ A canonical issue branch already exists. Inspect it. Continue deliberately with 
 
 Run `sfactory worktree status <issue>` or `sfactory worktree status <pr> --pr`. Use `repair` when factory-owned git metadata or preparation state is stale. Use `prune` to remove orphaned registrations after manually deleting worktrees.
 
+An issue title or type-label edit by itself does not make an existing issue worktree stale: reuse keeps the branch recorded during factory preparation. Cleanup/recreation is not the first response merely because the current metadata would derive a different branch name. A branch that conflicts with preparation provenance, belongs to another issue, or is otherwise ambiguous is still refused; inspect the branch and ownership state before any clean or repair operation.
+
 ### `PR_TRUST_REFUSED`
 
 The PR author is not in `trustedPrAuthors`, or PR checkout is disabled. This is fail-closed behavior. Review `sfactory pr inspect <pr>` as a human. If the exception is intentional, run interactive `sfactory pr approve <pr>` and then retry checkout. Approval binds the exact current head/base commits. `prCheckout: "never"` cannot be overridden.

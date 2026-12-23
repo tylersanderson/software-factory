@@ -185,7 +185,20 @@ describe("issue worktrees", () => {
     const created = createIssueWorktree(repo, "14", "branch guard", "fix");
     git(created.path, ["switch", "-q", "--detach"]);
     expect(() => createIssueWorktree(repo, "14", "branch guard", "fix")).toThrow(
-      /existing worktree for issue #14/,
+      /factory preparation recorded/,
+    );
+  });
+
+  test("refuses reuse when branch-name similarity conflicts with preparation provenance", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const created = createIssueWorktree(repo, "14", "branch guard", "fix");
+    git(created.path, ["switch", "-q", "-c", "fix/issue-14-different-slug"]);
+    expect(() => createIssueWorktree(repo, "14", "branch guard", "fix")).toThrow(
+      /factory preparation recorded 'fix\/issue-14-branch-guard'/,
+    );
+    expect(git(created.path, ["branch", "--show-current"]).trim()).toBe(
+      "fix/issue-14-different-slug",
     );
   });
 

@@ -159,13 +159,8 @@ function createIssueWorktreeInternal(
   if (existsSync(worktreeDir)) {
     assertReusableWorktree(worktreeDir, primaryRoot);
     const currentBranch = getCurrentBranch(worktreeDir);
-    if (currentBranch !== branch) {
-      throw new FactoryError(
-        "WORKTREE_STALE_METADATA",
-        `existing worktree for issue #${target.number} is on branch '${currentBranch || "unknown"}', expected '${branch}'. Clean it and recreate the worktree instead of reusing ambiguous state.`,
-      );
-    }
     const priorPreparation = readWorktreeState(primaryRoot, worktreeDir);
+    assertIssueBranchOwnership(target, currentBranch, priorPreparation, "reuse this worktree");
     const currentHead = gitHead(worktreeDir);
     if (!priorPreparation) {
       warnings.push(
@@ -178,7 +173,7 @@ function createIssueWorktreeInternal(
       !isAncestor(worktreeDir, priorPreparation.branchOid, currentHead)
     ) {
       warnings.push(
-        `branch '${branch}' is not a fast-forward of the OID recorded during factory preparation; it may have been reset or rebased outside this worktree. Inspect it before relying on reused state.`,
+        `branch '${currentBranch}' is not a fast-forward of the OID recorded during factory preparation; it may have been reset or rebased outside this worktree. Inspect it before relying on reused state.`,
       );
     }
     const setup = prepareWorktree(primaryRoot, worktreeDir, config, { enabled: true }, warnings);
