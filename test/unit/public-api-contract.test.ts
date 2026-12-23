@@ -44,6 +44,9 @@ describe("programmatic root export contract", () => {
       "VerificationExecution",
       "PrApprovalArtifact",
       "PrExceptionKind",
+      "PrReviewEvidence",
+      "PrReviewEvidenceStatus",
+      "PrReviewFindingCounts",
     ]) {
       expect(source, name).toContain(name);
     }

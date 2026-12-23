@@ -148,7 +148,7 @@ Depending on selected targets the tree can include:
 .factory/config.local.schema.json synced local-override schema in vendored mode
 .factory/context.md         generated operating contract when needed
 .factory/manifest.json      managed-file ownership/hashes
-.factory/.gitignore         ignores locks/journals/backups/approvals/worktree/ownership state/local config
+.factory/.gitignore         ignores locks/journals/backups/approvals/reviews/worktree/ownership state/local config
 .factory/hook.mjs           linked-mode hook shim
 .factory/runtime/           vendored hook runtime; do not edit
 .prettierignore             project-owned formatter ignore; sfactory manages only its marked vendored-runtime block
@@ -191,7 +191,7 @@ Acceptance criteria may remain prose. They can optionally use one bounded `facto
 
 ### 2. Implement the issue
 
-After the issue is labeled `factory:ready`, invoke `factory-run <issue>` in your host. The agent explicitly claims or resumes issue ownership, creates an isolated sibling worktree, implements and verifies within a bounded repair budget, runs independent `factory-review`, and opens a PR linking `Closes #<issue>`. Use `factory-triage <pr>` only for PR verification/repair work; it is not the implementation entrypoint. If factory-owned PR CI fails after the PR is opened, invoke `factory-ci-repair <pr>` in the same host style as the other skills to perform a bounded ownership-checked repair loop.
+After the issue is labeled `factory:ready`, invoke `factory-run <issue>` in your host. The agent explicitly claims or resumes issue ownership, creates an isolated sibling worktree, implements and verifies within a bounded repair budget, runs independent `factory-review`, records structured review evidence bound to the final head/merge-base/spec issue, and opens a PR linking `Closes #<issue>`. Review evidence is workflow evidence only; it is not approval or merge eligibility. Use `factory-triage <pr>` only for PR verification/repair work; it is not the implementation entrypoint. If factory-owned PR CI fails after the PR is opened, invoke `factory-ci-repair <pr>` in the same host style as the other skills to perform a bounded ownership-checked repair loop.
 
 | Host         | Specification invocation                                  | Implementation invocation                                | Triage invocation                                           | CI repair invocation                                           |
 | ------------ | --------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------- |
@@ -300,6 +300,7 @@ sfactory issue list [--state <lifecycle-label>] [--limit <n>] [--json]
 sfactory issue mark-ready <issue>
 sfactory issue transition <issue> --to <lifecycle-label> [--claim <fresh|resume|takeover>] [--json]
 sfactory pr inspect <pr> [--json]
+sfactory pr record-review --issue <issue> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--json]
 sfactory pr approve <pr>
 sfactory pr verify <pr> [--json]
 sfactory pr watch <pr> [--json] [--timeout-seconds <n>] [--interval-seconds <n>]
@@ -323,7 +324,7 @@ For `worktree create`, `--no-fetch` skips only the git fetch for the base ref; i
 
 ### Machine-readable output
 
-`pr watch` allows up to 30 seconds for initially absent GitHub Actions runs to appear on the original PR head, bounded by the overall timeout. Missing checks are not evidence of passing CI.
+`pr watch` allows up to 30 seconds for initially absent GitHub Actions runs to appear on the original PR head, bounded by the overall timeout. Missing checks are not evidence of passing CI. It also reads applicable required-check metadata and fails closed as indeterminate rather than treating Actions-only success as green when required non-Actions, unknown, missing, uninspectable, or incompletely paginated check evidence exists.
 
 Automation-oriented commands accept `--json`, including `sync`, `uninstall`, `recover`, `init --yes`, `doctor`, worktree lifecycle operations, issue/PR inspection, PR execution, PR CI watching, `labels create`, `port`, `config show`, `context`, and `skill list`. Successful payloads include `schemaVersion: 1` and a stable `type` discriminator (`sfactory.*`). `pr watch` also emits its typed `sfactory.pr-watch` stdout envelope for terminal CI failure, cancellation, missing checks, or timeout while exiting nonzero. Worktree results expose structured `nextAction` data rather than host-specific slash-command text. When `--json` is active, fatal CLI errors are written to **stderr** as a `sfactory.error` JSON envelope with `code`, `message`, and `recoveryRequired`, keeping stdout free of partial success data. Plain-text mode keeps the bracketed error-code format documented in [docs/cli.md#structured-errors](docs/cli.md#structured-errors); automation should still treat any nonzero exit as failure.
 

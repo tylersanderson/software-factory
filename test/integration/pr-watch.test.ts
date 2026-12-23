@@ -25,6 +25,23 @@ interface FakeJob {
   url?: string | null;
 }
 
+interface FakeRequiredCheckRun {
+  name: string;
+  status: string;
+  conclusion: string | null;
+  appId?: number;
+  appSlug?: string;
+  id?: number;
+  url?: string;
+  headSha?: string;
+}
+
+interface FakeCommitStatus {
+  context: string;
+  state: string;
+  url?: string;
+}
+
 function job(name: string, status: string, conclusion: string | null): FakeJob {
   return { name, status, conclusion };
 }
@@ -37,6 +54,11 @@ function fakeWatchApi(options: {
   headSha?: string;
   merged?: boolean;
   state?: "open" | "closed";
+  requiredRules?: unknown[];
+  requiredRulesAlwaysFull?: boolean;
+  protectionRequiredChecks?: Array<{ context: string; appId?: number }>;
+  requiredCheckRuns?: FakeRequiredCheckRun[];
+  commitStatuses?: FakeCommitStatus[];
 }): string {
   const stateDir = makeTempDir("sfactory-watch-state-");
   const counterPath = path.join(stateDir, "count");
@@ -65,6 +87,29 @@ const sha = ${JSON.stringify(options.headSha ?? HEAD_SHA)};
 const headRef = ${JSON.stringify(options.headRef ?? "feat/issue-38-ci-watch")};
 const merged = ${JSON.stringify(options.merged === true)};
 const state = ${JSON.stringify(options.state ?? "open")};
+const requiredRules = ${JSON.stringify(options.requiredRules ?? [])};
+const requiredRulesAlwaysFull = ${JSON.stringify(options.requiredRulesAlwaysFull === true)};
+const protectionRequiredChecks = ${JSON.stringify(options.protectionRequiredChecks ?? null)};
+const requiredCheckRuns = ${JSON.stringify(
+    (options.requiredCheckRuns ?? []).map((entry, index) => ({
+      id: entry.id ?? 900 + index,
+      name: entry.name,
+      head_sha: entry.headSha ?? options.headSha ?? HEAD_SHA,
+      status: entry.status,
+      conclusion: entry.conclusion,
+      html_url: entry.url ?? `https://github.com/example/repo/checks/${entry.name}`,
+      ...(entry.appId !== undefined || entry.appSlug !== undefined
+        ? { app: { id: entry.appId ?? null, slug: entry.appSlug ?? null } }
+        : {}),
+    })),
+  )};
+const commitStatuses = ${JSON.stringify(
+    (options.commitStatuses ?? []).map((entry) => ({
+      context: entry.context,
+      state: entry.state,
+      target_url: entry.url ?? null,
+    })),
+  )};
 function readCount() {
   try { return Number(fs.readFileSync(counterPath, "utf8")); } catch { return 0; }
 }
@@ -114,6 +159,60 @@ if (runsMatch) {
   console.log(JSON.stringify({ total_count: jobs.length ? 1 : 0, workflow_runs: jobs.length ? [run] : [] }));
   process.exit(0);
 }
+const branchRulesMatch = endpoint.match(/^repos\\/example\\/repo\\/rules\\/branches\\/main\\?per_page=100&page=(\\d+)$/);
+if (branchRulesMatch) {
+  const page = Number(branchRulesMatch[1]);
+  if (requiredRulesAlwaysFull) {
+    console.log(JSON.stringify(Array.from({ length: 100 }, (_, index) => ({
+      type: "deletion",
+      ruleset_source_type: "Repository",
+      ruleset_source: "example/repo",
+      ruleset_id: page * 1000 + index,
+    }))));
+  } else {
+    console.log(JSON.stringify(page === 1 ? requiredRules : []));
+  }
+  process.exit(0);
+}
+if (endpoint === "repos/example/repo/branches/main/protection/required_status_checks") {
+  if (protectionRequiredChecks === null) {
+    console.log(JSON.stringify({ message: "Branch not protected", status: "404" }));
+    console.error("gh: Branch not protected (HTTP 404)");
+    process.exit(1);
+  }
+  console.log(JSON.stringify({
+    strict: false,
+    contexts: [],
+    checks: protectionRequiredChecks.map((entry) => ({
+      context: entry.context,
+      app_id: entry.appId ?? null,
+    })),
+  }));
+  process.exit(0);
+}
+const checkRunsMatch = endpoint.match(/^repos\\/example\\/repo\\/commits\\/([0-9a-f]{40})\\/check-runs\\?per_page=100&page=(\\d+)$/);
+if (checkRunsMatch) {
+  if (checkRunsMatch[1] !== sha) {
+    console.error("unexpected check-run head sha");
+    process.exit(1);
+  }
+  const page = Number(checkRunsMatch[2]);
+  console.log(JSON.stringify({
+    total_count: requiredCheckRuns.length,
+    check_runs: page === 1 ? requiredCheckRuns : [],
+  }));
+  process.exit(0);
+}
+const statusesMatch = endpoint.match(/^repos\\/example\\/repo\\/commits\\/([0-9a-f]{40})\\/statuses\\?per_page=100&page=(\\d+)$/);
+if (statusesMatch) {
+  if (statusesMatch[1] !== sha) {
+    console.error("unexpected statuses head sha");
+    process.exit(1);
+  }
+  const page = Number(statusesMatch[2]);
+  console.log(JSON.stringify(page === 1 ? commitStatuses : []));
+  process.exit(0);
+}
 const jobsMatch = endpoint.match(/^repos\\/example\\/repo\\/actions\\/runs\\/101\\/jobs\\?per_page=100&page=(\\d+)$/);
 if (jobsMatch) {
   const page = Number(jobsMatch[1]);
@@ -139,6 +238,11 @@ function fixtureRepo(
     headSha?: string;
     merged?: boolean;
     state?: "open" | "closed";
+    requiredRules?: unknown[];
+    requiredRulesAlwaysFull?: boolean;
+    protectionRequiredChecks?: Array<{ context: string; appId?: number }>;
+    requiredCheckRuns?: FakeRequiredCheckRun[];
+    commitStatuses?: FakeCommitStatus[];
   } = {},
 ) {
   const repo = createGitRepo();
@@ -202,6 +306,190 @@ describe("sfactory pr watch integration", () => {
         jobId: 202,
         url: "https://github.com/example/repo/actions/runs/101/job/202",
       });
+    } finally {
+      restore();
+    }
+  });
+
+  test("reports a failing required non-Actions check as indeterminate rather than Actions success", () => {
+    const { repo, restore } = fixtureRepo(
+      [[job("ubuntu-latest / Node 24", "completed", "success")]],
+      {
+        requiredRules: [
+          {
+            type: "required_status_checks",
+            parameters: {
+              required_status_checks: [{ context: "external-required", integration_id: 4242 }],
+            },
+          },
+        ],
+        requiredCheckRuns: [
+          {
+            name: "external-required",
+            status: "completed",
+            conclusion: "failure",
+            appId: 4242,
+            appSlug: "external-ci",
+          },
+        ],
+      },
+    );
+    try {
+      const result = runCli(["pr", "watch", "55", "--json"], repo);
+      expect(result.status, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`).toBe(1);
+      expect(result.stderr).toBe("");
+      const payload = JSON.parse(result.stdout) as {
+        conclusion: string;
+        requiredChecksIncomplete: boolean;
+        requiredChecks: Array<Record<string, unknown>>;
+      };
+      expect(payload.conclusion).toBe("indeterminate");
+      expect(payload.requiredChecksIncomplete).toBe(false);
+      expect(payload.requiredChecks).toEqual([
+        expect.objectContaining({
+          context: "external-required",
+          provider: "external",
+          providerInspectable: true,
+          status: "completed",
+          conclusion: "failure",
+        }),
+      ]);
+      const human = runCli(["pr", "watch", "55"], repo);
+      expect(human.status).toBe(1);
+      expect(human.stdout).toContain("external-required");
+      expect(human.stdout).toContain("external");
+    } finally {
+      restore();
+    }
+  });
+
+  test("preserves success when the only required check is an Actions check on the same head", () => {
+    const { repo, restore } = fixtureRepo([[job("verify-complete", "completed", "success")]], {
+      requiredRules: [
+        {
+          type: "required_status_checks",
+          parameters: {
+            required_status_checks: [{ context: "verify-complete", integration_id: 15368 }],
+          },
+        },
+      ],
+      requiredCheckRuns: [
+        {
+          name: "verify-complete",
+          status: "completed",
+          conclusion: "success",
+          appId: 15368,
+          appSlug: "github-actions",
+        },
+      ],
+    });
+    try {
+      const payload = parseCliJson<{
+        conclusion: string;
+        requiredChecks: Array<Record<string, unknown>>;
+      }>(runCli(["pr", "watch", "55", "--json"], repo));
+      expect(payload.conclusion).toBe("success");
+      expect(payload.requiredChecks).toEqual([
+        expect.objectContaining({
+          context: "verify-complete",
+          provider: "github-actions",
+          providerInspectable: true,
+          status: "completed",
+          conclusion: "success",
+        }),
+      ]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("does not treat a commit status as a required Actions check run", () => {
+    const { repo, restore } = fixtureRepo(
+      [[job("ubuntu-latest / Node 24", "completed", "success")]],
+      {
+        requiredRules: [
+          {
+            type: "required_status_checks",
+            parameters: {
+              required_status_checks: [{ context: "verify-complete", integration_id: 15368 }],
+            },
+          },
+        ],
+        commitStatuses: [{ context: "verify-complete", state: "success" }],
+      },
+    );
+    try {
+      const result = runCli(["pr", "watch", "55", "--json"], repo);
+      expect(result.status).toBe(1);
+      const payload = JSON.parse(result.stdout) as {
+        conclusion: string;
+        requiredChecks: Array<Record<string, unknown>>;
+      };
+      expect(payload.conclusion).toBe("indeterminate");
+      expect(payload.requiredChecks).toEqual([
+        expect.objectContaining({
+          context: "verify-complete",
+          provider: "github-actions",
+          providerInspectable: false,
+          status: "completed",
+          conclusion: "success",
+        }),
+      ]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("reads classic branch protection required contexts and commit statuses", () => {
+    const { repo, restore } = fixtureRepo(
+      [[job("ubuntu-latest / Node 24", "completed", "success")]],
+      {
+        protectionRequiredChecks: [{ context: "legacy-external", appId: 777 }],
+        commitStatuses: [
+          {
+            context: "legacy-external",
+            state: "failure",
+            url: "https://example.com/ci/legacy-external",
+          },
+        ],
+      },
+    );
+    try {
+      const result = runCli(["pr", "watch", "55", "--json"], repo);
+      expect(result.status).toBe(1);
+      const payload = JSON.parse(result.stdout) as {
+        conclusion: string;
+        requiredChecks: Array<Record<string, unknown>>;
+      };
+      expect(payload.conclusion).toBe("indeterminate");
+      expect(payload.requiredChecks).toEqual([
+        expect.objectContaining({
+          context: "legacy-external",
+          provider: "external",
+          status: "completed",
+          conclusion: "failure",
+          url: "https://example.com/ci/legacy-external",
+        }),
+      ]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("incomplete required-check rule pagination prevents success", () => {
+    const { repo, restore } = fixtureRepo(
+      [[job("ubuntu-latest / Node 24", "completed", "success")]],
+      { requiredRulesAlwaysFull: true },
+    );
+    try {
+      const result = runCli(["pr", "watch", "55", "--json"], repo);
+      expect(result.status, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`).toBe(1);
+      const payload = JSON.parse(result.stdout) as {
+        conclusion: string;
+        requiredChecksIncomplete: boolean;
+      };
+      expect(payload.conclusion).toBe("indeterminate");
+      expect(payload.requiredChecksIncomplete).toBe(true);
     } finally {
       restore();
     }

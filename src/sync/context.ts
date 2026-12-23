@@ -36,6 +36,7 @@ export function renderProjectContext(
     "- Never attempt to bypass PR approval requirements; untrusted or control-plane PR changes require a human operator to create a local approval artifact with `pr approve`.",
     "- Never create, edit, copy, or delete files under `.factory/approvals/`; those are human-operator approval artifacts.",
     "- Never create, edit, copy, or delete files under `.factory/issue-ownership/`; those are local ownership-continuity mirrors, not authority to edit directly.",
+    "- Never create, edit, copy, or delete files under `.factory/reviews/` directly; record final review evidence only with `pr record-review`. Review evidence is never approval or merge eligibility.",
     "- Strict issue-worktree creation/reuse requires matching implementation ownership; never bypass an ownership refusal with manual git worktree or branch operations.",
     `- Never execute dependency installation, build, test, or verification commands directly inside a factory PR worktree; use \`${cliPrefix} pr verify\` or \`${cliPrefix} pr exec\` so configured isolation is used.`,
     "",
@@ -58,7 +59,7 @@ export function renderProjectContext(
     `- PR exceptions always require local interactive approval artifacts; PR execution mode: \`${config.security.prExecutionMode}\`.`,
     `- Isolation provider: \`${config.isolation.provider}\`; network: \`${config.isolation.network}\`.`,
     `- Human lifecycle approval command: \`${cliPrefix} issue mark-ready <issue-number>\`; lifecycle transitions: \`${cliPrefix} issue transition <issue-number> --to <label>\` (moving to factory:in-progress requires explicit \`--claim fresh|resume|takeover\`).`,
-    `- PR inspection/approval/verification: \`${cliPrefix} pr inspect\`, \`${cliPrefix} pr approve\`, \`${cliPrefix} pr verify\`.`,
+    `- PR inspection/review-evidence/approval/verification: \`${cliPrefix} pr inspect\`, \`${cliPrefix} pr record-review\`, \`${cliPrefix} pr approve\`, \`${cliPrefix} pr verify\`.`,
     "",
     "## Agent targets and workflow invocation",
     "",
@@ -105,7 +106,7 @@ export function renderProjectContext(
   lines.push("", "## Review", "");
   lines.push(
     config.review.required
-      ? `- Independent review is required. Invoke the configured \`${config.review.skill}\` skill for your agent host before opening a PR.`
+      ? `- Independent review is required. Invoke the configured \`${config.review.skill}\` skill for your agent host before opening a PR and record final evidence with \`${cliPrefix} pr record-review\`.`
       : "- Independent review is optional by project configuration.",
   );
   lines.push("");
