@@ -80,7 +80,7 @@ describe("issue lifecycle inspection", () => {
   });
 
   test("uses the latest ready labeling event when actor provenance is configured", () => {
-    const config = validateConfig({ security: { readyApprovers: ["human"] } });
+    const config = validateConfig({ security: { readyApprovers: ["HUMAN"] } });
     const events = [
       readyEvent("agent", "2026-01-01T00:00:00Z"),
       readyEvent("human", "2026-01-02T00:00:00Z"),
