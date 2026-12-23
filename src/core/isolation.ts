@@ -320,49 +320,146 @@ export function executableAvailable(executable: string, cwd: string): boolean {
   return false;
 }
 
-export function probeIsolationProvider(
-  config: FactoryConfig,
-  cwd: string,
-): { ok: boolean; detail: string } {
+export type IsolationProbeState =
+  | "none"
+  | "invalid-config"
+  | "missing-client"
+  | "client-error"
+  | "daemon-unavailable"
+  | "image-local"
+  | "image-missing-deferred-pull"
+  | "image-missing"
+  | "image-uninspectable"
+  | "custom-missing"
+  | "custom-available";
+
+export interface IsolationProviderProbe {
+  ok: boolean;
+  detail: string;
+  state: IsolationProbeState;
+}
+
+function looksLikeMissingLocalImage(stdout: string, stderr: string): boolean {
+  const output = `${stdout}\n${stderr}`.toLowerCase();
+  return (
+    output.includes("no such image") ||
+    output.includes("failed to find image") ||
+    output.includes("image not found") ||
+    output.includes("not found locally") ||
+    output.includes("does not exist locally")
+  );
+}
+
+export function probeIsolationProvider(config: FactoryConfig, cwd: string): IsolationProviderProbe {
+  const provider = config.isolation.provider;
+  if (provider === "none") {
+    return {
+      ok: false,
+      state: "none",
+      detail: "isolation.provider is none; dynamic PR verification fails closed",
+    };
+  }
   try {
     assertIsolationConfigured(config);
-    const provider = config.isolation.provider;
     if (provider === "docker" || provider === "podman") {
       const runnerCwd = neutralRunnerCwd();
-      const version = runCommand(provider, ["--version"], runnerCwd, { allowFailure: true });
-      if (!version.ok)
-        return { ok: false, detail: `${provider} executable did not run successfully` };
-      const image = runCommand(provider, ["image", "inspect", config.isolation.image], runnerCwd, {
+      if (!executableAvailable(provider, runnerCwd)) {
+        return {
+          ok: false,
+          state: "missing-client",
+          detail: `${provider} executable is not installed or not on PATH`,
+        };
+      }
+      const version = runCommand(provider, ["--version"], runnerCwd, {
         allowFailure: true,
         timeoutMs: 10_000,
       });
-      if (image.ok) return { ok: true, detail: `${provider} is available and the image is local` };
-      if (config.isolation.pull === "missing") {
+      if (!version.ok) {
+        return {
+          ok: false,
+          state: "client-error",
+          detail: `${provider} executable is present but did not run successfully`,
+        };
+      }
+      const daemon = runCommand(provider, ["info"], runnerCwd, {
+        allowFailure: true,
+        timeoutMs: 10_000,
+      });
+      if (!daemon.ok) {
+        return {
+          ok: false,
+          state: "daemon-unavailable",
+          detail: `${provider} client is available, but its daemon or service is inaccessible; dynamic PR isolation cannot run`,
+        };
+      }
+      const image = runCommand(
+        provider,
+        provider === "podman"
+          ? ["image", "exists", config.isolation.image]
+          : ["image", "inspect", config.isolation.image],
+        runnerCwd,
+        {
+          allowFailure: true,
+          timeoutMs: 10_000,
+        },
+      );
+      if (image.ok) {
         return {
           ok: true,
-          detail: `${provider} is available; image is not local but pull-on-missing is enabled`,
+          state: "image-local",
+          detail: `${provider} client and daemon/service are available and the configured image is local`,
+        };
+      }
+      const missingLocalImage =
+        provider === "podman"
+          ? image.status === 1 && !image.stdout.trim() && !image.stderr.trim()
+          : looksLikeMissingLocalImage(image.stdout, image.stderr);
+      if (missingLocalImage) {
+        if (config.isolation.pull === "missing") {
+          return {
+            ok: true,
+            state: "image-missing-deferred-pull",
+            detail: `${provider} client and daemon/service are available; the configured image is not local. isolation.pull is missing, so PR execution may attempt a deferred pull; doctor did not pull it and this is not proof that the pull or execution will succeed`,
+          };
+        }
+        return {
+          ok: false,
+          state: "image-missing",
+          detail: `${provider} client and daemon/service are available, but the configured image is not local and isolation.pull is never`,
         };
       }
       return {
         ok: false,
-        detail: `${provider} is available but the configured image is not local and isolation.pull is never`,
+        state: "image-uninspectable",
+        detail: `${provider} client and daemon/service are available, but the configured image could not be inspected; the failure is not recognized as a missing local image. Doctor did not pull the image or start a container`,
       };
     }
     if (provider === "custom") {
       if (!executableAvailable(config.isolation.customRunner.executable, cwd)) {
         return {
           ok: false,
+          state: "custom-missing",
           detail: `custom runner executable '${config.isolation.customRunner.executable}' is not available`,
         };
       }
       return {
         ok: true,
-        detail: "custom runner executable is available; isolation strength is operator-defined",
+        state: "custom-available",
+        detail:
+          "custom runner executable is available; availability is not proof of isolation strength or policy enforcement",
       };
     }
-    return { ok: false, detail: "isolation provider is none" };
+    return {
+      ok: false,
+      state: "invalid-config",
+      detail: "unsupported isolation provider",
+    };
   } catch (error) {
-    return { ok: false, detail: error instanceof Error ? error.message : String(error) };
+    return {
+      ok: false,
+      state: "invalid-config",
+      detail: error instanceof Error ? error.message : String(error),
+    };
   }
 }
 

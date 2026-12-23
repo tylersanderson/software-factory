@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { factoryLockPath } from "../../src/core/lock.js";
 import { packageVersion } from "../../src/core/package-meta.js";
+import { FACTORY_LABELS } from "../../src/cli/labels.js";
 import { writeOperationJournal } from "../../src/sync/journal.js";
 import {
   expectCliFailure,
@@ -822,6 +823,76 @@ describe("public CLI structured errors", () => {
     git(repo, ["branch", "feat/issue-44-existing"]);
     const result = runCli(["worktree", "create", "44", "existing", "feat"], repo);
     expectCliFailure(result, "WORKTREE_BRANCH_EXISTS");
+  });
+
+  test("doctor workflow preflights preserve unscoped behavior and report blockers in human and JSON modes", () => {
+    const repo = createGitRepo();
+    const labels = FACTORY_LABELS.map((label) => ({ name: label.name }));
+    const restore = installFakeGh(repo, {
+      label: `console.log(JSON.stringify(${JSON.stringify(labels)}));`,
+    });
+    installManagedProject(repo, {
+      security: {
+        lifecycleMode: "strict",
+        prExecutionMode: "isolated",
+        strictCommandPolicy: true,
+      },
+      isolation: { provider: "none" },
+    });
+    try {
+      const unscoped = runCli(["doctor"], repo);
+      expectCliSuccess(unscoped);
+
+      const issue = runCli(["doctor", "--workflow", "issue"], repo);
+      expectCliSuccess(issue);
+      expect(issue.stdout).toContain("Workflow readiness");
+      expect(issue.stdout).toContain("issue workflow readiness");
+
+      const prHuman = runCli(["doctor", "--workflow", "pr-triage"], repo);
+      expect(prHuman.status).toBe(1);
+      expect(prHuman.stderr).toBe("");
+      expect(prHuman.stdout).toContain("PR triage workflow readiness");
+      expect(prHuman.stdout).toContain("isolation provider");
+      expect(prHuman.stdout).toContain("isolation.provider is none");
+
+      const prJson = runCli(["doctor", "--workflow", "pr-triage", "--json"], repo);
+      expect(prJson.status).toBe(1);
+      expect(prJson.stderr).toBe("");
+      const payload = JSON.parse(prJson.stdout) as {
+        type: string;
+        ok: boolean;
+        workflow?: {
+          name: string;
+          ok: boolean;
+          blockers: { name: string; detail: string; remediation?: string }[];
+          notes: string[];
+        };
+      };
+      expect(payload.type).toBe("sfactory.doctor-report");
+      expect(payload.ok).toBe(false);
+      expect(payload.workflow?.name).toBe("pr-triage");
+      expect(payload.workflow?.ok).toBe(false);
+      expect(payload.workflow?.blockers).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            name: "isolation provider",
+            detail: expect.stringContaining("isolation.provider is none"),
+            remediation: expect.any(String),
+          }),
+        ]),
+      );
+      expect(payload.workflow?.notes.join("\n")).toContain("pr inspect");
+    } finally {
+      restore();
+    }
+  });
+
+  test("doctor rejects an unknown workflow selector", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const result = runCli(["doctor", "--workflow", "bogus"], repo);
+    expectCliFailure(result, "CLI_USAGE");
+    expect(result.stderr).toContain("issue|pr-triage");
   });
 
   test("doctor exits nonzero in human and JSON mode when required config is missing", () => {

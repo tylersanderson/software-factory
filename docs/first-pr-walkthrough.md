@@ -4,6 +4,26 @@ This walkthrough takes one small issue from intake to a human-reviewed PR using 
 
 Use a small, reversible first issue. The goal is to learn the control points before using the workflow on risky work.
 
+## 0. Pilot the workflow-specific preflights
+
+Before choosing the pilot issue, ask doctor whether this checkout is ready for issue implementation:
+
+```bash
+sfactory doctor --workflow issue
+```
+
+A ready result means the repository-level prerequisites for one issue workflow are present. It does not approve or inspect any particular issue; that happens later with `sfactory issue inspect <issue>`. If the result is blocked, follow the remediation printed for each blocker instead of weakening a default. In particular, `isolation.provider: "none"` is not an issue-workflow blocker because implementation and `worktree verify` do not require PR isolation.
+
+Separately, decide whether this repository is ready for isolated PR triage:
+
+```bash
+sfactory doctor --workflow pr-triage
+```
+
+A blocked result is actionable, not a prompt to switch to host execution. For example, when `isolation.provider` is `none`, either skip PR-triage piloting for this checkout or deliberately configure a reviewed Docker/Podman image (preferably digest-pinned or otherwise controlled) or a vetted custom runner as described in [configuration.md](configuration.md#isolationprovider-and-isolationimage), install/start that provider, and rerun the same preflight. If the image is absent but `isolation.pull` is `missing`, treat the report as permission for a later pull only — not as evidence that the pull or verification will succeed. Custom-runner availability likewise is not proof of isolation strength.
+
+PR-triage readiness is also only repository-level. A specific PR can still require human review or a local approval artifact; use `sfactory pr inspect <pr>` before checkout. Both doctor preflights are bounded diagnostics: they do not pull images, start containers, create worktrees, mutate GitHub state, change configuration, or run project/PR verification.
+
 ## 1. Create a draft issue
 
 Create the issue as a draft. Keep the requested change narrow enough that the specification can be verified mechanically.

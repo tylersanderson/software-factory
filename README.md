@@ -280,7 +280,7 @@ Task-oriented onboarding guides: [first PR walkthrough](docs/first-pr-walkthroug
 
 ```text
 sfactory init [options]
-sfactory doctor [--json]
+sfactory doctor [--json] [--workflow <issue|pr-triage>]
 sfactory sync [--check] [--dry-run] [--force] [--package-scripts] [--fix-schema] [--json]
 sfactory uninstall [--dry-run] [--force] [--include-config] [--json]
 sfactory recover [--force] [--json]

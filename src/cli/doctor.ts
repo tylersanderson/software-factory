@@ -31,7 +31,7 @@ import { packageVersion } from "../core/package-meta.js";
 import { operationJournalPath, readOperationJournal } from "../sync/journal.js";
 import { factoryLabelsForProject, listLabelNames } from "./labels.js";
 import { renderWorktreeName } from "../core/slug.js";
-import { probeIsolationProvider } from "../core/isolation.js";
+import { probeIsolationProvider, type IsolationProviderProbe } from "../core/isolation.js";
 import {
   DEFAULT_PR_APPROVAL_TTL_MS,
   parsePrApprovalArtifact,
@@ -39,9 +39,10 @@ import {
 } from "../core/pr-approvals.js";
 
 export type DoctorCategory =
-  "environment" | "configuration" | "managed-files" | "security" | "github";
+  "workflow" | "environment" | "configuration" | "managed-files" | "security" | "github";
 
 export type DoctorCheckLevel = "ok" | "info" | "warn" | "fail";
+export type DoctorWorkflow = "issue" | "pr-triage";
 
 export interface DoctorCheck {
   name: string;
@@ -53,15 +54,34 @@ export interface DoctorCheck {
   remediation?: string;
 }
 
+export interface DoctorWorkflowBlocker {
+  name: string;
+  detail: string;
+  remediation?: string;
+}
+
+export interface DoctorWorkflowStatus {
+  name: DoctorWorkflow;
+  ok: boolean;
+  detail: string;
+  blockers: DoctorWorkflowBlocker[];
+  notes: string[];
+}
+
 export interface DoctorReport {
   ok: boolean;
   checks: DoctorCheck[];
+  workflow?: DoctorWorkflowStatus;
   summary: {
     ok: number;
     info: number;
     warn: number;
     fail: number;
   };
+}
+
+export interface DoctorOptions {
+  workflow?: DoctorWorkflow;
 }
 
 function doctorSummary(checks: DoctorCheck[]): DoctorReport["summary"] {
@@ -74,12 +94,24 @@ function doctorSummary(checks: DoctorCheck[]): DoctorReport["summary"] {
 }
 
 const CATEGORY_LABELS: Record<DoctorCategory, string> = {
+  workflow: "Workflow readiness",
   environment: "Environment",
   configuration: "Configuration",
   "managed-files": "Managed files & hooks",
   security: "Security posture",
   github: "GitHub readiness",
 };
+
+const DOCTOR_CHECK_NAMES = {
+  gh: "gh",
+  labels: "labels",
+  gitHooksTrust: "git hooks trust",
+} as const;
+const MISSING_LABELS_DETAIL_PREFIX = "missing:";
+
+function workflowCheckName(workflow: DoctorWorkflow): string {
+  return workflow === "issue" ? "issue workflow readiness" : "PR triage workflow readiness";
+}
 
 function useColor(): boolean {
   return process.stdout.isTTY && !("NO_COLOR" in process.env);
@@ -88,6 +120,7 @@ function useColor(): boolean {
 export function formatDoctorReport(result: {
   ok: boolean;
   checks: DoctorCheck[];
+  workflow?: DoctorWorkflowStatus;
   summary?: DoctorReport["summary"];
 }): string {
   const color = useColor();
@@ -95,6 +128,7 @@ export function formatDoctorReport(result: {
     color ? `\x1b[${code}m${text}\x1b[0m` : text;
   const lines: string[] = [];
   const order: DoctorCategory[] = [
+    "workflow",
     "environment",
     "configuration",
     "managed-files",
@@ -118,6 +152,14 @@ export function formatDoctorReport(result: {
       lines.push(
         `  ${colored} ${check.name}: ${check.detail}${check.remediation ? ` — ${check.remediation}` : ""}`,
       );
+    }
+    if (category === "workflow" && result.workflow) {
+      for (const blocker of result.workflow.blockers) {
+        lines.push(
+          `    blocker ${blocker.name}: ${blocker.detail}${blocker.remediation ? ` — ${blocker.remediation}` : ""}`,
+        );
+      }
+      for (const note of result.workflow.notes) lines.push(`    note: ${note}`);
     }
   }
   const summary = result.summary ?? doctorSummary(result.checks);
@@ -412,7 +454,137 @@ function defaultRepresentativeWorktreePath(cwd: string, config: FactoryConfig | 
   }
 }
 
-export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): DoctorReport {
+function assessWorkflowReadiness(input: {
+  workflow: DoctorWorkflow;
+  checks: DoctorCheck[];
+  config?: FactoryConfig;
+  isolationProbe?: IsolationProviderProbe;
+  cliPrefix: string;
+}): DoctorWorkflowStatus {
+  const { workflow, checks, config, isolationProbe, cliPrefix } = input;
+  const blockers: DoctorWorkflowBlocker[] = [];
+  const notes: string[] = [];
+  const seen = new Set<string>();
+  const addBlocker = (name: string, detail: string, remediation?: string): void => {
+    if (seen.has(name)) return;
+    seen.add(name);
+    blockers.push({ name, detail, ...(remediation ? { remediation } : {}) });
+  };
+  const addCheckBlocker = (check: DoctorCheck): void => {
+    addBlocker(check.name, check.detail, check.remediation);
+  };
+  const named = (name: string): DoctorCheck | undefined =>
+    checks.find((check) => check.name === name);
+
+  for (const check of checks.filter((item) => item.level === "fail")) addCheckBlocker(check);
+
+  const ghCheck = named(DOCTOR_CHECK_NAMES.gh);
+  const ghUnavailable = ghCheck?.ok === false;
+  if (ghUnavailable) {
+    addBlocker(
+      DOCTOR_CHECK_NAMES.gh,
+      "gh executable is unavailable; GitHub issue/PR lifecycle operations cannot run",
+      "install GitHub CLI, authenticate with 'gh auth login', and rerun the workflow preflight",
+    );
+  }
+
+  const labels = named(DOCTOR_CHECK_NAMES.labels);
+  if (labels && !labels.ok && !ghUnavailable) {
+    const missingLabels = labels.detail.startsWith(MISSING_LABELS_DETAIL_PREFIX);
+    const remediation = missingLabels
+      ? `run '${cliPrefix} labels create' after confirming gh authentication`
+      : "configure the git remote and GitHub CLI authentication, then rerun the workflow preflight";
+    addBlocker(DOCTOR_CHECK_NAMES.labels, labels.detail, remediation);
+  }
+
+  if (workflow === "issue") {
+    notes.push(
+      `issue readiness is repository-level only; run '${cliPrefix} issue inspect <issue>' immediately before claiming a specific issue`,
+      "diagnostics were bounded: no GitHub mutation, worktree creation, dependency installation, or project verification was run",
+    );
+  } else {
+    if (config) {
+      if (config.worktree.prCheckout === "never") {
+        addBlocker(
+          "PR checkout policy",
+          "worktree.prCheckout is never; PR worktree creation is disabled for this repository",
+          "set worktree.prCheckout to trusted-authors in reviewed project configuration only if this repository supports PR triage",
+        );
+      }
+      const hooks = named(DOCTOR_CHECK_NAMES.gitHooksTrust);
+      if (hooks && !hooks.ok) {
+        addBlocker(
+          hooks.name,
+          hooks.detail,
+          "use the default .git/hooks directory or an absolute hooks path outside repository-controlled content before creating PR worktrees",
+        );
+      }
+      if (config.security.prExecutionMode === "host") {
+        addBlocker(
+          "PR execution mode",
+          "security.prExecutionMode is host; dynamic PR commands would run on the host rather than in isolated PR triage",
+          "set security.prExecutionMode to isolated and configure a reviewed isolation provider, or treat host execution as an explicit operator risk outside this readiness result",
+        );
+      } else if (config.isolation.provider === "none") {
+        addBlocker(
+          "isolation provider",
+          "isolation.provider is none; dynamic PR verification fails closed and cannot run",
+          `configure a reviewed Docker, Podman, or custom isolation provider in .factory/config.json (or select an already viable non-none provider in .factory/config.local.json), then rerun '${cliPrefix} doctor --workflow pr-triage'`,
+        );
+      } else if (isolationProbe && !isolationProbe.ok) {
+        addBlocker(
+          "isolation provider",
+          isolationProbe.detail,
+          "install or start the provider, or make the configured image/runner available; do not weaken isolation or run PR-controlled code on the host",
+        );
+      }
+      if (isolationProbe?.state === "image-missing-deferred-pull") {
+        notes.push(
+          "the configured image is absent but isolation.pull is missing; execution may attempt a deferred pull, which doctor did not test and cannot guarantee",
+        );
+      }
+      if (isolationProbe?.state === "custom-available") {
+        notes.push(
+          "custom runner availability is not proof of isolation strength or policy enforcement; review the runner trust boundary separately",
+        );
+      }
+      if (config.worktree.prSetup !== "never") {
+        notes.push(
+          `worktree.prSetup is ${config.worktree.prSetup}; PR-controlled setup commands may execute during worktree preparation under this configured policy`,
+        );
+      }
+      if (
+        config.worktree.prCheckout === "trusted-authors" &&
+        config.worktree.trustedPrAuthors.length === 0
+      ) {
+        notes.push(
+          "worktree.trustedPrAuthors is empty; authors outside the list require per-PR human approval rather than a repository-level preflight decision",
+        );
+      }
+    }
+    notes.push(
+      `PR-triage readiness is repository-level only; run '${cliPrefix} pr inspect <pr>' for each PR's author trust, control-plane classification, permissions, and approval state`,
+      "diagnostics were bounded: no image pull, container start, worktree creation, GitHub mutation, or PR verification was run",
+    );
+  }
+
+  const ok = blockers.length === 0;
+  return {
+    name: workflow,
+    ok,
+    detail: ok
+      ? "ready: no repository-level blockers detected"
+      : `blocked: ${blockers.length} repository-level blocker(s)`,
+    blockers,
+    notes,
+  };
+}
+
+export function runDoctor(
+  cwd: string,
+  environment: DoctorEnvironment = {},
+  options: DoctorOptions = {},
+): DoctorReport {
   const cliPrefix = inferCliPrefix(cwd);
   const checks: DoctorCheck[] = [];
   let section: DoctorCategory = "environment";
@@ -481,7 +653,12 @@ export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): Doc
       ? `${gitVersion.stdout.trim()}${gitVersionOk ? "" : " (git 2.36 or newer required)"}`
       : "git executable unavailable",
   );
-  add("gh", commandAvailable("gh", ["--version"], cwd), "gh executable available", false);
+  add(
+    DOCTOR_CHECK_NAMES.gh,
+    commandAvailable("gh", ["--version"], cwd),
+    "gh executable available",
+    false,
+  );
   const inRepo = isGitRepository(cwd);
   add("git repository", inRepo, inRepo ? cwd : "not inside a git repository");
 
@@ -489,6 +666,7 @@ export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): Doc
   const configPath = configPathFor(cwd);
   const hasConfig = existsSync(configPath);
   let projectConfig: FactoryConfig | undefined;
+  let isolationProbe: IsolationProviderProbe | undefined;
   add("config", hasConfig, hasConfig ? configPath : `missing ${configPath}`);
   if (hasConfig) {
     try {
@@ -647,7 +825,7 @@ export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): Doc
           : "host execution is explicitly enabled for dynamic PR commands; this exposes host credentials and files",
         false,
       );
-      const isolationProbe = probeIsolationProvider(config, cwd);
+      isolationProbe = probeIsolationProvider(config, cwd);
       addLeveled(
         "isolation provider",
         config.security.prExecutionMode === "host"
@@ -982,7 +1160,7 @@ export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): Doc
     );
     section = "security";
     add(
-      "git hooks trust",
+      DOCTOR_CHECK_NAMES.gitHooksTrust,
       hooksProblem === null,
       hooksProblem
         ? `${hooksProblem}; PR worktree creation will refuse this layout`
@@ -994,7 +1172,7 @@ export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): Doc
     section = "github";
     if (!hasGitRemote(cwd, projectConfig?.provider.remote ?? "origin")) {
       add(
-        "labels",
+        DOCTOR_CHECK_NAMES.labels,
         false,
         `remote ${projectConfig?.provider.remote ?? "origin"} is not configured; label state unknown. Core CLI worktrees may still be usable, but the GitHub issue lifecycle is unavailable`,
         false,
@@ -1006,16 +1184,16 @@ export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): Doc
           .filter((label) => !labels.names.has(label.name))
           .map((label) => label.name);
         add(
-          "labels",
+          DOCTOR_CHECK_NAMES.labels,
           missing.length === 0,
           missing.length > 0
-            ? `missing: ${missing.join(", ")}; core CLI worktrees remain usable, but the issue lifecycle is incomplete`
+            ? `${MISSING_LABELS_DETAIL_PREFIX} ${missing.join(", ")}; core CLI worktrees remain usable, but the issue lifecycle is incomplete`
             : "factory labels exist",
           false,
         );
       } else {
         add(
-          "labels",
+          DOCTOR_CHECK_NAMES.labels,
           false,
           "gh label list unavailable or unauthorized; core CLI worktrees may still be usable, but the GitHub issue lifecycle is unavailable",
           false,
@@ -1025,7 +1203,7 @@ export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): Doc
   }
 
   for (const check of checks) {
-    if (check.name === "labels" && check.level === "warn") {
+    if (check.name === DOCTOR_CHECK_NAMES.labels && check.level === "warn") {
       check.remediation = `run '${cliPrefix} labels create' after confirming gh authentication`;
     }
     if (check.name === "managed files" && !check.ok) {
@@ -1042,6 +1220,25 @@ export function runDoctor(cwd: string, environment: DoctorEnvironment = {}): Doc
     }
   }
 
+  let workflow: DoctorWorkflowStatus | undefined;
+  if (options.workflow) {
+    workflow = assessWorkflowReadiness({
+      workflow: options.workflow,
+      checks,
+      ...(projectConfig ? { config: projectConfig } : {}),
+      ...(isolationProbe ? { isolationProbe } : {}),
+      cliPrefix,
+    });
+    checks.push({
+      name: workflowCheckName(options.workflow),
+      ok: workflow.ok,
+      level: workflow.ok ? "ok" : "fail",
+      detail: workflow.detail,
+      required: true,
+      category: "workflow",
+    });
+  }
+
   const ok = checks.every((check) => check.level !== "fail");
-  return { ok, checks, summary: doctorSummary(checks) };
+  return { ok, checks, ...(workflow ? { workflow } : {}), summary: doctorSummary(checks) };
 }
