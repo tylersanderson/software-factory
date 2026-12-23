@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,6 +12,8 @@ import { isFactoryPrWorktreePath } from "../dist/core/worktree-paths.js";
 const projectRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const hostHookPath = path.join(projectRoot, "dist", "hooks", "host-hook.js");
 const measurementBranch = "feat/guard-latency-measurement";
+// Keep in sync with the nested-shell depth checks in src/core/guard.ts.
+const nestedShellDepthLimit = 5;
 
 function usage() {
   return [
@@ -24,7 +25,7 @@ function usage() {
 
 function parseCount(args, index, name, minimum) {
   const raw = args[index + 1];
-  if (!raw || !/^\d+$/.test(raw)) throw new Error(`${name} requires a non-negative integer`);
+  if (!raw || !/^\d+$/.test(raw)) throw new Error(`${name} requires an integer`);
   const value = Number(raw);
   if (!Number.isSafeInteger(value) || value < minimum || value > 1000) {
     throw new Error(`${name} must be between ${minimum} and 1000`);
@@ -91,12 +92,12 @@ const fixtures = [
   {
     class: "allow.nested-depth-limit",
     expected: true,
-    command: nestedShellCommand("git status --short", 5),
+    command: nestedShellCommand("git status --short", nestedShellDepthLimit),
   },
   {
     class: "deny.nested-over-limit",
     expected: false,
-    command: nestedShellCommand("git status --short", 6),
+    command: nestedShellCommand("git status --short", nestedShellDepthLimit + 1),
   },
 ];
 
@@ -157,7 +158,7 @@ function measureOnce(measure) {
 
 function measureFixtures({ iterations, warmup, measure }) {
   const durations = fixtures.map(() => []);
-  const outcomes = fixtures.map(() => undefined);
+  const outcomes = fixtures.map(() => []);
   for (let index = 0; index < warmup; index++) {
     for (const fixture of fixtures) measure(fixture);
   }
@@ -165,16 +166,17 @@ function measureFixtures({ iterations, warmup, measure }) {
     for (const [fixtureIndex, fixture] of fixtures.entries()) {
       const sample = measureOnce(() => measure(fixture));
       durations[fixtureIndex].push(roundMs(sample.duration));
-      outcomes[fixtureIndex] = sample.result;
+      outcomes[fixtureIndex].push(sample.result === true);
     }
   }
   return fixtures.map((fixture, index) => {
-    const observed = outcomes[index] === true;
+    const distinctOutcomes = new Set(outcomes[index]);
+    const singleOutcome = distinctOutcomes.size === 1 ? outcomes[index][0] : undefined;
     return {
       class: fixture.class,
       expected: fixture.expected ? "allow" : "deny",
-      observed: observed ? "allow" : "deny",
-      ok: observed === fixture.expected,
+      observed: singleOutcome === undefined ? "mixed" : singleOutcome ? "allow" : "deny",
+      ok: outcomes[index].every((outcome) => outcome === fixture.expected),
       durationsMs: durations[index],
       statsMs: summarize(durations[index]),
     };
@@ -256,7 +258,7 @@ function measurementPayload(options, fixtureCheckout) {
     fixture: {
       checkout: "linked-worktree",
       host: "devin",
-      nestedShellDepthLimit: 5,
+      nestedShellDepthLimit,
     },
     baseline: measureBaseline(options),
     layers: [
