@@ -316,7 +316,7 @@ Pattern syntax is intentionally small and deterministic:
 - `src/auth/` matches that directory prefix;
 - `*` matches within one path segment, `**` matches across path separators, and `?` matches one non-separator character.
 
-Matching uses normalized forward-slash paths and evaluates both current and rename-previous PR filenames. It is advisory classification input, not a complete proof that unclassified paths are safe. Independently of configured risk paths, `pr inspect` also reports deterministic execution-sensitive matches for dependency manifests/lockfiles, build/task entrypoints, CI, hooks, executable tool configuration, and similar paths. `pr apply-risk-label` applies the configured label when configured risk or execution-sensitive classification makes the PR high risk.
+Matching uses normalized forward-slash paths and evaluates both current and rename-previous PR filenames. It is advisory classification input, not a complete proof that unclassified paths are safe. Independently of configured risk paths, `pr inspect` also reports deterministic execution-sensitive matches for dependency manifests/lockfiles, build/task entrypoints, CI, hooks, executable tool configuration, and similar paths. `pr apply-risk-label` applies the configured label when configured risk or execution-sensitive classification makes the PR high risk. Use that command as the canonical labeling path rather than hand-editing the risk label ad hoc; manual label edits are not classification evidence, and the command does not remove them.
 
 ### `maintenance.notesPath`
 
