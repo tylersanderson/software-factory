@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.2.1 — Unreleased
+## 0.3.0 — Unreleased
+
+### Breaking
+
+- moving an issue to `factory:in-progress` now requires an explicit `--claim fresh`, `--claim resume`, or `--claim takeover` mode, and strict issue-worktree creation/reuse requires recorded ownership whose continuity matches the current actor/checkout.
+
+### Migration required
+
+- update lifecycle automation to run read-only `sfactory issue inspect <issue>` and choose the appropriate claim mode before transitioning to `factory:in-progress` or creating its worktree. Use `fresh` for eligible unowned work, `resume` only when continuing the same interrupted run with matching continuity, and deliberate `takeover` for legacy unowned or unavailable-owner handoffs.
 
 ### Added
 
