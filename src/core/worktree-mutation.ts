@@ -16,6 +16,44 @@ export function worktreeStatusSnapshot(worktreeDir: string): string {
     .stdout;
 }
 
+/**
+ * All paths changed relative to the configured base ref, including committed
+ * branch deltas and the current non-ignored working-tree delta. Paths are
+ * data only; callers must never interpolate them into shell commands.
+ */
+export function changedWorktreePathsSinceBase(worktreeDir: string, baseRef: string): string[] {
+  const mergeBase = runCommand("git", ["merge-base", "HEAD", baseRef], worktreeDir, {
+    allowFailure: true,
+  }).stdout.trim();
+  const diffStart = mergeBase || baseRef;
+  const diff = runCommand("git", ["diff", "--name-only", "-z", diffStart, "HEAD"], worktreeDir, {
+    allowFailure: true,
+  });
+  const committedPaths = diff.ok ? diff.stdout.split("\0").filter((part) => part.length > 0) : [];
+  return [...committedPaths, ...changedWorktreePaths(worktreeDir)];
+}
+
+/**
+ * Paths changed in a worktree according to the same non-ignored git status
+ * evidence used for mutation detection. Rename/copy entries contribute both
+ * endpoints so scope selection remains tied to the complete delta.
+ */
+export function changedWorktreePaths(worktreeDir: string): string[] {
+  const snapshot = worktreeStatusSnapshot(worktreeDir);
+  const paths: string[] = [];
+  const parts = snapshot.split("\0").filter((part) => part.length > 0);
+  for (let index = 0; index < parts.length; index++) {
+    const part = parts[index]!;
+    const status = part.slice(0, 2);
+    paths.push(part.slice(3));
+    if ((status.includes("R") || status.includes("C")) && index + 1 < parts.length) {
+      index++;
+      paths.push(parts[index]!);
+    }
+  }
+  return paths;
+}
+
 function parsePorcelainEntries(snapshot: string): string[] {
   const entries: string[] = [];
   const parts = snapshot.split("\0").filter((part) => part.length > 0);

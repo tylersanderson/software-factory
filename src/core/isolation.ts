@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { accessSync, mkdtempSync, rmSync, statSync, writeFileSync, constants } from "node:fs";
 import path from "node:path";
-import type { FactoryConfig, IsolationConfig, SetupCommandConfig } from "./config.js";
+import type {
+  CommandConfig,
+  FactoryConfig,
+  IsolationConfig,
+  SetupCommandConfig,
+} from "./config.js";
 import { FactoryError } from "./errors.js";
 import { runCommand } from "./git.js";
 import { buildSetupEnvironment } from "./process-env.js";
@@ -29,7 +34,7 @@ function quotePosixShell(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-export function setupCommandAsShellText(setup: SetupCommandConfig): string {
+export function setupCommandAsShellText(setup: CommandConfig | SetupCommandConfig): string {
   if (setup.shellCommand !== undefined) return setup.shellCommand;
   return [setup.executable, ...setup.args].map(quotePosixShell).join(" ");
 }

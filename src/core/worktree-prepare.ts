@@ -12,6 +12,8 @@ import { buildSetupEnvironment } from "./process-env.js";
 import { type ManagedProcessResult, runManagedProcess } from "./setup-process.js";
 import { type PrSetupDecision } from "./trust.js";
 import { resolveWindowsExecutable } from "./windows-executable.js";
+import { selectPathScopes } from "./path-scopes.js";
+import { changedWorktreePathsSinceBase } from "./worktree-mutation.js";
 import { readWorktreeState, writeFileAtomicBuffer, writeWorktreeState } from "./worktree-state.js";
 import { gitHead, refExists } from "./worktree-target.js";
 import {
@@ -348,11 +350,30 @@ function runConfiguredSetup(
   policy: PrSetupDecision,
   progress?: SetupRunProgress,
   execution: "host" | "isolated" = "host",
+  baseRef?: string,
 ): SetupResult {
   if (!policy.enabled) return { status: "skipped", reason: policy.reason, commands: [] };
+  const entries: Array<{ key: string; setup: SetupCommandConfig }> =
+    config.worktree.setupCommands.map((setup, index) => ({
+      key: setupCommandKey(index, setup),
+      setup,
+    }));
+  if (Object.keys(config.pathScopes).length > 0 && baseRef) {
+    const selection = selectPathScopes(
+      config.pathScopes,
+      changedWorktreePathsSinceBase(worktreeDir, baseRef),
+    );
+    for (const match of selection.scopes) {
+      for (const [index, setup] of match.scope.setupCommands.entries()) {
+        entries.push({
+          key: `pathScope:${match.prefix}:${index}:${JSON.stringify(setup)}`,
+          setup,
+        });
+      }
+    }
+  }
   const commands: string[] = [];
-  for (const [index, setup] of config.worktree.setupCommands.entries()) {
-    const key = setupCommandKey(index, setup);
+  for (const { key, setup } of entries) {
     if (progress?.completedKeys.has(key)) continue;
     if (!progress?.forceKeys.has(key) && !shouldRunSetupCommand(worktreeDir, setup)) continue;
     const display = displaySetupCommand(setup);
@@ -451,6 +472,7 @@ export function prepareWorktree(
       },
     },
     execution,
+    baseRefName,
   );
   writeWorktreeState(primaryRoot, worktreeDir, {
     phase: "prepared",

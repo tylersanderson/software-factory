@@ -261,6 +261,45 @@ describe("issue worktrees", () => {
     }
   });
 
+  test("scoped setup commands run only for changed path scopes when a worktree is reused", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      pathScopes: {
+        "packages/app": {
+          verifyCommand: { executable: "node", args: ["--version"] },
+          setupCommands: [
+            {
+              executable: "node",
+              args: ["-e", "require('fs').writeFileSync('app-setup.txt', 'app')"],
+              ifMissing: "app-setup.txt",
+            },
+          ],
+        },
+        "packages/api": {
+          verifyCommand: { executable: "node", args: ["--version"] },
+          setupCommands: [
+            {
+              executable: "node",
+              args: ["-e", "require('fs').writeFileSync('api-setup.txt', 'api')"],
+              ifMissing: "api-setup.txt",
+            },
+          ],
+        },
+      },
+    });
+
+    const created = createIssueWorktree(repo, "21", "scoped setup", "feat");
+    expect(created.setup?.status).toBe("skipped");
+    mkdirSync(path.join(created.path, "packages", "app"), { recursive: true });
+    writeFileSync(path.join(created.path, "packages", "app", "index.ts"), "export {};\n");
+
+    const reused = createIssueWorktree(repo, "21", "scoped setup", "feat");
+    expect(reused.setup?.status).toBe("ran");
+    expect(reused.setup?.commands).toHaveLength(1);
+    expect(readFileSync(path.join(reused.path, "app-setup.txt"), "utf8")).toBe("app");
+    expect(existsSync(path.join(reused.path, "api-setup.txt"))).toBe(false);
+  });
+
   test("passEnv explicitly passes required environment variables", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {

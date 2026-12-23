@@ -126,6 +126,23 @@ describe("published JSON schema contract", () => {
       risk: { label: "risk:high", paths: ["src/db"] },
       maintenance: { notesPath: "docs/factory.md" },
       review: { required: true, skill: "factory-review" },
+      pathScopes: {
+        "packages/app": {
+          verifyCommand: { executable: "npm", args: ["--prefix", "packages/app", "run", "verify"] },
+          setupCommands: [
+            {
+              executable: "npm",
+              args: ["--prefix", "packages/app", "ci"],
+              ifMissing: "packages/app/node_modules",
+              timeoutSeconds: 600,
+              passEnv: ["CI"],
+            },
+          ],
+        },
+        "packages/api": {
+          verifyCommand: { shellCommand: "make -C packages/api verify" },
+        },
+      },
       verify: { timeoutSeconds: 900, passEnv: ["CI"] },
       maxRepairCycles: 3,
     };
@@ -184,6 +201,22 @@ describe("published JSON schema contract", () => {
       { worktree: { copyFiles: [{ from: "C:/secret", to: ".env" }] } },
       { projectDocs: ["../outside.md"] },
       { maintenance: { notesPath: "/absolute.md" } },
+      { pathScopes: [] },
+      { pathScopes: { ".": { verifyCommand: { executable: "npm" } } } },
+      { pathScopes: { "../outside": { verifyCommand: { executable: "npm" } } } },
+      { pathScopes: { "packages/app": { verifyCommand: "npm test" } } },
+      {
+        pathScopes: {
+          "packages/app": { verifyCommand: { executable: "npm", shellCommand: "npm test" } },
+        },
+      },
+      {
+        pathScopes: {
+          "packages/app": { verifyCommand: { shellCommand: "npm test", args: ["x"] } },
+        },
+      },
+      { pathScopes: { "packages/app": { setupCommands: [] } } },
+      { pathScopes: { "packages/app": { verifyCommand: { executable: "npm" }, unknown: true } } },
     ]) {
       expectInvalid(input);
     }
@@ -329,6 +362,30 @@ describe("published JSON schema contract", () => {
       { verify: { passEnv: ["1BAD"] } },
       { verify: { passEnv: "CI" } },
       { verify: { unknownNested: true } },
+      {
+        pathScopes: {
+          "packages/app": { verifyCommand: { executable: "npm", args: ["run", "verify"] } },
+        },
+      },
+      {
+        pathScopes: {
+          "packages/app": { verifyCommand: { shellCommand: "npm run verify" } },
+        },
+      },
+      {
+        pathScopes: {
+          "packages/app": {
+            verifyCommand: { executable: "npm" },
+            setupCommands: [{ executable: "npm", args: ["ci"] }],
+          },
+        },
+      },
+      { pathScopes: [] },
+      { pathScopes: {} },
+      { pathScopes: { "packages/app": { verifyCommand: "npm test" } } },
+      { pathScopes: { "packages/app": { verifyCommand: { executable: "" } } } },
+      { pathScopes: { "packages/app": { verifyCommand: { executable: "npm", args: "bad" } } } },
+      { pathScopes: { "packages/app": { verifyCommand: { executable: "npm" }, unknown: true } } },
       { isolation: { pidsLimit: 256 } },
       { isolation: { pidsLimit: 0 } },
       { isolation: { timeoutSeconds: 1800 } },
@@ -392,6 +449,7 @@ describe("published JSON schema contract", () => {
       { security: { prExecutionMode: "host" } },
       { agents: { targets: ["devin"] } },
       { verifyCommand: "npm test" },
+      { pathScopes: { "packages/app": { verifyCommand: { executable: "npm" } } } },
       { unknownTopLevel: true },
       { schemaVersion: 2 },
     ];
@@ -437,6 +495,19 @@ describe("published JSON schema contract", () => {
       { isolation: { provider: "docker", image: "bad..image" } },
       // control characters rejected as prompt-unsafe input
       { isolation: { provider: "docker", image: "img\u0007x" } },
+      // object keys that collide only after documented runtime normalization
+      {
+        pathScopes: {
+          "packages/app": { verifyCommand: { executable: "npm" } },
+          "packages\\app": { verifyCommand: { executable: "npm" } },
+        },
+      },
+      {
+        pathScopes: {
+          "packages/app": { verifyCommand: { executable: "npm" } },
+          "Packages/app": { verifyCommand: { executable: "npm" } },
+        },
+      },
     ]) {
       const input = withCurrentVersion(rawInput);
       expect(validate(input), `schema should accept ${JSON.stringify(input)}`).toBe(true);

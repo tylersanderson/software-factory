@@ -103,7 +103,7 @@ Default: empty
 
 The canonical verification command agents must run before opening a factory PR, for example `npm run verify`, `make verify`, or `./scripts/verify`.
 
-The command is executed by agents, by `worktree verify` for issue worktrees on the host, and by `pr verify`/`pr exec` through the configured isolation policy. `doctor` checks that it is configured and plausible, but does not run it.
+The command is executed by agents, by `worktree verify` for issue worktrees on the host, and by `pr verify`/`pr exec` through the configured isolation policy. When `pathScopes` is configured it remains the fallback verification command and is required so changes outside every scope still have a deterministic gate. `doctor` checks that it is configured and plausible, but does not run it.
 
 ### `verify.timeoutSeconds` and `verify.passEnv`
 
@@ -119,6 +119,48 @@ Defaults: `timeoutSeconds` inherits `isolation.timeoutSeconds` (1800 unless chan
 ```
 
 `verify.timeoutSeconds` bounds canonical verification independently from the general isolation timeout. It must be an integer from 1 to 7200. `verify.passEnv` is an explicit allowlist of environment variable names copied into host or isolated verification processes. Verification otherwise receives the same filtered environment treatment as setup commands. Do not pass token- or secret-like names unless the verification command truly requires them; `doctor` reports a `verify environment` warning for secret-like entries.
+
+### `pathScopes`
+
+Default: omitted (no path-scoped verification or setup)
+
+Optional committed map from portable repository-relative path prefixes to a scoped verification command and optional additional setup commands:
+
+```json
+{
+  "pathScopes": {
+    "packages/app": {
+      "verifyCommand": {
+        "executable": "npm",
+        "args": ["--prefix", "packages/app", "run", "verify"]
+      },
+      "setupCommands": [
+        {
+          "executable": "npm",
+          "args": ["--prefix", "packages/app", "ci"],
+          "ifMissing": "packages/app/node_modules"
+        }
+      ]
+    },
+    "packages/api": {
+      "verifyCommand": { "shellCommand": "make -C packages/api verify" }
+    }
+  }
+}
+```
+
+Rules:
+
+- prefixes must be relative, remain inside the repository, and use portable path segments. Slash direction, `.` segments, duplicate separators, trailing separators, and Unicode NFC form are normalized before use; two prefixes that collide after that normalization or differ only by letter case are stable configuration errors. Nested overlapping prefixes such as `packages` and `packages/app` are intentionally allowed because the selection rule below is unambiguous;
+- each scope requires exactly one `verifyCommand` object in the same structured `executable`/`args` form or explicit `shellCommand` form used by setup commands. A scoped command never has changed path text interpolated into it;
+- the changed-file set for issue worktrees is the committed diff since the merge-base with the configured base branch plus non-ignored uncommitted and untracked working-tree changes. PR verification uses server changed-file metadata, including both endpoints of renames; if that metadata is incomplete, the root command is used because scope coverage cannot be proven;
+- for each changed file, prefix comparison uses the same separator, Unicode NFC, and case-normalized form that collision validation uses; the longest prefix that either equals the file path or is a proper slash-delimited ancestor wins. Each file selects at most one scope. Distinct selected scopes run once each in lexicographically sorted prefix order. Files outside every scope do not trigger the root command when at least one scope matched; the root `verifyCommand` runs only when no scope matches any changed file;
+- scoped verification uses the same filtered environment, `verify.timeoutSeconds`, and `verify.passEnv` as root verification. `worktree verify` executes it in the trusted issue worktree on the host. `pr verify` executes selected scopes through the configured `security.prExecutionMode` isolation policy exactly like root PR verification. `pr exec --command` remains an explicit operator command and does not perform scope selection;
+- scoped `setupCommands` use the same conditional, timeout, filtered-environment, and structured/explicit-shell rules as `worktree.setupCommands`. Repository-global setup commands still run. Scoped setup commands are additional commands for the scopes selected during worktree preparation. A brand-new issue worktree normally has no changed paths yet, so issue scoped setup normally runs when an existing worktree is reused after implementation changes exist; PR worktree preparation can select scopes from the PR branch delta immediately;
+- lifecycle labels, approvals, risk classification, ownership, issue numbers, and PR numbers remain repository-global. `pathScopes` does not create per-package lifecycle or config files;
+- `.factory/config.local.json` cannot set or replace `pathScopes`; verification policy remains committed and reviewable. Older sfactory binaries reject the new key under the existing unknown-field policy, so use it only after upgrading every factory consumer.
+
+When the map is omitted, verification and setup behavior is unchanged. `doctor` reports configured scopes and their longest-prefix selection rule without executing them.
 
 ### `verificationGuidance`
 
@@ -161,7 +203,7 @@ Rules:
 
 Default: `[]`
 
-Commands run inside newly created issue worktrees when their conditions match. Each command requires exactly one of two explicit forms.
+Commands run inside newly created issue worktrees when their conditions match. They are repository-global; `pathScopes[*].setupCommands` may add scope-specific commands, but does not replace these global commands. Each command requires exactly one of two explicit forms.
 
 Preferred structured form, launched without shell interpretation:
 
@@ -351,7 +393,7 @@ Allowed keys:
 | `provider.fetch`                                                   | disable network fetches on an offline or metered workstation                                                       |
 | `isolation.provider`                                               | switch among `docker`, `podman`, and `custom` when the committed config already makes the selected provider viable |
 
-Forbidden keys include `agents`, `verifyCommand`, `verify`, `worktree`, `security`, `risk`, `review`, `maintenance`, `baseBranch`, `installMode`, and all other workflow/security policy. Local config cannot set `isolation.provider` to `none`, cannot enable isolation when committed config uses `provider: "none"`, cannot invent a container image or custom runner, and cannot weaken trusted-author, approval, lifecycle, or execution policy. Combined committed and local values are revalidated as one configuration, so invalid port ranges or overlapping port allocations still fail closed.
+Forbidden keys include `agents`, `verifyCommand`, `verify`, `pathScopes`, `worktree`, `security`, `risk`, `review`, `maintenance`, `baseBranch`, `installMode`, and all other workflow/security policy. Local config cannot set `isolation.provider` to `none`, cannot enable isolation when committed config uses `provider: "none"`, cannot invent a container image or custom runner, and cannot weaken trusted-author, approval, lifecycle, or execution policy. Combined committed and local values are revalidated as one configuration, so invalid port ranges or overlapping port allocations still fail closed.
 
 Example:
 
