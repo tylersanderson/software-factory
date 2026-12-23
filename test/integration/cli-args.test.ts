@@ -257,7 +257,7 @@ describe("init behavior", () => {
       path.join(repo, "package.json"),
       JSON.stringify({ name: "consumer", scripts: { test: "node --test" } }),
     );
-    const result = runCli(["init", ...noninteractiveFlags], repo);
+    const result = runCli(["init", ...noninteractiveFlags, "--no-agent-hooks"], repo);
     expect(result.status).toBe(0);
     expect(readConfig(repo).verifyCommand).toBe("");
     expect(result.stdout).toContain("Readiness gaps");
