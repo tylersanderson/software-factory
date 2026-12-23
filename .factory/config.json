@@ -37,6 +37,7 @@
       "src/core/risk.ts",
       "src/core/execution-sensitive.ts",
       "src/core/pr-inspection.ts",
+      "src/core/pr-review-evidence.ts",
       "src/core/session-context.ts",
       "src/core/process-env.ts",
       "src/core/setup-process.ts",
