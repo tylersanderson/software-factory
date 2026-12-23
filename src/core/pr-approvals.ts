@@ -234,7 +234,7 @@ export function findMatchingPrApproval(
   primaryRoot: string,
   requirement: PrApprovalRequirement,
   options: { nowMs?: number; ttlMs?: number } = {},
-): { approved: boolean; problems: string[]; artifactPath?: string } {
+): { approved: boolean; problems: string[]; artifactPath?: string; headBaseMismatch?: boolean } {
   const nowMs = options.nowMs ?? Date.now();
   const ttlMs = options.ttlMs ?? DEFAULT_PR_APPROVAL_TTL_MS;
   const directory = prApprovalDirectory(primaryRoot);
@@ -261,6 +261,8 @@ export function findMatchingPrApproval(
     };
   }
   const problems: string[] = [];
+  let headBaseMismatch = false;
+  let exactCommitArtifactSeen = false;
   const required = new Set(requirement.exceptionKinds);
   for (const file of readdirSync(directory).sort()) {
     if (!file.endsWith(".json")) continue;
@@ -291,14 +293,16 @@ export function findMatchingPrApproval(
       problems.push(`ignoring expired approval artifact ${file}`);
       continue;
     }
-    if (
-      artifact.repository !== requirement.repository ||
-      artifact.prNumber !== requirement.prNumber ||
-      artifact.headRefOid.toLowerCase() !== requirement.headRefOid.toLowerCase() ||
-      artifact.baseRefOid.toLowerCase() !== requirement.baseRefOid.toLowerCase()
-    ) {
+    const sameRepositoryAndPr =
+      artifact.repository === requirement.repository && artifact.prNumber === requirement.prNumber;
+    const sameCommits =
+      artifact.headRefOid.toLowerCase() === requirement.headRefOid.toLowerCase() &&
+      artifact.baseRefOid.toLowerCase() === requirement.baseRefOid.toLowerCase();
+    if (!sameRepositoryAndPr || !sameCommits) {
+      if (sameRepositoryAndPr) headBaseMismatch = true;
       continue;
     }
+    exactCommitArtifactSeen = true;
     const missing = [...required].filter((kind) => !artifact.exceptionKinds.includes(kind));
     if (missing.length === 0) return { approved: true, problems, artifactPath: filePath };
     problems.push(`approval artifact ${file} does not approve: ${missing.join(", ")}`);
@@ -306,7 +310,11 @@ export function findMatchingPrApproval(
   if (problems.length === 0) {
     problems.push("no approval artifact matches this repository, PR, head commit, and base commit");
   }
-  return { approved: false, problems };
+  return {
+    approved: false,
+    problems,
+    ...(headBaseMismatch && !exactCommitArtifactSeen ? { headBaseMismatch } : {}),
+  };
 }
 
 export interface ListedPrApproval {

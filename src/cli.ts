@@ -60,6 +60,7 @@ import { isInstalledSchemaReference, linkedSchemaRefFor } from "./cli/schema-res
 import { isRecord } from "./core/json-util.js";
 import { inferCliPrefix } from "./core/cli-invocation.js";
 import { watchPrCli } from "./cli/pr-watch-command.js";
+import { mergeReadinessPrCli } from "./cli/pr-merge-readiness-command.js";
 
 const COMMAND_HELP: Record<string, string> = {
   init: `sfactory init [--yes] [--dry-run] [--force] [--json] [--verify-command <command>]
@@ -154,6 +155,7 @@ Moving to factory:in-progress requires explicit --claim fresh, resume, or takeov
   sfactory pr approve <pr-number>
   sfactory pr verify <pr-number> [--json]
   sfactory pr watch <pr-number> [--json] [--timeout-seconds <n>] [--interval-seconds <n>]
+  sfactory pr merge-readiness <pr-number> [--json]
   sfactory pr exec <pr-number> --command <command> [--json]
   sfactory pr apply-risk-label <pr-number> [--json]
   sfactory pr approvals list [--json]
@@ -161,7 +163,8 @@ Moving to factory:in-progress requires explicit --claim fresh, resume, or takeov
   sfactory pr approvals prune [--dry-run] [--include-malformed] [--json]
 
 Inspect, approve, and verify pull requests. approve is interactive and writes a
-local approval artifact; approvals list/revoke/prune manage those artifacts.`,
+local approval artifact; approvals list/revoke/prune manage those artifacts.
+merge-readiness is a read-only summary, not a merge instruction.`,
   labels: `sfactory labels create [--dry-run] [--json]
   sfactory labels check [--json] [--include-type-labels]
   sfactory labels sync [--dry-run] [--json] [--include-type-labels]
@@ -447,6 +450,7 @@ const PR_SUBCOMMAND_FLAGS: Record<string, string[]> = {
   approve: [],
   verify: ["json"],
   watch: ["json", "timeout-seconds", "interval-seconds"],
+  "merge-readiness": ["json"],
   exec: ["json", "command"],
   "apply-risk-label": ["json"],
   approvals: ["json", "dry-run", "include-malformed"],
@@ -1035,6 +1039,11 @@ async function main(): Promise<void> {
           ? { intervalSeconds: stringFlag(values, "interval-seconds") }
           : {}),
       });
+      return;
+    }
+    if (subcommand === "merge-readiness" && rest[0]) {
+      assertNoUnexpectedPositionals("pr", rest.slice(1));
+      mergeReadinessPrCli(cwd, rest[0], bool(values, "json"));
       return;
     }
     if (subcommand === "exec" && rest[0]) {

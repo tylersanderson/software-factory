@@ -1,0 +1,385 @@
+import { describe, expect, test } from "vitest";
+import type { PrInspection } from "../../src/core/pr-inspection.js";
+import {
+  assessPrMergeReadiness,
+  type PrMergeReadinessInput,
+} from "../../src/core/pr-merge-readiness.js";
+import { extractClosingIssueNumbers } from "../../src/core/pr-linkage.js";
+import type { PrWatchCheck } from "../../src/core/pr-watch.js";
+
+const headSha = "a".repeat(40);
+const baseSha = "b".repeat(40);
+
+function inspection(overrides: {
+  merged?: boolean;
+  filesIncomplete?: boolean;
+  requiredExceptions?: Array<"untrusted" | "control-plane">;
+  approved?: boolean;
+  headBaseMismatch?: boolean;
+  highRisk?: boolean;
+}): PrInspection {
+  const requiredExceptions = overrides.requiredExceptions ?? [];
+  return {
+    number: 55,
+    title: "fixture pull request",
+    authorLogin: "app/dependabot",
+    headRefName: "feat/issue-42-example",
+    headRefOid: headSha,
+    baseRefName: "main",
+    baseRefOid: baseSha,
+    merged: overrides.merged ?? false,
+    files: [{ filename: "src/example.ts" }],
+    filesIncomplete: overrides.filesIncomplete ?? false,
+    trust: {
+      checkoutPolicy: "trusted-authors",
+      authorTrusted: true,
+      listedAuthorTrusted: true,
+      requiresHostExecutionApproval: false,
+      requiresUntrustedException: requiredExceptions.includes("untrusted"),
+    },
+    controlPlane: {
+      paths: [],
+      categories: { "ci-and-agent": [], "build-and-dependency": [], "repo-config": [] },
+      requiresException: requiredExceptions.includes("control-plane"),
+    },
+    risk: {
+      highRisk: overrides.highRisk ?? false,
+      matches: overrides.highRisk ? [{ pattern: "src/**", paths: ["src/example.ts"] }] : [],
+      executionSensitive: [],
+      effectiveHighRisk: overrides.highRisk ?? false,
+    },
+    approval: {
+      requiredExceptions,
+      approved: overrides.approved ?? requiredExceptions.length === 0,
+      problems: [],
+      ...(overrides.headBaseMismatch ? { headBaseMismatch: true } : {}),
+    },
+  };
+}
+
+function check(
+  conclusion: PrWatchCheck["conclusion"],
+  status: PrWatchCheck["status"] = "completed",
+) {
+  return {
+    name: "verify",
+    workflowName: "CI",
+    status,
+    conclusion,
+    runId: 1001,
+    jobId: 2002,
+  } satisfies PrWatchCheck;
+}
+
+function input(
+  overrides: {
+    inspection?: PrInspection;
+    prState?: string;
+    snapshot?: { checks: PrWatchCheck[]; checksIncomplete: boolean };
+    actionsError?: string;
+    isolationAvailable?: boolean;
+    isolationRequired?: boolean;
+    branchIssue?: number | null;
+    closingIssues?: number[];
+    issue?: NonNullable<PrMergeReadinessInput["linkage"]["issue"]>;
+    issueLoadError?: string;
+  } = {},
+): PrMergeReadinessInput {
+  return {
+    inspection: overrides.inspection ?? inspection({}),
+    prState: overrides.prState ?? "open",
+    actions: overrides.actionsError
+      ? { available: false, detail: overrides.actionsError }
+      : {
+          available: true,
+          snapshot: overrides.snapshot ?? {
+            checks: [check("success")],
+            checksIncomplete: false,
+          },
+        },
+    isolation: {
+      required: overrides.isolationRequired ?? true,
+      available: overrides.isolationAvailable ?? true,
+      provider: "docker",
+      state: "image-local",
+      detail: "configured isolation is available",
+    },
+    linkage: {
+      ...(overrides.branchIssue === null ? {} : { branchIssue: overrides.branchIssue ?? 42 }),
+      closingIssues: overrides.closingIssues ?? [42],
+      ...(overrides.issue ? { issue: overrides.issue } : {}),
+      ...(overrides.issueLoadError ? { loadError: overrides.issueLoadError } : {}),
+    },
+    riskLabel: "risk:high",
+  };
+}
+
+function inReviewIssue(): NonNullable<PrMergeReadinessInput["linkage"]["issue"]> {
+  return {
+    number: 42,
+    lifecycleLabels: ["factory:in-review"],
+    lifecycleState: "factory:in-review",
+    validLifecycleState: true,
+    readyEvent: { event: "labeled", label: "factory:ready", actorLogin: "human-operator" },
+    readyActorTrusted: true,
+    eventsIncomplete: false,
+  };
+}
+
+describe("merge-readiness linked issue extraction", () => {
+  test("extracts same-repository closing issue references without retaining body text", () => {
+    expect(
+      extractClosingIssueNumbers("## Summary\n\nCloses #42.\n\nAlso fixed #43 and resolves #42"),
+    ).toEqual([42, 43]);
+    expect(extractClosingIssueNumbers("mentions #44 without a closing keyword")).toEqual([]);
+  });
+});
+
+describe("merge-readiness assessment", () => {
+  test("reports ready when factory-visible evidence has no blocker", () => {
+    const result = assessPrMergeReadiness(input({ issue: inReviewIssue() }));
+    expect(result).toMatchObject({
+      number: 55,
+      headSha,
+      baseSha,
+      status: "ready",
+      reasons: [],
+    });
+    expect(result.evidence.lifecycle).toMatchObject({ visible: true, issue: 42 });
+  });
+
+  test("reports missing untrusted or control-plane approval as blocked", () => {
+    const missing = assessPrMergeReadiness(
+      input({
+        inspection: inspection({ requiredExceptions: ["untrusted"], approved: false }),
+        issue: inReviewIssue(),
+      }),
+    );
+    expect(missing.status).toBe("blocked");
+    expect(missing.reasons).toContainEqual(
+      expect.objectContaining({ code: "approval-missing", impact: "blocker" }),
+    );
+
+    for (const kind of ["control-plane", "untrusted"] as const) {
+      const result = assessPrMergeReadiness(
+        input({
+          inspection: inspection({ requiredExceptions: [kind], approved: false }),
+          issue: inReviewIssue(),
+        }),
+      );
+      expect(result.reasons[0]?.message).toContain(kind);
+    }
+  });
+
+  test("reports an approval for a different head or base as blocked", () => {
+    const result = assessPrMergeReadiness(
+      input({
+        inspection: inspection({
+          requiredExceptions: ["control-plane"],
+          approved: false,
+          headBaseMismatch: true,
+        }),
+        issue: inReviewIssue(),
+      }),
+    );
+    expect(result.status).toBe("blocked");
+    expect(result.reasons).toContainEqual(
+      expect.objectContaining({ code: "approval-head-base-mismatch", impact: "blocker" }),
+    );
+  });
+
+  test("reports failing checks as blocked", () => {
+    const result = assessPrMergeReadiness(
+      input({
+        snapshot: { checks: [check("failure")], checksIncomplete: false },
+        issue: inReviewIssue(),
+      }),
+    );
+    expect(result.status).toBe("blocked");
+    expect(result.reasons).toContainEqual(
+      expect.objectContaining({ code: "checks-failing", impact: "blocker" }),
+    );
+  });
+
+  test.each([
+    {
+      name: "incomplete pagination",
+      snapshot: { checks: [check("success")], checksIncomplete: true },
+      code: "checks-incomplete",
+    },
+    {
+      name: "missing checks",
+      snapshot: { checks: [], checksIncomplete: false },
+      code: "checks-missing",
+    },
+    {
+      name: "non-terminal checks",
+      snapshot: { checks: [check(null, "in_progress")], checksIncomplete: false },
+      code: "checks-nonterminal",
+    },
+    {
+      name: "skipped-only terminal checks",
+      snapshot: { checks: [check("skipped")], checksIncomplete: false },
+      code: "checks-not-successful",
+    },
+  ])("reports $name as indeterminate rather than ready", ({ snapshot, code }) => {
+    const result = assessPrMergeReadiness(input({ snapshot, issue: inReviewIssue() }));
+    expect(result.status).toBe("indeterminate");
+    expect(result.reasons).toContainEqual(
+      expect.objectContaining({ code, impact: "indeterminate" }),
+    );
+  });
+
+  test("reports unavailable Actions metadata as indeterminate", () => {
+    const result = assessPrMergeReadiness(
+      input({ actionsError: "API unavailable", issue: inReviewIssue() }),
+    );
+    expect(result.status).toBe("indeterminate");
+    expect(result.reasons).toContainEqual(
+      expect.objectContaining({ code: "checks-unavailable", impact: "indeterminate" }),
+    );
+  });
+
+  test("reports unavailable required isolation as indeterminate", () => {
+    const result = assessPrMergeReadiness(
+      input({ isolationAvailable: false, issue: inReviewIssue() }),
+    );
+    expect(result.status).toBe("indeterminate");
+    expect(result.reasons).toContainEqual(
+      expect.objectContaining({ code: "isolation-unavailable", impact: "indeterminate" }),
+    );
+  });
+
+  test("keeps relevant risk labeling as a warning rather than silently omitting it", () => {
+    const result = assessPrMergeReadiness(
+      input({ inspection: inspection({ highRisk: true }), issue: inReviewIssue() }),
+    );
+    expect(result.status).toBe("ready");
+    expect(result.reasons).toContainEqual(
+      expect.objectContaining({ code: "high-risk-paths", impact: "warning" }),
+    );
+    expect(result.reasons[0]?.message).toContain("risk:high");
+  });
+
+  test("reports merged or closed PRs as blocked", () => {
+    for (const overrides of [{ inspection: inspection({ merged: true }) }, { prState: "closed" }]) {
+      const result = assessPrMergeReadiness(input({ ...overrides, issue: inReviewIssue() }));
+      expect(result.status).toBe("blocked");
+      expect(result.reasons).toContainEqual(
+        expect.objectContaining({ code: "pr-not-open", impact: "blocker" }),
+      );
+    }
+  });
+
+  test("reports incomplete changed-file metadata as indeterminate", () => {
+    const result = assessPrMergeReadiness(
+      input({ inspection: inspection({ filesIncomplete: true }), issue: inReviewIssue() }),
+    );
+    expect(result.status).toBe("indeterminate");
+    expect(result.reasons).toContainEqual(
+      expect.objectContaining({ code: "files-incomplete", impact: "indeterminate" }),
+    );
+  });
+
+  test("reports a linked issue outside factory:in-review as blocked", () => {
+    const result = assessPrMergeReadiness(
+      input({
+        issue: {
+          ...inReviewIssue(),
+          lifecycleLabels: ["factory:in-progress"],
+          lifecycleState: "factory:in-progress",
+        },
+      }),
+    );
+    expect(result.status).toBe("blocked");
+    expect(result.reasons).toContainEqual(
+      expect.objectContaining({ code: "issue-not-in-review", impact: "blocker" }),
+    );
+  });
+
+  test("reports invalid or unproven linked issue lifecycle evidence", () => {
+    const invalid = assessPrMergeReadiness(
+      input({
+        issue: {
+          ...inReviewIssue(),
+          lifecycleLabels: ["factory:in-review", "factory:ready"],
+          validLifecycleState: false,
+        },
+      }),
+    );
+    expect(invalid.status).toBe("blocked");
+    expect(invalid.reasons).toContainEqual(
+      expect.objectContaining({ code: "issue-lifecycle-invalid", impact: "blocker" }),
+    );
+
+    const incomplete = assessPrMergeReadiness(
+      input({ issue: { ...inReviewIssue(), eventsIncomplete: true } }),
+    );
+    expect(incomplete.status).toBe("indeterminate");
+    expect(incomplete.reasons).toContainEqual(
+      expect.objectContaining({ code: "issue-events-incomplete", impact: "indeterminate" }),
+    );
+
+    const incompleteWithoutVisibleReadyEvent = assessPrMergeReadiness(
+      input({ issue: { ...inReviewIssue(), readyEvent: undefined, eventsIncomplete: true } }),
+    );
+    expect(incompleteWithoutVisibleReadyEvent.status).toBe("indeterminate");
+    expect(incompleteWithoutVisibleReadyEvent.reasons).not.toContainEqual(
+      expect.objectContaining({ code: "issue-ready-provenance-missing" }),
+    );
+
+    const unavailable = assessPrMergeReadiness(input({ issueLoadError: "not visible" }));
+    expect(unavailable.status).toBe("indeterminate");
+    expect(unavailable.reasons).toContainEqual(
+      expect.objectContaining({ code: "issue-metadata-unavailable", impact: "indeterminate" }),
+    );
+  });
+
+  test("reports missing ready provenance or untrusted ready provenance as blocked", () => {
+    const missing = assessPrMergeReadiness(
+      input({ issue: { ...inReviewIssue(), readyEvent: undefined } }),
+    );
+    expect(missing.reasons).toContainEqual(
+      expect.objectContaining({ code: "issue-ready-provenance-missing", impact: "blocker" }),
+    );
+
+    const untrusted = assessPrMergeReadiness(
+      input({ issue: { ...inReviewIssue(), readyActorTrusted: false } }),
+    );
+    expect(untrusted.reasons).toContainEqual(
+      expect.objectContaining({ code: "issue-ready-actor-untrusted", impact: "blocker" }),
+    );
+  });
+
+  test("reports a factory branch without a matching close reference as blocked", () => {
+    const result = assessPrMergeReadiness(input({ closingIssues: [], issue: inReviewIssue() }));
+    expect(result.status).toBe("blocked");
+    expect(result.reasons).toContainEqual(
+      expect.objectContaining({ code: "issue-link-missing-close-reference", impact: "blocker" }),
+    );
+  });
+
+  test("reports conflicting or ambiguous lifecycle linkage without trusting either issue", () => {
+    const conflict = assessPrMergeReadiness(
+      input({ branchIssue: 42, closingIssues: [43], issue: inReviewIssue() }),
+    );
+    expect(conflict.status).toBe("blocked");
+    expect(conflict.reasons).toContainEqual(
+      expect.objectContaining({ code: "issue-link-conflict", impact: "blocker" }),
+    );
+
+    const ambiguous = assessPrMergeReadiness(
+      input({ closingIssues: [42, 43], issue: inReviewIssue() }),
+    );
+    expect(ambiguous.status).toBe("indeterminate");
+    expect(ambiguous.reasons).toContainEqual(
+      expect.objectContaining({ code: "issue-link-ambiguous", impact: "indeterminate" }),
+    );
+  });
+
+  test("treats an unlinked non-factory PR as outside lifecycle evidence rather than a blocker", () => {
+    const result = assessPrMergeReadiness(input({ branchIssue: null, closingIssues: [] }));
+    expect(result.status).toBe("ready");
+    expect(result.evidence.lifecycle.visible).toBe(false);
+  });
+});

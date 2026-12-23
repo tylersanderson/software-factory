@@ -53,6 +53,7 @@ export interface PrInspection {
     requiredExceptions: PrExceptionKind[];
     approved: boolean;
     artifactPath?: string;
+    headBaseMismatch?: boolean;
     problems: string[];
   };
 }
@@ -129,6 +130,7 @@ export function inspectPrMetadata(
       requiredExceptions,
       approved: requiredExceptions.length === 0 || approvalMatch.approved,
       ...(approvalMatch.artifactPath ? { artifactPath: approvalMatch.artifactPath } : {}),
+      ...(approvalMatch.headBaseMismatch ? { headBaseMismatch: true } : {}),
       problems: requiredExceptions.length === 0 ? [] : approvalMatch.problems,
     },
   };

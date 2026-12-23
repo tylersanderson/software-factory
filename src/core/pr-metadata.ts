@@ -1,6 +1,7 @@
 import { isRecord } from "./json-util.js";
 import { ghApiJson } from "./github-cli.js";
 import { FactoryError } from "./errors.js";
+import { extractClosingIssueNumbers } from "./pr-linkage.js";
 
 export interface PrChangedFile {
   filename: string;
@@ -19,11 +20,13 @@ export interface PrMetadata {
   baseRefName: string;
   baseRefOid: string;
   authorLogin?: string;
+  state?: string;
   merged: boolean;
   mergedAt?: string;
   files: PrChangedFile[];
   filesIncomplete: boolean;
   changedFiles?: number;
+  closingIssues?: number[];
 }
 
 function requireString(value: unknown, field: string): string {
@@ -74,6 +77,8 @@ function parsePrMetadataBase(raw: unknown, prNumber: number): PrHeadMetadata {
     baseRefName: requireString(base.ref, "PR base ref"),
     baseRefOid: requireOid(base.sha, "PR base SHA"),
     merged: raw.merged === true || (raw.merged === undefined && mergedAt !== undefined),
+    ...(typeof raw.state === "string" ? { state: raw.state } : {}),
+    closingIssues: extractClosingIssueNumbers(typeof raw.body === "string" ? raw.body : ""),
     ...(mergedAt ? { mergedAt } : {}),
     ...(typeof user.login === "string" ? { authorLogin: user.login } : {}),
     ...(typeof raw.changed_files === "number" ? { changedFiles: raw.changed_files } : {}),

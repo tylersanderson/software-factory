@@ -110,17 +110,24 @@ describe("PR approval artifacts", () => {
       { repository: "other/repo" },
       { prNumber: 8 },
     ]) {
-      expect(
-        findMatchingPrApproval(root, {
-          ...requirement,
-          ...override,
-          exceptionKinds: ["untrusted"],
-        }).approved,
-      ).toBe(false);
+      const match = findMatchingPrApproval(root, {
+        ...requirement,
+        ...override,
+        exceptionKinds: ["untrusted"],
+      });
+      expect(match.approved).toBe(false);
+      if (override.headRefOid || override.baseRefOid) {
+        expect(match.headBaseMismatch).toBe(true);
+      } else {
+        expect(match.headBaseMismatch).toBeUndefined();
+      }
     }
-    expect(
-      findMatchingPrApproval(root, { ...requirement, exceptionKinds: ["control-plane"] }).approved,
-    ).toBe(false);
+    const missingKind = findMatchingPrApproval(root, {
+      ...requirement,
+      exceptionKinds: ["control-plane"],
+    });
+    expect(missingKind.approved).toBe(false);
+    expect(missingKind.headBaseMismatch).toBeUndefined();
   });
 
   test("writer validates artifact content before creating a local record", () => {
