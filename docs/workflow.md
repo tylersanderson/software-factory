@@ -25,12 +25,14 @@ A normal implementation item must pass through the specification gate:
 Agents never mutate lifecycle labels directly through `gh`, GraphQL, or the REST API. Human readiness approval uses `issue mark-ready`; deterministic non-readiness transitions use:
 
 ```bash
-sfactory issue transition <issue-number> --to factory:in-progress
+sfactory issue transition <issue-number> --to factory:in-progress --claim fresh
+sfactory issue transition <issue-number> --to factory:in-progress --claim resume
+sfactory issue transition <issue-number> --to factory:in-progress --claim takeover
 sfactory issue transition <issue-number> --to factory:in-review
 sfactory issue transition <issue-number> --to factory:needs-human
 ```
 
-The transition command preserves exactly-one lifecycle state as a coherent operation. It adds the target before removing other lifecycle labels, so a partial failure preferentially leaves visibly invalid multi-label state rather than silently unlabeled work.
+The transition command preserves exactly-one lifecycle state as a coherent operation. It adds the target before removing other lifecycle labels, so a partial failure preferentially leaves visibly invalid multi-label state rather than silently unlabeled work. Moving to `factory:in-progress` additionally requires an explicit ownership claim mode (`fresh`, `resume`, or `takeover`); the other targets do not accept `--claim`.
 
 Default `security.lifecycleMode: "strict"` mechanically validates issue lifecycle metadata before implementation starts. `factory-run` runs `sfactory issue inspect <issue-number>` and requires:
 
@@ -44,6 +46,41 @@ The default empty `readyApprovers` means lifecycle state remains strict but acto
 `factory-run` must still validate that the issue body contains a clear goal, testable criteria, scope boundaries, and enough context. The lifecycle gate is not a substitute for specification quality. In strict mode, issue-worktree creation also enforces the same implementation eligibility so explicit slug arguments cannot become a lifecycle bypass; advisory mode preserves the raw git-layout primitive for local convenience.
 
 Manual operators can perform the same lifecycle with the CLI; see [manual-operator.md](manual-operator.md).
+
+## Issue ownership and explicit handoff
+
+Implementation ownership is coordination metadata layered on top of lifecycle state. It answers "which implementation session recorded this work?" without overwriting GitHub assignees, editing the issue body, or changing readiness approval.
+
+The shared record is the newest valid GitHub issue comment marked with `sfactory:issue-ownership-v1`. Its machine-readable HTML-comment payload records the issue number, claim action (`fresh` or `takeover`), best-effort GitHub actor login, generated session token, and claim time. The human-readable comment text states that the record is not approval, authorization, author trust, or merge eligibility. A gitignored local mirror under `.factory/issue-ownership/` records the owner/session most recently written by this checkout; it is continuity evidence only and must not be edited directly. The shared comment is authoritative when the two differ.
+
+`sfactory issue inspect <issue-number>` is the read-only ownership inspection surface. It reports:
+
+- `claimed`, `absent`, `ambiguous`, or `unknown` ownership;
+- whether an unowned `factory:in-progress` issue is legacy state rather than being silently assigned;
+- continuity as `matching`, `different`, `unknown`, or `not-applicable` for the current `gh` actor and local mirror;
+- whether the matching factory issue worktree exists, is registered, is usable in this checkout, and is dirty.
+
+Inspection does not write comments, labels, mirrors, or worktree state. `worktree status` and `worktree list` remain local git/preparation views; use `issue inspect` when the question is shared issue ownership.
+
+The claim modes are deliberately distinct:
+
+- `fresh` is valid only when no ownership record exists and the issue is not already legacy `factory:in-progress`;
+- `resume` is valid only when the newest shared record matches both the current actor and this checkout's local continuity mirror, and it writes no new comment;
+- `takeover` is the explicit handoff path for a legacy unowned issue, a different/unavailable owner, or ambiguous metadata that a human has reviewed. It writes a new shared record but does not delete comments, discard worktree changes, rewrite branches, or weaken readiness approval.
+
+Strict issue-worktree creation/reuse performs the same ownership continuity check after lifecycle validation. If the recorded owner does not match, ownership is ambiguous or unknown, or the issue is legacy-unowned, creation stops with `ISSUE_OWNERSHIP_REFUSED` instead of silently reusing the worktree.
+
+Interrupted-run recovery:
+
+1. run `sfactory issue inspect <issue-number>` and, when present, `sfactory worktree status <issue-number>`;
+2. if continuity matches, resume with `sfactory issue transition <issue-number> --to factory:in-progress --claim resume` and reuse the existing worktree;
+3. if continuity differs or the former owner is unavailable, a human/operator must intentionally choose the handoff and use `--claim takeover`;
+4. inspect dirty or untracked worktree content after takeover. Takeover preserves it; cleanup, branch deletion, reset, or discarding changes remains a separate human decision;
+5. if ownership is `unknown` because comment history, permissions, or GitHub visibility cannot be proven, do not claim or reuse the worktree until visibility is restored. Malformed latest metadata is `ambiguous` and requires explicit review before takeover.
+
+This mechanism is cooperative, not a distributed lease or repository-wide mutual-exclusion lock. There is no compare-and-set transaction across GitHub comments. Two sessions can both observe absent ownership and write comments; after writing, the command reloads the comment history and fails if its record is not the newest visible valid record. Operators must then inspect and choose an explicit takeover rather than treating either write as proof of exclusivity. Comment pagination/API failure, permission changes, edited or deleted comments, and GitHub visibility delays can also make ownership unknown or ambiguous. Local filesystem locks serialize only operations in one checkout and are not cross-machine ownership. Read access requires permission to read issue metadata/events/comments; fresh and takeover claims additionally require permission to create issue comments through the authenticated `gh` account.
+
+Ownership never grants implementation authority by itself. Strict lifecycle readiness provenance, PR author trust, approval artifacts, branch protection, review, and merge eligibility remain separate controls.
 
 ## Worktree topology
 

@@ -148,7 +148,7 @@ Depending on selected targets the tree can include:
 .factory/config.local.schema.json synced local-override schema in vendored mode
 .factory/context.md         generated operating contract when needed
 .factory/manifest.json      managed-file ownership/hashes
-.factory/.gitignore         ignores locks/journals/backups/approvals/worktree state/local config
+.factory/.gitignore         ignores locks/journals/backups/approvals/worktree/ownership state/local config
 .factory/hook.mjs           linked-mode hook shim
 .factory/runtime/           vendored hook runtime; do not edit
 .prettierignore             project-owned formatter ignore; sfactory manages only its marked vendored-runtime block
@@ -189,7 +189,7 @@ Invoke `factory-spec` in your agent host. The agent inspects the repository, ask
 
 ### 2. Implement the issue
 
-After the issue is labeled `factory:ready`, invoke `factory-run <issue>` in your host. The agent claims the issue, creates an isolated sibling worktree, implements and verifies within a bounded repair budget, runs independent `factory-review`, and opens a PR linking `Closes #<issue>`. Use `factory-triage <pr>` only for PR verification/repair work; it is not the implementation entrypoint. If factory-owned PR CI fails after the PR is opened, invoke `factory-ci-repair <pr>` in the same host style as the other skills to perform a bounded ownership-checked repair loop.
+After the issue is labeled `factory:ready`, invoke `factory-run <issue>` in your host. The agent explicitly claims or resumes issue ownership, creates an isolated sibling worktree, implements and verifies within a bounded repair budget, runs independent `factory-review`, and opens a PR linking `Closes #<issue>`. Use `factory-triage <pr>` only for PR verification/repair work; it is not the implementation entrypoint. If factory-owned PR CI fails after the PR is opened, invoke `factory-ci-repair <pr>` in the same host style as the other skills to perform a bounded ownership-checked repair loop.
 
 | Host         | Specification invocation                                  | Implementation invocation                                | Triage invocation                                           | CI repair invocation                                           |
 | ------------ | --------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------- |
@@ -294,7 +294,7 @@ sfactory worktree prune [--json]
 sfactory issue inspect <issue> [--json]
 sfactory issue list [--state <lifecycle-label>] [--limit <n>] [--json]
 sfactory issue mark-ready <issue>
-sfactory issue transition <issue> --to <lifecycle-label> [--json]
+sfactory issue transition <issue> --to <lifecycle-label> [--claim <fresh|resume|takeover>] [--json]
 sfactory pr inspect <pr> [--json]
 sfactory pr approve <pr>
 sfactory pr verify <pr> [--json]
@@ -324,7 +324,7 @@ Automation-oriented commands accept `--json`, including `sync`, `uninstall`, `re
 <details>
 <summary>Complete list of structured error codes</summary>
 
-`CONFIG_INVALID`, `CONFIG_SCHEMA_VERSION_UNSUPPORTED`, `MANIFEST_CORRUPT`, `JOURNAL_CORRUPT`, `SYNC_CONFLICT`, `OPERATION_IN_PROGRESS`, `RECOVERY_REQUIRED`, `EXTERNAL_TOOL_MISSING`, `GIT_VERSION_UNSUPPORTED`, `WORKTREE_STALE_METADATA`, `WORKTREE_BRANCH_EXISTS`, `PR_TRUST_REFUSED`, `CONTROL_PLANE_REFUSED`, `ISSUE_LIFECYCLE_REFUSED`, `PR_APPROVAL_REQUIRED`, `ISOLATION_UNAVAILABLE`, `VERIFICATION_FAILED`, `CLI_USAGE`, `INVALID_INPUT`, `GITHUB_API_ERROR`, `GIT_OPERATION_FAILED`, `COMMAND_FAILED`, `WORKTREE_INVALID`, `SETUP_FAILED`, and `PR_APPROVAL_INVALID`.
+`CONFIG_INVALID`, `CONFIG_SCHEMA_VERSION_UNSUPPORTED`, `MANIFEST_CORRUPT`, `JOURNAL_CORRUPT`, `SYNC_CONFLICT`, `OPERATION_IN_PROGRESS`, `RECOVERY_REQUIRED`, `EXTERNAL_TOOL_MISSING`, `GIT_VERSION_UNSUPPORTED`, `WORKTREE_STALE_METADATA`, `WORKTREE_BRANCH_EXISTS`, `PR_TRUST_REFUSED`, `CONTROL_PLANE_REFUSED`, `ISSUE_LIFECYCLE_REFUSED`, `ISSUE_OWNERSHIP_REFUSED`, `PR_APPROVAL_REQUIRED`, `ISOLATION_UNAVAILABLE`, `VERIFICATION_FAILED`, `CLI_USAGE`, `INVALID_INPUT`, `GITHUB_API_ERROR`, `GIT_OPERATION_FAILED`, `COMMAND_FAILED`, `WORKTREE_INVALID`, `SETUP_FAILED`, and `PR_APPROVAL_INVALID`.
 
 </details>
 

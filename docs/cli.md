@@ -76,7 +76,11 @@ Fetches issue labels and lifecycle events, then reports:
 - an advisory notice when the issue was edited or commented after the latest `factory:ready` event (non-blocking because comments and metadata edits also move the timestamp);
 - recorded `factory:ready` provenance and its actor;
 - configured approver enforcement or optional-actor mode;
-- structured diagnostics when lifecycle metadata is missing or inconsistent.
+- shared implementation ownership state (`claimed`, `absent`, `ambiguous`, or `unknown`), legacy unowned in-progress detection, and actor/session continuity;
+- whether the matching factory issue worktree exists locally, is registered and usable, and is dirty;
+- structured diagnostics when lifecycle or ownership metadata is missing or inconsistent.
+
+Ownership inspection is read-only. It does not create comments, alter labels, write local continuity mirrors, or mutate worktrees. Additive JSON fields are `ownership` and `worktree`; ownership is coordination metadata only, not readiness approval, author trust, authorization, or merge eligibility.
 
 JSON type: `sfactory.issue-inspection`.
 
@@ -88,9 +92,11 @@ Lists open issues carrying factory lifecycle labels, with their current lifecycl
 
 Interactive human-readiness approval. It requires an interactive terminal, requires current state `factory:draft` or `factory:needs-human` (re-approval after a blocked run), displays the issue title, and requires the operator to type `ready` before coherently replacing lifecycle labels with `factory:ready`. Agents must not use `gh` or API label mutation as a substitute.
 
-### `sfactory issue transition <issue-number> --to <lifecycle-label> [--json]`
+### `sfactory issue transition <issue-number> --to <lifecycle-label> [--claim <fresh|resume|takeover>] [--json]`
 
 Applies deterministic non-readiness lifecycle transitions. `--to` may be `factory:draft`, `factory:in-progress`, `factory:in-review`, or `factory:needs-human`. `factory:ready` is refused because readiness belongs to the interactive human approval flow; `factory:draft` is permitted because sending work back to the specification state only narrows automation eligibility. The command adds the target before removing other lifecycle labels so a partial failure preferentially leaves visibly invalid multi-label state rather than silently unlabeled work. JSON type: `sfactory.issue-transition`.
+
+Moving to `factory:in-progress` requires `--claim`; other lifecycle targets reject it. `fresh` records a new owner only when ownership is absent and the issue is not a legacy unowned in-progress issue. `resume` continues the newest shared claim only when its actor/session continuity matches this `gh` actor and checkout; it writes no new ownership comment. `takeover` is the explicit handoff mode for legacy, different-owner, or reviewed ambiguous ownership and records a new owner. Fresh and takeover write a marked GitHub issue comment and a gitignored local continuity mirror, then reload the shared comments and fail if another ownership record is newer. Ownership refusals use `ISSUE_OWNERSHIP_REFUSED`. See [workflow.md](workflow.md#issue-ownership-and-explicit-handoff) for recovery and race/visibility limits.
 
 ## Worktree commands
 
@@ -251,7 +257,7 @@ Renders the project operating contract live from `.factory/config.json` in the t
 
 ## Structured errors
 
-In plain-text mode fatal errors may be prefixed with bracketed codes: `CONFIG_INVALID`, `CONFIG_SCHEMA_VERSION_UNSUPPORTED`, `MANIFEST_CORRUPT`, `JOURNAL_CORRUPT`, `SYNC_CONFLICT`, `WORKTREE_STALE_METADATA`, `WORKTREE_BRANCH_EXISTS`, `PR_TRUST_REFUSED`, `CONTROL_PLANE_REFUSED`, `ISSUE_LIFECYCLE_REFUSED`, `PR_APPROVAL_REQUIRED`, `ISOLATION_UNAVAILABLE`, `VERIFICATION_FAILED`, `EXTERNAL_TOOL_MISSING`, `GIT_VERSION_UNSUPPORTED`, `OPERATION_IN_PROGRESS`, `RECOVERY_REQUIRED`, `CLI_USAGE`, `INVALID_INPUT`, `GITHUB_API_ERROR`, `GIT_OPERATION_FAILED`, `COMMAND_FAILED`, `WORKTREE_INVALID`, `SETUP_FAILED`, or `PR_APPROVAL_INVALID`. Automation should treat any nonzero exit as failure even if no code is present.
+In plain-text mode fatal errors may be prefixed with bracketed codes: `CONFIG_INVALID`, `CONFIG_SCHEMA_VERSION_UNSUPPORTED`, `MANIFEST_CORRUPT`, `JOURNAL_CORRUPT`, `SYNC_CONFLICT`, `WORKTREE_STALE_METADATA`, `WORKTREE_BRANCH_EXISTS`, `PR_TRUST_REFUSED`, `CONTROL_PLANE_REFUSED`, `ISSUE_LIFECYCLE_REFUSED`, `ISSUE_OWNERSHIP_REFUSED`, `PR_APPROVAL_REQUIRED`, `ISOLATION_UNAVAILABLE`, `VERIFICATION_FAILED`, `EXTERNAL_TOOL_MISSING`, `GIT_VERSION_UNSUPPORTED`, `OPERATION_IN_PROGRESS`, `RECOVERY_REQUIRED`, `CLI_USAGE`, `INVALID_INPUT`, `GITHUB_API_ERROR`, `GIT_OPERATION_FAILED`, `COMMAND_FAILED`, `WORKTREE_INVALID`, `SETUP_FAILED`, or `PR_APPROVAL_INVALID`. Automation should treat any nonzero exit as failure even if no code is present.
 
 When `--json` is valid for the invoked command, fatal errors instead use this stderr envelope and stdout is left free of partial success output. An unsupported `--json` flag is itself a usage error and does not activate the machine-readable error contract:
 

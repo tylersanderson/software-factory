@@ -28,12 +28,13 @@ sfactory issue mark-ready 123
 Use deterministic transitions as work proceeds:
 
 ```bash
-sfactory issue transition 123 --to factory:in-progress
+sfactory issue inspect 123   # check ownership and matching-worktree state first
+sfactory issue transition 123 --to factory:in-progress --claim fresh
 sfactory issue transition 123 --to factory:in-review
 sfactory issue transition 123 --to factory:needs-human   # when blocked
 ```
 
-Do not mutate lifecycle labels directly with `gh`; direct mutation can bypass coherent lifecycle validation.
+Do not mutate lifecycle labels directly with `gh`; direct mutation can bypass coherent lifecycle validation. Moving to `factory:in-progress` requires an explicit claim mode: use `--claim fresh` for unowned new work, `--claim resume` only when `issue inspect` reports matching ownership continuity, and `--claim takeover` only for an intentional handoff. Takeover does not discard worktree changes or rewrite the branch. See [workflow.md](workflow.md#issue-ownership-and-explicit-handoff).
 
 Create the isolated worktree:
 

@@ -1,6 +1,7 @@
 locks/
 operation-journal.json
 worktree-state/
+issue-ownership/
 backups/
 approvals/
 config.local.json

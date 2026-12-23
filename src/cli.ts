@@ -134,11 +134,12 @@ Pass --pr to target PR worktrees instead of issue worktrees. Issue-only flags
   issue: `sfactory issue inspect <issue-number> [--json]
   sfactory issue list [--state <lifecycle-label>] [--limit <n>] [--json]
   sfactory issue mark-ready <issue-number>
-  sfactory issue transition <issue-number> --to <lifecycle-label> [--json]
+  sfactory issue transition <issue-number> --to <lifecycle-label> [--claim <fresh|resume|takeover>] [--json]
 
 Inspect and drive the issue lifecycle. mark-ready is the only way to apply
 factory:ready and is interactive by design; transition may move an issue to
-factory:draft, factory:in-progress, factory:in-review, or factory:needs-human.`,
+factory:draft, factory:in-progress, factory:in-review, or factory:needs-human.
+Moving to factory:in-progress requires explicit --claim fresh, resume, or takeover.`,
   pr: `sfactory pr inspect <pr-number> [--json]
   sfactory pr approve <pr-number>
   sfactory pr verify <pr-number> [--json]
@@ -268,6 +269,7 @@ const cliOptions = {
   "delete-branch": { type: "boolean" },
   command: { type: "string" },
   to: { type: "string" },
+  claim: { type: "string" },
   state: { type: "string" },
   limit: { type: "string" },
   advanced: { type: "boolean" },
@@ -426,7 +428,7 @@ const ISSUE_SUBCOMMAND_FLAGS: Record<string, string[]> = {
   inspect: ["json"],
   list: ["json", "state", "limit"],
   "mark-ready": [],
-  transition: ["json", "to"],
+  transition: ["json", "to", "claim"],
 };
 
 const PR_SUBCOMMAND_FLAGS: Record<string, string[]> = {
@@ -977,7 +979,7 @@ async function main(): Promise<void> {
     }
     if (subcommand === "transition" && rest[0]) {
       assertNoUnexpectedPositionals("issue", rest.slice(1));
-      transitionIssueCli(cwd, rest[0], stringFlag(values, "to"), bool(values, "json"));
+      transitionIssueCli(cwd, rest[0], stringFlag(values, "to"), bool(values, "json"), values);
       return;
     }
     throw new FactoryError("CLI_USAGE", `invalid issue command\n\n${COMMAND_HELP.issue}`);

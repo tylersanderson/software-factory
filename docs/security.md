@@ -83,10 +83,12 @@ sfactory issue mark-ready <issue-number>
 Agents must not mutate lifecycle labels directly with `gh` or the API. Deterministic non-ready transitions use:
 
 ```bash
-sfactory issue transition <issue-number> --to factory:in-progress
+sfactory issue transition <issue-number> --to factory:in-progress --claim fresh
 ```
 
 The transition command adds the target before removing other lifecycle labels so a failed transition preferentially leaves a visibly invalid multi-label state rather than silently clearing lifecycle state.
+
+Implementation ownership uses a marked GitHub issue comment plus a gitignored local continuity mirror under `.factory/issue-ownership/`. The comment payload is cooperative coordination data chosen by the writer; it is not a signature, authorization, readiness approval, author trust, or merge eligibility. The local mirror is not portable proof and can be altered by anyone with local write access, so it is only a continuity hint combined with the shared comment. Ownership inspection and strict worktree reuse fail closed when the newest visible valid comment does not match the current actor/session, when metadata is malformed or incomplete, or when comment visibility cannot be proven. Claim writes are not atomic compare-and-set operations; post-write rereading detects a newer visible competing claim but cannot prevent two comments from existing. Treat ownership as duplicate-work avoidance and handoff evidence, not as a security boundary or distributed lease.
 
 ## PR metadata and control-plane detection
 

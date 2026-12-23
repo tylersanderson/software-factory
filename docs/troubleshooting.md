@@ -151,6 +151,17 @@ sfactory issue inspect <issue>
 
 Refine underspecified work through `factory-spec`. Human readiness approval uses interactive `issue mark-ready`; deterministic escalation/claim/review transitions use `issue transition`. Do not repair lifecycle state by direct `gh` label mutation from an agent session.
 
+### `ISSUE_OWNERSHIP_REFUSED`
+
+The requested claim or strict issue-worktree reuse conflicts with visible ownership metadata: the issue may be owned by another actor/session, legacy `factory:in-progress` without any owner, ambiguous because the newest marked comment is malformed, or unknown because comment history/API visibility cannot be proven. Start with read-only inspection:
+
+```bash
+sfactory issue inspect <issue>
+sfactory worktree status <issue>   # when a local worktree is present
+```
+
+If continuity matches, use `--claim resume`. If the former owner is unavailable or the legacy/unowned state is intentional to take over, use `sfactory issue transition <issue> --to factory:in-progress --claim takeover` only after the handoff is deliberate. Takeover writes a new ownership comment; it does not discard dirty worktree content, rewrite branches, or change readiness approval. Do not edit GitHub ownership comments or `.factory/issue-ownership/` mirrors to force continuity. If ownership remains unknown because permissions or GitHub visibility are broken, restore visibility before claiming.
+
 ### `ISOLATION_UNAVAILABLE`
 
 Dynamic PR execution was requested while `isolation.provider` is `none`, incomplete, or its configured runner executable/image is unavailable. This is intentional fail-closed behavior. Configure Docker/Podman with an explicit trusted image or configure a custom runner. Do not bypass this by running dependency/build/test commands directly inside a PR worktree. `security.prExecutionMode: "host"` is an explicit unsafe compatibility setting, not a repair.

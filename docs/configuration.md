@@ -252,7 +252,7 @@ Strict lifecycle mode mechanically validates issue state before implementation s
 
 `readyApprovers` contains complete GitHub logins allowed to apply `factory:ready`; comparison is case-insensitive because GitHub account identity is case-insensitive. The default empty array deliberately means lifecycle state remains strict but actor provenance is optional: any actor recorded as applying the ready label is accepted. Configure exact human logins for stronger provenance. `doctor` reports an informational hardening note while the list is empty. GitHub events are API evidence, not cryptographic proof, so external account and token controls still matter.
 
-Human approval uses interactive `sfactory issue mark-ready <n>`; other deterministic transitions use `sfactory issue transition <n> --to ...`. Agents must not mutate lifecycle labels directly through `gh` or the GitHub API. `advisory` mode is a local convenience/escape setting and is reported by doctor rather than being a secure default.
+Human approval uses interactive `sfactory issue mark-ready <n>`; other deterministic transitions use `sfactory issue transition <n> --to ...`. Moving to `factory:in-progress` requires explicit `--claim fresh`, `--claim resume`, or `--claim takeover`; ownership metadata is cooperative coordination rather than approval or authorization. Agents must not mutate lifecycle labels directly through `gh` or the GitHub API. `advisory` mode is a local convenience/escape setting and is reported by doctor rather than being a secure default.
 
 ### `security.prExecutionMode` and `security.strictCommandPolicy`
 

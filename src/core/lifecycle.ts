@@ -6,6 +6,12 @@ import {
   type FactoryLifecycleLabel,
 } from "./config.js";
 import { FactoryError } from "./errors.js";
+import {
+  continuedIssueOwnershipClaim,
+  recordIssueOwnershipClaim,
+  type IssueClaimMode,
+  type IssueOwnershipClaimResult,
+} from "./issue-ownership.js";
 
 export const FACTORY_READY_LABEL = "factory:ready";
 export const LIFECYCLE_LABELS = FACTORY_LIFECYCLE_LABELS;
@@ -212,18 +218,48 @@ function encodePathSegment(value: string): string {
   return encodeURIComponent(value);
 }
 
+export interface TransitionIssueLifecycleOptions {
+  claimMode?: IssueClaimMode;
+}
+
+export interface TransitionIssueLifecycleResult {
+  removed: string[];
+  added: string;
+  claim?: IssueOwnershipClaimResult;
+}
+
 export function transitionIssueLifecycle(
   primaryRoot: string,
   issueNumber: number,
   target: LifecycleLabel,
   config: FactoryConfig,
-): { removed: string[]; added: string } {
+  options: TransitionIssueLifecycleOptions = {},
+): TransitionIssueLifecycleResult {
   if (!LIFECYCLE_LABELS.includes(target))
     throw new FactoryError("INVALID_INPUT", `unsupported lifecycle target: ${target}`);
   const issue = fetchIssueMetadata(primaryRoot, issueNumber, config.provider.remote);
   const present = issue.labels.filter((label): label is LifecycleLabel =>
     (LIFECYCLE_LABELS as readonly string[]).includes(label),
   );
+  let claim: IssueOwnershipClaimResult | undefined;
+  if (target === "factory:in-progress") {
+    if (!options.claimMode) {
+      throw new FactoryError(
+        "INVALID_INPUT",
+        "transitioning an issue to factory:in-progress requires an explicit claim mode: fresh, resume, or takeover",
+      );
+    }
+    claim =
+      options.claimMode === "resume"
+        ? continuedIssueOwnershipClaim(primaryRoot, issueNumber, config, issue.labels)
+        : recordIssueOwnershipClaim(
+            primaryRoot,
+            issueNumber,
+            config,
+            issue.labels,
+            options.claimMode,
+          );
+  }
   if (!present.includes(target)) {
     ghApiMutation(
       primaryRoot,
@@ -247,5 +283,5 @@ export function transitionIssueLifecycle(
     );
     removed.push(label);
   }
-  return { removed, added: target };
+  return { removed, added: target, ...(claim ? { claim } : {}) };
 }

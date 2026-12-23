@@ -4,6 +4,10 @@ import { gh } from "./github-cli.js";
 import { FactoryError } from "./errors.js";
 import { getCurrentBranch, runGit } from "./git.js";
 import { githubRepoArgs } from "./github.js";
+import {
+  assertIssueOwnershipAllowsWorktree,
+  loadIssueOwnershipInspection,
+} from "./issue-ownership.js";
 import { assertIssueImplementationAllowed, loadIssueLifecycleInspection } from "./lifecycle.js";
 import { withFactoryLock } from "./lock.js";
 import { branchTypeFromLabels, issueBranchName, slugify } from "./slug.js";
@@ -135,6 +139,11 @@ function createIssueWorktreeInternal(
   if (config.security.lifecycleMode === "strict") {
     const lifecycle = loadIssueLifecycleInspection(primaryRoot, target.number, config);
     assertIssueImplementationAllowed(lifecycle);
+    assertIssueOwnershipAllowsWorktree(
+      primaryRoot,
+      target.number,
+      loadIssueOwnershipInspection(primaryRoot, target.number, config, lifecycle.issue.labels),
+    );
     metadata = {
       ...(lifecycle.issue.title ? { title: lifecycle.issue.title } : {}),
       labels: lifecycle.issue.labels,

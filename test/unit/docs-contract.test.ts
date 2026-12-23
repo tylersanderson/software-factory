@@ -94,7 +94,7 @@ describe("documentation and example contracts", () => {
       "issue inspect <issue> [--json]",
       "issue list",
       "issue mark-ready <issue>",
-      "issue transition <issue> --to <lifecycle-label> [--json]",
+      "issue transition <issue> --to <lifecycle-label> [--claim <fresh|resume|takeover>] [--json]",
       "pr inspect <pr> [--json]",
       "pr approve <pr>",
       "pr verify <pr> [--json]",
