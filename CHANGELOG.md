@@ -6,6 +6,7 @@
 
 - `sfactory pr watch <pr-number> [--json] [--timeout-seconds <n>] [--interval-seconds <n>]`, a read-only bounded GitHub Actions watcher pinned to the exact PR head SHA with a schema-versioned `sfactory.pr-watch` machine envelope, exact run/job identifiers and URLs, deterministic missing/timeout/indeterminate outcomes, and conservative success semantics.
 - `factory-ci-repair` prompt workflow for ownership-checked bounded repair of failing factory PR CI in the original issue worktree, including log-evidence trust rules, failure classification, repair-budget exhaustion, and deterministic lifecycle escalation.
+- merged factory PR cleanup guidance in `sfactory pr inspect` (and in successful `sfactory pr watch` output when the PR is already merged): exact branch/head matching identifies the registered issue worktree, the machine/human output includes a `wouldDeleteBranch` dry-run preview, and the only rendered cleanup command is operator-run `worktree clean ... --dry-run`, with no lifecycle-label or worktree mutation.
 
 ### Fixed
 

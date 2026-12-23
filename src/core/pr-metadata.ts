@@ -19,6 +19,8 @@ export interface PrMetadata {
   baseRefName: string;
   baseRefOid: string;
   authorLogin?: string;
+  merged: boolean;
+  mergedAt?: string;
   files: PrChangedFile[];
   filesIncomplete: boolean;
   changedFiles?: number;
@@ -63,6 +65,7 @@ function parsePrMetadataBase(raw: unknown, prNumber: number): PrHeadMetadata {
   const head = isRecord(raw.head) ? raw.head : {};
   const base = isRecord(raw.base) ? raw.base : {};
   const user = isRecord(raw.user) ? raw.user : {};
+  const mergedAt = typeof raw.merged_at === "string" && raw.merged_at ? raw.merged_at : undefined;
   return {
     number: prNumber,
     title: typeof raw.title === "string" ? raw.title : "",
@@ -70,6 +73,8 @@ function parsePrMetadataBase(raw: unknown, prNumber: number): PrHeadMetadata {
     headRefOid: requireOid(head.sha, "PR head SHA"),
     baseRefName: requireString(base.ref, "PR base ref"),
     baseRefOid: requireOid(base.sha, "PR base SHA"),
+    merged: raw.merged === true || (raw.merged === undefined && mergedAt !== undefined),
+    ...(mergedAt ? { mergedAt } : {}),
     ...(typeof user.login === "string" ? { authorLogin: user.login } : {}),
     ...(typeof raw.changed_files === "number" ? { changedFiles: raw.changed_files } : {}),
   };

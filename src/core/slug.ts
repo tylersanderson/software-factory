@@ -26,6 +26,13 @@ export function issueBranchName(issueNumber: number, slug: string, prefix = "cho
   return `${normalizedPrefix}/issue-${issueNumber}-${normalizedSlug}`;
 }
 
+export function issueNumberFromBranch(branch: string): number | undefined {
+  const match = /^[^/]+\/issue-([1-9]\d*)(?:-|$)/.exec(branch);
+  if (!match) return undefined;
+  const issueNumber = Number(match[1]);
+  return Number.isSafeInteger(issueNumber) && issueNumber > 0 ? issueNumber : undefined;
+}
+
 export function renderWorktreeName(template: string, repoName: string, number: number): string {
   const rendered = template.replaceAll("{repo}", repoName).replaceAll("{number}", String(number));
   validatePortableDirectoryName(rendered, "rendered worktree directory name");

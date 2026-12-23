@@ -6,7 +6,7 @@ import { getCurrentBranch, runGit } from "./git.js";
 import { githubRepoArgs } from "./github.js";
 import { assertIssueImplementationAllowed, loadIssueLifecycleInspection } from "./lifecycle.js";
 import { withFactoryLock } from "./lock.js";
-import { branchTypeFromLabels, issueBranchName, slugify } from "./slug.js";
+import { branchTypeFromLabels, issueBranchName, issueNumberFromBranch, slugify } from "./slug.js";
 import { activeWorktreeResult, prepareWorktree } from "./worktree-prepare.js";
 import { readWorktreeState, worktreeStatePath } from "./worktree-state.js";
 import {
@@ -71,16 +71,15 @@ function localIssueBranches(primaryRoot: string, issueNumber: number): string[] 
     allowFailure: true,
   });
   if (!result.ok) return [];
-  const pattern = new RegExp(`^[^/]+/issue-${issueNumber}(?:-|$)`);
   return result.stdout
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter((line) => pattern.test(line))
+    .filter((line) => issueNumberFromBranch(line) === issueNumber)
     .sort();
 }
 
 function isIssueBranchForNumber(branch: string, issueNumber: number): boolean {
-  return new RegExp(`^[^/]+/issue-${issueNumber}(?:-|$)`).test(branch);
+  return issueNumberFromBranch(branch) === issueNumber;
 }
 
 export function issueBranchOwnershipProblem(

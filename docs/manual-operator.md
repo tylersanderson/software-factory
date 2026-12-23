@@ -61,6 +61,14 @@ Use status before cleanup. `repair` fixes stale factory-owned worktree metadata/
 
 ## Clean up
 
+After merging a factory PR, inspect its read-only cleanup guidance first:
+
+```bash
+sfactory pr inspect 456
+```
+
+When the merged head branch and commit exactly match a registered issue worktree, the output includes a `worktree clean <issue> --dry-run --delete-branch` preview command and the branch that dry-run reports as `wouldDeleteBranch`. That guidance never performs cleanup. Review it, run the dry-run yourself when desired, and only then choose an actual cleanup command deliberately.
+
 ```bash
 sfactory worktree clean 123 --if-exists
 sfactory worktree clean 123 --delete-branch   # only when branch deletion is intended

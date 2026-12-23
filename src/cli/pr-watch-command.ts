@@ -3,7 +3,9 @@ import { getPrimaryCheckoutRoot } from "../core/git.js";
 import { JSON_TYPE_PREFIX } from "../core/package-meta.js";
 import { parsePositiveInteger } from "../core/number.js";
 import { sanitizeProcessOutput } from "../core/output-safety.js";
+import { buildPrCleanupGuidance, type PrCleanupGuidance } from "../core/pr-cleanup-guidance.js";
 import { fetchPrHeadMetadata } from "../core/pr-metadata.js";
+import { printPrCleanupGuidanceHuman } from "./pr-cleanup-guidance-output.js";
 import {
   validatePrWatchTiming,
   watchPrActionsChecks,
@@ -14,7 +16,12 @@ function printJson(payload: object): void {
   process.stdout.write(`${JSON.stringify({ schemaVersion: 1, ...payload }, null, 2)}\n`);
 }
 
-function printHuman(prNumber: number, headSha: string, outcome: PrWatchOutcome): void {
+function printHuman(
+  prNumber: number,
+  headSha: string,
+  outcome: PrWatchOutcome,
+  cleanupGuidance?: PrCleanupGuidance,
+): void {
   const label =
     outcome.status === "completed" ? (outcome.conclusion ?? "completed") : outcome.status;
   process.stdout.write(
@@ -34,6 +41,7 @@ function printHuman(prNumber: number, headSha: string, outcome: PrWatchOutcome):
   if (outcome.checks.length > shown.length) {
     process.stdout.write(`  … ${outcome.checks.length - shown.length} additional checks omitted\n`);
   }
+  if (cleanupGuidance) printPrCleanupGuidanceHuman(cleanupGuidance);
 }
 
 export async function watchPrCli(
@@ -59,13 +67,16 @@ export async function watchPrCli(
     metadata.headRefOid,
     timing,
   );
+  const cleanupGuidance =
+    outcome.conclusion === "success" ? buildPrCleanupGuidance(primaryRoot, metadata) : undefined;
   const payload = {
     type: `${JSON_TYPE_PREFIX}.pr-watch`,
     pr: prNumber,
     headSha: metadata.headRefOid,
     ...outcome,
+    ...(cleanupGuidance ? { cleanupGuidance } : {}),
   };
   if (options.json) printJson(payload);
-  else printHuman(prNumber, metadata.headRefOid, outcome);
+  else printHuman(prNumber, metadata.headRefOid, outcome, cleanupGuidance);
   if (outcome.conclusion !== "success") process.exitCode = 1;
 }

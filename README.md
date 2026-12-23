@@ -209,6 +209,8 @@ Agents never merge. A human reviews the PR, waits for required checks, and merge
 
 ### 4. Clean up
 
+After merge, `sfactory pr inspect <pr>` reports read-only cleanup guidance when GitHub metadata shows a merged factory PR whose exact head branch and commit still match a registered issue worktree. A successful `sfactory pr watch <pr>` run reports the same guidance when the PR is already merged. The guidance command is always a `worktree clean ... --dry-run` preview and never cleans anything by itself; the operator must review it and choose cleanup explicitly.
+
 ```bash
 sfactory worktree clean 123
 ```

@@ -115,7 +115,13 @@ With the default `security.prExecutionMode: "isolated"`, these commands require 
 
 ## 10. Merge as a human and clean up
 
-After external review and required CI pass, a human merges the PR through normal GitHub controls. Then clean the issue or PR worktree intentionally:
+After external review and required CI pass, a human merges the PR through normal GitHub controls. Inspect the merged PR for read-only cleanup guidance:
+
+```bash
+sfactory pr inspect <pr>
+```
+
+When the exact merged head branch and commit match the registered issue worktree, the output prints an operator-run `worktree clean <issue> --dry-run --delete-branch` preview and its `wouldDeleteBranch` result. Then clean the issue or PR worktree intentionally:
 
 ```bash
 sfactory worktree clean <issue>

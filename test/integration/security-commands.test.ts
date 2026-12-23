@@ -28,12 +28,20 @@ function fakeGithubApi(options: {
   prFiles?: unknown[];
   prFilesPage2?: unknown[];
   prAuthor?: string;
+  prHeadRef?: string;
+  prHeadSha?: string;
+  prMerged?: boolean;
+  prState?: "open" | "closed";
   changedFiles?: number;
 }): string {
   const issueLabels = options.issueLabels ?? [];
   const issueEvents = options.issueEvents ?? [];
   const prFiles = options.prFiles ?? [];
   const prFilesPage2 = options.prFilesPage2 ?? [];
+  const prHeadRef = options.prHeadRef ?? "dependabot/npm/x";
+  const prHeadSha = options.prHeadSha ? JSON.stringify(options.prHeadSha) : "oid";
+  const prMerged = options.prMerged === true;
+  const prState = options.prState ?? "open";
   return `const { execFileSync } = require("node:child_process");
 const args = process.argv.slice(2);
 const endpoint = args[0] ?? "";
@@ -57,7 +65,10 @@ if (/^repos\\/example\\/repo\\/issues\\/42\\/events\\?per_page=100&page=\\d+$/.t
 if (/^repos\\/example\\/repo\\/pulls\\/55$/.test(endpoint)) {
   console.log(JSON.stringify({
     title: "fixture pull request",
-    head: { ref: "dependabot/npm/x", sha: oid },
+    state: ${JSON.stringify(prState)},
+    merged: ${JSON.stringify(prMerged)},
+    merged_at: ${JSON.stringify(prMerged ? "2026-01-02T00:00:00Z" : null)},
+    head: { ref: ${JSON.stringify(prHeadRef)}, sha: ${prHeadSha} },
     base: { ref: "main", sha: oid },
     changed_files: ${options.changedFiles ?? prFiles.length},
     user: { login: ${JSON.stringify(options.prAuthor ?? "app/dependabot")} },
@@ -122,6 +133,21 @@ function approveCurrentHead(repo: string, kinds: Array<"untrusted" | "control-pl
     exceptionKinds: kinds,
     approvedBy: "human-operator",
   });
+}
+
+function createMergedIssueWorktree(
+  repo: string,
+  issueNumber: number,
+  branch: string,
+): { headSha: string; worktreeDir: string } {
+  git(repo, ["checkout", "-q", "-b", branch]);
+  git(repo, ["commit", "-q", "--allow-empty", "-m", "issue work"]);
+  const headSha = git(repo, ["rev-parse", branch]).trim();
+  git(repo, ["checkout", "-q", "main"]);
+  git(repo, ["merge", "-q", "--no-ff", branch, "-m", "merge issue work"]);
+  const worktreeDir = path.join(path.dirname(repo), `${path.basename(repo)}-wt-${issueNumber}`);
+  git(repo, ["worktree", "add", "-q", worktreeDir, branch]);
+  return { headSha, worktreeDir };
 }
 
 describe("strict issue lifecycle integration", () => {
@@ -825,6 +851,53 @@ describe("PR inspection operator output", () => {
         "build-and-dependency": ["package.json"],
         "repo-config": [".vscode/settings.json"],
       });
+    } finally {
+      restore();
+    }
+  });
+
+  test("pr inspect reports read-only cleanup guidance for a merged factory issue PR", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const branch = "feat/issue-38-cleanup-guidance";
+    const mergedWorktree = createMergedIssueWorktree(repo, 38, branch);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubApi({
+        prHeadRef: branch,
+        prHeadSha: mergedWorktree.headSha,
+        prMerged: true,
+        prState: "closed",
+      }),
+    });
+    try {
+      const payload = parseCliJson<{
+        type: string;
+        merged: boolean;
+        mergedAt: string;
+        cleanupGuidance?: {
+          issue: number;
+          command: string;
+          dryRun: boolean;
+          operatorMustRun: boolean;
+          wouldDeleteBranch: string;
+        };
+      }>(runCli(["pr", "inspect", "55", "--json"], repo));
+      expect(payload.type).toBe("sfactory.pr-inspection");
+      expect(payload.merged).toBe(true);
+      expect(payload.mergedAt).toBe("2026-01-02T00:00:00Z");
+      expect(payload.cleanupGuidance).toMatchObject({
+        issue: 38,
+        command: `npx --yes sfactory@${packageVersion()} worktree clean 38 --dry-run --delete-branch`,
+        dryRun: true,
+        operatorMustRun: true,
+        wouldDeleteBranch: branch,
+      });
+
+      const human = runCli(["pr", "inspect", "55"], repo);
+      expectCliSuccess(human);
+      expect(human.stdout).toContain("operator must run");
+      expect(human.stdout).toContain("--dry-run --delete-branch");
+      expect(existsSync(mergedWorktree.worktreeDir)).toBe(true);
     } finally {
       restore();
     }

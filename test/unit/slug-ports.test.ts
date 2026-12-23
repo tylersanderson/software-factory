@@ -3,6 +3,7 @@ import { resolveFactoryPort } from "../../src/core/ports.js";
 import {
   branchTypeFromLabels,
   issueBranchName,
+  issueNumberFromBranch,
   issueWorktreeName,
   prWorktreeName,
   renderWorktreeName,
@@ -28,6 +29,15 @@ describe("factory naming", () => {
     expect(issueBranchName(42, "Mobile drawer", "feat")).toBe("feat/issue-42-mobile-drawer");
     expect(issueWorktreeName("repo", 42)).toBe("repo-wt-42");
     expect(prWorktreeName("repo", 9)).toBe("repo-wt-pr-9");
+  });
+
+  test("parses canonical factory issue numbers from branch names", () => {
+    expect(issueNumberFromBranch("feat/issue-42-mobile-drawer")).toBe(42);
+    expect(issueNumberFromBranch("chore/issue-7")).toBe(7);
+    expect(issueNumberFromBranch("feat/issue-042-mobile-drawer")).toBeUndefined();
+    expect(issueNumberFromBranch("feat/issue-0")).toBeUndefined();
+    expect(issueNumberFromBranch("feat/issue-042")).toBeUndefined();
+    expect(issueNumberFromBranch("dependabot/npm/x")).toBeUndefined();
   });
 
   test("rejects non-portable rendered worktree names from repository names", () => {

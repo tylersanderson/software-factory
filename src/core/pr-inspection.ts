@@ -9,6 +9,7 @@ import {
   type ExecutionSensitiveMatch,
 } from "./execution-sensitive.js";
 import { githubRepoTarget } from "./github.js";
+import { buildPrCleanupGuidance, type PrCleanupGuidance } from "./pr-cleanup-guidance.js";
 import {
   fetchPrMetadata,
   prMetadataPaths,
@@ -27,6 +28,9 @@ export interface PrInspection {
   headRefOid: string;
   baseRefName: string;
   baseRefOid: string;
+  merged: boolean;
+  mergedAt?: string;
+  cleanupGuidance?: PrCleanupGuidance;
   files: PrChangedFile[];
   filesIncomplete: boolean;
   trust: {
@@ -90,6 +94,7 @@ export function inspectPrMetadata(
     : { approved: false, problems: ["repository remote could not be resolved safely"] };
   const risk = assessRiskPaths(paths, config.risk.paths);
   const executionSensitive = assessExecutionSensitivePaths(paths);
+  const cleanupGuidance = buildPrCleanupGuidance(primaryRoot, metadata);
   return {
     number: metadata.number,
     title: metadata.title,
@@ -98,6 +103,9 @@ export function inspectPrMetadata(
     headRefOid: metadata.headRefOid,
     baseRefName: metadata.baseRefName,
     baseRefOid: metadata.baseRefOid,
+    merged: metadata.merged,
+    ...(metadata.mergedAt ? { mergedAt: metadata.mergedAt } : {}),
+    ...(cleanupGuidance ? { cleanupGuidance } : {}),
     files: metadata.files,
     filesIncomplete: metadata.filesIncomplete,
     trust: {
