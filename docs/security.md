@@ -124,7 +124,7 @@ Operators should run `pr approve` personally, outside agent-driven sessions, rat
 
 ## Review evidence
 
-Independent `factory-review` evidence lives under `.factory/reviews/` in the trusted primary checkout and binds a repository, spec issue number, exact reviewed head commit, exact merge-base/fixed-point commit, Standards/Spec finding counts, review skill, package version, review time, and a digest over those fields. It intentionally omits finding prose and diff content so the evidence format does not become a secret-copying channel.
+Independent `factory-review` evidence lives under `.factory/reviews/` in the trusted primary checkout and binds a repository, spec issue number, exact reviewed head commit, exact merge-base commit, Standards/Spec finding counts, review skill, package version, review time, and a digest over those fields. It intentionally omits finding prose and diff content so the evidence format does not become a secret-copying channel.
 
 `sfactory pr inspect` treats evidence as fresh only when the repository, head, locally computable current merge-base, and closing-issue link all match. A moved head, changed merge-base, different or absent spec-issue link, malformed record, or unprovable merge-base produces stale/missing workflow evidence and a warning when review is required. This is coordination evidence, not a hard merge gate.
 

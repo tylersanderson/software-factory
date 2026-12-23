@@ -167,7 +167,7 @@ When server metadata shows the PR is merged, inspection also attempts read-only 
 
 ### `sfactory pr record-review --issue <issue-number> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--json]`
 
-Records structured independent-review workflow evidence for the exact reviewed head, merge-base/fixed point, spec issue, finding counts by Standards/Spec axis, configured review skill, and package version. The record is written under `.factory/reviews/` in the trusted primary checkout, outside `.factory/approvals/`; it contains counts and commit identifiers rather than finding prose or diff content. JSON type: `sfactory.pr-review-evidence-record`.
+Records structured independent-review workflow evidence for the exact reviewed head, merge-base, spec issue, finding counts by Standards/Spec axis, configured review skill, and package version. The record is written under `.factory/reviews/` in the trusted primary checkout, outside `.factory/approvals/`; it contains counts and commit identifiers rather than finding prose or diff content. JSON type: `sfactory.pr-review-evidence-record`.
 
 This evidence is not a human approval artifact, not a substitute for `sfactory pr approve`, not authorization, and not merge eligibility. Agents must not treat a self-written record as independent approval. Use the `factory-review` workflow to produce the review and invoke this command only for the final reviewed head and final unresolved finding counts. Never hand-write or edit files under `.factory/reviews/`.
 

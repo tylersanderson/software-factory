@@ -174,7 +174,7 @@ Before opening a factory PR, implementation work runs the `factory-review` workf
 
 The axes are reported side by side so one cannot wash out the other. For PR triage, dynamic execution evidence is meaningful only when it came through the factory isolated PR verification path.
 
-After the final review, the workflow records structured evidence with `sfactory pr record-review`. The record binds the exact reviewed head SHA, merge-base/fixed-point SHA, spec issue number, finding counts by axis, review skill, and package version under `.factory/reviews/` in the trusted primary checkout. `sfactory pr inspect` reports that evidence as `fresh`, `stale`, or `missing`; stale or missing evidence is a warning, not a hard checkout/merge gate. It is workflow evidence only: it is not an approval artifact, does not satisfy `pr approve`, and does not create merge eligibility. Agents must not treat a self-written record as independent approval.
+After the final review, the workflow records structured evidence with `sfactory pr record-review`. The record binds the exact reviewed head SHA, merge-base SHA, spec issue number, finding counts by axis, review skill, and package version under `.factory/reviews/` in the trusted primary checkout. `sfactory pr inspect` reports that evidence as `fresh`, `stale`, or `missing`; stale or missing evidence is a warning, not a hard checkout/merge gate. It is workflow evidence only: it is not an approval artifact, does not satisfy `pr approve`, and does not create merge eligibility. Agents must not treat a self-written record as independent approval.
 
 ## Human merge boundary
 
