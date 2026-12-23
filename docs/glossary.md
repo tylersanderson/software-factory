@@ -22,6 +22,7 @@
 - **Control plane** — files that can control agents, hooks, factory behavior, dependency/build execution, CI, or repository automation.
 - **Issue ownership record** — cooperative implementation-ownership metadata whose shared form is the newest valid marked GitHub issue comment. A gitignored local continuity mirror helps recognize checkout-local continuity for the session that wrote it, but it is not host-process identity and cannot distinguish simultaneous agents sharing the same GitHub account and checkout; neither form is approval, authorization, author trust, merge eligibility, or repository-wide mutual exclusion.
 - **Approval artifact** — local interactive operator record under gitignored `.factory/approvals/`, binding exact PR head/base commits to specific checkout exceptions. It is integrity-checked but not portable cryptographic proof.
+- **Review evidence** — agent-written workflow record under gitignored `.factory/reviews/`, binding a final independent review to the exact head, merge-base, spec issue, finding counts, skill, and package version. It is not approval or merge eligibility.
 - **Isolated PR execution** — dynamic dependency/build/test/verification execution inside configured Docker/Podman/custom isolation rather than directly on the host.
 - **Managed file** — exact factory-generated content tracked by `.factory/manifest.json`; edit config/templates upstream, not the output.
 - **Project-owned file** — user-controlled file such as `.factory/config.json`, `package.json`, or merged host settings.

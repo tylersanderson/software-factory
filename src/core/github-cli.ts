@@ -27,6 +27,33 @@ export function ghApiArgsOrThrow(
   return ["api", ...args];
 }
 
+export type GhApiJsonAttempt =
+  | { ok: true; value: unknown }
+  | {
+      ok: false;
+      reason: "target" | "command" | "parse";
+      stdout: string;
+      stderr: string;
+    };
+
+export function ghApiJsonAttempt(
+  primaryRoot: string,
+  remote: string,
+  endpointSuffix: string,
+): GhApiJsonAttempt {
+  const args = githubApiArgs(primaryRoot, remote, endpointSuffix);
+  if (!args) return { ok: false, reason: "target", stdout: "", stderr: "" };
+  const result = gh(["api", ...args], primaryRoot, { allowFailure: true });
+  if (!result.ok || !result.stdout.trim()) {
+    return { ok: false, reason: "command", stdout: result.stdout, stderr: result.stderr };
+  }
+  try {
+    return { ok: true, value: JSON.parse(result.stdout) as unknown };
+  } catch {
+    return { ok: false, reason: "parse", stdout: result.stdout, stderr: result.stderr };
+  }
+}
+
 export function ghApiJson(
   primaryRoot: string,
   remote: string,

@@ -160,6 +160,70 @@ describe("pr watch check summarization", () => {
     }
   });
 
+  test("a terminal required non-Actions check prevents Actions-only success", () => {
+    expect(
+      summarizePrWatchChecks(
+        {
+          checks: [check("passed", "completed", "success")],
+          checksIncomplete: false,
+          requiredChecks: [
+            {
+              context: "external-required",
+              provider: "external",
+              providerInspectable: true,
+              status: "completed",
+              conclusion: "success",
+            },
+          ],
+          requiredChecksIncomplete: false,
+        },
+        0,
+        false,
+      ),
+    ).toMatchObject({ status: "completed", conclusion: "indeterminate" });
+  });
+
+  test("a missing required Actions check remains active and times out indeterminate", () => {
+    const snapshot = {
+      checks: [check("passed", "completed", "success")],
+      checksIncomplete: false,
+      requiredChecks: [
+        {
+          context: "verify-complete",
+          provider: "github-actions" as const,
+          providerInspectable: true,
+          status: "missing" as const,
+          conclusion: null,
+        },
+      ],
+      requiredChecksIncomplete: false,
+    };
+    expect(summarizePrWatchChecks(snapshot, 0, false)).toMatchObject({
+      status: "pending",
+      conclusion: null,
+    });
+    expect(summarizePrWatchChecks(snapshot, 10, true)).toMatchObject({
+      status: "pending",
+      conclusion: "indeterminate",
+      timedOut: true,
+    });
+  });
+
+  test("incomplete required-check evidence is indeterminate even when Actions fail", () => {
+    expect(
+      summarizePrWatchChecks(
+        {
+          checks: [check("failed", "completed", "failure")],
+          checksIncomplete: false,
+          requiredChecks: [],
+          requiredChecksIncomplete: true,
+        },
+        0,
+        false,
+      ),
+    ).toMatchObject({ status: "completed", conclusion: "indeterminate" });
+  });
+
   test("timeout is explicitly indeterminate even while checks are active", () => {
     expect(
       summarizePrWatchChecks(

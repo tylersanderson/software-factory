@@ -92,7 +92,7 @@ Untrusted-author/control-plane exceptions require a valid local approval artifac
 
 Exports include:
 
-- `inspectPr(projectRoot, prNumber, config)` and `PrInspection` — server-side PR metadata, trust/control-plane/risk classification, approval state, and optional merged-PR cleanup guidance without executing PR-controlled code; `PrCleanupGuidance` describes that dry-run-only operator guidance shape;
+- `inspectPr(projectRoot, prNumber, config)` and `PrInspection` — server-side PR metadata, trust/control-plane/risk classification, approval state, independent-review evidence status, and optional merged-PR cleanup guidance without executing PR-controlled code; `PrCleanupGuidance` describes that dry-run-only operator guidance shape, while `PrReviewEvidence`, `PrReviewEvidenceStatus`, and `PrReviewFindingCounts` describe the typed review-evidence shape;
 - `runVerificationCommand(config, cwd, command, mode)` and `VerificationExecution` — execute a verification command in `host` or configured `isolated` mode, honoring `verify.timeoutSeconds` and explicit `verify.passEnv`;
 - `listPrApprovals(projectRoot)` and `revokePrApprovals(projectRoot, prNumber)` — inspect or remove local PR approval artifacts under `.factory/approvals/`;
 - `PrApprovalArtifact` and `PrExceptionKind` types for interpreting the approval contract.
