@@ -106,6 +106,30 @@ describe("acceptance criteria block parsing", () => {
     expect(parseAcceptanceCriteriaBlock(nested)).toEqual({ state: "absent" });
   });
 
+  test("ignores structured-looking blocks inside indented fenced samples", () => {
+    const nested = [
+      "  ```text",
+      "```factory-acceptance-criteria",
+      '[{"id":"nested","criterion":"Only an example.","verification":"manual"}]',
+      "```",
+      "  ```",
+    ].join("\n");
+    expect(parseAcceptanceCriteriaBlock(nested)).toEqual({ state: "absent" });
+  });
+
+  test("requires the exact lowercase fence info at column zero", () => {
+    const upperCase = validBody.replace(
+      "```factory-acceptance-criteria",
+      "```FACTORY-ACCEPTANCE-CRITERIA",
+    );
+    const indented = validBody.replace(
+      "```factory-acceptance-criteria",
+      "  ```factory-acceptance-criteria",
+    );
+    expect(parseAcceptanceCriteriaBlock(upperCase)).toEqual({ state: "absent" });
+    expect(parseAcceptanceCriteriaBlock(indented)).toEqual({ state: "absent" });
+  });
+
   test("ignores structured blocks hidden inside HTML comments", () => {
     expect(parseAcceptanceCriteriaBlock(`<!--\n${validBody}\n-->`)).toEqual({ state: "absent" });
   });

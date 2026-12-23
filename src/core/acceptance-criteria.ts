@@ -23,7 +23,7 @@ interface FenceMarker {
 }
 
 function fenceMarker(line: string): FenceMarker | undefined {
-  const match = /^(`{3,}|~{3,})[ \t]*(.*)$/.exec(line);
+  const match = /^ {0,3}(`{3,}|~{3,})[ \t]*(.*)$/.exec(line);
   if (!match) return undefined;
   const marker = match[1]!;
   const character = marker[0] as "`" | "~";
@@ -32,7 +32,8 @@ function fenceMarker(line: string): FenceMarker | undefined {
   return { character, length: marker.length, info };
 }
 
-function closesFence(line: string, opening: FenceMarker): boolean {
+function closesFence(line: string, opening: FenceMarker, requireColumnZero = false): boolean {
+  if (requireColumnZero && line.startsWith(" ")) return false;
   const marker = fenceMarker(line);
   return Boolean(
     marker &&
@@ -71,7 +72,7 @@ function extractFencedBlocks(body: string): { blocks: string[]; incomplete: bool
 
   for (const line of lines) {
     if (collectingFence && collectingLines) {
-      if (closesFence(line, collectingFence)) {
+      if (closesFence(line, collectingFence, true)) {
         blocks.push(collectingLines.join("\n"));
         collectingFence = undefined;
         collectingLines = undefined;
@@ -96,7 +97,7 @@ function extractFencedBlocks(body: string): { blocks: string[]; incomplete: bool
       inHtmlComment = updateHtmlCommentState(line, false);
       continue;
     }
-    if (marker.info.toLowerCase() === ACCEPTANCE_CRITERIA_FENCE) {
+    if (!line.startsWith(" ") && marker.info === ACCEPTANCE_CRITERIA_FENCE) {
       collectingFence = marker;
       collectingLines = [];
     } else {
