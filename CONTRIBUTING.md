@@ -37,18 +37,19 @@ The repository `.npmrc` also sets `ignore-scripts=true`; the explicit flags make
 
 ## Commands
 
-| Command                 | Purpose                                                                                                |
-| ----------------------- | ------------------------------------------------------------------------------------------------------ |
-| `npm run format`        | Format files with Prettier.                                                                            |
-| `npm run format:check`  | Check formatting without writing.                                                                      |
-| `npm run lint`          | Run ESLint.                                                                                            |
-| `npm run typecheck`     | Run TypeScript without emitting output.                                                                |
-| `npm run build`         | Clean and compile `dist/`.                                                                             |
-| `npm test`              | Run Vitest.                                                                                            |
-| `npm run test:ci`       | Run tests once in CI mode.                                                                             |
-| `npm run test:coverage` | Run tests with coverage output.                                                                        |
-| `npm run test:pack`     | Build and smoke-test the packed tarball.                                                               |
-| `npm run verify`        | Full required gate: format check, lint, typecheck, build, tests, package smoke, and release preflight. |
+| Command                                  | Purpose                                                                                                |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `npm run format`                         | Format files with Prettier.                                                                            |
+| `npm run format:check`                   | Check formatting without writing.                                                                      |
+| `npm run lint`                           | Run ESLint.                                                                                            |
+| `npm run typecheck`                      | Run TypeScript without emitting output.                                                                |
+| `npm run build`                          | Clean and compile `dist/`.                                                                             |
+| `node scripts/measure-guard-latency.mjs` | Measure offline exec-guard latency by command class after building; use `--json` for duration samples. |
+| `npm test`                               | Run Vitest.                                                                                            |
+| `npm run test:ci`                        | Run tests once in CI mode.                                                                             |
+| `npm run test:coverage`                  | Run tests with coverage output.                                                                        |
+| `npm run test:pack`                      | Build and smoke-test the packed tarball.                                                               |
+| `npm run verify`                         | Full required gate: format check, lint, typecheck, build, tests, package smoke, and release preflight. |
 
 For targeted tests, pass file arguments through npm, for example:
 
