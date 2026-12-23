@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { initProject, type InitResult } from "./cli/init.js";
-import { runDoctor, formatDoctorReport } from "./cli/doctor.js";
+import { runDoctor, formatDoctorReport, type DoctorWorkflow } from "./cli/doctor.js";
 import { checkLabels, createLabels, syncLabels } from "./cli/labels.js";
 import {
   printWorktreeList,
@@ -103,10 +103,12 @@ Mode & advanced:
 linked mode resolves runtime, skills, schema, and context from the installed
 sfactory package so npm install delivers updates; vendored copies them into the
 repository (the default for non-Node projects and global/npx usage).`,
-  doctor: `sfactory doctor [--json]
+  doctor: `sfactory doctor [--json] [--workflow <issue|pr-triage>]
 
 Audit environment, configuration, managed files, security posture, and GitHub
-readiness. Warnings do not fail doctor but can block parts of the workflow.`,
+readiness. Warnings do not fail unscoped doctor but can block parts of the
+workflow. --workflow adds an opt-in repository-level readiness verdict for
+issue implementation or isolated PR triage; workflow blockers fail the command.`,
   sync: `sfactory sync [--check] [--dry-run] [--force] [--package-scripts] [--fix-schema] [--json]
 
 Install or update factory-managed files. --package-scripts manages the
@@ -278,6 +280,7 @@ const cliOptions = {
   "fix-schema": { type: "boolean" },
   "timeout-seconds": { type: "string" },
   "interval-seconds": { type: "string" },
+  workflow: { type: "string" },
 } as const;
 
 type CliValues = Record<string, string | boolean | undefined>;
@@ -646,8 +649,19 @@ async function main(): Promise<void> {
 
   if (command === "doctor") {
     assertNoUnexpectedPositionals("doctor", [subcommand, ...rest]);
-    assertAllowedFlags(values, "doctor", ["json"]);
-    const result = runDoctor(projectCwd);
+    assertAllowedFlags(values, "doctor", ["json", "workflow"]);
+    const workflowValue = stringFlag(values, "workflow");
+    let workflow: DoctorWorkflow | undefined;
+    if (workflowValue !== undefined) {
+      if (workflowValue !== "issue" && workflowValue !== "pr-triage") {
+        throw new FactoryError(
+          "CLI_USAGE",
+          `invalid doctor workflow: ${workflowValue}; expected issue|pr-triage`,
+        );
+      }
+      workflow = workflowValue;
+    }
+    const result = runDoctor(projectCwd, {}, workflow ? { workflow } : {});
     if (bool(values, "json")) {
       process.stdout.write(
         `${JSON.stringify({ schemaVersion: 1, type: `${JSON_TYPE_PREFIX}.doctor-report`, ...result }, null, 2)}\n`,

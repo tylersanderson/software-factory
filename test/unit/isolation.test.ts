@@ -187,7 +187,107 @@ describe("isolation command construction", () => {
     expect(() => assertIsolationConfigured(validateConfig({}))).toThrow(
       /isolation\.provider is none/,
     );
+    const probe = probeIsolationProvider(validateConfig({}), tempDir());
+    expect(probe.ok).toBe(false);
+    expect(probe.state).toBe("none");
   });
+
+  function writeFakeContainerProvider(
+    root: string,
+    executable: "docker" | "podman",
+    behavior: { daemonOk?: boolean; inspect?: "local" | "missing" | "error" } = {},
+  ): string {
+    const bin = path.join(root, `${executable}-bin`);
+    mkdirSync(bin, { recursive: true });
+    const daemonExit = behavior.daemonOk === false ? 1 : 0;
+    const inspect = behavior.inspect ?? "local";
+    const script = `#!/bin/sh
+case "$1" in
+  --version)
+    echo "${executable} version 0.0-test"
+    exit 0
+    ;;
+  info)
+    exit ${daemonExit}
+    ;;
+  image)
+    if [ "$2" = "inspect" ]; then
+      case "${inspect}" in
+        local) exit 0 ;;
+        missing) echo "No such image: fixture-image" >&2; exit 1 ;;
+        *) echo "image metadata backend unavailable" >&2; exit 1 ;;
+      esac
+    fi
+    ;;
+esac
+exit 0
+`;
+    const providerPath = path.join(bin, executable);
+    writeFileSync(providerPath, script);
+    chmodSync(providerPath, 0o755);
+    return bin;
+  }
+
+  function probeWithOnlyPath<T>(bin: string, probe: () => T): T {
+    const priorPath = process.env.PATH;
+    process.env.PATH = bin;
+    try {
+      return probe();
+    } finally {
+      if (priorPath === undefined) delete process.env.PATH;
+      else process.env.PATH = priorPath;
+    }
+  }
+
+  test.skipIf(process.platform === "win32")(
+    "container probing distinguishes missing client, inaccessible daemon, missing image, uninspectable image, and deferred pull",
+    () => {
+      const root = tempDir();
+      const config = validateConfig({
+        isolation: { provider: "docker", image: "fixture-image", pull: "missing" },
+      });
+
+      const emptyBin = path.join(root, "empty-bin");
+      mkdirSync(emptyBin, { recursive: true });
+      const missingClient = probeWithOnlyPath(emptyBin, () => probeIsolationProvider(config, root));
+      expect(missingClient.ok).toBe(false);
+      expect(missingClient.state).toBe("missing-client");
+      expect(missingClient.detail).toContain("not installed or not on PATH");
+
+      const offlineBin = writeFakeContainerProvider(root, "docker", { daemonOk: false });
+      const offline = probeWithOnlyPath(offlineBin, () => probeIsolationProvider(config, root));
+      expect(offline.ok).toBe(false);
+      expect(offline.state).toBe("daemon-unavailable");
+      expect(offline.detail).toContain("daemon or service is inaccessible");
+
+      const missingBin = writeFakeContainerProvider(root, "docker", { inspect: "missing" });
+      const deferred = probeWithOnlyPath(missingBin, () => probeIsolationProvider(config, root));
+      expect(deferred.ok).toBe(true);
+      expect(deferred.state).toBe("image-missing-deferred-pull");
+      expect(deferred.detail).toContain("deferred pull");
+      expect(deferred.detail).toContain("not proof");
+
+      const neverConfig = validateConfig({
+        isolation: { provider: "docker", image: "fixture-image", pull: "never" },
+      });
+      const missingNever = probeWithOnlyPath(missingBin, () =>
+        probeIsolationProvider(neverConfig, root),
+      );
+      expect(missingNever.ok).toBe(false);
+      expect(missingNever.state).toBe("image-missing");
+
+      const errorBin = writeFakeContainerProvider(root, "docker", { inspect: "error" });
+      const uninspectable = probeWithOnlyPath(errorBin, () => probeIsolationProvider(config, root));
+      expect(uninspectable.ok).toBe(false);
+      expect(uninspectable.state).toBe("image-uninspectable");
+      expect(uninspectable.detail).toContain("could not be inspected");
+
+      const localBin = writeFakeContainerProvider(root, "docker", { inspect: "local" });
+      const local = probeWithOnlyPath(localBin, () => probeIsolationProvider(config, root));
+      expect(local.ok).toBe(true);
+      expect(local.state).toBe("image-local");
+    },
+  );
 
   test("quotes bind-mount source as a CSV field so commas remain part of the path", () => {
     const config = validateConfig({
@@ -213,7 +313,9 @@ describe("isolation command construction", () => {
       },
     });
     expect(executableAvailable(process.execPath, root)).toBe(true);
-    expect(probeIsolationProvider(config, root).ok).toBe(true);
+    const availableProbe = probeIsolationProvider(config, root);
+    expect(availableProbe.ok).toBe(true);
+    expect(availableProbe.detail).toContain("not proof of isolation strength");
     expect(executableAvailable(path.join(root, "missing-runner"), root)).toBe(false);
     const missing = validateConfig({
       isolation: {

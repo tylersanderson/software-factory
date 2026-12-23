@@ -1,10 +1,17 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { runDoctor } from "../../src/cli/doctor.js";
 import { packageVersion } from "../../src/core/package-meta.js";
 import { writeOperationJournal } from "../../src/sync/journal.js";
-import { cleanupTempDirs, createGitRepo, writeFactoryConfig } from "../helpers/git-fixture.js";
+import {
+  cleanupTempDirs,
+  createGitRepo,
+  git,
+  installFakeGh,
+  writeFactoryConfig,
+} from "../helpers/git-fixture.js";
+import { FACTORY_LABELS } from "../../src/cli/labels.js";
 import {
   injectManagedFile,
   installManagedProject,
@@ -21,7 +28,158 @@ function check(report: ReturnType<typeof runDoctor>, name: string) {
   return found!;
 }
 
+function fakeLabelListHandler(): string {
+  return `console.log(JSON.stringify(${JSON.stringify(
+    FACTORY_LABELS.map((label) => ({ name: label.name })),
+  )}));`;
+}
+
+function strictIsolatedConfig(): Record<string, unknown> {
+  return {
+    security: {
+      lifecycleMode: "strict",
+      prExecutionMode: "isolated",
+      strictCommandPolicy: true,
+    },
+    isolation: { provider: "none" },
+  };
+}
+
 describe("doctor readiness matrix", () => {
+  test("issue workflow readiness passes without a PR isolation provider when issue prerequisites are ready", () => {
+    const repo = createGitRepo();
+    const restore = installFakeGh(repo, { label: fakeLabelListHandler() });
+    installManagedProject(repo, strictIsolatedConfig());
+    try {
+      const report = runDoctor(repo, {}, { workflow: "issue" });
+      expect(report.workflow).toMatchObject({ name: "issue", ok: true, blockers: [] });
+      expect(report.ok).toBe(true);
+      expect(check(report, "issue workflow readiness").level).toBe("ok");
+      expect(report.workflow?.notes.join("\n")).toContain("issue inspect");
+    } finally {
+      restore();
+    }
+  });
+
+  test("PR triage workflow reports provider none as a blocker while unscoped doctor remains compatible", () => {
+    const repo = createGitRepo();
+    const restore = installFakeGh(repo, { label: fakeLabelListHandler() });
+    installManagedProject(repo, strictIsolatedConfig());
+    try {
+      const unscoped = runDoctor(repo);
+      expect(unscoped.ok).toBe(true);
+      expect(unscoped.workflow).toBeUndefined();
+
+      const report = runDoctor(repo, {}, { workflow: "pr-triage" });
+      expect(report.ok).toBe(false);
+      expect(report.workflow?.name).toBe("pr-triage");
+      expect(report.workflow?.ok).toBe(false);
+      expect(report.workflow?.blockers).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            name: "isolation provider",
+            detail: expect.stringContaining("isolation.provider is none"),
+          }),
+        ]),
+      );
+      expect(report.workflow?.notes.join("\n")).toContain("pr inspect");
+      expect(report.workflow?.notes.join("\n")).toContain("approval");
+      expect(check(report, "PR triage workflow readiness").level).toBe("fail");
+    } finally {
+      restore();
+    }
+  });
+
+  test("issue workflow readiness elevates unavailable GitHub label state to a workflow blocker", () => {
+    const repo = createGitRepo();
+    const restore = installFakeGh(repo, { label: "process.exit(1);" });
+    installManagedProject(repo, strictIsolatedConfig());
+    try {
+      const report = runDoctor(repo, {}, { workflow: "issue" });
+      expect(report.ok).toBe(false);
+      expect(report.workflow?.blockers).toEqual(
+        expect.arrayContaining([expect.objectContaining({ name: "labels" })]),
+      );
+    } finally {
+      restore();
+    }
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "PR triage workflow treats a permitted deferred image pull as a caveat rather than proof",
+    () => {
+      const repo = createGitRepo();
+      const restore = installFakeGh(repo, { label: fakeLabelListHandler() });
+      installManagedProject(repo, {
+        security: {
+          lifecycleMode: "strict",
+          prExecutionMode: "isolated",
+          strictCommandPolicy: true,
+        },
+        isolation: { provider: "docker", image: "fixture-image" },
+      });
+      const bin = path.join(repo, "fake-container-bin");
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(
+        path.join(bin, "docker"),
+        `#!/bin/sh
+case "$1" in
+  --version) exit 0 ;;
+  info) exit 0 ;;
+  image)
+    if [ "$2" = "inspect" ]; then
+      echo "No such image: fixture-image" >&2
+      exit 1
+    fi
+    ;;
+esac
+exit 0
+`,
+      );
+      chmodSync(path.join(bin, "docker"), 0o755);
+      const priorPath = process.env.PATH;
+      process.env.PATH = `${bin}${path.delimiter}${priorPath ?? ""}`;
+      try {
+        const report = runDoctor(repo, {}, { workflow: "pr-triage" });
+        expect(report.ok).toBe(true);
+        expect(report.workflow?.ok).toBe(true);
+        expect(report.workflow?.notes.join("\n")).toContain("deferred pull");
+        expect(check(report, "isolation provider").detail).toContain("not proof");
+      } finally {
+        if (priorPath === undefined) delete process.env.PATH;
+        else process.env.PATH = priorPath;
+        restore();
+      }
+    },
+  );
+
+  test("PR triage workflow reports disabled checkout, host execution, and checkout-controlled hooks as blockers", () => {
+    const repo = createGitRepo();
+    const restore = installFakeGh(repo, { label: fakeLabelListHandler() });
+    installManagedProject(repo, {
+      security: {
+        lifecycleMode: "strict",
+        prExecutionMode: "host",
+        strictCommandPolicy: true,
+      },
+      worktree: { prCheckout: "never" },
+    });
+    git(repo, ["config", "core.hooksPath", ".githooks"]);
+    try {
+      const report = runDoctor(repo, {}, { workflow: "pr-triage" });
+      expect(report.ok).toBe(false);
+      expect(report.workflow?.blockers).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ name: "PR checkout policy" }),
+          expect.objectContaining({ name: "PR execution mode" }),
+          expect.objectContaining({ name: "git hooks trust" }),
+        ]),
+      );
+    } finally {
+      restore();
+    }
+  });
+
   test("malformed config fails config validation and managed-file evaluation", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);

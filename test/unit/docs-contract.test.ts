@@ -78,7 +78,7 @@ describe("documentation and example contracts", () => {
     const cli = cliHelp();
     for (const command of [
       "init",
-      "doctor [--json]",
+      "doctor [--json] [--workflow <issue|pr-triage>]",
       "sync [--check]",
       "uninstall [--dry-run]",
       "recover [--force]",
