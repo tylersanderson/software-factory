@@ -7,6 +7,7 @@ export interface FakeIssueComment {
 
 export function fakeGithubIssueApi(options: {
   issueNumber?: number;
+  issueTitle?: string;
   issueLabels?: string[];
   issueEvents?: unknown[];
   issueComments?: FakeIssueComment[];
@@ -15,6 +16,7 @@ export function fakeGithubIssueApi(options: {
 }): string {
   const issueNumber = options.issueNumber ?? 42;
   const initialState = {
+    title: options.issueTitle ?? "fixture issue",
     labels: options.issueLabels ?? ["factory:ready"],
     comments: options.issueComments ?? [],
     nextCommentId:
@@ -44,7 +46,7 @@ if (endpoint === "user") {
 }
 if (endpoint === "repos/example/repo/issues/${issueNumber}") {
   console.log(JSON.stringify({
-    title: "fixture issue",
+    title: state.title,
     updated_at: "2026-01-01T00:00:00Z",
     labels: state.labels.map((name) => ({ name })),
   }));

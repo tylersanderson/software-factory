@@ -185,8 +185,39 @@ describe("issue worktrees", () => {
     const created = createIssueWorktree(repo, "14", "branch guard", "fix");
     git(created.path, ["switch", "-q", "--detach"]);
     expect(() => createIssueWorktree(repo, "14", "branch guard", "fix")).toThrow(
-      /existing worktree for issue #14/,
+      /factory preparation recorded/,
     );
+  });
+
+  test("refuses reuse when branch-name similarity conflicts with preparation provenance", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const created = createIssueWorktree(repo, "14", "branch guard", "fix");
+    git(created.path, ["switch", "-q", "-c", "fix/issue-14-different-slug"]);
+    expect(() => createIssueWorktree(repo, "14", "branch guard", "fix")).toThrow(
+      /factory preparation recorded 'fix\/issue-14-branch-guard'/,
+    );
+    expect(git(created.path, ["branch", "--show-current"]).trim()).toBe(
+      "fix/issue-14-different-slug",
+    );
+  });
+
+  test("refuses reuse without recorded branch provenance until explicit repair", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const created = createIssueWorktree(repo, "39", "missing provenance", "fix");
+    const stateDir = path.join(repo, ".factory", "worktree-state");
+    rmSync(path.join(stateDir, readdirSync(stateDir)[0]!), { force: true });
+
+    expect(() => createIssueWorktree(repo, "39", "missing provenance", "fix")).toThrow(
+      /branch-name similarity alone cannot prove/,
+    );
+    expect(git(created.path, ["branch", "--show-current"]).trim()).toBe(created.branch);
+
+    expect(repairWorktree(repo, "39", "issue").status).toBe("repaired");
+    const reused = createIssueWorktree(repo, "39", "missing provenance", "fix");
+    expect(reused.status).toBe("reused");
+    expect(reused.branch).toBe(created.branch);
   });
 
   test("creates an issue worktree when tracked hooks are configured for issue workflows", () => {
