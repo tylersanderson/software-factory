@@ -18,7 +18,7 @@ import {
   executableAvailable,
   executeIsolatedCommand,
   probeIsolationProvider,
-  setupCommandAsShellText,
+  commandConfigAsShellText,
 } from "../../src/core/isolation.js";
 
 const dirs: string[] = [];
@@ -603,7 +603,7 @@ exit 0
 
   test("structured setup commands are shell-quoted as a single container command string", () => {
     expect(
-      setupCommandAsShellText({
+      commandConfigAsShellText({
         executable: "npm",
         args: ["run", "it's"],
         timeoutSeconds: 1,
@@ -611,7 +611,7 @@ exit 0
       }),
     ).toBe("'npm' 'run' 'it'\\''s'");
     expect(
-      setupCommandAsShellText({ shellCommand: "make verify", timeoutSeconds: 1, passEnv: [] }),
+      commandConfigAsShellText({ shellCommand: "make verify", timeoutSeconds: 1, passEnv: [] }),
     ).toBe("make verify");
   });
 });

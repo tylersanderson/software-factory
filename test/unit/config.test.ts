@@ -159,6 +159,91 @@ describe("config validation", () => {
     expect(config.worktree.setupCommands[0]?.args).toEqual(["ci"]);
   });
 
+  test("accepts valid path scopes, normalizes prefixes, and permits intentional overlap", () => {
+    const config = validateConfig({
+      pathScopes: {
+        "packages\\app\\": {
+          verifyCommand: {
+            executable: "npm",
+            args: ["--prefix", "packages/app", "run", "verify"],
+          },
+          setupCommands: [{ shellCommand: "npm --prefix packages/app ci" }],
+        },
+        packages: {
+          verifyCommand: { shellCommand: "npm run verify:packages" },
+        },
+        "packages/api": {
+          verifyCommand: { executable: "make", args: ["-C", "packages/api", "verify"] },
+        },
+      },
+    });
+
+    expect(Object.keys(config.pathScopes)).toEqual(["packages", "packages/api", "packages/app"]);
+    expect(config.pathScopes["packages/app"]?.verifyCommand).toEqual({
+      executable: "npm",
+      args: ["--prefix", "packages/app", "run", "verify"],
+    });
+    expect(config.pathScopes["packages/app"]?.setupCommands[0]?.shellCommand).toBe(
+      "npm --prefix packages/app ci",
+    );
+  });
+
+  test("normalized path-scope output remains valid effective config", () => {
+    const normalized = validateConfig({
+      verifyCommand: "npm run verify",
+      pathScopes: {
+        "packages\\app": {
+          verifyCommand: { executable: "npm", args: ["run", "verify"] },
+          setupCommands: [{ executable: "npm", args: ["ci"] }],
+        },
+      },
+    });
+    expect(() => validateConfig(normalized)).not.toThrow();
+    expect(validateConfig(normalized).pathScopes).toEqual(normalized.pathScopes);
+  });
+
+  test("rejects invalid path-scope shapes, prefixes, and normalized collisions", () => {
+    const validCommand = { executable: "node", args: ["--version"] };
+    for (const input of [
+      { pathScopes: [] },
+      { pathScopes: { "": { verifyCommand: validCommand } } },
+      { pathScopes: { ".": { verifyCommand: validCommand } } },
+      { pathScopes: { "../outside": { verifyCommand: validCommand } } },
+      { pathScopes: { "/absolute": { verifyCommand: validCommand } } },
+      { pathScopes: { "C:/absolute": { verifyCommand: validCommand } } },
+      { pathScopes: { "bad|prefix": { verifyCommand: validCommand } } },
+      { pathScopes: { "packages/app": { verifyCommand: "npm test" } } },
+      {
+        pathScopes: {
+          "packages/app": { verifyCommand: { executable: "npm", shellCommand: "npm test" } },
+        },
+      },
+      {
+        pathScopes: {
+          "packages/app": { verifyCommand: { shellCommand: "npm test", args: ["x"] } },
+        },
+      },
+      { pathScopes: { "packages/app": { verifyCommand: validCommand, unknown: true } } },
+      { pathScopes: { "packages/app": { setupCommands: [] } } },
+      {
+        pathScopes: {
+          "packages/app": { verifyCommand: validCommand },
+          "packages\\app": { verifyCommand: validCommand },
+        },
+      },
+      {
+        pathScopes: {
+          "packages/app": { verifyCommand: validCommand },
+          "Packages/app": { verifyCommand: validCommand },
+        },
+      },
+    ]) {
+      expect(() => validateConfig(input), JSON.stringify(input)).toThrow(
+        /pathScopes|relative path|non-portable|collides/,
+      );
+    }
+  });
+
   test("rejects invalid trust policy", () => {
     expect(() => validateConfig({ worktree: { prSetup: "sometimes" } })).toThrow(/prSetup/);
   });
@@ -438,6 +523,7 @@ describe("local configuration overlay", () => {
       { schemaVersion: 1, security: { prExecutionMode: "host" } },
       { schemaVersion: 1, agents: { targets: ["devin"] } },
       { schemaVersion: 1, verifyCommand: "npm test" },
+      { schemaVersion: 1, pathScopes: {} },
       { schemaVersion: 1, unknown: true },
       { schemaVersion: 1, isolation: { provider: "none" } },
     ]) {

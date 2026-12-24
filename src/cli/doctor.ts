@@ -17,6 +17,7 @@ import {
   loadConfig,
   loadConfigWithProvenance,
   type FactoryConfig,
+  type PathScopesConfig,
 } from "../core/config.js";
 import { isRecord } from "../core/json-util.js";
 import { isGitRepository, runCommand, runGit } from "../core/git.js";
@@ -31,7 +32,11 @@ import { packageVersion } from "../core/package-meta.js";
 import { operationJournalPath, readOperationJournal } from "../sync/journal.js";
 import { factoryLabelsForProject, listLabelNames } from "./labels.js";
 import { renderWorktreeName } from "../core/slug.js";
-import { probeIsolationProvider, type IsolationProviderProbe } from "../core/isolation.js";
+import {
+  probeIsolationProvider,
+  commandConfigAsShellText,
+  type IsolationProviderProbe,
+} from "../core/isolation.js";
 import {
   DEFAULT_PR_APPROVAL_TTL_MS,
   parsePrApprovalArtifact,
@@ -226,6 +231,14 @@ function contentLooksSecret(filePath: string): boolean {
     return false;
   }
   return false;
+}
+
+function sortedPathScopeEntries(
+  pathScopes: PathScopesConfig,
+): Array<[string, PathScopesConfig[string]]> {
+  return Object.entries(pathScopes).sort(([left], [right]) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
 }
 
 function inspectExternalMergeEnforcement(cwd: string, config: FactoryConfig): string {
@@ -686,6 +699,22 @@ export function runDoctor(
         config.verifyCommand ||
           "verifyCommand is empty; edit .factory/config.json and set verifyCommand (examples: npm run verify, make verify, ./scripts/verify)",
       );
+      addLeveled(
+        "path scopes",
+        "info",
+        Object.keys(config.pathScopes).length === 0
+          ? "none configured; issue verification uses the root verifyCommand"
+          : `${Object.keys(config.pathScopes).length} scope(s): ${sortedPathScopeEntries(
+              config.pathScopes,
+            )
+              .map(
+                ([prefix, scope]) =>
+                  `${prefix} -> ${commandConfigAsShellText(scope.verifyCommand)}`,
+              )
+              .join(
+                "; ",
+              )}; selection uses the longest matching prefix for each changed file, runs each matched scope once in sorted prefix order, and falls back to the root command only when no scope matches`,
+      );
       const missingProjectDocs = config.projectDocs.filter(
         (document) => !existsSync(path.join(cwd, document)),
       );
@@ -725,7 +754,11 @@ export function runDoctor(
           : "copyFiles use reviewable templates with ignored destinations",
         false,
       );
-      const sensitivePassEnv = config.worktree.setupCommands.flatMap((command) =>
+      const allSetupCommands = [
+        ...config.worktree.setupCommands,
+        ...Object.values(config.pathScopes).flatMap((scope) => scope.setupCommands),
+      ];
+      const sensitivePassEnv = allSetupCommands.flatMap((command) =>
         command.passEnv.filter(looksSensitiveEnvName),
       );
       add(
@@ -749,8 +782,8 @@ export function runDoctor(
       );
       add(
         "setup shell usage",
-        config.worktree.setupCommands.every((command) => command.shellCommand === undefined),
-        config.worktree.setupCommands.some((command) => command.shellCommand !== undefined)
+        allSetupCommands.every((command) => command.shellCommand === undefined),
+        allSetupCommands.some((command) => command.shellCommand !== undefined)
           ? "explicit shellCommand entries inherit shell parsing risk"
           : "setup commands use structured executable/argv form",
         false,
