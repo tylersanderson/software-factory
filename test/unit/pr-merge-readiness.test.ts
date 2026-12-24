@@ -2,9 +2,15 @@ import { describe, expect, test } from "vitest";
 import type { PrInspection } from "../../src/core/pr-inspection.js";
 import {
   assessPrMergeReadiness,
+  type PrMergeReadinessAssessment,
   type PrMergeReadinessInput,
 } from "../../src/core/pr-merge-readiness.js";
 import { extractClosingIssueNumbers } from "../../src/core/pr-linkage.js";
+import { formatPrMergeReadinessHuman } from "../../src/cli/pr-merge-readiness-command.js";
+import {
+  mergeReadinessGuidance,
+  PR_MERGE_READINESS_GUIDANCE,
+} from "../../src/core/pr-merge-readiness-guidance.js";
 import type { PrWatchCheck, PrWatchSnapshot } from "../../src/core/pr-watch.js";
 
 const headSha = "a".repeat(40);
@@ -689,5 +695,115 @@ describe("merge-readiness assessment", () => {
     const result = assessPrMergeReadiness(input({ branchIssue: null, closingIssues: [] }));
     expect(result.status).toBe("ready");
     expect(result.evidence.lifecycle.visible).toBe(false);
+  });
+});
+
+const expectedReasonCodes = [
+  "pr-not-open",
+  "pr-metadata-changed",
+  "pr-metadata-unavailable",
+  "files-incomplete",
+  "approval-missing",
+  "approval-head-base-mismatch",
+  "review-evidence-missing",
+  "review-evidence-stale",
+  "checks-unavailable",
+  "checks-incomplete",
+  "required-checks-incomplete",
+  "required-checks-uninspectable",
+  "required-checks-missing",
+  "required-checks-nonterminal",
+  "checks-missing",
+  "checks-nonterminal",
+  "checks-failing",
+  "checks-not-successful",
+  "isolation-unavailable",
+  "high-risk-paths",
+  "issue-link-missing-close-reference",
+  "issue-link-conflict",
+  "issue-link-ambiguous",
+  "issue-metadata-unavailable",
+  "issue-events-incomplete",
+  "issue-lifecycle-invalid",
+  "issue-not-in-review",
+  "issue-ready-provenance-missing",
+  "issue-ready-binding-missing",
+  "issue-ready-binding-invalid",
+  "issue-ready-binding-unproven",
+] as const;
+
+describe("merge-readiness operator guidance", () => {
+  test("defines deterministic typed guidance for every current reason code", () => {
+    expect(Object.keys(PR_MERGE_READINESS_GUIDANCE)).toEqual([...expectedReasonCodes]);
+    for (const code of expectedReasonCodes) {
+      const guidance = PR_MERGE_READINESS_GUIDANCE[code];
+      expect(guidance.kind).toMatch(/^(human-decision|incomplete-evidence|diagnostic)$/);
+      expect(guidance.summary.length).toBeGreaterThan(0);
+      expect(guidance.nextAction.length).toBeGreaterThan(0);
+      expect(guidance.nextAction).not.toContain("gh pr merge");
+    }
+  });
+
+  test("fails closed with generic read-only guidance for unknown future codes", () => {
+    for (const code of ["future-unknown-code", "__proto__", "constructor", "toString"]) {
+      const guidance = mergeReadinessGuidance(code);
+      expect(guidance.kind).toBe("incomplete-evidence");
+      expect(guidance.summary).toContain("not recognized");
+      expect(guidance.nextAction).toContain("read-only");
+    }
+  });
+
+  test("assessments carry the explicit evidence-domain separation note", () => {
+    const result = assessPrMergeReadiness(input({ issue: inReviewIssue() }));
+    expect(result.evidenceDomainNote).toContain(
+      "GitHub mergeability/check status and factory-visible readiness are separate",
+    );
+  });
+
+  test("trust-sensitive guidance uses canonical recovery boundaries", () => {
+    const review = PR_MERGE_READINESS_GUIDANCE["review-evidence-missing"];
+    expect(review.nextAction).toContain("factory-review");
+    expect(review.nextAction).toContain("pr record-review");
+    expect(review.nextAction).toContain("not independent approval");
+
+    const binding = PR_MERGE_READINESS_GUIDANCE["issue-ready-binding-missing"];
+    expect(binding.nextAction).toContain("issue mark-ready");
+    expect(binding.nextAction).toContain("in-review legacy");
+    expect(binding.nextAction).toContain("not merge authorization");
+  });
+
+  test("human rendering uses generic guidance rather than crashing for an unknown future code", () => {
+    const result = assessPrMergeReadiness(input({ actionsError: "future evidence unavailable" }));
+    const futureAssessment = {
+      ...result,
+      reasons: [
+        {
+          code: "future-unknown-code",
+          impact: "indeterminate",
+          message: "future evidence is unavailable",
+        },
+      ],
+    } as unknown as PrMergeReadinessAssessment;
+    const rendered = formatPrMergeReadinessHuman(futureAssessment);
+    expect(rendered).toContain("future-unknown-code");
+    expect(rendered).toContain("Guidance [incomplete-evidence]");
+    expect(rendered).toContain("not recognized");
+    expect(rendered).toContain("read-only incomplete evidence");
+  });
+
+  test("attaches deterministic guidance to emitted reasons without exposing sensitive evidence", () => {
+    const result = assessPrMergeReadiness(
+      input({
+        inspection: inspection({ requiredExceptions: ["untrusted"], approved: false }),
+        issue: inReviewIssue(),
+      }),
+    );
+    const approval = result.reasons.find((item) => item.code === "approval-missing");
+    expect(approval?.guidance).toEqual(PR_MERGE_READINESS_GUIDANCE["approval-missing"]);
+    expect(approval?.guidance.kind).toBe("human-decision");
+    expect(approval?.guidance.nextAction).toContain("pr approve");
+    expect(approval?.guidance.nextAction).toContain("not merge authorization");
+    expect(JSON.stringify(result)).not.toContain("ISSUE_BODY_SECRET_MARKER");
+    expect(JSON.stringify(result)).not.toContain("PR_BODY_SECRET_MARKER");
   });
 });

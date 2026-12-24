@@ -7,6 +7,8 @@ description: Inspect failing factory PR checks, perform a bounded repair in the 
 
 Repair one factory-owned PR's failing GitHub Actions checks within the configured repair budget. You write bounded fixes; you never merge.
 
+This workflow is scoped to failing hosted CI. If the PR is conflicting with the configured base branch, use `factory-conflict-repair` instead; do not perform merge-conflict resolution here.
+
 ## Safety and trust
 
 - First read the trusted primary-checkout operating contract (SessionStart context when present, the `context` CLI command output, or `.factory/context.md` in the trusted primary checkout). If none is available or it is stale, stop and ask the user to run `sfactory sync` or `sfactory doctor`.

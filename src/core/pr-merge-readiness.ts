@@ -14,6 +14,11 @@ import {
   type LifecycleLabel,
 } from "./lifecycle.js";
 import { sanitizeProcessOutput } from "./output-safety.js";
+import {
+  mergeReadinessGuidance,
+  PR_MERGE_READINESS_EVIDENCE_DOMAIN_NOTE,
+  type PrMergeReadinessGuidance,
+} from "./pr-merge-readiness-guidance.js";
 import { inspectPrMetadata, type PrInspection } from "./pr-inspection.js";
 import { fetchPrHeadMetadata, fetchPrMetadata, type PrMetadata } from "./pr-metadata.js";
 import {
@@ -65,6 +70,7 @@ export interface PrMergeReadinessReason {
   code: PrMergeReadinessReasonCode;
   impact: PrMergeReadinessImpact;
   message: string;
+  guidance: PrMergeReadinessGuidance;
 }
 
 export interface PrMergeReadinessIssueEvidence {
@@ -104,6 +110,7 @@ export interface PrMergeReadinessAssessment {
   headSha: string;
   baseSha: string;
   status: PrMergeReadinessStatus;
+  evidenceDomainNote: string;
   reasons: PrMergeReadinessReason[];
   evidence: {
     approval: {
@@ -159,7 +166,12 @@ function reason(
   impact: PrMergeReadinessImpact,
   message: string,
 ): PrMergeReadinessReason {
-  return { code, impact, message: sanitizeProcessOutput(message, 500) };
+  return {
+    code,
+    impact,
+    message: sanitizeProcessOutput(message, 500),
+    guidance: mergeReadinessGuidance(code),
+  };
 }
 
 function uniquePositiveIntegers(values: number[]): number[] {
@@ -597,6 +609,7 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
     headSha: inspection.headRefOid,
     baseSha: inspection.baseRefOid,
     status,
+    evidenceDomainNote: PR_MERGE_READINESS_EVIDENCE_DOMAIN_NOTE,
     reasons,
     evidence: {
       approval: {

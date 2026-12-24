@@ -6,7 +6,7 @@ Use a **capture → report → human curate → factory-spec** loop for non-bloc
 
 ## When to capture
 
-While executing `factory-spec`, `factory-run`, `factory-review`, `factory-triage`, or `factory-ci-repair` in this repository, capture evidence-backed observations about:
+While executing `factory-spec`, `factory-run`, `factory-review`, `factory-triage`, `factory-ci-repair`, or `factory-conflict-repair` in this repository, capture evidence-backed observations about:
 
 - friction or ambiguity in the factory workflow;
 - defects or missing documentation;

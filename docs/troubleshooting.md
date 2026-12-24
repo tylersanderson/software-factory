@@ -129,6 +129,10 @@ Run `sfactory worktree status <issue>` or `sfactory worktree status <pr> --pr`. 
 
 An issue title or type-label edit by itself does not make an existing issue worktree stale: reuse keeps the branch recorded during factory preparation. Cleanup/recreation is not the first response merely because the current metadata would derive a different branch name. A branch that conflicts with preparation provenance, belongs to another issue, or is otherwise ambiguous is still refused; inspect the branch and ownership state before any clean or repair operation. Missing or unreadable preparation provenance is ambiguous too: automatic reuse fails closed, and `worktree repair` is the explicit recovery path after confirming that the registered directory is the intended issue worktree.
 
+### Factory PR has a merge conflict
+
+A conflicted factory-owned PR is not a `factory-ci-repair` case unless hosted Actions checks are also failing. Use the `factory-conflict-repair` workflow from the trusted primary checkout. It first proves ownership, lifecycle/ready-binding continuity, exactly one matching registered issue worktree, a clean worktree, and remote-head continuity; then it inspects upstream semantic changes before merging. Do not resolve by force-pushing, rebasing, pushing the base branch, deleting dirty worktree content, direct lifecycle-label mutation, or opening the PR worktree as a new agent project root. If ownership continuity or upstream semantics are unclear, stop and involve the human operator. See [workflow.md](workflow.md#github-hosted-ci-watch-and-bounded-repair).
+
 ### `PR_TRUST_REFUSED`
 
 The PR author is not in `trustedPrAuthors`, or PR checkout is disabled. This is fail-closed behavior. Review `sfactory pr inspect <pr>` as a human. If the exception is intentional, run interactive `sfactory pr approve <pr>` and then retry checkout. Approval binds the exact current head/base commits. `prCheckout: "never"` cannot be overridden.
