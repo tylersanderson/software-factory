@@ -611,31 +611,38 @@ function describeOwnershipForHuman(ownership: IssueOwnershipInspection): string 
   return "unknown";
 }
 
+const READY_APPROVAL_OR_RENEWAL_STATES: ReadonlySet<LifecycleLabel> = new Set([
+  "factory:draft",
+  "factory:needs-human",
+  "factory:ready",
+  "factory:in-progress",
+  "factory:in-review",
+]);
+
 export async function markIssueReadyCli(cwd: string, inputValue: string): Promise<void> {
   assertInteractiveTerminal("marking an issue ready");
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
   const issueNumber = parsePositiveInteger(inputValue, "issue number");
   const inspection = loadIssueLifecycleInspection(primaryRoot, issueNumber, config);
-  const renewableStates = new Set([
-    "factory:draft",
-    "factory:needs-human",
-    "factory:ready",
-    "factory:in-progress",
-    "factory:in-review",
-  ]);
-  if (!inspection.lifecycleState || !renewableStates.has(inspection.lifecycleState)) {
+  if (
+    !inspection.lifecycleState ||
+    !READY_APPROVAL_OR_RENEWAL_STATES.has(inspection.lifecycleState)
+  ) {
     throw new FactoryError(
       "ISSUE_LIFECYCLE_REFUSED",
       `issue #${issueNumber} is in lifecycle state '${inspection.lifecycleState ?? "invalid/none"}', not a state that can receive human readiness approval or digest-binding renewal`,
     );
   }
   const inReviewRenewal = inspection.lifecycleState === "factory:in-review";
+  const operationDescription = inReviewRenewal
+    ? "renewing the specification binding"
+    : "marking the issue ready";
   const operatorLogin = ghUserLogin(primaryRoot);
   if (!operatorLogin) {
     throw new FactoryError(
       "GITHUB_API_ERROR",
-      `unable to determine the GitHub actor marking issue #${issueNumber} ready`,
+      `unable to determine the GitHub actor ${operationDescription} for issue #${issueNumber}`,
     );
   }
   if (

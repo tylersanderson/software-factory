@@ -461,6 +461,32 @@ describe("strict issue lifecycle integration", () => {
     }
   });
 
+  test("interactive mark-ready refuses an in-review renewal without a provable ready event", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:in-review"],
+        issueEvents: [],
+        issueBody: "legacy approved specification",
+        includeReadyBinding: false,
+      }),
+    });
+    try {
+      const result = runInteractiveCli(["issue", "mark-ready", "42"], repo, "ready\n");
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("unable to prove the latest factory:ready labeling event");
+      const mutations = restore
+        .invocations()
+        .map((entry) => entry.argv)
+        .filter((argv) => argv.includes("POST") || argv.includes("DELETE"));
+      expect(mutations).toEqual([]);
+    } finally {
+      restore();
+    }
+  });
+
   test("interactive mark-ready refuses an in-review renewal before mutation when the specification changes during review", () => {
     const repo = createGitRepo();
     secureConfig(repo);
