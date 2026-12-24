@@ -32,17 +32,28 @@ interface SetupCommandCommon {
   passEnv: string[];
 }
 
-export type SetupCommandConfig =
-  | (SetupCommandCommon & {
+export type CommandConfig =
+  | {
       executable: string;
       args: string[];
       shellCommand?: undefined;
-    })
-  | (SetupCommandCommon & {
+    }
+  | {
       shellCommand: string;
       executable?: undefined;
       args?: undefined;
-    });
+    };
+
+export type SetupCommandConfig = SetupCommandCommon & CommandConfig;
+
+export type ScopedVerifyCommandConfig = CommandConfig;
+
+export interface PathScopeConfig {
+  verifyCommand: ScopedVerifyCommandConfig;
+  setupCommands: SetupCommandConfig[];
+}
+
+export type PathScopesConfig = Record<string, PathScopeConfig>;
 
 export type AgentTarget =
   "devin" | "claude" | "codex" | "cursor" | "windsurf" | "gemini" | "manual";
@@ -113,6 +124,7 @@ export interface FactoryConfig {
   baseBranch: string;
   verifyCommand: string;
   verify: VerifyConfig;
+  pathScopes: PathScopesConfig;
   verificationGuidance: string[];
   projectDocs: string[];
   worktree: {
@@ -213,6 +225,7 @@ export const DEFAULT_CONFIG: FactoryConfig = {
     timeoutSeconds: 1800,
     passEnv: [],
   },
+  pathScopes: {},
   verificationGuidance: [],
   projectDocs: ["AGENTS.md"],
   worktree: {
@@ -360,12 +373,15 @@ function validateCopyFiles(worktreeInput: Record<string, unknown>): CopyFileConf
   return copyFiles;
 }
 
-function validateSetupCommands(worktreeInput: Record<string, unknown>): SetupCommandConfig[] {
-  const setupRaw = worktreeInput.setupCommands ?? [];
+function validateSetupCommands(
+  container: Record<string, unknown>,
+  fieldBase = "worktree.setupCommands",
+): SetupCommandConfig[] {
+  const setupRaw = container.setupCommands ?? [];
   if (!Array.isArray(setupRaw))
-    throw new FactoryError("CONFIG_INVALID", "worktree.setupCommands must be an array");
+    throw new FactoryError("CONFIG_INVALID", `${fieldBase} must be an array`);
   return setupRaw.map((entry, index) => {
-    const field = `worktree.setupCommands[${index}]`;
+    const field = `${fieldBase}[${index}]`;
     if (!isRecord(entry)) throw new FactoryError("CONFIG_INVALID", `${field} must be an object`);
     if (entry.command !== undefined) {
       throw new FactoryError(
@@ -723,6 +739,96 @@ function validateIsolation(input: Record<string, unknown>): IsolationConfig {
   };
 }
 
+function validateScopedVerifyCommand(value: unknown, field: string): ScopedVerifyCommandConfig {
+  if (!isRecord(value)) throw new FactoryError("CONFIG_INVALID", `${field} must be an object`);
+  assertAllowedKeys(value, ["executable", "args", "shellCommand"], field);
+  const executableValue = value.executable;
+  const shellCommandValue = value.shellCommand;
+  const hasExecutable = typeof executableValue === "string";
+  const hasShellCommand = typeof shellCommandValue === "string";
+  if (hasExecutable === hasShellCommand) {
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      `${field} must contain exactly one of executable or shellCommand`,
+    );
+  }
+  if (hasExecutable && !executableValue.trim()) {
+    throw new FactoryError("CONFIG_INVALID", `${field}.executable must not be empty`);
+  }
+  if (hasShellCommand && !shellCommandValue.trim()) {
+    throw new FactoryError("CONFIG_INVALID", `${field}.shellCommand must not be empty`);
+  }
+  const args = value.args === undefined ? [] : readStringArray(value.args, `${field}.args`);
+  if (hasShellCommand && value.args !== undefined) {
+    throw new FactoryError("CONFIG_INVALID", `${field}.args is not allowed with shellCommand`);
+  }
+  if (hasExecutable && executableValue !== undefined) {
+    return { executable: executableValue, args };
+  }
+  if (hasShellCommand && shellCommandValue !== undefined) {
+    return { shellCommand: shellCommandValue };
+  }
+  throw new FactoryError("CONFIG_INVALID", `${field} must be a command object`);
+}
+
+function canonicalPathScopePrefix(key: string, field: string): string {
+  validateRelativePath(key, field);
+  const canonical = path.posix
+    .normalize(key.replaceAll("\\", "/").normalize("NFC"))
+    .replace(/\/+$/, "");
+  if (!canonical || canonical === ".") {
+    throw new FactoryError("CONFIG_INVALID", `${field} must name a relative path scope prefix`);
+  }
+  validatePortablePathSegments(canonical, field);
+  return canonical;
+}
+
+function compareStrings(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function validatePathScopes(input: Record<string, unknown>): PathScopesConfig {
+  const value = input.pathScopes;
+  if (value === undefined) return {};
+  if (!isRecord(value)) {
+    throw new FactoryError(
+      "CONFIG_INVALID",
+      "pathScopes must be an object mapping path prefixes to commands",
+    );
+  }
+  const entries = Object.entries(value);
+  const byCollisionKey = new Map<string, string>();
+  const scopes = entries.map(([key, scopeValue]) => {
+    const field = `pathScopes[${JSON.stringify(key)}]`;
+    const prefix = canonicalPathScopePrefix(key, field);
+    const collisionKey = prefix.toLowerCase();
+    const existing = byCollisionKey.get(collisionKey);
+    if (existing !== undefined) {
+      throw new FactoryError(
+        "CONFIG_INVALID",
+        `${field} collides with path scope ${JSON.stringify(existing)} after normalization`,
+      );
+    }
+    byCollisionKey.set(collisionKey, key);
+    if (!isRecord(scopeValue)) {
+      throw new FactoryError("CONFIG_INVALID", `${field} must be an object`);
+    }
+    assertAllowedKeys(scopeValue, ["verifyCommand", "setupCommands"], field);
+    return {
+      prefix,
+      config: {
+        verifyCommand: validateScopedVerifyCommand(
+          scopeValue.verifyCommand,
+          `${field}.verifyCommand`,
+        ),
+        setupCommands: validateSetupCommands(scopeValue, `${field}.setupCommands`),
+      } satisfies PathScopeConfig,
+    };
+  });
+  scopes.sort((left, right) => compareStrings(left.prefix, right.prefix));
+  return Object.fromEntries(scopes.map((scope) => [scope.prefix, scope.config]));
+}
+
 function validateVerify(input: Record<string, unknown>, isolation: IsolationConfig): VerifyConfig {
   assertAllowedKeys(input, ["timeoutSeconds", "passEnv"], "verify");
   const timeoutSeconds = input.timeoutSeconds ?? isolation.timeoutSeconds;
@@ -974,6 +1080,7 @@ const ALLOWED_TOP_LEVEL = new Set([
   "baseBranch",
   "verifyCommand",
   "verify",
+  "pathScopes",
   "verificationGuidance",
   "projectDocs",
   "worktree",
@@ -1090,6 +1197,7 @@ export function validateConfig(input: unknown): FactoryConfig {
     baseBranch: validateBaseBranch(input),
     verifyCommand,
     verify: validateVerify(verifyInput, isolation),
+    pathScopes: validatePathScopes(input),
     verificationGuidance,
     projectDocs: validateProjectDocs(input),
     worktree: {
@@ -1339,7 +1447,9 @@ export function loadBaseConfig(projectRoot: string): FactoryConfig {
 export function loadConfigWithProvenance(projectRoot: string): ConfigResolution {
   const configPath = configPathFor(projectRoot);
   const hasBase = existsSync(configPath);
-  const parsedBase = hasBase ? parseJsonFile(configPath) : structuredClone(DEFAULT_CONFIG);
+  const parsedBase = hasBase
+    ? parseJsonFile(configPath)
+    : { schemaVersion: FACTORY_CONFIG_SCHEMA_VERSION };
   let base: FactoryConfig;
   try {
     base = validateConfig(parsedBase);

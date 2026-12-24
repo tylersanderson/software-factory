@@ -122,7 +122,7 @@ Issue worktrees are targeted by default; pass `--pr` to target PR worktrees inst
 
 `--no-fetch` skips only the git fetch for the base ref; it does not skip the issue metadata, strict lifecycle validation, or ownership checks required in strict mode. Explicit slug and prefix values are branch-naming inputs, not authorization or readiness evidence. `create` uses GitHub issue metadata when available. In the default strict lifecycle mode it mechanically validates implementation eligibility and requires a recorded ownership claim whose continuity matches this actor/checkout before creation; an unclaimed eligible issue must first use `issue transition ... --claim fresh`. Offline issue worktree creation without GitHub metadata requires a repository deliberately configured for advisory lifecycle mode. In advisory mode it remains a git-layout primitive and can create a local worktree from explicit/fallback slug data when metadata is unavailable. For strict mode, use the supported GitHub-backed issue workflow; do not weaken lifecycle policy to get past a validation error. Existing canonical worktrees are reused through git registration and factory preparation provenance, with strict-mode ownership validation before reuse; current title/type metadata names new branches but does not make a valid existing branch stale merely because it changed. Existing canonical branches fail closed unless `--reuse-branch` is deliberate. Cleanup does not delete branches unless `--delete-branch` is passed. `--dry-run` performs the same existence, worktree-registration/branch-ownership, dirty-worktree, and unmerged-branch validation but does not remove the worktree, delete the branch, or delete preparation state; the result uses `status: "planned"` plus `plannedActions` and, when branch deletion would occur, `wouldDeleteBranch`. JSON types: `sfactory.worktree-result` (`create`/`clean`), `sfactory.worktree-status` (`status`), and `sfactory.worktree-repair` (`repair`).
 
-`worktree verify` runs the configured `verifyCommand` in the trusted issue worktree on the host. It is for issue worktrees, not PR-controlled code. JSON type: `sfactory.worktree-verification`; failed gates use `VERIFICATION_FAILED`.
+`worktree verify` runs verification in the trusted issue worktree on the host. Without `pathScopes`, it runs the configured root `verifyCommand` exactly as before. With `pathScopes`, it selects scopes from the committed branch diff plus non-ignored working-tree changes using the documented longest-prefix rule, runs each selected scope once, and uses the root command only when no scope matches. It is for issue worktrees, not PR-controlled code. JSON type: `sfactory.worktree-verification`; scoped output uses a `pathScopes` evidence object instead of the single `execution` object, and failed gates use `VERIFICATION_FAILED`.
 
 `worktree status` and `worktree list` report local git and preparation state only. They do not read or prove shared issue ownership; use `issue inspect` before reusing implementation work.
 
@@ -158,7 +158,7 @@ Reports server-side PR metadata and deterministic classification without executi
 - changed file count, completeness, and rename-aware paths;
 - control-plane paths, partitioned into `ci-and-agent`, `build-and-dependency`, and `repo-config` categories so reviewers can focus on the most execution-relevant changes first;
 - configured and deterministic high-risk/execution-sensitive classification;
-- required approval exceptions and whether the local artifact is satisfied;
+- required approval exceptions, whether a satisfying local artifact exists for the exact head/base commits, and an additive best-effort `headBaseMismatch` diagnostic when approval is otherwise unsatisfied and a scanned same-repository/same-PR artifact is bound to different commits;
 - independent review evidence status: `missing`, `fresh`, or `stale` relative to the current PR head, locally computable merge-base, repository, and spec-issue link.
 
 When approval is missing, human output ends with the exact next command (`sfactory pr approve <n>` or the project-specific CLI prefix). Missing or stale review evidence is a warning when `review.required` is true; it never blocks inspection, approval, checkout, verification, or merge commands owned outside the factory. JSON type: `sfactory.pr-inspection`. The typed `review` object contains `required`, `status`, `warning`, optional `mergeBaseOid`, optional evidence path/record, and bounded problems. Use this before `pr approve` or `worktree create --pr` when risk is uncertain.
@@ -193,7 +193,7 @@ Removes expired approval artifacts (older than their 7-day validity window). `--
 
 ### `sfactory pr verify <pr-number> [--json]`
 
-Creates or safely reuses the PR worktree and runs the configured `verifyCommand` for that PR. With the default `security.prExecutionMode: "isolated"`, execution requires configured Docker/Podman/custom isolation. `host` mode is explicit unsafe compatibility configuration; for `any-author` projects it additionally requires a valid `untrusted` approval artifact when the PR author is not trusted. JSON includes exact PR head/base commit SHAs tied to the evidence plus `worktreeHeadBefore`, `worktreeHeadAfter` when readable, boolean `stableHead`, and boolean `workingTreeClean`; nonzero/timeout results fail with `VERIFICATION_FAILED`, as does a command that changes the worktree HEAD, mutates tracked files, or creates new non-ignored files in the host worktree. Dirty existing PR worktrees are refused rather than reused. JSON type: `sfactory.pr-verification`.
+Creates or safely reuses the PR worktree and runs verification for that PR. Without `pathScopes`, this is the configured root `verifyCommand`. With `pathScopes`, server changed-file metadata selects scopes by the same longest-prefix rule (falling back to the root command when no scope matches or metadata is incomplete), and every selected scope still executes through the same isolation policy. Scoped JSON evidence includes `filesIncomplete` when metadata was incomplete; `changedFiles` then contains the known prefix of server metadata rather than claiming complete coverage. With the default `security.prExecutionMode: "isolated"`, execution requires configured Docker/Podman/custom isolation. `host` mode is explicit unsafe compatibility configuration; for `any-author` projects it additionally requires a valid `untrusted` approval artifact when the PR author is not trusted. JSON includes exact PR head/base commit SHAs tied to the evidence plus `worktreeHeadBefore`, `worktreeHeadAfter` when readable, boolean `stableHead`, and boolean `workingTreeClean`; nonzero/timeout results fail with `VERIFICATION_FAILED`, as does a command that changes the worktree HEAD, mutates tracked files, or creates new non-ignored files in the host worktree. Dirty existing PR worktrees are refused rather than reused. JSON type: `sfactory.pr-verification`.
 
 ### `sfactory pr watch <pr-number> [--json] [--timeout-seconds <n>] [--interval-seconds <n>]`
 
@@ -276,6 +276,92 @@ JSON type: `sfactory.pr-watch`. Envelope shape:
 ```
 
 The command string is operator guidance, not a request for automation to execute it. It always includes `--dry-run`; callers must not treat the presence of `wouldDeleteBranch` as cleanup having occurred.
+
+### `sfactory pr merge-readiness <pr-number> [--json]`
+
+Reports a read-only one-shot merge-readiness summary pinned to the exact PR head/base metadata read when the command starts. It combines the same server-side inspection evidence used by `pr inspect` — including local approval matching and independent-review workflow evidence — with a single GitHub Actions/required-check snapshot using the `pr watch` conservative classification rules, configured isolation availability, effective risk classification, and visible factory-issue lifecycle/specification-binding linkage. After collecting that evidence, it reads the pinned PR metadata again; if the pinned fields changed or cannot be confirmed, the result is `indeterminate` rather than mixed-generation evidence. It does **not** poll until checks finish, rerun workflows, read GitHub pull-request review/CODEOWNERS approval state, execute PR-controlled code, create approvals, mutate labels or worktrees, or merge. Required-check branch protection/ruleset metadata is read only through the same bounded best-effort evidence path as `pr watch`; external enforcement remains authoritative and is not locally proven.
+
+The command is a summary, not a merge instruction. Human output and help text state this explicitly. Status `ready` means only "no factory-visible blocker in this snapshot"; it is not proof that merging is safe, not human approval, and not permission to automate a merge. Human review, external branch protection, CODEOWNERS policy, and the human-only merge boundary remain authoritative.
+
+Status is computed deterministically from the same snapshot inputs:
+
+- `blocked` — at least one blocker reason exists, such as a closed/merged PR, a missing required control-plane/untrusted-author approval, an approval artifact bound to a different head/base commit, failing Actions checks, or a visible factory-issue lifecycle/specification-binding contradiction;
+- `indeterminate` — the pinned metadata changed or could not be confirmed, or no blocker is visible but evidence is incomplete or non-terminal, such as incomplete changed-file/check/required-check pagination, missing or active Actions checks, skipped-only/non-successful terminal checks, uninspectable external required checks, unavailable Actions metadata, missing/stale required independent-review evidence, unavailable isolation (`isolation.provider: "none"` is insufficient evidence even in explicit host-execution mode), ambiguous linkage, or incomplete linked-issue event/comment provenance;
+- `ready` — neither blocker nor indeterminate reasons are present.
+
+Pinned-metadata instability forces `indeterminate` even if other snapshot inputs contain blocker-looking reasons, because those reasons may describe different PR generations.
+
+High-risk or execution-sensitive path classification is reported as a warning reason naming the configured risk label. It does not by itself change `ready` to `blocked`, because the label is a review-attention signal rather than merge authorization evidence.
+
+Reason codes are stable machine-facing contract elements: `pr-not-open`, `pr-metadata-changed`, `pr-metadata-unavailable`, `files-incomplete`, `approval-missing`, `approval-head-base-mismatch`, `review-evidence-missing`, `review-evidence-stale`, `checks-unavailable`, `checks-incomplete`, `required-checks-incomplete`, `required-checks-uninspectable`, `required-checks-missing`, `required-checks-nonterminal`, `checks-missing`, `checks-nonterminal`, `checks-failing`, `checks-not-successful`, `isolation-unavailable`, `high-risk-paths`, `issue-link-missing-close-reference`, `issue-link-conflict`, `issue-link-ambiguous`, `issue-metadata-unavailable`, `issue-events-incomplete`, `issue-lifecycle-invalid`, `issue-not-in-review`, `issue-ready-provenance-missing`, `issue-ready-binding-missing`, `issue-ready-binding-invalid`, and `issue-ready-binding-unproven`.
+
+Factory-issue linkage is evidence-only. A deterministic factory branch name (`<type>/issue-<number>-<slug>`) and same-repository closing references such as `Closes #123` are correlated without retaining or printing the PR body. A branch/closing-reference conflict is blocked, multiple distinct closing references are indeterminate, and a factory branch without a matching close reference is blocked because the expected lifecycle linkage is incomplete. Non-factory PRs with no visible linkage do not receive lifecycle reasons. When exactly one consistent issue is visible, the command reads its labels, label events, and bounded comment metadata needed for the specification digest binding. The factory workflow uses transition to `factory:in-review` as its visible independent-review checkpoint, so `factory:in-review` with a current matched specification binding is the coherent lifecycle state for an open factory PR; another state is reported as lifecycle evidence rather than silently ignored. Historical ready-label actor fields are diagnostic only; the visible author of a current matched binding is the effective approval provenance.
+
+The command exits zero only for `ready`. It prints the human or JSON report to stdout and exits nonzero for `blocked` and `indeterminate`, mirroring the negative-but-structured terminal behavior of `pr watch`. Fatal usage, configuration, and initial PR-metadata errors use the normal stderr error contract; in `--json` mode they use the typed `sfactory.error` envelope rather than partial success output.
+
+JSON type: `sfactory.pr-merge-readiness`. Envelope shape:
+
+```json
+{
+  "schemaVersion": 1,
+  "type": "sfactory.pr-merge-readiness",
+  "pr": 55,
+  "headSha": "0000000000000000000000000000000000000000",
+  "baseSha": "1111111111111111111111111111111111111111",
+  "status": "indeterminate",
+  "reasons": [
+    {
+      "code": "checks-missing",
+      "impact": "indeterminate",
+      "message": "no GitHub Actions checks are visible for the exact PR head SHA"
+    }
+  ],
+  "evidence": {
+    "approval": {
+      "requiredExceptions": [],
+      "approved": true,
+      "headBaseMismatch": false
+    },
+    "checks": {
+      "available": true,
+      "status": "missing",
+      "conclusion": "indeterminate",
+      "total": 0,
+      "incomplete": false,
+      "requiredTotal": 0,
+      "requiredIncomplete": false
+    },
+    "review": {
+      "required": true,
+      "status": "fresh",
+      "warning": false
+    },
+    "isolation": {
+      "required": true,
+      "available": true,
+      "provider": "docker",
+      "detail": "configured isolation is available",
+      "state": "image-local"
+    },
+    "risk": {
+      "label": "risk:high",
+      "relevant": false,
+      "configuredMatches": 0,
+      "executionSensitiveMatches": 0
+    },
+    "lifecycle": {
+      "visible": true,
+      "branchIssue": 42,
+      "closingIssues": [42],
+      "issue": 42,
+      "lifecycleState": "factory:in-review",
+      "readySpecBindingState": "matched"
+    }
+  }
+}
+```
+
+`reasons[].impact` is `blocker`, `indeterminate`, or `warning`. Optional evidence fields are omitted when the corresponding evidence is not visible. Approval artifact contents and filesystem paths, review-evidence records and filesystem paths, issue bodies/comment bodies, and PR bodies are not included. External error details and reason messages are bounded and passed through the same secret/control-character redaction used for other factory output before either human or JSON rendering.
 
 ### `sfactory pr exec <pr-number> --command <command> [--json]`
 

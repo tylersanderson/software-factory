@@ -207,7 +207,7 @@ These are agent skills/prompts, not shell commands. Do not type `/factory-run` i
 
 ### 3. Human review and merge
 
-Agents never merge. A human reviews the PR, waits for required checks, and merges.
+Agents never merge. A human reviews the PR, waits for required checks, and merges. `sfactory pr merge-readiness <pr>` can consolidate factory-visible approval, independent-review, Actions/required-check, isolation, risk, and lifecycle/specification-binding evidence into a read-only blocked/ready/indeterminate summary; `ready` is not a merge instruction or proof that merging is safe.
 
 ### 4. Clean up
 
@@ -272,7 +272,7 @@ Then choose an isolation provider deliberately. For example, configure a trusted
 }
 ```
 
-Use `sfactory pr inspect <pr>`, `sfactory pr approve <pr>` when exceptions require human approval, and `sfactory pr verify <pr>` for dynamic verification. Keep `prSetup` at `never` unless you understand that dependency installation in a PR checkout can execute PR-controlled code. Approval artifacts never override `prSetup: "never"`.
+Use `sfactory pr inspect <pr>`, `sfactory pr approve <pr>` when exceptions require human approval, `sfactory pr verify <pr>` for dynamic verification, and `sfactory pr merge-readiness <pr>` for the read-only consolidated summary. Keep `prSetup` at `never` unless you understand that dependency installation in a PR checkout can execute PR-controlled code. Approval artifacts never override `prSetup: "never"`.
 
 ## CLI overview
 
@@ -304,6 +304,7 @@ sfactory pr record-review --issue <issue> --head <sha> --merge-base <sha> --stan
 sfactory pr approve <pr>
 sfactory pr verify <pr> [--json]
 sfactory pr watch <pr> [--json] [--timeout-seconds <n>] [--interval-seconds <n>]
+sfactory pr merge-readiness <pr> [--json]
 sfactory pr exec <pr> --command <command> [--json]
 sfactory pr apply-risk-label <pr> [--json]
 sfactory pr approvals list [--json]
@@ -326,7 +327,7 @@ For `worktree create`, `--no-fetch` skips only the git fetch for the base ref; i
 
 `pr watch` allows up to 30 seconds for initially absent GitHub Actions runs to appear on the original PR head, bounded by the overall timeout. Missing checks are not evidence of passing CI. It also reads applicable required-check metadata and fails closed as indeterminate rather than treating Actions-only success as green when required non-Actions, unknown, missing, uninspectable, or incompletely paginated check evidence exists.
 
-Automation-oriented commands accept `--json`, including `sync`, `uninstall`, `recover`, `init --yes`, `doctor`, worktree lifecycle operations, issue/PR inspection, PR execution, PR CI watching, `labels create`, `port`, `config show`, `context`, and `skill list`. Successful payloads include `schemaVersion: 1` and a stable `type` discriminator (`sfactory.*`). `pr watch` also emits its typed `sfactory.pr-watch` stdout envelope for terminal CI failure, cancellation, missing checks, or timeout while exiting nonzero. Worktree results expose structured `nextAction` data rather than host-specific slash-command text. When `--json` is active, fatal CLI errors are written to **stderr** as a `sfactory.error` JSON envelope with `code`, `message`, and `recoveryRequired`, keeping stdout free of partial success data. Plain-text mode keeps the bracketed error-code format documented in [docs/cli.md#structured-errors](docs/cli.md#structured-errors); automation should still treat any nonzero exit as failure.
+Automation-oriented commands accept `--json`, including `sync`, `uninstall`, `recover`, `init --yes`, `doctor`, worktree lifecycle operations, issue/PR inspection, PR execution, PR CI watching, PR merge-readiness summaries, `labels create`, `port`, `config show`, `context`, and `skill list`. Successful payloads include `schemaVersion: 1` and a stable `type` discriminator (`sfactory.*`). `pr watch` also emits its typed `sfactory.pr-watch` stdout envelope for terminal CI failure, cancellation, missing checks, or timeout while exiting nonzero; `pr merge-readiness` similarly emits `sfactory.pr-merge-readiness` on stdout for blocked and indeterminate results while exiting nonzero. Worktree results expose structured `nextAction` data rather than host-specific slash-command text. When `--json` is active, fatal CLI errors are written to **stderr** as a `sfactory.error` JSON envelope with `code`, `message`, and `recoveryRequired`, keeping stdout free of partial success data. Plain-text mode keeps the bracketed error-code format documented in [docs/cli.md#structured-errors](docs/cli.md#structured-errors); automation should still treat any nonzero exit as failure.
 
 <details>
 <summary>Complete list of structured error codes</summary>
@@ -388,6 +389,8 @@ The project adapter lives in `.factory/config.json`. `init` writes a minimal con
 `installMode` selects how managed files reach the repository. `"linked"` — auto-selected by `init` for Node projects that depend on sfactory, or forced with `init --install-mode linked` — installs only thin static shims: host hooks execute `.factory/hook.mjs`, which delegates to the installed package through Node module resolution; skill files are tiny stubs that load the authoritative prompts through `sfactory skill <name>`; the schema `$schema` reference points straight into `node_modules/sfactory`; and the operating contract is rendered live by `sfactory context` for SessionStart-capable hosts. When hooks are disabled or a selected target does not support SessionStart (Cursor, Windsurf, or manual), linked mode still renders `.factory/context.md` as the on-disk fallback. The vendored default (omit `installMode`, or pass `--install-mode vendored`) copies the hook runtime, schema, full skill prompts, and context into the repository, which suits non-Node projects, global/npx usage, and teams that want every runtime line reviewed in diffs. Switching modes later is a config edit plus `sfactory sync`; see [docs/upgrading.md](docs/upgrading.md).
 
 When vendored hook runtime is installed, sync also maintains a marked `# BEGIN sfactory` block in the project-root `.prettierignore` containing `.factory/runtime/`. Existing entries are preserved, an equivalent pre-existing runtime ignore is not duplicated, and the block is removed when the runtime is disabled or linked mode is selected. This keeps generated compiler output out of whole-repository Prettier gates without imposing a formatting configuration. Other linters and formatters remain project-owned; add analogous exclusions where their configurations would otherwise scan generated runtime files.
+
+Optional committed `pathScopes` can map monorepo path prefixes to scoped verification commands and additional setup commands. Commands start at the worktree root, so package selection remains explicit in the configured command. Selection is deterministic: the longest matching prefix wins for each changed file, selected scopes run once in sorted order, and the root `verifyCommand` remains the fallback when no scope matches. Scope commands use the same structured/explicit-shell forms, filtered environments, timeouts, and PR isolation policy; local machine config cannot override them. See [docs/configuration.md](docs/configuration.md#pathscopes).
 
 `$schema` points at `.factory/config.schema.json`, a synced copy of the packaged `assets/schema/factory-config.schema.json` that always matches the installed version — editor validation works offline and never needs manual edits on upgrade. In `linked` mode it points directly at the installed package schema instead (including hoisted monorepo locations). `"schemaVersion"` must be exactly `1`; unknown or obsolete fields are rejected rather than silently migrated. A separate, tightly bounded `.factory/config.local.json` overlay may override machine preferences such as layout, ports, `provider.fetch`, or the non-`none` isolation provider where the committed config makes that provider viable; it is gitignored and cannot change security or workflow policy. See [docs/configuration.md](docs/configuration.md), [docs/migration.md](docs/migration.md), and [examples/](examples/) for details.
 

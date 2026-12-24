@@ -11,7 +11,6 @@ export type {
   WorktreeResult,
   WorktreeStatusResult,
 } from "./worktree-types.js";
-export { quoteWindowsBatchArgument, quoteWindowsBatchCommand } from "./worktree-prepare.js";
 export { createIssueWorktree } from "./issue-worktree.js";
 export { createPrWorktree } from "./pr-worktree.js";
 export { cleanIssueWorktree, cleanPrWorktree } from "./worktree-clean.js";

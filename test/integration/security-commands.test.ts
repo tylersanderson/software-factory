@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import {
@@ -893,9 +893,14 @@ describe("artifact-based PR exception integration", () => {
 });
 
 describe("isolated PR verification and risk labeling integration", () => {
-  function customRunnerConfig(repo: string, runnerScript: string): void {
+  function customRunnerConfig(
+    repo: string,
+    runnerScript: string,
+    extra: Record<string, unknown> = {},
+  ): void {
     secureConfig(repo, {
       verifyCommand: "npm run verify",
+      ...extra,
       worktree: {
         prCheckout: "trusted-authors",
         prSetup: "never",
@@ -948,6 +953,109 @@ describe("isolated PR verification and risk labeling integration", () => {
         headRefOid: head,
         baseRefOid: head,
       });
+    } finally {
+      restore();
+    }
+  });
+
+  test("pr verify selects only the matching path scope through configured isolation", () => {
+    const repo = createGitRepo();
+    const runnerDir = makeTempDir("sfactory-runner-");
+    const runnerScript = path.join(runnerDir, "runner.cjs");
+    writeFileSync(
+      runnerScript,
+      'console.log("runner saw " + process.argv.slice(2).join(" | "));\n',
+    );
+    customRunnerConfig(repo, runnerScript, {
+      pathScopes: {
+        "packages/app": { verifyCommand: { shellCommand: "verify app scope" } },
+        "packages/api": { verifyCommand: { shellCommand: "verify api scope" } },
+      },
+    });
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({ prFiles: [{ filename: "packages/app/index.ts" }] }),
+    });
+    try {
+      const payload = parseCliJson<{
+        type: string;
+        execution?: unknown;
+        pathScopes: {
+          fallback: boolean;
+          changedFiles: string[];
+          executions: Array<{
+            scope?: string;
+            mode: string;
+            runner?: string;
+            passed: boolean;
+            command: string;
+            stdoutTail: string;
+          }>;
+        };
+      }>(runCli(["pr", "verify", "55", "--json"], repo));
+      expect(payload.type).toBe("sfactory.pr-verification");
+      expect(payload.execution).toBeUndefined();
+      expect(payload.pathScopes.fallback).toBe(false);
+      expect(payload.pathScopes.changedFiles).toEqual(["packages/app/index.ts"]);
+      expect(payload.pathScopes.executions).toHaveLength(1);
+      expect(payload.pathScopes.executions[0]).toMatchObject({
+        scope: "packages/app",
+        mode: "isolated",
+        runner: "custom",
+        passed: true,
+        command: "verify app scope",
+      });
+      expect(payload.pathScopes.executions[0]?.stdoutTail).toContain("verify app scope");
+      expect(payload.pathScopes.executions[0]?.stdoutTail).not.toContain("verify api scope");
+    } finally {
+      restore();
+    }
+  });
+
+  test("pr verify reports incomplete scoped metadata evidence and falls back to the root command", () => {
+    const repo = createGitRepo();
+    const runnerDir = makeTempDir("sfactory-runner-");
+    const runnerScript = path.join(runnerDir, "runner.cjs");
+    writeFileSync(
+      runnerScript,
+      'console.log("runner saw " + process.argv.slice(2).join(" | "));\n',
+    );
+    customRunnerConfig(repo, runnerScript, {
+      pathScopes: {
+        "packages/app": { verifyCommand: { shellCommand: "verify app scope" } },
+      },
+    });
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({
+        prFiles: [{ filename: "packages/app/index.ts" }],
+        changedFiles: 2,
+      }),
+    });
+    approveCurrentHead(repo, ["control-plane"]);
+    try {
+      const payload = parseCliJson<{
+        pathScopes: {
+          fallback: boolean;
+          changedFiles: string[];
+          unmatchedFiles: string[];
+          filesIncomplete?: boolean;
+          executions: Array<{ scope?: string; passed: boolean; command: string }>;
+        };
+      }>(runCli(["pr", "verify", "55", "--json"], repo));
+
+      expect(payload.pathScopes).toMatchObject({
+        fallback: true,
+        filesIncomplete: true,
+        changedFiles: ["packages/app/index.ts"],
+        unmatchedFiles: [],
+      });
+      expect(payload.pathScopes.executions).toHaveLength(1);
+      expect(payload.pathScopes.executions[0]).toMatchObject({
+        passed: true,
+        command: "npm run verify",
+      });
+      expect(payload.pathScopes.executions[0]?.scope).toBeUndefined();
     } finally {
       restore();
     }
@@ -1601,6 +1709,109 @@ describe("PR inspection operator output", () => {
 });
 
 describe("canonical issue worktree verification", () => {
+  function scopedVerificationFixture(repo: string): {
+    appMarker: string;
+    apiMarker: string;
+    rootMarker: string;
+  } {
+    writeFileSync(
+      path.join(repo, "record-verify.cjs"),
+      'require("node:fs").writeFileSync(process.argv[2], process.argv[3] ?? "ran");\n',
+    );
+    git(repo, ["add", "record-verify.cjs"]);
+    git(repo, ["commit", "-qm", "add scoped verification recorder"]);
+    const outputDir = makeTempDir("sfactory-scope-verify-");
+    const appMarker = path.join(outputDir, "app");
+    const apiMarker = path.join(outputDir, "api");
+    const rootMarker = path.join(outputDir, "root");
+    writeFactoryConfig(repo, {
+      verifyCommand: `node record-verify.cjs ${JSON.stringify(rootMarker)} root`,
+      pathScopes: {
+        "packages/app": {
+          verifyCommand: {
+            executable: process.execPath,
+            args: ["record-verify.cjs", appMarker, "app"],
+          },
+        },
+        "packages/api": {
+          verifyCommand: {
+            executable: process.execPath,
+            args: ["record-verify.cjs", apiMarker, "api"],
+          },
+        },
+      },
+    });
+    return { appMarker, apiMarker, rootMarker };
+  }
+
+  test("worktree verify runs only the matching scope and never interpolates changed path text", () => {
+    const repo = createGitRepo();
+    const markers = scopedVerificationFixture(repo);
+    const created = parseCliJson<{ path: string }>(
+      runCli(["worktree", "create", "42", "scoped-verify", "feat", "--json"], repo),
+    );
+    const appDir = path.join(created.path, "packages", "app");
+    mkdirSync(appDir, { recursive: true });
+    writeFileSync(path.join(appDir, "evil$(touch scoped-injected).txt"), "x\n");
+    writeFileSync(path.join(created.path, "docs-only.txt"), "outside scopes\n");
+    git(created.path, ["add", "packages/app/evil$(touch scoped-injected).txt", "docs-only.txt"]);
+    git(created.path, ["commit", "-qm", "change app package"]);
+
+    const payload = parseCliJson<{
+      type: string;
+      execution?: unknown;
+      pathScopes: {
+        fallback: boolean;
+        changedFiles: string[];
+        unmatchedFiles: string[];
+        executions: Array<{ scope?: string; passed: boolean; matchedFiles: string[] }>;
+      };
+    }>(runCli(["worktree", "verify", "42", "--json"], repo));
+
+    expect(payload.type).toBe("sfactory.worktree-verification");
+    expect(payload.execution).toBeUndefined();
+    expect(payload.pathScopes.fallback).toBe(false);
+    expect(payload.pathScopes.changedFiles).toEqual([
+      "docs-only.txt",
+      "packages/app/evil$(touch scoped-injected).txt",
+    ]);
+    expect(payload.pathScopes.unmatchedFiles).toEqual(["docs-only.txt"]);
+    expect(payload.pathScopes.executions).toHaveLength(1);
+    expect(payload.pathScopes.executions[0]).toMatchObject({
+      scope: "packages/app",
+      passed: true,
+      matchedFiles: ["packages/app/evil$(touch scoped-injected).txt"],
+    });
+    expect(existsSync(markers.appMarker)).toBe(true);
+    expect(existsSync(markers.apiMarker)).toBe(false);
+    expect(existsSync(markers.rootMarker)).toBe(false);
+    expect(existsSync(path.join(created.path, "scoped-injected"))).toBe(false);
+  });
+
+  test("worktree verify uses the root command when no path scope matches", () => {
+    const repo = createGitRepo();
+    const markers = scopedVerificationFixture(repo);
+    const created = parseCliJson<{ path: string }>(
+      runCli(["worktree", "create", "42", "scoped-verify", "feat", "--json"], repo),
+    );
+    writeFileSync(path.join(created.path, "docs-only.txt"), "x\n");
+
+    const payload = parseCliJson<{
+      pathScopes: {
+        fallback: boolean;
+        executions: Array<{ scope?: string; passed: boolean; command: string }>;
+      };
+    }>(runCli(["worktree", "verify", "42", "--json"], repo));
+
+    expect(payload.pathScopes.fallback).toBe(true);
+    expect(payload.pathScopes.executions).toHaveLength(1);
+    expect(payload.pathScopes.executions[0]?.scope).toBeUndefined();
+    expect(payload.pathScopes.executions[0]?.passed).toBe(true);
+    expect(existsSync(markers.rootMarker)).toBe(true);
+    expect(existsSync(markers.appMarker)).toBe(false);
+    expect(existsSync(markers.apiMarker)).toBe(false);
+  });
+
   test("worktree verify emits stable host execution evidence", () => {
     const repo = createGitRepo();
     writeFileSync(path.join(repo, "verify.cjs"), 'console.log("verified");\n');

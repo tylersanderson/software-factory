@@ -46,6 +46,80 @@
         "default": [],
         "description": "Exact parent environment variable names to pass to this setup command. Avoid secret-like names unless strictly necessary."
       }
+    },
+    "setupCommand": {
+      "type": "object",
+      "oneOf": [
+        {
+          "required": ["executable"],
+          "properties": {
+            "executable": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Executable launched without shell interpretation."
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": []
+            },
+            "ifFileExists": {
+              "$ref": "#/$defs/relativePath"
+            },
+            "ifMissing": {
+              "$ref": "#/$defs/relativePath"
+            },
+            "timeoutSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600,
+              "default": 600
+            },
+            "passEnv": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/envName"
+              },
+              "default": []
+            },
+            "shellCommand": false
+          }
+        },
+        {
+          "required": ["shellCommand"],
+          "properties": {
+            "shellCommand": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Explicit shell command. Prefer executable/args unless shell behavior is required."
+            },
+            "ifFileExists": {
+              "$ref": "#/$defs/relativePath"
+            },
+            "ifMissing": {
+              "$ref": "#/$defs/relativePath"
+            },
+            "timeoutSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600,
+              "default": 600
+            },
+            "passEnv": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/envName"
+              },
+              "default": []
+            },
+            "executable": false,
+            "args": false
+          }
+        }
+      ],
+      "unevaluatedProperties": false
     }
   },
   "properties": {
@@ -223,6 +297,72 @@
       "additionalProperties": false,
       "description": "Optional execution controls for verifyCommand. Environment filtering remains safe by default."
     },
+    "pathScopes": {
+      "type": "object",
+      "propertyNames": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/relativePath"
+          },
+          {
+            "not": {
+              "enum": ["."]
+            }
+          }
+        ]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["verifyCommand"],
+        "properties": {
+          "verifyCommand": {
+            "type": "object",
+            "oneOf": [
+              {
+                "required": ["executable"],
+                "properties": {
+                  "executable": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Executable launched without shell interpretation."
+                  },
+                  "args": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "default": []
+                  },
+                  "shellCommand": false
+                }
+              },
+              {
+                "required": ["shellCommand"],
+                "properties": {
+                  "shellCommand": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Explicit shell command. Prefer executable/args unless shell behavior is required."
+                  },
+                  "executable": false,
+                  "args": false
+                }
+              }
+            ],
+            "unevaluatedProperties": false
+          },
+          "setupCommands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/setupCommand"
+            },
+            "default": []
+          }
+        },
+        "additionalProperties": false
+      },
+      "description": "Optional committed map of portable path prefixes to scoped verification and setup commands. Prefixes are normalized to forward-slash NFC form; the case-insensitive longest matching prefix wins for each changed file, matched scopes run once in sorted prefix order, and the root verifyCommand is used only when no scope matches. Overlapping nested prefixes are intentional under this rule; exact collisions after separator, Unicode, and case normalization are rejected at runtime."
+    },
     "verificationGuidance": {
       "type": "array",
       "items": {
@@ -263,78 +403,7 @@
         "setupCommands": {
           "type": "array",
           "items": {
-            "type": "object",
-            "oneOf": [
-              {
-                "required": ["executable"],
-                "properties": {
-                  "executable": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "Executable launched without shell interpretation."
-                  },
-                  "args": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    },
-                    "default": []
-                  },
-                  "ifFileExists": {
-                    "$ref": "#/$defs/relativePath"
-                  },
-                  "ifMissing": {
-                    "$ref": "#/$defs/relativePath"
-                  },
-                  "timeoutSeconds": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 3600,
-                    "default": 600
-                  },
-                  "passEnv": {
-                    "type": "array",
-                    "items": {
-                      "$ref": "#/$defs/envName"
-                    },
-                    "default": []
-                  },
-                  "shellCommand": false
-                }
-              },
-              {
-                "required": ["shellCommand"],
-                "properties": {
-                  "shellCommand": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "Explicit shell command. Prefer executable/args unless shell behavior is required."
-                  },
-                  "ifFileExists": {
-                    "$ref": "#/$defs/relativePath"
-                  },
-                  "ifMissing": {
-                    "$ref": "#/$defs/relativePath"
-                  },
-                  "timeoutSeconds": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 3600,
-                    "default": 600
-                  },
-                  "passEnv": {
-                    "type": "array",
-                    "items": {
-                      "$ref": "#/$defs/envName"
-                    },
-                    "default": []
-                  },
-                  "executable": false,
-                  "args": false
-                }
-              }
-            ],
-            "unevaluatedProperties": false
+            "$ref": "#/$defs/setupCommand"
           }
         },
         "prCheckout": {
