@@ -13,6 +13,7 @@ import {
   expectCliSuccess,
   parseCliJson,
   runCli,
+  runInteractiveCli,
 } from "../helpers/cli.js";
 import { fakeGhPrHandler } from "../helpers/fake-gh-scripts.js";
 import { fakeGithubIssueApi } from "../helpers/fake-github-issue-api.js";
@@ -421,6 +422,132 @@ describe("strict issue lifecycle integration", () => {
       restore();
     }
   });
+
+  test("interactive mark-ready renews an in-review legacy issue without changing lifecycle or implementation eligibility", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:in-review"],
+        issueEvents: [readyEvent()],
+        issueBody: "legacy approved specification",
+        includeReadyBinding: false,
+      }),
+    });
+    try {
+      const renewed = runInteractiveCli(["issue", "mark-ready", "42"], repo, "ready\n");
+      expectCliSuccess(renewed);
+      expect(renewed.stdout).toContain("lifecycle remains factory:in-review");
+
+      const inspection = parseCliJson<{
+        lifecycleState: string;
+        implementationAllowed: boolean;
+        readySpecBinding?: { state: string };
+      }>(runCli(["issue", "inspect", "42", "--json"], repo));
+      expect(inspection.lifecycleState).toBe("factory:in-review");
+      expect(inspection.readySpecBinding?.state).toBe("matched");
+      expect(inspection.implementationAllowed).toBe(false);
+
+      const mutations = restore
+        .invocations()
+        .map((entry) => entry.argv)
+        .filter((argv) => argv.includes("POST") || argv.includes("DELETE"));
+      expect(mutations).toHaveLength(1);
+      expect(mutations[0]).toEqual(
+        expect.arrayContaining(["repos/example/repo/issues/42/comments", "--method", "POST"]),
+      );
+    } finally {
+      restore();
+    }
+  });
+
+  test("interactive mark-ready refuses an in-review renewal without a provable ready event", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:in-review"],
+        issueEvents: [],
+        issueBody: "legacy approved specification",
+        includeReadyBinding: false,
+      }),
+    });
+    try {
+      const result = runInteractiveCli(["issue", "mark-ready", "42"], repo, "ready\n");
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("unable to prove the latest factory:ready labeling event");
+      const mutations = restore
+        .invocations()
+        .map((entry) => entry.argv)
+        .filter((argv) => argv.includes("POST") || argv.includes("DELETE"));
+      expect(mutations).toEqual([]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("interactive mark-ready refuses an in-review renewal before mutation when the specification changes during review", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:in-review"],
+        issueEvents: [readyEvent()],
+        issueBody: "legacy approved specification",
+        includeReadyBinding: false,
+        metadataReadMutation: { read: 2, title: "changed during review" },
+      }),
+    });
+    try {
+      const result = runInteractiveCli(["issue", "mark-ready", "42"], repo, "ready\n");
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("title or body changed while readiness review was open");
+      const mutations = restore
+        .invocations()
+        .map((entry) => entry.argv)
+        .filter((argv) => argv.includes("POST") || argv.includes("DELETE"));
+      expect(mutations).toEqual([]);
+    } finally {
+      restore();
+    }
+  });
+
+  test.each([
+    { initial: "factory:ready", expected: "factory:ready", events: [readyEvent()] },
+    { initial: "factory:in-progress", expected: "factory:in-progress", events: [readyEvent()] },
+    { initial: "factory:draft", expected: "factory:ready", events: [] },
+    { initial: "factory:needs-human", expected: "factory:ready", events: [] },
+  ])(
+    "interactive mark-ready preserves existing approval behavior for $initial",
+    ({ initial, expected, events }) => {
+      const repo = createGitRepo();
+      secureConfig(repo);
+      const restore = installFakeGh(repo, {
+        api: fakeGithubIssueApi({
+          issueLabels: [initial],
+          issueEvents: events,
+          issueBody: "approved specification",
+          includeReadyBinding: false,
+        }),
+      });
+      try {
+        const result = runInteractiveCli(["issue", "mark-ready", "42"], repo, "ready\n");
+        expectCliSuccess(result);
+        const inspection = parseCliJson<{
+          lifecycleState: string;
+          implementationAllowed: boolean;
+          readySpecBinding?: { state: string };
+        }>(runCli(["issue", "inspect", "42", "--json"], repo));
+        expect(inspection.lifecycleState).toBe(expected);
+        expect(inspection.readySpecBinding?.state).toBe("matched");
+        expect(inspection.implementationAllowed).toBe(true);
+      } finally {
+        restore();
+      }
+    },
+  );
 
   test("interactive mark-ready refuses non-TTY execution", () => {
     const repo = createGitRepo();

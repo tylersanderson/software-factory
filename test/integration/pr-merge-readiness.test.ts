@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, test } from "vitest";
-import { expectCliJsonFailure, expectCliSuccess, parseCliJson, runCli } from "../helpers/cli.js";
+import {
+  expectCliJsonFailure,
+  expectCliSuccess,
+  parseCliJson,
+  runCli,
+  runInteractiveCli,
+} from "../helpers/cli.js";
 import {
   cleanupTempDirs,
   createGitRepo,
@@ -27,17 +33,26 @@ function fakeMergeReadinessApi(options: {
   files?: unknown[];
   issueLabels?: string[];
   confirmationHeadSha?: string;
+  initiallyMissingBinding?: boolean;
 }): string {
   const files = options.files ?? [{ filename: "src/example.ts" }];
   const issueLabels = options.issueLabels ?? ["factory:in-review"];
   return `const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
+const path = require("node:path");
 const crypto = require("node:crypto");
 const args = process.argv.slice(2);
 const endpoint = args[0] ?? "";
 const oid = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 const issueTitle = "fixture issue";
 const issueBody = "ISSUE_BODY_SECRET_MARKER";
+const statePath = path.join(process.cwd(), ".fake-merge-readiness-state.json");
+const includeInitialReadyBinding = ${JSON.stringify(options.initiallyMissingBinding !== true)};
+let state = { comments: [], nextCommentId: 1 };
+if (fs.existsSync(statePath)) state = JSON.parse(fs.readFileSync(statePath, "utf8"));
+function saveState() {
+  fs.writeFileSync(statePath, JSON.stringify(state, null, 2) + "\\n");
+}
 if (endpoint === "user") {
   console.log(JSON.stringify({ login: "human-operator" }));
   process.exit(0);
@@ -131,11 +146,31 @@ if (endpoint === "repos/example/repo/issues/42/comments?per_page=100&page=1") {
     recordedAt: "2026-01-01T00:00:01.000Z",
   };
   const bindingBody = "<!-- sfactory:issue-ready-binding-v1" + newline + JSON.stringify(bindingRecord) + newline + "-->" + newline + newline + "fixture ready binding";
-  console.log(JSON.stringify([{ id: 1, body: bindingBody, created_at: "2026-01-01T00:00:01Z", user: { login: "human-operator" } }]));
+  if (includeInitialReadyBinding && !state.comments.some((comment) => comment.body.includes("sfactory:issue-ready-binding-v1"))) {
+    state.comments.push({ id: state.nextCommentId++, body: bindingBody, created_at: "2026-01-01T00:00:01Z", user: { login: "human-operator" } });
+  }
+  console.log(JSON.stringify(state.comments));
   process.exit(0);
 }
 if (/^repos\\/example\\/repo\\/issues\\/42\\/comments\\?per_page=100&page=\\d+$/.test(endpoint)) {
   console.log("[]");
+  process.exit(0);
+}
+if (endpoint === "repos/example/repo/issues/42/comments" && args.includes("POST")) {
+  const fieldIndex = args.findIndex((value) => value.startsWith("body="));
+  if (fieldIndex < 0) {
+    console.error("missing comment body field: " + args.join(" "));
+    process.exit(1);
+  }
+  const created = {
+    id: state.nextCommentId++,
+    body: args[fieldIndex].slice("body=".length),
+    created_at: new Date(Date.parse("2026-01-02T00:00:00Z") + state.comments.length * 1000).toISOString(),
+    user: { login: "human-operator" },
+  };
+  state.comments.push(created);
+  saveState();
+  console.log(JSON.stringify(created));
   process.exit(0);
 }
 console.error("unexpected gh api invocation: " + args.join(" "));
@@ -262,6 +297,43 @@ describe("pr merge-readiness command", () => {
           entry.argv.some((arg) => String(arg).includes("issues/42/comments")),
         ),
       ).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  test("a renewed in-review legacy binding lets merge-readiness evidence reach matched", () => {
+    const repo = createGitRepo();
+    writeReadinessConfig(repo);
+    const restore = installReadinessFixture(repo, {
+      actions: "success",
+      initiallyMissingBinding: true,
+    });
+    try {
+      const before = runCli(["pr", "merge-readiness", "55", "--json"], repo);
+      expect(before.status).toBe(1);
+      const beforePayload = JSON.parse(before.stdout) as {
+        status: string;
+        reasons: Array<{ code: string }>;
+      };
+      expect(beforePayload.status).toBe("blocked");
+      expect(beforePayload.reasons).toContainEqual(
+        expect.objectContaining({ code: "issue-ready-binding-missing" }),
+      );
+
+      const renewed = runInteractiveCli(["issue", "mark-ready", "42"], repo, "ready\n");
+      expectCliSuccess(renewed);
+
+      const after = runCli(["pr", "merge-readiness", "55", "--json"], repo);
+      const afterPayload = parseCliJson<{
+        status: string;
+        evidence: { lifecycle: { lifecycleState?: string; readySpecBindingState?: string } };
+      }>(after);
+      expect(afterPayload.status).toBe("ready");
+      expect(afterPayload.evidence.lifecycle).toMatchObject({
+        lifecycleState: "factory:in-review",
+        readySpecBindingState: "matched",
+      });
     } finally {
       restore();
     }

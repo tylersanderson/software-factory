@@ -151,7 +151,7 @@ The issue does not have valid strict lifecycle metadata: it may have zero or mul
 sfactory issue inspect <issue>
 ```
 
-Refine underspecified work through `factory-spec`. Human readiness approval and digest renewal use interactive `issue mark-ready`; existing `factory:ready` and `factory:in-progress` issues can be re-approved after human review without rolling back lifecycle state. Deterministic escalation/claim/review transitions use `issue transition`. Do not repair lifecycle state or ready-binding comments by direct `gh` label/comment mutation from an agent session.
+Refine underspecified work through `factory-spec`. Human readiness approval and digest renewal use interactive `issue mark-ready`; existing `factory:ready` and `factory:in-progress` issues can be re-approved after human review without rolling back lifecycle state, and a legacy `factory:in-review` issue can have its binding renewed while remaining in review and implementation-ineligible. Deterministic escalation/claim/review transitions use `issue transition`. Do not repair lifecycle state or ready-binding comments by direct `gh` label/comment mutation from an agent session.
 
 ### `ISSUE_OWNERSHIP_REFUSED`
 

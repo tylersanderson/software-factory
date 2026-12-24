@@ -4,13 +4,13 @@ The canonical pre-1.0 compatibility and deprecation rules are in [compatibility.
 
 ## 0.3.0 readiness digest migration
 
-Versions implementing ready specification digest binding fail closed in strict lifecycle mode for issues that were marked `factory:ready` before the feature existed. Those issues have no server-visible binding comment, so `issue inspect` reports `readySpecBinding.state: "missing"` and strict implementation/worktree creation is refused even though the ready label and label-event provenance may still be valid. This is intentional rather than a silent dual-mode migration.
+Versions implementing ready specification digest binding fail closed in strict lifecycle mode for issues that were marked `factory:ready` before the feature existed. Those issues have no server-visible binding comment, so `issue inspect` reports `readySpecBinding.state: "missing"` and strict implementation/worktree creation is refused even though the ready label and label-event provenance may still be valid. For a legacy issue already in `factory:in-review`, implementation correctly remains closed, but merge-readiness and bounded CI-repair evidence still require the missing binding to be renewed. This is intentional rather than a silent dual-mode migration.
 
 For each affected open issue:
 
 1. review the current title and body in GitHub, including any edits made since the original approval;
-2. run `sfactory issue mark-ready <issue-number>` personally in an interactive terminal — existing `factory:ready` and `factory:in-progress` states are supported for this renewal, so no lifecycle rollback is needed;
-3. confirm `sfactory issue inspect <issue-number> --json` reports `readySpecBinding.state: "matched"` before implementation or worktree creation.
+2. run `sfactory issue mark-ready <issue-number>` personally in an interactive terminal — existing `factory:ready`, `factory:in-progress`, and `factory:in-review` states are supported for this renewal, so no lifecycle rollback is needed. For `factory:in-review`, renewal writes only the digest binding: it does not change the lifecycle label and does not make the issue implementation-eligible again;
+3. confirm `sfactory issue inspect <issue-number> --json` reports `readySpecBinding.state: "matched"`. For `factory:ready`/`factory:in-progress`, confirm this before implementation or worktree creation; for `factory:in-review`, use the matched binding as lifecycle evidence for PR review, merge-readiness, and bounded CI repair while implementation remains closed.
 
 Ordinary issue comments do not invalidate a binding. Title or body edits intentionally produce `mismatch` and require the same human re-approval path. Machine JSON additive fields under `readySpecBinding` are part of the pre-1.0 CLI contract evolution; automation that treats unknown additive fields as errors must be updated when upgrading.
 
