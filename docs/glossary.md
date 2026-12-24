@@ -12,6 +12,7 @@
 - **`factory-run`** — prompt workflow that implements a confirmed `factory:ready` issue.
 - **`factory-triage`** — prompt workflow for verifying/repairing PRs or bounded maintenance work.
 - **`factory-ci-repair`** — prompt workflow for ownership-checked, bounded repair of failing GitHub Actions checks on factory-owned PR branches.
+- **`factory-conflict-repair`** — prompt workflow for ownership-checked merge-conflict repair on factory-owned PR branches, including upstream semantic review, verification, continuity checks, and no force-push.
 - **`factory-review`** — independent prompt review run before opening a factory PR.
 - **Primary checkout** — the trusted repository checkout where the operator initializes and orchestrates the factory.
 - **Issue worktree** — isolated sibling git worktree created for trusted issue implementation.

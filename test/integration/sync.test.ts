@@ -125,6 +125,21 @@ describe("syncProject", () => {
     expect(existsSync(path.join(repo, ".agents/skills/factory-run/SKILL.md"))).toBe(true);
     expect(existsSync(path.join(repo, ".windsurf/skills/factory-run/SKILL.md"))).toBe(true);
     expect(existsSync(path.join(repo, ".gemini/skills/factory-run/SKILL.md"))).toBe(true);
+    for (const skillRoot of [
+      ".claude/skills",
+      ".agents/skills",
+      ".windsurf/skills",
+      ".gemini/skills",
+    ]) {
+      expect(
+        existsSync(path.join(repo, skillRoot, "factory-conflict-repair", "SKILL.md")),
+        skillRoot,
+      ).toBe(true);
+    }
+    expect(existsSync(path.join(repo, ".windsurf/workflows/factory-conflict-repair.md"))).toBe(
+      true,
+    );
+    expect(existsSync(path.join(repo, ".gemini/commands/factory-conflict-repair.toml"))).toBe(true);
     const windsurfWorkflow = readFileSync(
       path.join(repo, ".windsurf/workflows/factory-run.md"),
       "utf8",

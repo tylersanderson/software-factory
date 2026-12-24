@@ -2,6 +2,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { validateConfig as validateConfigRaw } from "../../src/core/config.js";
+import { FACTORY_SKILLS } from "../../src/core/skills.js";
+import { EXPECTED_ASSET_FILES } from "../../scripts/release-artifact-utils.mjs";
 
 function validateConfig(input: unknown): ReturnType<typeof validateConfigRaw> {
   if (typeof input === "object" && input !== null && !Array.isArray(input)) {
@@ -77,6 +79,40 @@ describe("workflow asset safety contracts", () => {
     ]);
   });
 
+  test("factory-conflict-repair retains ownership, semantic-review, continuity, and push prohibitions", () => {
+    expectSafetyClauses(asset("skills", "factory-conflict-repair", "SKILL.md"), [
+      "exactly one matching registered issue worktree",
+      "coherent issue lifecycle/ownership evidence",
+      "clean worktree",
+      "remote-head continuity",
+      "inspect new upstream commits and overlapping files",
+      "semantic-merge review",
+      "sfactory worktree verify <issue-number>",
+      "server-side head is unchanged",
+      "ancestor of the new local head",
+      "explicit same-name issue-branch refspec",
+      "never run gh pr merge",
+      "never use force-push or --no-verify",
+      "never commit or push directly to the configured base branch",
+      "never mutate lifecycle labels directly",
+      "--repo <owner/repo>",
+    ]);
+  });
+
+  test("factory-conflict-repair is packaged and present on generated skill surfaces", () => {
+    const skill = "factory-conflict-repair";
+    const packagedSkill = `assets/skills/${skill}/SKILL.md`;
+    const packageJson = JSON.parse(readFileSync(path.resolve("package.json"), "utf8")) as {
+      files: string[];
+    };
+    expect(FACTORY_SKILLS).toContain(skill);
+    expect(packageJson.files).toContain(packagedSkill);
+    expect(EXPECTED_ASSET_FILES.has(packagedSkill)).toBe(true);
+    expect(readFileSync(path.resolve(".agents/skills", skill, "SKILL.md"), "utf8")).toBe(
+      asset("skills", skill, "SKILL.md"),
+    );
+  });
+
   test("factory-triage retains PR worktree trust and exception-approval prohibitions", () => {
     expectSafetyClauses(asset("skills", "factory-triage", "SKILL.md"), [
       "never open a pr worktree as a new agent project root",
@@ -145,6 +181,7 @@ describe("workflow asset safety contracts", () => {
     expectSafetyClauses(context, [
       "refine specifications as /factory-spec",
       "repair failing factory pr ci as /factory-ci-repair <pr-number>",
+      "repair factory pr merge conflicts as /factory-conflict-repair <pr-number>",
       "human merge only",
       "do not commit or push directly to main",
       "do not use force-push or --no-verify",
