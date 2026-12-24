@@ -31,6 +31,7 @@
       "src/core/control-plane.ts",
       "src/core/pr-approvals.ts",
       "src/core/issue-ownership.ts",
+      "src/core/acceptance-criteria.ts",
       "src/core/lifecycle.ts",
       "src/core/isolation.ts",
       "src/core/verification.ts",

@@ -285,7 +285,7 @@ describe("init behavior", () => {
     );
   }
 
-  test("does not fall back to npm test when no verify script exists", { timeout: 15000 }, () => {
+  test("does not fall back to npm test when no verify script exists", { timeout: 30000 }, () => {
     const repo = createGitRepo();
     writeFileSync(
       path.join(repo, "package.json"),

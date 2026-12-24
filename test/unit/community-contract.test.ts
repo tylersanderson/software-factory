@@ -145,6 +145,10 @@ describe("community intake template contract", () => {
     for (const id of ["problem", "proposal", "acceptance", "constraints", "security"]) {
       expect(feature).toContain(`id: ${id}`);
     }
+    for (const template of [bug, feature]) {
+      expect(template).toContain("factory-acceptance-criteria");
+      expect(template).toContain("must not execute verification values automatically");
+    }
 
     const maintenance = read(".github/ISSUE_TEMPLATE/maintenance.yml");
     for (const id of ["task", "reason", "scope", "evidence", "risk"]) {
@@ -182,6 +186,10 @@ describe("community intake template contract", () => {
       "alternatives",
     ]) {
       expect(feature).toContain(`id: ${id}`);
+    }
+    for (const template of [bug, feature]) {
+      expect(template).toContain("factory-acceptance-criteria");
+      expect(template).toContain("must not execute verification values automatically");
     }
 
     const maintenance = read("assets/templates/github/ISSUE_TEMPLATE/factory-maintenance.yml");

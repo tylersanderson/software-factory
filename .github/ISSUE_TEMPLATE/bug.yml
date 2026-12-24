@@ -77,6 +77,10 @@ body:
       label: Redacted logs or output
       render: shell
       description: Include only relevant output with secrets and private data removed.
+  - type: markdown
+    attributes:
+      value: |
+        During specification refinement, acceptance criteria may remain prose or may optionally include exactly one fenced `factory-acceptance-criteria` block containing a JSON array of entries with a stable `id`, `criterion`, and `verification` (`manual` or a project command name). The block is requirements data only; agents must not execute verification values automatically.
   - type: checkboxes
     id: checks
     attributes:
