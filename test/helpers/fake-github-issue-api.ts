@@ -14,18 +14,10 @@ export function fakeGithubIssueApi(options: {
   issueComments?: FakeIssueComment[];
   includeReadyBinding?: boolean;
   injectCommentOnPost?: FakeIssueComment;
+  metadataReadMutation?: { read: number; title?: string; body?: string };
   userLogin?: string;
 }): string {
   const issueNumber = options.issueNumber ?? 42;
-  const initialState = {
-    title: options.issueTitle ?? "fixture issue",
-    body: options.issueBody ?? "",
-    labels: options.issueLabels ?? ["factory:ready"],
-    comments: options.issueComments ?? [],
-    includeReadyBinding: options.includeReadyBinding ?? true,
-    nextCommentId:
-      Math.max(0, ...(options.issueComments ?? []).map((comment) => comment.id)) + 1 || 1,
-  };
   const issueEvents = options.issueEvents ?? [
     {
       event: "labeled",
@@ -34,6 +26,16 @@ export function fakeGithubIssueApi(options: {
       created_at: "2026-01-01T00:00:00Z",
     },
   ];
+  const initialState = {
+    title: options.issueTitle ?? "fixture issue",
+    body: options.issueBody ?? "",
+    labels: options.issueLabels ?? ["factory:ready"],
+    events: issueEvents,
+    comments: options.issueComments ?? [],
+    includeReadyBinding: options.includeReadyBinding ?? true,
+    nextCommentId:
+      Math.max(0, ...(options.issueComments ?? []).map((comment) => comment.id)) + 1 || 1,
+  };
   return `const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
@@ -74,21 +76,30 @@ if (state.includeReadyBinding !== false && !state.comments.some((comment) => com
 function saveState() {
   fs.writeFileSync(statePath, JSON.stringify(state, null, 2) + "\\n");
 }
+const metadataReadMutation = ${JSON.stringify(options.metadataReadMutation ?? null)};
+let metadataReads = 0;
+if (metadataReadMutation && endpoint === "repos/example/repo/issues/${issueNumber}") {
+  const countPath = path.join(process.cwd(), ".fake-github-issue-metadata-reads");
+  try { metadataReads = Number(fs.readFileSync(countPath, "utf8")) || 0; } catch {}
+  metadataReads += 1;
+  fs.writeFileSync(countPath, String(metadataReads));
+}
 if (endpoint === "user") {
   console.log(JSON.stringify({ login: ${JSON.stringify(options.userLogin ?? "human-operator")} }));
   process.exit(0);
 }
 if (endpoint === "repos/example/repo/issues/${issueNumber}") {
+  const mutateMetadata = metadataReadMutation && metadataReads >= metadataReadMutation.read;
   console.log(JSON.stringify({
-    title: state.title,
-    body: state.body,
+    title: mutateMetadata && metadataReadMutation.title !== undefined ? metadataReadMutation.title : state.title,
+    body: mutateMetadata && metadataReadMutation.body !== undefined ? metadataReadMutation.body : state.body,
     updated_at: "2026-01-01T00:00:00Z",
     labels: state.labels.map((name) => ({ name })),
   }));
   process.exit(0);
 }
 if (/^repos\\/example\\/repo\\/issues\\/${issueNumber}\\/events\\?per_page=100&page=1$/.test(endpoint)) {
-  console.log(JSON.stringify(${JSON.stringify(issueEvents)}));
+  console.log(JSON.stringify(state.events));
   process.exit(0);
 }
 if (/^repos\\/example\\/repo\\/issues\\/${issueNumber}\\/events\\?per_page=100&page=\\d+$/.test(endpoint)) {
@@ -132,7 +143,17 @@ if (endpoint === "repos/example/repo/issues/${issueNumber}/labels" && args.inclu
     process.exit(1);
   }
   const label = args[fieldIndex].slice("labels[]=".length);
-  if (!state.labels.includes(label)) state.labels.push(label);
+  if (!state.labels.includes(label)) {
+    state.labels.push(label);
+    if (label === "factory:ready") {
+      state.events.push({
+        event: "labeled",
+        label: { name: "factory:ready" },
+        actor: { login: ${JSON.stringify(options.userLogin ?? "human-operator")} },
+        created_at: "2026-01-02T00:00:00Z",
+      });
+    }
+  }
   saveState();
   console.log("[]");
   process.exit(0);

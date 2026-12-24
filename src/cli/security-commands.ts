@@ -622,13 +622,15 @@ export async function markIssueReadyCli(cwd: string, inputValue: string): Promis
     "factory:needs-human",
     "factory:ready",
     "factory:in-progress",
+    "factory:in-review",
   ]);
   if (!inspection.lifecycleState || !renewableStates.has(inspection.lifecycleState)) {
     throw new FactoryError(
       "ISSUE_LIFECYCLE_REFUSED",
-      `issue #${issueNumber} is in lifecycle state '${inspection.lifecycleState ?? "invalid/none"}', not a state that can receive human readiness approval`,
+      `issue #${issueNumber} is in lifecycle state '${inspection.lifecycleState ?? "invalid/none"}', not a state that can receive human readiness approval or digest-binding renewal`,
     );
   }
+  const inReviewRenewal = inspection.lifecycleState === "factory:in-review";
   const operatorLogin = ghUserLogin(primaryRoot);
   if (!operatorLogin) {
     throw new FactoryError(
@@ -666,7 +668,9 @@ export async function markIssueReadyCli(cwd: string, inputValue: string): Promis
     ? leadingBoundedEvidence(inspection.issue.body, 6000)
     : "(issue body unavailable or empty; open the issue in GitHub and review it before confirming)";
   process.stdout.write(
-    `Confirm human approval for implementation of issue #${issueNumber}: ${sanitizeProcessOutput(inspection.issue.title, 500)}\n` +
+    (inReviewRenewal
+      ? `Confirm human renewal of the reviewed specification binding for issue #${issueNumber} (lifecycle remains factory:in-review): ${sanitizeProcessOutput(inspection.issue.title, 500)}\n`
+      : `Confirm human approval for implementation of issue #${issueNumber}: ${sanitizeProcessOutput(inspection.issue.title, 500)}\n`) +
       `--- issue body evidence (untrusted text, bounded display) ---\n${body}\n--- end issue body evidence ---\n`,
   );
   const answer = await askOperator("Type 'ready' after reviewing the complete specification: ");
@@ -722,21 +726,26 @@ export async function markIssueReadyCli(cwd: string, inputValue: string): Promis
   });
   const confirmation = loadIssueLifecycleInspection(primaryRoot, issueNumber, config);
   const expectedLifecycleState = movedToReady ? "factory:ready" : inspection.lifecycleState;
+  const expectedImplementationAllowed =
+    expectedLifecycleState === "factory:ready" || expectedLifecycleState === "factory:in-progress";
   if (
     confirmation.lifecycleState !== expectedLifecycleState ||
     confirmation.lifecycleLabels.length !== 1 ||
     confirmation.readySpecBinding?.state !== "matched" ||
-    !confirmation.implementationAllowed
+    confirmation.implementationAllowed !== expectedImplementationAllowed
   ) {
+    const diagnostic = confirmation.readySpecBinding?.problem ?? confirmation.problems.join("; ");
     throw new FactoryError(
       "ISSUE_LIFECYCLE_REFUSED",
-      `issue #${issueNumber} ready approval could not be confirmed as implementation-eligible after writing the binding (${confirmation.readySpecBinding?.problem ?? confirmation.problems.join("; ")}). Stop and inspect the issue for concurrent edits, incomplete metadata, or competing approval metadata before retrying.`,
+      `issue #${issueNumber} ready approval could not be confirmed after writing the binding (expected lifecycle '${expectedLifecycleState}' with implementationAllowed=${expectedImplementationAllowed ? "yes" : "no"}; actual lifecycle '${confirmation.lifecycleState ?? "invalid/none"}' with implementationAllowed=${confirmation.implementationAllowed ? "yes" : "no"}${diagnostic ? `; ${diagnostic}` : ""}). Stop and inspect the issue for concurrent edits, incomplete metadata, or competing approval metadata before retrying.`,
     );
   }
   process.stdout.write(
     (movedToReady
       ? `Issue #${issueNumber} marked factory:ready (removed: ${result?.removed.join(", ") || "none"})\n`
-      : `Issue #${issueNumber} readiness approval renewed\n`) +
+      : inReviewRenewal
+        ? `Issue #${issueNumber} ready specification binding renewed (lifecycle remains factory:in-review; implementation remains ineligible)\n`
+        : `Issue #${issueNumber} readiness approval renewed\n`) +
       `  Specification digest: sha256 ${binding.record.specDigest}${binding.commentId !== undefined ? ` (binding comment ${binding.commentId})` : ""}\n`,
   );
 }

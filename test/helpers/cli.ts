@@ -1,5 +1,6 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { expect } from "vitest";
 
 export const cliPath = path.resolve(process.cwd(), "dist/cli.js");
@@ -8,6 +9,20 @@ export type CliResult = SpawnSyncReturns<string>;
 
 export function runCli(args: string[], cwd: string, input?: string): CliResult {
   return spawnSync(process.execPath, [cliPath, ...args], { cwd, encoding: "utf8", input });
+}
+
+export function runInteractiveCli(args: string[], cwd: string, input: string): CliResult {
+  const script = [
+    "process.stdin.isTTY = true;",
+    "process.stdout.isTTY = true;",
+    `process.argv = [process.argv[0], ${JSON.stringify(cliPath)}, ...${JSON.stringify(args)}];`,
+    `await import(${JSON.stringify(pathToFileURL(cliPath).href)});`,
+  ].join("\n");
+  return spawnSync(process.execPath, ["--input-type=module", "--eval", script], {
+    cwd,
+    encoding: "utf8",
+    input,
+  });
 }
 
 export function expectCliSuccess(result: CliResult): void {
