@@ -16,6 +16,7 @@ import {
 import { sanitizeProcessOutput } from "./output-safety.js";
 import {
   mergeReadinessGuidance,
+  PR_MERGE_READINESS_EVIDENCE_DOMAIN_NOTE,
   type PrMergeReadinessGuidance,
 } from "./pr-merge-readiness-guidance.js";
 import { inspectPrMetadata, type PrInspection } from "./pr-inspection.js";
@@ -109,6 +110,7 @@ export interface PrMergeReadinessAssessment {
   headSha: string;
   baseSha: string;
   status: PrMergeReadinessStatus;
+  evidenceDomainNote: string;
   reasons: PrMergeReadinessReason[];
   evidence: {
     approval: {
@@ -598,6 +600,7 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
     headSha: inspection.headRefOid,
     baseSha: inspection.baseRefOid,
     status,
+    evidenceDomainNote: PR_MERGE_READINESS_EVIDENCE_DOMAIN_NOTE,
     reasons,
     evidence: {
       approval: {

@@ -242,6 +242,7 @@ describe("pr merge-readiness command", () => {
         pr: number;
         headSha: string;
         status: string;
+        evidenceDomainNote: string;
         reasons: unknown[];
         evidence: {
           lifecycle: {
@@ -265,6 +266,9 @@ describe("pr merge-readiness command", () => {
       expect(payload.pr).toBe(55);
       expect(payload.headSha).toMatch(/^[0-9a-f]{40}$/);
       expect(payload.status).toBe("ready");
+      expect(payload.evidenceDomainNote).toContain(
+        "GitHub mergeability/check status and factory-visible readiness are separate",
+      );
       expect(payload.reasons).toEqual([]);
       expect(payload.evidence.checks).toMatchObject({
         available: true,
@@ -376,6 +380,8 @@ describe("pr merge-readiness command", () => {
         }),
       );
       expect(JSON.stringify(payload.reasons)).not.toContain("PR_BODY_SECRET_MARKER");
+      expect(JSON.stringify(payload.reasons)).not.toContain("ISSUE_BODY_SECRET_MARKER");
+      expect(JSON.stringify(payload.reasons)).not.toContain(".factory/");
       expect(
         restore
           .invocations()

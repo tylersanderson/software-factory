@@ -365,6 +365,7 @@ JSON type: `sfactory.pr-merge-readiness`. Envelope shape:
   "headSha": "0000000000000000000000000000000000000000",
   "baseSha": "1111111111111111111111111111111111111111",
   "status": "indeterminate",
+  "evidenceDomainNote": "GitHub mergeability/check status and factory-visible readiness are separate; neither replaces human review.",
   "reasons": [
     {
       "code": "checks-missing",
@@ -422,7 +423,7 @@ JSON type: `sfactory.pr-merge-readiness`. Envelope shape:
 }
 ```
 
-`reasons[].impact` is `blocker`, `indeterminate`, or `warning`. `reasons[].guidance` is additive typed metadata keyed to the stable reason code. Optional evidence fields are omitted when the corresponding evidence is not visible. Approval artifact contents and filesystem paths, review-evidence records and filesystem paths, issue bodies/comment bodies, and PR bodies are not included. Guidance is static deterministic text and must not include artifact contents, filesystem paths, issue bodies, PR bodies, or secrets. External error details and reason messages are bounded and passed through the same secret/control-character redaction used for other factory output before either human or JSON rendering.
+`evidenceDomainNote` is additive deterministic text making explicit that GitHub mergeability/check status and factory-visible readiness are separate evidence domains. `reasons[].impact` is `blocker`, `indeterminate`, or `warning`. `reasons[].guidance` is additive typed metadata keyed to the stable reason code. Optional evidence fields are omitted when the corresponding evidence is not visible. Approval artifact contents and filesystem paths, review-evidence records and filesystem paths, issue bodies/comment bodies, and PR bodies are not included. Guidance is static deterministic text and must not include artifact contents, filesystem paths, issue bodies, PR bodies, or secrets. External error details and reason messages are bounded and passed through the same secret/control-character redaction used for other factory output before either human or JSON rendering.
 
 ### `sfactory pr exec <pr-number> --command <command> [--json]`
 

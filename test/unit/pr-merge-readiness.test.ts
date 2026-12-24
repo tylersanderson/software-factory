@@ -686,10 +686,31 @@ describe("merge-readiness operator guidance", () => {
   });
 
   test("fails closed with generic read-only guidance for unknown future codes", () => {
-    const guidance = mergeReadinessGuidance("future-unknown-code");
-    expect(guidance.kind).toBe("incomplete-evidence");
-    expect(guidance.summary).toContain("not recognized");
-    expect(guidance.nextAction).toContain("read-only");
+    for (const code of ["future-unknown-code", "__proto__", "constructor", "toString"]) {
+      const guidance = mergeReadinessGuidance(code);
+      expect(guidance.kind).toBe("incomplete-evidence");
+      expect(guidance.summary).toContain("not recognized");
+      expect(guidance.nextAction).toContain("read-only");
+    }
+  });
+
+  test("assessments carry the explicit evidence-domain separation note", () => {
+    const result = assessPrMergeReadiness(input({ issue: inReviewIssue() }));
+    expect(result.evidenceDomainNote).toContain(
+      "GitHub mergeability/check status and factory-visible readiness are separate",
+    );
+  });
+
+  test("trust-sensitive guidance uses canonical recovery boundaries", () => {
+    const review = PR_MERGE_READINESS_GUIDANCE["review-evidence-missing"];
+    expect(review.nextAction).toContain("factory-review");
+    expect(review.nextAction).toContain("pr record-review");
+    expect(review.nextAction).toContain("not independent approval");
+
+    const binding = PR_MERGE_READINESS_GUIDANCE["issue-ready-binding-missing"];
+    expect(binding.nextAction).toContain("issue mark-ready");
+    expect(binding.nextAction).toContain("in-review legacy");
+    expect(binding.nextAction).toContain("not merge authorization");
   });
 
   test("human rendering uses generic guidance rather than crashing for an unknown future code", () => {

@@ -2,7 +2,10 @@ import { loadConfig } from "../core/config.js";
 import { getPrimaryCheckoutRoot } from "../core/git.js";
 import { parsePositiveInteger } from "../core/number.js";
 import { sanitizeProcessOutput } from "../core/output-safety.js";
-import { mergeReadinessGuidance } from "../core/pr-merge-readiness-guidance.js";
+import {
+  mergeReadinessGuidance,
+  PR_MERGE_READINESS_EVIDENCE_DOMAIN_NOTE,
+} from "../core/pr-merge-readiness-guidance.js";
 import { JSON_TYPE_PREFIX } from "../core/package-meta.js";
 import {
   loadPrMergeReadiness,
@@ -19,7 +22,7 @@ export function formatPrMergeReadinessHuman(assessment: PrMergeReadinessAssessme
     `  Head: ${assessment.headSha}\n` +
     `  Base: ${assessment.baseSha}\n` +
     "  This is not a merge instruction, merge approval, or proof that merging is safe.\n" +
-    "  Evidence domains: GitHub mergeability/check status and factory-visible readiness are separate; neither replaces human review.\n";
+    `  Evidence domains: ${PR_MERGE_READINESS_EVIDENCE_DOMAIN_NOTE}\n`;
   if (assessment.reasons.length === 0) {
     return `${output}  Reasons: no factory-visible blockers\n`;
   }

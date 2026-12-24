@@ -246,6 +246,7 @@ describe("documentation and example contracts", () => {
   test("CLI reference documents operator guidance for every merge-readiness reason code", () => {
     const reference = readFileSync(path.resolve("docs/cli.md"), "utf8");
     expect(reference).toContain('"guidance"');
+    expect(reference).toContain('"evidenceDomainNote"');
     expect(reference).toContain('"kind": "human-decision"');
     expect(reference).toContain('"summary"');
     expect(reference).toContain('"nextAction"');

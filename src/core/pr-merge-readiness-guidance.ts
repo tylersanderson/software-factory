@@ -8,6 +8,9 @@ export interface PrMergeReadinessGuidance {
   nextAction: string;
 }
 
+export const PR_MERGE_READINESS_EVIDENCE_DOMAIN_NOTE =
+  "GitHub mergeability/check status and factory-visible readiness are separate; neither replaces human review.";
+
 export const PR_MERGE_READINESS_GUIDANCE = {
   "pr-not-open": {
     kind: "diagnostic",
@@ -215,8 +218,8 @@ const UNKNOWN_REASON_GUIDANCE: PrMergeReadinessGuidance = {
 };
 
 export function mergeReadinessGuidance(code: string): PrMergeReadinessGuidance {
-  return (
-    (PR_MERGE_READINESS_GUIDANCE as Record<string, PrMergeReadinessGuidance>)[code] ??
-    UNKNOWN_REASON_GUIDANCE
-  );
+  if (Object.hasOwn(PR_MERGE_READINESS_GUIDANCE, code)) {
+    return PR_MERGE_READINESS_GUIDANCE[code as PrMergeReadinessReasonCode];
+  }
+  return UNKNOWN_REASON_GUIDANCE;
 }
