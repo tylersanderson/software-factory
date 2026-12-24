@@ -235,6 +235,16 @@ describe("documentation and example contracts", () => {
     expect(run).toBeGreaterThan(spec);
   });
 
+  test("workflow and troubleshooting docs link the factory conflict-repair workflow", () => {
+    const workflow = readFileSync(path.resolve("docs/workflow.md"), "utf8");
+    const troubleshooting = readFileSync(path.resolve("docs/troubleshooting.md"), "utf8");
+    expect(workflow).toContain("factory-conflict-repair");
+    expect(workflow).toContain("semantic-merge review");
+    expect(troubleshooting).toContain("factory-conflict-repair");
+    expect(troubleshooting).toContain("merge conflict");
+    expect(readme()).toContain("factory-conflict-repair <pr>");
+  });
+
   test("onboarding remediation avoids non-force init reruns and documents portable tarballs", () => {
     const troubleshooting = readFileSync(path.resolve("docs/troubleshooting.md"), "utf8");
     expect(troubleshooting).not.toContain("rerun init with `--verify-command`");

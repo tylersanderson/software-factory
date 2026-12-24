@@ -455,7 +455,7 @@ Renders the project operating contract live from `.factory/config.json` in the t
 
 ### `sfactory skill <name>` and `sfactory skill list [--json]`
 
-`sfactory skill <name>` prints the authoritative prompt for one factory skill (`factory-spec`, `factory-run`, `factory-triage`, `factory-ci-repair`, `factory-review`) from the installed package. Thin `linked`-mode skill stubs invoke this command so prompt improvements ship with `npm install` and never require a sync. `sfactory skill list` prints the available skills with their frontmatter descriptions; `--json` emits a `sfactory.skill-list` envelope. An unknown skill name fails with `INVALID_INPUT`.
+`sfactory skill <name>` prints the authoritative prompt for one factory skill (`factory-spec`, `factory-run`, `factory-triage`, `factory-ci-repair`, `factory-conflict-repair`, `factory-review`) from the installed package. Thin `linked`-mode skill stubs invoke this command so prompt improvements ship with `npm install` and never require a sync. `sfactory skill list` prints the available skills with their frontmatter descriptions; `--json` emits a `sfactory.skill-list` envelope. An unknown skill name fails with `INVALID_INPUT`.
 
 ## Port hints
 
