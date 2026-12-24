@@ -24,7 +24,7 @@ Exports:
 - `loadConfigWithProvenance(projectRoot)` — return `ConfigResolution` with effective config, committed explicit keys, local override path, and overridden local keys;
 - `validateLocalConfigOverride(input)` — validate the narrow machine-local overlay shape;
 - schema and lifecycle constants `FACTORY_CONFIG_SCHEMA_VERSION`, `FACTORY_CONFIG_SCHEMA_REF`, `FACTORY_CONFIG_LINKED_SCHEMA_REF`, `FACTORY_LOCAL_CONFIG_PATH`, `FACTORY_LOCAL_CONFIG_SCHEMA_REF`, `FACTORY_LOCAL_CONFIG_LINKED_SCHEMA_REF`, and `FACTORY_LIFECYCLE_LABELS` (with type `FactoryLifecycleLabel`);
-- configuration types including `FactoryConfig`, `AgentsConfig`, `ProviderConfig`, `LayoutConfig`, `PortsConfig`, `SecurityConfig`, `IsolationConfig`, `VerifyConfig`, `CopyFileConfig`, `SetupCommandConfig`, `LocalConfigOverride`, `ConfigResolution`, and `AgentTarget`.
+- configuration types including `FactoryConfig`, `AgentsConfig`, `ProviderConfig`, `LayoutConfig`, `PortsConfig`, `SecurityConfig`, `IsolationConfig`, `VerifyConfig`, `CopyFileConfig`, `SetupCommandConfig`, `CommandConfig`, `ScopedVerifyCommandConfig`, `PathScopeConfig`, `LocalConfigOverride`, `ConfigResolution`, and `AgentTarget`.
 
 Example:
 
@@ -93,7 +93,7 @@ Untrusted-author/control-plane exceptions require a valid local approval artifac
 Exports include:
 
 - `inspectPr(projectRoot, prNumber, config)` and `PrInspection` — server-side PR metadata, trust/control-plane/risk classification, approval state (including the additive best-effort exact head/base `headBaseMismatch` diagnostic, visible when approval is otherwise unsatisfied), independent-review evidence status, and optional merged-PR cleanup guidance without executing PR-controlled code; `PrCleanupGuidance` describes that dry-run-only operator guidance shape, while `PrReviewEvidence`, `PrReviewEvidenceStatus`, and `PrReviewFindingCounts` describe the typed review-evidence shape;
-- `runVerificationCommand(config, cwd, command, mode)` and `VerificationExecution` — execute a verification command in `host` or configured `isolated` mode, honoring `verify.timeoutSeconds` and explicit `verify.passEnv`;
+- `runVerificationCommand(config, cwd, command, mode)`, `VerificationCommandInput`, and `VerificationExecution` — execute a root shell command string or a structured/explicit-shell command object in `host` or configured `isolated` mode, honoring `verify.timeoutSeconds` and explicit `verify.passEnv`;
 - `listPrApprovals(projectRoot)` and `revokePrApprovals(projectRoot, prNumber)` — inspect or remove local PR approval artifacts under `.factory/approvals/`;
 - `PrApprovalArtifact` and `PrExceptionKind` types for interpreting the approval contract.
 

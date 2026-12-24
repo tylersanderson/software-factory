@@ -8,12 +8,15 @@ export {
 export type {
   AgentTarget,
   AgentsConfig,
+  CommandConfig,
   CopyFileConfig,
   FactoryConfig,
   InstallMode,
   LayoutConfig,
+  PathScopeConfig,
   PortsConfig,
   ProviderConfig,
+  ScopedVerifyCommandConfig,
   SecurityConfig,
   IsolationConfig,
   SetupCommandConfig,
@@ -62,7 +65,7 @@ export { inspectPr } from "./core/pr-inspection.js";
 export type { PrInspection } from "./core/pr-inspection.js";
 export type { PrCleanupGuidance } from "./core/pr-cleanup-guidance.js";
 export { runVerificationCommand } from "./core/verification.js";
-export type { VerificationExecution } from "./core/verification.js";
+export type { VerificationCommandInput, VerificationExecution } from "./core/verification.js";
 export type { PrApprovalArtifact, PrExceptionKind } from "./core/pr-approvals.js";
 export type {
   PrReviewEvidence,

@@ -7,7 +7,10 @@ import { runCommand, runGit, sanitizeGitEnvironment } from "../../src/core/git.j
 import { factoryErrorCode } from "../../src/core/errors.js";
 import { cleanupTempDirs, createGitRepo, makeTempDir } from "../helpers/git-fixture.js";
 import { runManagedProcess } from "../../src/core/setup-process.js";
-import { quoteWindowsBatchArgument, quoteWindowsBatchCommand } from "../../src/core/worktree.js";
+import {
+  quoteWindowsBatchArgument,
+  quoteWindowsBatchCommand,
+} from "../../src/core/structured-command.js";
 
 describe("setup environment filtering", () => {
   test("keeps baseline variables and omits secrets by default", () => {

@@ -38,15 +38,22 @@ import {
 } from "../core/pr-approvals.js";
 import { inspectPr, inspectPrMetadata, type PrInspection } from "../core/pr-inspection.js";
 import { writePrReviewEvidence } from "../core/pr-review-evidence.js";
-import { fetchPrMetadata, type PrMetadata } from "../core/pr-metadata.js";
+import { fetchPrMetadata, prMetadataPaths, type PrMetadata } from "../core/pr-metadata.js";
 import {
   assertVerificationPassed,
+  runPathScopedVerification,
   runVerificationCommand,
+  type PathScopedVerificationResult,
   type VerificationExecution,
 } from "../core/verification.js";
 import { createPrWorktree, worktreeStatus } from "../core/worktree.js";
+import { preferredBaseRef } from "../core/worktree-target.js";
 import { readWorktreeGitFile, worktreeGitFileMatches } from "../core/worktree-gitfile.js";
-import { describeStatusDelta, worktreeStatusSnapshot } from "../core/worktree-mutation.js";
+import {
+  changedWorktreePathsSinceBase,
+  describeStatusDelta,
+  worktreeStatusSnapshot,
+} from "../core/worktree-mutation.js";
 import { sanitizeProcessOutput } from "../core/output-safety.js";
 import { withFactoryLock } from "../core/lock.js";
 import { isTrustedPrAuthor } from "../core/trust.js";
@@ -242,6 +249,41 @@ function printVerification(
   );
 }
 
+function printPathScopedVerification(
+  type: string,
+  result: PathScopedVerificationResult,
+  extra: object,
+  json: boolean,
+): void {
+  const payload = { type, ...extra, pathScopes: result };
+  if (json) {
+    printJson(payload);
+    return;
+  }
+  process.stdout.write(
+    `Verification ${result.passed ? "passed" : "failed"}: path-scoped selection
+` +
+      `  Changed files: ${result.changedFiles.length}${result.filesIncomplete ? " (metadata incomplete)" : ""}
+` +
+      `  Fallback to root command: ${result.fallback ? "yes" : "no"}
+` +
+      result.executions
+        .map(
+          (execution) =>
+            `  ${execution.scope ? `Scope ${execution.scope}` : "Root command"}: ${execution.passed ? "passed" : "failed"} — ${sanitizeProcessOutput(execution.command, 500)}
+` +
+            `    Exit: ${execution.status ?? `signal ${execution.signal ?? "unknown"}`}${execution.timedOut ? " (timed out)" : ""}
+` +
+            (execution.stderrTail
+              ? `    stderr tail:
+${execution.stderrTail}
+`
+              : ""),
+        )
+        .join(""),
+  );
+}
+
 function assertHostPrExecutionApproved(
   primaryRoot: string,
   config: FactoryConfig,
@@ -306,9 +348,26 @@ export function verifyPrCli(
     config.security.prExecutionMode === "isolated" ? ("isolated" as const) : ("host" as const);
   assertHostPrExecutionApproved(primaryRoot, config, metadata, prNumber, mode);
   const verificationCommand = command ?? config.verifyCommand;
+  const usePathScopes = command === undefined && Object.keys(config.pathScopes).length > 0;
   const gitFileBefore = readWorktreeGitFile(active.path);
   const statusBefore = worktreeStatusSnapshot(active.path);
-  const execution = runVerificationCommand(config, active.path, verificationCommand, mode);
+  const verification:
+    | { kind: "single"; execution: VerificationExecution }
+    | { kind: "scoped"; pathScoped: PathScopedVerificationResult } = usePathScopes
+    ? {
+        kind: "scoped",
+        pathScoped: runPathScopedVerification(
+          config,
+          active.path,
+          prMetadataPaths(metadata),
+          mode,
+          { filesIncomplete: metadata.filesIncomplete },
+        ),
+      }
+    : {
+        kind: "single",
+        execution: runVerificationCommand(config, active.path, verificationCommand, mode),
+      };
   if (!worktreeGitFileMatches(active.path, gitFileBefore)) {
     throw new FactoryError(
       "VERIFICATION_FAILED",
@@ -331,23 +390,26 @@ export function verifyPrCli(
   const headAfter = headAfterResult.ok ? headAfterResult.stdout.trim() : undefined;
   const stableHead =
     headAfter !== undefined && headAfter.toLowerCase() === headBefore.toLowerCase();
-  printVerification(
-    command ? `${JSON_TYPE_PREFIX}.pr-command-result` : `${JSON_TYPE_PREFIX}.pr-verification`,
-    execution,
-    {
-      pr: {
-        number: prNumber,
-        path: active.path,
-        headRefOid: metadata.headRefOid,
-        baseRefOid: metadata.baseRefOid,
-        worktreeHeadBefore: headBefore,
-        ...(headAfter ? { worktreeHeadAfter: headAfter } : {}),
-        stableHead,
-        workingTreeClean,
-      },
+  const outputType = command
+    ? `${JSON_TYPE_PREFIX}.pr-command-result`
+    : `${JSON_TYPE_PREFIX}.pr-verification`;
+  const prEvidence = {
+    pr: {
+      number: prNumber,
+      path: active.path,
+      headRefOid: metadata.headRefOid,
+      baseRefOid: metadata.baseRefOid,
+      worktreeHeadBefore: headBefore,
+      ...(headAfter ? { worktreeHeadAfter: headAfter } : {}),
+      stableHead,
+      workingTreeClean,
     },
-    json,
-  );
+  };
+  if (verification.kind === "scoped") {
+    printPathScopedVerification(outputType, verification.pathScoped, prEvidence, json);
+  } else {
+    printVerification(outputType, verification.execution, prEvidence, json);
+  }
   if (!workingTreeClean) {
     const delta =
       statusAfter !== undefined
@@ -364,7 +426,17 @@ export function verifyPrCli(
       `PR #${prNumber} verification command changed the worktree HEAD from ${headBefore} to ${headAfter ?? "an unreadable revision"}; verification evidence is not tied to a stable immutable revision`,
     );
   }
-  assertVerificationPassed(execution, `PR #${prNumber} verification`);
+  if (verification.kind === "scoped") {
+    const failed = verification.pathScoped.executions.find((item) => !item.passed);
+    if (failed) {
+      assertVerificationPassed(
+        failed,
+        `PR #${prNumber} verification${failed.scope ? ` for path scope ${failed.scope}` : ""}`,
+      );
+    }
+  } else {
+    assertVerificationPassed(verification.execution, `PR #${prNumber} verification`);
+  }
 }
 
 export function verifyIssueWorktreeCli(cwd: string, input: string, json: boolean): void {
@@ -377,20 +449,31 @@ export function verifyIssueWorktreeCli(cwd: string, input: string, json: boolean
       `issue worktree #${input} does not exist or is not registered`,
     );
   }
-  const execution = runVerificationCommand(config, status.path, config.verifyCommand, "host");
-  printVerification(
-    `${JSON_TYPE_PREFIX}.worktree-verification`,
-    execution,
-    {
-      issue: {
-        number: parsePositiveInteger(input, "issue number"),
-        path: status.path,
-        ...(status.head ? { head: status.head } : {}),
-      },
-    },
-    json,
+  const issue = {
+    number: parsePositiveInteger(input, "issue number"),
+    path: status.path,
+    ...(status.head ? { head: status.head } : {}),
+  };
+  if (Object.keys(config.pathScopes).length === 0) {
+    const execution = runVerificationCommand(config, status.path, config.verifyCommand, "host");
+    printVerification(`${JSON_TYPE_PREFIX}.worktree-verification`, execution, { issue }, json);
+    assertVerificationPassed(execution, `issue worktree #${input} verification`);
+    return;
+  }
+  const result = runPathScopedVerification(
+    config,
+    status.path,
+    changedWorktreePathsSinceBase(status.path, preferredBaseRef(primaryRoot, config)),
+    "host",
   );
-  assertVerificationPassed(execution, `issue worktree #${input} verification`);
+  printPathScopedVerification(`${JSON_TYPE_PREFIX}.worktree-verification`, result, { issue }, json);
+  const failed = result.executions.find((execution) => !execution.passed);
+  if (failed) {
+    assertVerificationPassed(
+      failed,
+      `issue worktree #${input} verification${failed.scope ? ` for path scope ${failed.scope}` : ""}`,
+    );
+  }
 }
 
 export async function approvePrCli(cwd: string, input: string): Promise<void> {

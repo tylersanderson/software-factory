@@ -154,6 +154,8 @@ sfactory pr verify <pr-number> --json
 sfactory pr exec <pr-number> --command "npm test" --json
 ```
 
+When `pathScopes` is configured, `pr verify` selects trusted committed scope commands from changed-file metadata without interpolating those untrusted paths into shell text, then executes those commands through the same mechanism and policy shown here. Operator-supplied `pr exec --command` payloads are already explicit commands and do not undergo scope selection.
+
 Docker and Podman use an explicitly configured trusted image and construct a hardened local container invocation with:
 
 - no network by default (`isolation.network: "none"`);

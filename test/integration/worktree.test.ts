@@ -30,6 +30,7 @@ import {
   worktreeStatus,
 } from "../../src/core/worktree.js";
 import { writePrApprovalArtifact } from "../../src/core/pr-approvals.js";
+import { changedWorktreePathsSinceBase } from "../../src/core/worktree-mutation.js";
 import { fakeGhPrHandler } from "../helpers/fake-gh-scripts.js";
 import {
   cleanupTempDirs,
@@ -57,6 +58,15 @@ function approvePrHead(
 }
 
 afterEach(() => cleanupTempDirs());
+
+describe("changed path evidence", () => {
+  test("fails closed instead of guessing when the configured base ref is unavailable", () => {
+    const repo = createGitRepo();
+    expect(() => changedWorktreePathsSinceBase(repo, "missing-base")).toThrow(
+      /unable to resolve configured base ref/,
+    );
+  });
+});
 
 describe("issue worktrees", () => {
   test("creates and idempotently reuses an isolated sibling worktree", () => {
@@ -259,6 +269,45 @@ describe("issue worktrees", () => {
       if (oldToken === undefined) delete process.env.GITHUB_TOKEN;
       else process.env.GITHUB_TOKEN = oldToken;
     }
+  });
+
+  test("scoped setup commands run only for changed path scopes when a worktree is reused", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      pathScopes: {
+        "packages/app": {
+          verifyCommand: { executable: "node", args: ["--version"] },
+          setupCommands: [
+            {
+              executable: "node",
+              args: ["-e", "require('fs').writeFileSync('app-setup.txt', 'app')"],
+              ifMissing: "app-setup.txt",
+            },
+          ],
+        },
+        "packages/api": {
+          verifyCommand: { executable: "node", args: ["--version"] },
+          setupCommands: [
+            {
+              executable: "node",
+              args: ["-e", "require('fs').writeFileSync('api-setup.txt', 'api')"],
+              ifMissing: "api-setup.txt",
+            },
+          ],
+        },
+      },
+    });
+
+    const created = createIssueWorktree(repo, "21", "scoped setup", "feat");
+    expect(created.setup?.status).toBe("skipped");
+    mkdirSync(path.join(created.path, "packages", "app"), { recursive: true });
+    writeFileSync(path.join(created.path, "packages", "app", "index.ts"), "export {};\n");
+
+    const reused = createIssueWorktree(repo, "21", "scoped setup", "feat");
+    expect(reused.setup?.status).toBe("ran");
+    expect(reused.setup?.commands).toHaveLength(1);
+    expect(readFileSync(path.join(reused.path, "app-setup.txt"), "utf8")).toBe("app");
+    expect(existsSync(path.join(reused.path, "api-setup.txt"))).toBe(false);
   });
 
   test("passEnv explicitly passes required environment variables", () => {

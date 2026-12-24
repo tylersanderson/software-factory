@@ -2,16 +2,17 @@ import { execFileSync } from "node:child_process";
 import { FactoryError } from "./errors.js";
 import { inferCliPrefix } from "./cli-invocation.js";
 import { existsSync, lstatSync } from "node:fs";
-import path from "node:path";
 import { type FactoryConfig, type SetupCommandConfig } from "./config.js";
 import { ensureNoSymlinkPath } from "./fs-safety.js";
 import { getCurrentBranch, resolveInside, runGit, sanitizeGitEnvironment } from "./git.js";
-import { executeIsolatedCommand, setupCommandAsShellText } from "./isolation.js";
+import { executeIsolatedCommand, commandConfigAsShellText } from "./isolation.js";
 import { sanitizeProcessOutput } from "./output-safety.js";
 import { buildSetupEnvironment } from "./process-env.js";
 import { type ManagedProcessResult, runManagedProcess } from "./setup-process.js";
 import { type PrSetupDecision } from "./trust.js";
-import { resolveWindowsExecutable } from "./windows-executable.js";
+import { runStructuredHostCommand } from "./structured-command.js";
+import { selectPathScopes } from "./path-scopes.js";
+import { changedWorktreePathsSinceBase } from "./worktree-mutation.js";
 import { readWorktreeState, writeFileAtomicBuffer, writeWorktreeState } from "./worktree-state.js";
 import { gitHead, refExists } from "./worktree-target.js";
 import {
@@ -141,71 +142,6 @@ function displaySetupCommand(setup: SetupCommandConfig): string {
   return [setup.executable, ...setup.args].join(" ");
 }
 
-function assertNoWindowsLineBreaks(value: string, field: string): void {
-  if (/[\r\n]/.test(value)) {
-    throw new FactoryError(
-      "INVALID_INPUT",
-      `${field} cannot contain line breaks when invoked through cmd.exe`,
-    );
-  }
-}
-
-function escapeWindowsPercent(value: string): string {
-  return value.replace(/%/g, "%%cd:~,%");
-}
-
-export function quoteWindowsBatchCommand(value: string): string {
-  assertNoWindowsLineBreaks(value, "setup executable");
-  if (value.includes('"') || /[.\s]+$/.test(value)) {
-    throw new FactoryError(
-      "INVALID_INPUT",
-      `setup executable is unsafe to invoke through cmd.exe: ${value}`,
-    );
-  }
-  return `"${escapeWindowsPercent(value)}"`;
-}
-
-export function quoteWindowsBatchArgument(value: string): string {
-  assertNoWindowsLineBreaks(value, "setup argument");
-  let quoted = '"';
-  let backslashes = 0;
-  for (const char of value) {
-    if (char === "\\") {
-      backslashes++;
-      continue;
-    }
-    if (char === '"') {
-      quoted += "\\".repeat(backslashes * 2) + '""';
-    } else {
-      quoted += "\\".repeat(backslashes) + char;
-    }
-    backslashes = 0;
-  }
-  return escapeWindowsPercent(`${quoted}${"\\".repeat(backslashes * 2)}"`);
-}
-
-function spawnWindowsBatchCommand(
-  setup: Extract<SetupCommandConfig, { executable: string }>,
-  worktreeDir: string,
-  env: NodeJS.ProcessEnv,
-) {
-  const executable = path.normalize(setup.executable);
-  const commandLine = [
-    quoteWindowsBatchCommand(executable),
-    ...setup.args.map(quoteWindowsBatchArgument),
-  ].join(" ");
-  const comspec =
-    Object.entries(env).find(([key]) => key.toLowerCase() === "comspec")?.[1] ?? "cmd.exe";
-  return runManagedProcess({
-    command: comspec,
-    args: ["/d", "/e:on", "/v:off", "/s", "/c", `"${commandLine}"`],
-    cwd: worktreeDir,
-    env,
-    timeoutMs: setup.timeoutSeconds * 1000,
-    windowsVerbatimArguments: true,
-  });
-}
-
 function runOneSetupCommand(
   setup: SetupCommandConfig,
   worktreeDir: string,
@@ -217,7 +153,7 @@ function runOneSetupCommand(
     // execution when factory config is present, so this is unreachable in shipped paths.
     if (!config) throw new Error("isolated setup execution requires factory config");
     const isolated = executeIsolatedCommand(config, {
-      command: setupCommandAsShellText(setup),
+      command: commandConfigAsShellText(setup),
       worktreeDir,
       passEnv: setup.passEnv,
       timeoutSeconds: setup.timeoutSeconds,
@@ -267,45 +203,13 @@ ${output}`,
       timeoutMs,
       shell: true,
     });
-  } else if (process.platform === "win32") {
-    // Resolve before CreateProcess ever runs. Windows searches the process
-    // working directory ahead of PATH for bare names, so waiting for the
-    // direct spawn to fail would already have given a malicious worktree the
-    // opportunity to execute npm.exe/git.exe/gh.exe or a local setup shim.
-    const resolution = resolveWindowsExecutable(setup.executable, worktreeDir, env);
-    if (!resolution) {
-      throw new FactoryError(
-        "SETUP_FAILED",
-        `setup command could not start in ${worktreeDir}: ${displaySetupCommand(setup)}
-No executable matching ${setup.executable} was found using PATHEXT. Bare command names are resolved only from PATH; use an explicit relative path such as ./setup.cmd for repository-local scripts.`,
-      );
-    }
-    if (resolution.kind === "unsupported") {
-      throw new FactoryError(
-        "SETUP_FAILED",
-        `setup command could not start in ${worktreeDir}: ${displaySetupCommand(setup)}
-${resolution.extension} scripts are not launched implicitly on Windows; invoke the intended interpreter explicitly or use intentional shellCommand configuration.`,
-      );
-    }
-    const resolvedSetup = { ...setup, executable: resolution.executable };
-    result =
-      resolution.kind === "batch"
-        ? spawnWindowsBatchCommand(resolvedSetup, worktreeDir, env)
-        : runManagedProcess({
-            command: resolution.executable,
-            args: setup.args,
-            cwd: worktreeDir,
-            env,
-            timeoutMs,
-          });
   } else {
-    result = runManagedProcess({
-      command: setup.executable,
-      args: setup.args,
-      cwd: worktreeDir,
+    result = runStructuredHostCommand(
+      { executable: setup.executable, args: setup.args },
+      worktreeDir,
       env,
       timeoutMs,
-    });
+    );
   }
 
   const display = sanitizeProcessOutput(displaySetupCommand(setup));
@@ -348,11 +252,30 @@ function runConfiguredSetup(
   policy: PrSetupDecision,
   progress?: SetupRunProgress,
   execution: "host" | "isolated" = "host",
+  baseRef?: string,
 ): SetupResult {
   if (!policy.enabled) return { status: "skipped", reason: policy.reason, commands: [] };
+  const entries: Array<{ key: string; setup: SetupCommandConfig }> =
+    config.worktree.setupCommands.map((setup, index) => ({
+      key: setupCommandKey(index, setup),
+      setup,
+    }));
+  if (Object.keys(config.pathScopes).length > 0 && baseRef) {
+    const selection = selectPathScopes(
+      config.pathScopes,
+      changedWorktreePathsSinceBase(worktreeDir, baseRef),
+    );
+    for (const match of selection.scopes) {
+      for (const [index, setup] of match.scope.setupCommands.entries()) {
+        entries.push({
+          key: `pathScope:${match.prefix}:${index}:${JSON.stringify(setup)}`,
+          setup,
+        });
+      }
+    }
+  }
   const commands: string[] = [];
-  for (const [index, setup] of config.worktree.setupCommands.entries()) {
-    const key = setupCommandKey(index, setup);
+  for (const { key, setup } of entries) {
     if (progress?.completedKeys.has(key)) continue;
     if (!progress?.forceKeys.has(key) && !shouldRunSetupCommand(worktreeDir, setup)) continue;
     const display = displaySetupCommand(setup);
@@ -451,6 +374,7 @@ export function prepareWorktree(
       },
     },
     execution,
+    baseRefName,
   );
   writeWorktreeState(primaryRoot, worktreeDir, {
     phase: "prepared",

@@ -66,6 +66,29 @@ describe("doctor security checks", () => {
     expect(check(report, "setup shell usage").ok).toBe(false);
   });
 
+  test("reports configured path scopes and includes scoped commands in safety posture", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      pathScopes: {
+        "packages/app": {
+          verifyCommand: { shellCommand: "npm --prefix packages/app run verify" },
+          setupCommands: [{ shellCommand: "npm ci", passEnv: ["NPM_TOKEN"] }],
+        },
+        "packages/api": {
+          verifyCommand: { executable: "make", args: ["-C", "packages/api", "verify"] },
+        },
+      },
+    });
+    const report = runDoctor(repo);
+    const scopes = check(report, "path scopes");
+    expect(scopes.ok).toBe(true);
+    expect(scopes.detail).toContain("packages/api");
+    expect(scopes.detail).toContain("packages/app");
+    expect(scopes.detail).toContain("longest matching prefix");
+    expect(check(report, "setup environment").detail).toContain("NPM_TOKEN");
+    expect(check(report, "setup shell usage").ok).toBe(false);
+  });
+
   test("probes generated host guard execution for configured targets", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {

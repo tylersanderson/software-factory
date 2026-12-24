@@ -1,6 +1,11 @@
 import { AGENT_ADAPTERS } from "../agents/adapters.js";
-import type { FactoryConfig } from "../core/config.js";
+import type { CommandConfig, FactoryConfig } from "../core/config.js";
 import { CLI_BIN_NAME, PACKAGE_NAME } from "../core/package-meta.js";
+
+function displayCommand(command: CommandConfig): string {
+  if (command.shellCommand !== undefined) return command.shellCommand;
+  return [command.executable, ...command.args].join(" ");
+}
 
 export function renderProjectContext(
   config: FactoryConfig,
@@ -50,6 +55,17 @@ export function renderProjectContext(
     `- Clean PR worktree: \`${cliPrefix} worktree clean --pr <pr-number>\``,
     fallbackGuidance,
     `- Verification gate: ${config.verifyCommand ? `\`${config.verifyCommand}\`` : "not configured"}`,
+    ...(Object.keys(config.pathScopes).length > 0
+      ? [
+          `- Path-scoped verification: for each changed file the longest matching prefix wins; each matched scope runs once in sorted prefix order, and the root verification command runs only when no scope matches. Scopes: ${Object.entries(
+            config.pathScopes,
+          )
+            .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+            .map(([prefix, scope]) => `\`${prefix}\` → \`${displayCommand(scope.verifyCommand)}\``)
+            .join("; ")}.`,
+          "- Path-scoped commands start at the worktree root; package selection must be explicit in the configured command. Path-scoped setup commands are additional to repository-global setup commands. They are selected when worktree preparation observes matching committed or uncommitted changes; a brand-new issue worktree normally has no changed paths yet, so scoped setup can run when it is later reused.",
+        ]
+      : []),
     githubRepo
       ? `- GitHub issue/PR/label operations target \`${githubRepo}\`; pass \`--repo ${githubRepo}\` to \`gh\` commands that support it rather than relying on remote-resolution heuristics.`
       : `- GitHub operations use provider remote \`${config.provider.remote}\`; no parseable GitHub repository selector is currently available, so resolve remote ambiguity explicitly before running \`gh\`.`,

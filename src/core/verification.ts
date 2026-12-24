@@ -1,9 +1,11 @@
-import type { FactoryConfig } from "./config.js";
+import type { CommandConfig, FactoryConfig } from "./config.js";
+import { selectPathScopes } from "./path-scopes.js";
 import { FactoryError } from "./errors.js";
-import { executeIsolatedCommand } from "./isolation.js";
+import { executeIsolatedCommand, commandConfigAsShellText } from "./isolation.js";
 import { sanitizeProcessOutput } from "./output-safety.js";
 import { buildSetupEnvironment } from "./process-env.js";
 import { runManagedProcess, type ManagedProcessResult } from "./setup-process.js";
+import { runStructuredHostCommand } from "./structured-command.js";
 
 export interface VerificationExecution {
   command: string;
@@ -45,13 +47,20 @@ function resultToExecution(
   };
 }
 
+export type VerificationCommandInput = string | CommandConfig;
+
+function displayVerificationCommand(command: VerificationCommandInput): string {
+  return typeof command === "string" ? command : commandConfigAsShellText(command);
+}
+
 export function runVerificationCommand(
   config: FactoryConfig,
   cwd: string,
-  command: string,
+  command: VerificationCommandInput,
   mode: "isolated" | "host",
 ): VerificationExecution {
-  if (!command.trim()) {
+  const display = displayVerificationCommand(command);
+  if (!display.trim()) {
     throw new FactoryError(
       "CONFIG_INVALID",
       "verifyCommand is not configured; set it before running canonical verification",
@@ -59,22 +68,73 @@ export function runVerificationCommand(
   }
   if (mode === "isolated") {
     const isolated = executeIsolatedCommand(config, {
-      command,
+      command: display,
       worktreeDir: cwd,
       passEnv: config.verify.passEnv,
       timeoutSeconds: config.verify.timeoutSeconds,
     });
-    return resultToExecution(command, cwd, mode, isolated.result, isolated.provider);
+    return resultToExecution(display, cwd, mode, isolated.result, isolated.provider);
   }
-  const result = runManagedProcess({
-    command,
-    args: [],
-    cwd,
-    env: buildSetupEnvironment(config.verify.passEnv),
-    timeoutMs: config.verify.timeoutSeconds * 1000,
-    shell: true,
-  });
-  return resultToExecution(command, cwd, mode, result);
+  const env = buildSetupEnvironment(config.verify.passEnv);
+  const timeoutMs = config.verify.timeoutSeconds * 1000;
+  const result =
+    typeof command === "string" || command.shellCommand !== undefined
+      ? runManagedProcess({
+          command: display,
+          args: [],
+          cwd,
+          env,
+          timeoutMs,
+          shell: true,
+        })
+      : runStructuredHostCommand(command, cwd, env, timeoutMs);
+  return resultToExecution(display, cwd, mode, result);
+}
+
+export interface ScopedVerificationExecution extends VerificationExecution {
+  scope?: string;
+  matchedFiles?: string[];
+}
+
+export interface PathScopedVerificationResult {
+  fallback: boolean;
+  changedFiles: string[];
+  unmatchedFiles: string[];
+  filesIncomplete?: boolean;
+  executions: ScopedVerificationExecution[];
+  passed: boolean;
+}
+
+export function runPathScopedVerification(
+  config: FactoryConfig,
+  cwd: string,
+  files: string[],
+  mode: "isolated" | "host",
+  options: { filesIncomplete?: boolean } = {},
+): PathScopedVerificationResult {
+  const selection = selectPathScopes(config.pathScopes, options.filesIncomplete ? [] : files);
+  const executions: ScopedVerificationExecution[] = [];
+  if (selection.fallback) {
+    executions.push(runVerificationCommand(config, cwd, config.verifyCommand, mode));
+  } else {
+    for (const match of selection.scopes) {
+      executions.push({
+        ...runVerificationCommand(config, cwd, match.scope.verifyCommand, mode),
+        scope: match.prefix,
+        matchedFiles: match.matchedFiles,
+      });
+    }
+  }
+  return {
+    fallback: selection.fallback,
+    changedFiles: options.filesIncomplete
+      ? [...new Set(files)].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+      : selection.changedFiles,
+    unmatchedFiles: options.filesIncomplete ? [] : selection.unmatchedFiles,
+    ...(options.filesIncomplete ? { filesIncomplete: true } : {}),
+    executions,
+    passed: executions.every((execution) => execution.passed),
+  };
 }
 
 export function assertVerificationPassed(execution: VerificationExecution, context: string): void {
