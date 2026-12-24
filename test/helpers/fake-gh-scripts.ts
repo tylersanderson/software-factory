@@ -1,3 +1,5 @@
+import type { FakeGitHubFileInput } from "./fake-github-api.js";
+
 export function fakeGhIssueHandler(issueNumber: number, title: string, labels: string[]): string {
   return `const fs = require("node:fs");
 const path = require("node:path");
@@ -25,13 +27,45 @@ console.log(JSON.stringify({
 }));`;
 }
 
+export interface FakeGhPrHandlerMetadata {
+  branch: string;
+  author: string;
+  files: FakeGitHubFileInput[];
+  changedFiles: number;
+}
+
+const prHandlerMetadata = new Map<string, FakeGhPrHandlerMetadata>();
+
+export function fakeGhPrHandlerMetadata(source: string): FakeGhPrHandlerMetadata | undefined {
+  return prHandlerMetadata.get(source);
+}
+
+function parseFilesJson(filesJson: string): FakeGitHubFileInput[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(filesJson) as unknown;
+  } catch (error) {
+    throw new Error("fake gh pr handler filesJson must be valid JSON", { cause: error });
+  }
+  if (!Array.isArray(parsed)) {
+    throw new Error("fake gh pr handler filesJson must be a JSON array");
+  }
+  for (const file of parsed) {
+    const validObject = typeof file === "object" && file !== null && !Array.isArray(file);
+    if (typeof file !== "string" && !validObject) {
+      throw new Error("fake gh pr handler filesJson entries must be strings or objects");
+    }
+  }
+  return parsed as FakeGitHubFileInput[];
+}
+
 export function fakeGhPrHandler(
   branch: string,
   author: string,
   filesJson = "[]",
   changedFiles = 0,
 ): string {
-  return `const { execFileSync } = require("node:child_process");
+  const source = `const { execFileSync } = require("node:child_process");
 const args = process.argv.slice(2);
 if (args[0] === "view") {
   if (
@@ -62,40 +96,11 @@ if (args[0] === "checkout") {
 }
 console.error("unexpected gh pr invocation: " + args.join(" "));
 process.exit(1);`;
-}
-
-export function fakeGhApiHandler(branch: string, author: string, filesJson = "[]"): string {
-  return `const { execFileSync } = require("node:child_process");
-const args = process.argv.slice(2);
-const endpoint = args[0] ?? "";
-const oid = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-const prMatch = endpoint.match(/^repos\\/example\\/repo\\/pulls\\/(\\d+)$/);
-const filesMatch = endpoint.match(/^repos\\/example\\/repo\\/pulls\\/\\d+\\/files\\?per_page=100&page=(\\d+)$/);
-if (prMatch) {
-  console.log(JSON.stringify({
-    title: "fake pull request",
-    head: { ref: ${JSON.stringify(branch)}, sha: oid },
-    base: { ref: "main", sha: oid },
-    user: { login: ${JSON.stringify(author)} },
-  }));
-  process.exit(0);
-}
-if (filesMatch) {
-  const page = Number(filesMatch[1]);
-  const files = (${filesJson}).map((file) => typeof file === "string"
-    ? { filename: file }
-    : {
-        filename: file.filename ?? file.path,
-        ...(file.previousFilename || file.previous_filename ? { previous_filename: file.previousFilename ?? file.previous_filename } : {}),
-        ...(file.status ? { status: file.status } : {}),
-      });
-  console.log(JSON.stringify(page === 1 ? files : []));
-  process.exit(0);
-}
-if (endpoint === "user") {
-  console.log(JSON.stringify({ login: "human-operator" }));
-  process.exit(0);
-}
-console.error("unexpected gh api invocation: " + args.join(" "));
-process.exit(1);`;
+  prHandlerMetadata.set(source, {
+    branch,
+    author,
+    files: parseFilesJson(filesJson),
+    changedFiles,
+  });
+  return source;
 }

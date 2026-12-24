@@ -14,6 +14,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { FACTORY_CONFIG_SCHEMA_REF } from "../../src/core/config.js";
+import { fakeGitHubApi } from "./fake-github-api.js";
+import { fakeGhPrHandlerMetadata } from "./fake-gh-scripts.js";
 
 const dirs: string[] = [];
 
@@ -98,6 +100,8 @@ export interface FakeGhInvocation {
   endpoint: string;
   argv: string[];
   cwd: string;
+  method: string;
+  mutation: boolean;
 }
 
 export interface FakeGhRestore {
@@ -106,67 +110,100 @@ export interface FakeGhRestore {
   invocations(): FakeGhInvocation[];
 }
 
+const GH_API_VALUE_FLAGS = new Set([
+  "-f",
+  "--field",
+  "-F",
+  "--raw-field",
+  "--input",
+  "-H",
+  "--header",
+  "-q",
+  "--jq",
+  "-t",
+  "--template",
+  "--hostname",
+  "--cache",
+  "--preview",
+]);
+const GH_API_IMPLICIT_POST_FLAGS = new Set(["-f", "--field", "-F", "--raw-field", "--input"]);
+
+function fakeGhApiMethod(argv: string[]): string {
+  let method = "GET";
+  let explicitMethod = false;
+  let implicitPost = false;
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index]!;
+    if (token === "--method" || token === "-X") {
+      method = (argv[index + 1] ?? method).toUpperCase();
+      explicitMethod = true;
+      index += 1;
+      continue;
+    }
+    if (token.startsWith("--method=")) {
+      method = token.slice("--method=".length).toUpperCase();
+      explicitMethod = true;
+      continue;
+    }
+    if (token.startsWith("-X") && token.length > 2) {
+      method = token.slice(2).toUpperCase();
+      explicitMethod = true;
+      continue;
+    }
+    if (GH_API_VALUE_FLAGS.has(token)) {
+      if (GH_API_IMPLICIT_POST_FLAGS.has(token)) implicitPost = true;
+      index += 1;
+      continue;
+    }
+    if (
+      token.startsWith("--field=") ||
+      token.startsWith("--raw-field=") ||
+      token.startsWith("--input=")
+    ) {
+      implicitPost = true;
+      continue;
+    }
+    if ((token.startsWith("-f") || token.startsWith("-F")) && token.length > 2) {
+      implicitPost = true;
+    }
+  }
+  return explicitMethod || !implicitPost ? method : "POST";
+}
+
 function readFakeGhInvocations(logPath: string): FakeGhInvocation[] {
   if (!existsSync(logPath)) return [];
   return readFileSync(logPath, "utf8")
     .split(/\r?\n/)
     .filter(Boolean)
-    .map((line) => JSON.parse(line) as FakeGhInvocation);
+    .map((line) => {
+      const parsed = JSON.parse(line) as Omit<FakeGhInvocation, "method" | "mutation"> &
+        Partial<Pick<FakeGhInvocation, "method" | "mutation">>;
+      const method = parsed.method ?? fakeGhApiMethod(parsed.argv);
+      return {
+        ...parsed,
+        method,
+        mutation: parsed.mutation ?? method !== "GET",
+      };
+    });
 }
 
 function apiHandlerDerivedFromPrHandler(source: string): string {
-  const branch = source.match(/headRefName:\s*"([^"]+)"/)?.[1] ?? "dependabot/npm/x";
-  const author = source.match(/author:\s*\{\s*login:\s*"([^"]+)"\s*\}/)?.[1] ?? "app/dependabot";
-  const filesRaw = source.match(/files:\s*(\[[\s\S]*?\]),\s*changedFiles/)?.[1] ?? "[]";
-  const changedFiles = Number(source.match(/changedFiles:\s*(\d+)/)?.[1] ?? "0");
-  let files: unknown[];
-  try {
-    files = JSON.parse(filesRaw) as unknown[];
-  } catch {
-    files = [];
+  const metadata = fakeGhPrHandlerMetadata(source);
+  if (!metadata) {
+    throw new Error(
+      "fake gh pr handler metadata is unavailable; declare an explicit shared fakeGitHubApi handler",
+    );
   }
-  const normalized = files.map((file) => {
-    if (typeof file === "string") return { filename: file };
-    if (file && typeof file === "object") {
-      const record = file as Record<string, unknown>;
-      return {
-        filename: record.filename ?? record.path,
-        ...(record.previousFilename || record.previous_filename
-          ? { previous_filename: record.previousFilename ?? record.previous_filename }
-          : {}),
-        ...(record.status ? { status: record.status } : {}),
-      };
-    }
-    return { filename: "unknown" };
+  return fakeGitHubApi({
+    fallbackPull: {
+      number: 0,
+      title: "fake pull request",
+      headRef: metadata.branch,
+      author: metadata.author,
+      files: metadata.files,
+      changedFiles: metadata.changedFiles,
+    },
   });
-  return `const { execFileSync } = require("node:child_process");
-const args = process.argv.slice(2);
-const endpoint = args[0] ?? "";
-const oid = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-if (/^repos\\/example\\/repo\\/pulls\\/\\d+$/.test(endpoint)) {
-  console.log(JSON.stringify({
-    title: "fake pull request",
-    head: { ref: ${JSON.stringify(branch)}, sha: oid },
-    base: { ref: "main", sha: oid },
-    changed_files: ${changedFiles},
-    user: { login: ${JSON.stringify(author)} },
-  }));
-  process.exit(0);
-}
-if (/^repos\\/example\\/repo\\/pulls\\/\\d+\\/files\\?per_page=100&page=1$/.test(endpoint)) {
-  console.log(JSON.stringify(${JSON.stringify(normalized)}));
-  process.exit(0);
-}
-if (/^repos\\/example\\/repo\\/pulls\\/\\d+\\/files\\?per_page=100&page=\\d+$/.test(endpoint)) {
-  console.log("[]");
-  process.exit(0);
-}
-if (endpoint === "user") {
-  console.log(JSON.stringify({ login: "human-operator" }));
-  process.exit(0);
-}
-console.error("unexpected gh api invocation: " + args.join(" "));
-process.exit(1);`;
 }
 
 export function installFakeGh(repo: string, handlersInput: Record<string, string>): FakeGhRestore {
