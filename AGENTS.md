@@ -52,3 +52,5 @@ This repository uses `sfactory` for issue-to-PR agent work.
 - Never create, edit, copy, or delete `.factory/reviews/` records directly; record final factory-review evidence only through the documented `pr record-review` command. Review evidence is workflow evidence, never approval or merge eligibility.
 
 <!-- END sfactory -->
+
+For non-blocking improvement discoveries while working factory issues in this repository, follow `docs/factory-improvement.md`.
