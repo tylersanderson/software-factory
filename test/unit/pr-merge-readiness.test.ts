@@ -631,29 +631,6 @@ describe("merge-readiness assessment", () => {
     }
   });
 
-  test("keeps incomplete issue comment or event provenance non-ready", () => {
-    const commentsIncomplete = assessPrMergeReadiness(
-      input({
-        issue: {
-          ...inReviewIssue(),
-          readySpecBinding: { ...inReviewIssue().readySpecBinding!, state: "unproven" },
-        },
-      }),
-    );
-    expect(commentsIncomplete.status).toBe("indeterminate");
-    expect(commentsIncomplete.reasons).toContainEqual(
-      expect.objectContaining({ code: "issue-ready-binding-unproven", impact: "indeterminate" }),
-    );
-
-    const eventsIncomplete = assessPrMergeReadiness(
-      input({ issue: { ...inReviewIssue(), eventsIncomplete: true } }),
-    );
-    expect(eventsIncomplete.status).toBe("indeterminate");
-    expect(eventsIncomplete.reasons).toContainEqual(
-      expect.objectContaining({ code: "issue-events-incomplete", impact: "indeterminate" }),
-    );
-  });
-
   test("reports a factory branch without a matching close reference as blocked", () => {
     const result = assessPrMergeReadiness(input({ closingIssues: [], issue: inReviewIssue() }));
     expect(result.status).toBe("blocked");

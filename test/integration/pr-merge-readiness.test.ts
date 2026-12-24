@@ -21,6 +21,7 @@ import {
   fakeRequiredStatusChecksRule,
   type FakeGitHubCheckRunInput,
   type FakeGitHubCommitStatusInput,
+  type FakeGitHubEndpointOverride,
   type FakeGitHubFileInput,
 } from "../helpers/fake-github-api.js";
 
@@ -44,6 +45,7 @@ function fakeMergeReadinessApi(options: {
   confirmationHeadSha?: string;
   mutateIssueOnConfirmation?: boolean;
   initiallyMissingBinding?: boolean;
+  endpointOverrides?: FakeGitHubEndpointOverride[];
   requiredRules?: Record<string, unknown>[];
   protectionRequiredStatusChecks?: Record<string, unknown>;
   requiredCheckRuns?: FakeGitHubCheckRunInput[];
@@ -53,6 +55,7 @@ function fakeMergeReadinessApi(options: {
   const issueLabels = options.issueLabels ?? ["factory:in-review"];
   return fakeGitHubApi({
     statePath: ".fake-merge-readiness-state.json",
+    endpointOverrides: options.endpointOverrides,
     pulls: [
       {
         number: 55,
@@ -180,6 +183,7 @@ describe("pr merge-readiness command", () => {
             issue?: number;
             lifecycleState?: string;
             readySpecBindingState?: string;
+            issueEvidenceConfirmation?: string;
           };
           checks: {
             available: boolean;
@@ -216,6 +220,7 @@ describe("pr merge-readiness command", () => {
         issue: 42,
         lifecycleState: "factory:in-review",
         readySpecBindingState: "matched",
+        issueEvidenceConfirmation: "stable",
       });
       expect(first.stdout).not.toContain("PR_BODY_SECRET_MARKER");
       expect(first.stdout).not.toContain("ISSUE_BODY_SECRET_MARKER");
@@ -458,6 +463,46 @@ describe("pr merge-readiness command", () => {
         }),
       );
       expect(payload.evidence.lifecycle.issueEvidenceConfirmation).toBe("changed");
+      expect(result.stdout).not.toContain("ISSUE_BODY_SECRET_MARKER");
+    } finally {
+      restore();
+    }
+  });
+
+  test("reports indeterminate when the linked issue generation cannot be confirmed", () => {
+    const repo = createGitRepo();
+    writeReadinessConfig(repo);
+    const restore = installReadinessFixture(repo, {
+      actions: "success",
+      endpointOverrides: [
+        {
+          endpoint: "repos/example/repo/issues/42",
+          response: {
+            title: "fixture issue",
+            body: "ISSUE_BODY_SECRET_MARKER",
+            labels: [{ name: "factory:in-review" }],
+          },
+        },
+      ],
+    });
+    try {
+      const result = runCli(["pr", "merge-readiness", "55", "--json"], repo);
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(1);
+      expect(result.stderr).toBe("");
+      const payload = JSON.parse(result.stdout) as {
+        status: string;
+        reasons: Array<{ code: string; impact: string; message: string }>;
+        evidence: { lifecycle: { issueEvidenceConfirmation?: string } };
+      };
+      expect(payload.status).toBe("indeterminate");
+      expect(payload.reasons).toContainEqual(
+        expect.objectContaining({
+          code: "issue-evidence-generation-unconfirmed",
+          impact: "indeterminate",
+        }),
+      );
+      expect(payload.evidence.lifecycle.issueEvidenceConfirmation).toBe("unconfirmed");
       expect(result.stdout).not.toContain("ISSUE_BODY_SECRET_MARKER");
     } finally {
       restore();
