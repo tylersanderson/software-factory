@@ -4,7 +4,7 @@ import {
   renderIssueReadyBindingComment,
 } from "../../src/core/issue-ready-binding.js";
 
-export const FAKE_GITHUB_HEAD_SHA = "HEAD";
+export const FAKE_GITHUB_HEAD_SHA = "__FAKE_GITHUB_HEAD_SHA__";
 export const GITHUB_ACTIONS_APP_ID = 15368;
 
 export interface FakeGitHubCollectionOptions {
@@ -311,7 +311,7 @@ function readyEventCreatedAt(events: unknown[]): string {
 
 function normalizeIssue(input: FakeGitHubIssueInput, userLogin: string): Record<string, unknown> {
   const comments = [...(input.comments ?? [])];
-  const includeReadyBinding = input.includeReadyBinding !== false;
+  const includeReadyBinding = input.includeReadyBinding === true;
   if (
     includeReadyBinding &&
     !comments.some((comment) => comment.body.includes(ISSUE_READY_BINDING_MARKER))
@@ -401,8 +401,59 @@ const oid = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).tri
 function saveState() {
   fs.writeFileSync(statePath, JSON.stringify(state, null, 2) + "\\n");
 }
-const methodIndex = args.indexOf("--method");
-const method = methodIndex >= 0 ? String(args[methodIndex + 1] || "GET").toUpperCase() : "GET";
+const ghApiValueFlags = new Set([
+  "-f",
+  "--field",
+  "-F",
+  "--raw-field",
+  "--input",
+  "-H",
+  "--header",
+  "-q",
+  "--jq",
+  "-t",
+  "--template",
+  "--hostname",
+  "--cache",
+  "--preview",
+]);
+const ghApiImplicitPostFlags = new Set(["-f", "--field", "-F", "--raw-field", "--input"]);
+function parseMethod() {
+  let parsed = "GET";
+  let explicitMethod = false;
+  let implicitPost = false;
+  for (let index = 0; index < args.length; index += 1) {
+    const token = args[index];
+    if (token === "--method" || token === "-X") {
+      parsed = String(args[index + 1] || parsed).toUpperCase();
+      explicitMethod = true;
+      index += 1;
+      continue;
+    }
+    if (token.startsWith("--method=")) {
+      parsed = token.slice("--method=".length).toUpperCase();
+      explicitMethod = true;
+      continue;
+    }
+    if (token.startsWith("-X") && token.length > 2) {
+      parsed = token.slice(2).toUpperCase();
+      explicitMethod = true;
+      continue;
+    }
+    if (ghApiValueFlags.has(token)) {
+      if (ghApiImplicitPostFlags.has(token)) implicitPost = true;
+      index += 1;
+      continue;
+    }
+    if (token.startsWith("--field=") || token.startsWith("--raw-field=") || token.startsWith("--input=")) {
+      implicitPost = true;
+      continue;
+    }
+    if ((token.startsWith("-f") || token.startsWith("-F")) && token.length > 2) implicitPost = true;
+  }
+  return explicitMethod || !implicitPost ? parsed : "POST";
+}
+const method = parseMethod();
 function failUnexpected() {
   console.error("unexpected gh api invocation: " + method + " " + endpoint);
   process.exit(1);
@@ -410,12 +461,12 @@ function failUnexpected() {
 function requireGet() {
   if (method !== "GET") failUnexpected();
 }
-function resolveOutput(value) {
-  if (value === ${JSON.stringify(FAKE_GITHUB_HEAD_SHA)}) return oid;
-  if (Array.isArray(value)) return value.map(resolveOutput);
+function resolveOutput(value, key) {
+  if (value === ${JSON.stringify(FAKE_GITHUB_HEAD_SHA)} && /(^|_)sha$/i.test(key || "")) return oid;
+  if (Array.isArray(value)) return value.map((item) => resolveOutput(item, key));
   if (value && typeof value === "object") {
     const resolved = {};
-    for (const key of Object.keys(value)) resolved[key] = resolveOutput(value[key]);
+    for (const childKey of Object.keys(value)) resolved[childKey] = resolveOutput(value[childKey], childKey);
     return resolved;
   }
   return value;

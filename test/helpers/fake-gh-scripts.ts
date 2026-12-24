@@ -41,12 +41,22 @@ export function fakeGhPrHandlerMetadata(source: string): FakeGhPrHandlerMetadata
 }
 
 function parseFilesJson(filesJson: string): FakeGitHubFileInput[] {
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(filesJson) as unknown;
-    return Array.isArray(parsed) ? (parsed as FakeGitHubFileInput[]) : [];
-  } catch {
-    return [];
+    parsed = JSON.parse(filesJson) as unknown;
+  } catch (error) {
+    throw new Error("fake gh pr handler filesJson must be valid JSON", { cause: error });
   }
+  if (!Array.isArray(parsed)) {
+    throw new Error("fake gh pr handler filesJson must be a JSON array");
+  }
+  for (const file of parsed) {
+    const validObject = typeof file === "object" && file !== null && !Array.isArray(file);
+    if (typeof file !== "string" && !validObject) {
+      throw new Error("fake gh pr handler filesJson entries must be strings or objects");
+    }
+  }
+  return parsed as FakeGitHubFileInput[];
 }
 
 export function fakeGhPrHandler(

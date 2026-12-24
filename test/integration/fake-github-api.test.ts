@@ -11,6 +11,7 @@ import {
   fakeReadyBindingComments,
   fakeRequiredStatusChecksRule,
 } from "../helpers/fake-github-api.js";
+import { fakeGhPrHandler } from "../helpers/fake-gh-scripts.js";
 import {
   cleanupTempDirs,
   createGitRepo,
@@ -170,6 +171,7 @@ describe("fake GitHub API harness", () => {
             title: "fixture issue",
             body: "approved specification",
             labels: ["factory:in-review"],
+            includeReadyBinding: true,
             events: [
               {
                 event: "labeled",
@@ -284,6 +286,51 @@ describe("fake GitHub API harness", () => {
     const repo = createGitRepo();
     expect(() => installFakeGh(repo, { pr: "process.exit(1);" })).toThrow(
       /explicit shared fakeGitHubApi handler/,
+    );
+  });
+
+  test.each([
+    ["--method", "POST"],
+    ["--method=POST"],
+    ["-X", "POST"],
+    ["-XPOST"],
+    ["-f", "body=fixture comment"],
+  ])("records mutation method spelling %# as a mutation", (...methodArgs) => {
+    const repo = createGitRepo();
+    const restore = installFakeGh(repo, {
+      api: fakeGitHubApi({
+        issues: [
+          {
+            number: 42,
+            title: "fixture issue",
+            labels: ["factory:ready"],
+            includeReadyBinding: false,
+          },
+        ],
+      }),
+    });
+    try {
+      const usesFieldValue = methodArgs[0] === "-f";
+      const args = [
+        "repos/example/repo/issues/42/comments",
+        ...methodArgs,
+        ...(usesFieldValue ? [] : ["--field", "body=fixture comment"]),
+      ];
+      const result = runGhApi(repo, args);
+      expect(result.error).toBeUndefined();
+      expect(result.status, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`).toBe(0);
+      const mutation = restore
+        .invocations()
+        .find((entry) => entry.argv[0] === "repos/example/repo/issues/42/comments");
+      expect(mutation).toMatchObject({ method: "POST", mutation: true });
+    } finally {
+      restore();
+    }
+  });
+
+  test("fails fast when generated PR file metadata is not parseable JSON", () => {
+    expect(() => fakeGhPrHandler("dependabot/npm/x", "app/dependabot", "not-json")).toThrow(
+      /filesJson/,
     );
   });
 

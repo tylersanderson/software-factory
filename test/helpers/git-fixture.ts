@@ -110,6 +110,66 @@ export interface FakeGhRestore {
   invocations(): FakeGhInvocation[];
 }
 
+const GH_API_VALUE_FLAGS = new Set([
+  "-f",
+  "--field",
+  "-F",
+  "--raw-field",
+  "--input",
+  "-H",
+  "--header",
+  "-q",
+  "--jq",
+  "-t",
+  "--template",
+  "--hostname",
+  "--cache",
+  "--preview",
+]);
+const GH_API_IMPLICIT_POST_FLAGS = new Set(["-f", "--field", "-F", "--raw-field", "--input"]);
+
+function fakeGhApiMethod(argv: string[]): string {
+  let method = "GET";
+  let explicitMethod = false;
+  let implicitPost = false;
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index]!;
+    if (token === "--method" || token === "-X") {
+      method = (argv[index + 1] ?? method).toUpperCase();
+      explicitMethod = true;
+      index += 1;
+      continue;
+    }
+    if (token.startsWith("--method=")) {
+      method = token.slice("--method=".length).toUpperCase();
+      explicitMethod = true;
+      continue;
+    }
+    if (token.startsWith("-X") && token.length > 2) {
+      method = token.slice(2).toUpperCase();
+      explicitMethod = true;
+      continue;
+    }
+    if (GH_API_VALUE_FLAGS.has(token)) {
+      if (GH_API_IMPLICIT_POST_FLAGS.has(token)) implicitPost = true;
+      index += 1;
+      continue;
+    }
+    if (
+      token.startsWith("--field=") ||
+      token.startsWith("--raw-field=") ||
+      token.startsWith("--input=")
+    ) {
+      implicitPost = true;
+      continue;
+    }
+    if ((token.startsWith("-f") || token.startsWith("-F")) && token.length > 2) {
+      implicitPost = true;
+    }
+  }
+  return explicitMethod || !implicitPost ? method : "POST";
+}
+
 function readFakeGhInvocations(logPath: string): FakeGhInvocation[] {
   if (!existsSync(logPath)) return [];
   return readFileSync(logPath, "utf8")
@@ -118,10 +178,7 @@ function readFakeGhInvocations(logPath: string): FakeGhInvocation[] {
     .map((line) => {
       const parsed = JSON.parse(line) as Omit<FakeGhInvocation, "method" | "mutation"> &
         Partial<Pick<FakeGhInvocation, "method" | "mutation">>;
-      const methodIndex = parsed.argv.indexOf("--method");
-      const method =
-        parsed.method ??
-        (methodIndex >= 0 ? (parsed.argv[methodIndex + 1]?.toUpperCase() ?? "GET") : "GET");
+      const method = parsed.method ?? fakeGhApiMethod(parsed.argv);
       return {
         ...parsed,
         method,
