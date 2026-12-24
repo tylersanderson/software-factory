@@ -5,14 +5,25 @@ import { loadConfig, type FactoryConfig } from "../core/config.js";
 import { parsePositiveInteger } from "../core/number.js";
 import { FactoryError } from "../core/errors.js";
 import { githubRepoArgs, githubRepoTarget } from "../core/github.js";
+import { isRecord } from "../core/json-util.js";
 import { runCommand, getPrimaryCheckoutRoot } from "../core/git.js";
 import { isCommitOid } from "../core/oid.js";
 import {
   LIFECYCLE_LABELS,
+  fetchIssueLabelEvents,
+  fetchIssueMetadata,
+  latestFactoryReadyEvent,
   loadIssueLifecycleInspection,
   transitionIssueLifecycle,
   type LifecycleLabel,
 } from "../core/lifecycle.js";
+import {
+  digestIssueSpec,
+  makeIssueReadyBindingRecord,
+  renderIssueReadyBindingComment,
+  type IssueReadyBindingRecord,
+} from "../core/issue-ready-binding.js";
+import { fetchIssueComments } from "../core/issue-comments.js";
 import {
   loadIssueOwnershipInspection,
   type IssueOwnershipInspection,
@@ -52,6 +63,39 @@ function leadingBoundedEvidence(value: string, maxLength: number): string {
 
 function printJson(payload: object): void {
   process.stdout.write(`${JSON.stringify({ schemaVersion: 1, ...payload }, null, 2)}\n`);
+}
+
+function writeInteractiveIssueReadyBinding(
+  primaryRoot: string,
+  issueNumber: number,
+  config: FactoryConfig,
+  input: {
+    title: string;
+    body?: string;
+    readyEventCreatedAt: string;
+    actorLogin: string;
+  },
+): { record: IssueReadyBindingRecord; commentId?: number } {
+  const record = makeIssueReadyBindingRecord({
+    issueNumber,
+    title: input.title,
+    ...(input.body !== undefined ? { body: input.body } : {}),
+    readyEventCreatedAt: input.readyEventCreatedAt,
+    actorLogin: input.actorLogin,
+    recordedAt: new Date().toISOString(),
+  });
+  const response = ghApiMutation(
+    primaryRoot,
+    config.provider.remote,
+    `issues/${issueNumber}/comments`,
+    "POST",
+    [`body=${renderIssueReadyBindingComment(record)}`],
+    `unable to record issue #${issueNumber} ready specification binding through the GitHub API`,
+  );
+  return {
+    record,
+    ...(isRecord(response) && typeof response.id === "number" ? { commentId: response.id } : {}),
+  };
 }
 
 function printInspectionHuman(inspection: PrInspection, cliPrefix = "sfactory"): void {
@@ -436,14 +480,19 @@ export function inspectIssueCli(cwd: string, inputValue: string, json: boolean):
     return;
   }
   const ownershipLine = describeOwnershipForHuman(ownership);
+  const readyBinding = inspection.readySpecBinding;
+  const readyBindingLine = readyBinding
+    ? `  Ready specification binding: ${readyBinding.state}${readyBinding.bindingCommentId !== undefined ? ` (comment ${readyBinding.bindingCommentId}${readyBinding.bindingCommentAuthorLogin ? ` by ${sanitizeProcessOutput(readyBinding.bindingCommentAuthorLogin, 200)}` : ""})` : ""}\n`
+    : "  Ready specification binding: unavailable (no recorded ready event)\n";
   process.stdout.write(
     `Issue #${inspection.issue.number}: ${sanitizeProcessOutput(inspection.issue.title, 500)}\n` +
       `  Lifecycle: ${inspection.lifecycleState ?? "invalid/none"}\n` +
       `  Implementation allowed: ${inspection.implementationAllowed ? "yes" : "no"}\n` +
+      readyBindingLine +
       (inspection.editedAfterReady
-        ? "  Notice: issue was edited or commented after the latest factory:ready event; re-review the current specification in GitHub.\n"
+        ? "  Notice: issue was edited or commented after the latest verified ready approval evidence; re-review the current specification in GitHub.\n"
         : "") +
-      `  Ready actor: ${inspection.readyActor ?? "unknown"}${config.security.readyApprovers.length === 0 ? " (actor provenance optional)" : ""}\n` +
+      `  Ready event actor: ${inspection.readyActor ?? "unknown"} (historical label evidence)${config.security.readyApprovers.length === 0 ? "; approval-author provenance optional" : ""}\n` +
       `  Ownership: ${ownershipLine}\n` +
       (ownership.state === "claimed" ? `  Ownership continuity: ${ownership.continuity}\n` : "") +
       `  Issue worktree: ${worktree.available ? `available at ${worktree.path}` : `not available (${worktree.exists ? "present but invalid/incomplete" : "absent"})`}${worktree.dirty ? "; dirty" : ""}\n` +
@@ -478,15 +527,51 @@ export async function markIssueReadyCli(cwd: string, inputValue: string): Promis
   const config = loadConfig(primaryRoot);
   const issueNumber = parsePositiveInteger(inputValue, "issue number");
   const inspection = loadIssueLifecycleInspection(primaryRoot, issueNumber, config);
+  const renewableStates = new Set([
+    "factory:draft",
+    "factory:needs-human",
+    "factory:ready",
+    "factory:in-progress",
+  ]);
+  if (!inspection.lifecycleState || !renewableStates.has(inspection.lifecycleState)) {
+    throw new FactoryError(
+      "ISSUE_LIFECYCLE_REFUSED",
+      `issue #${issueNumber} is in lifecycle state '${inspection.lifecycleState ?? "invalid/none"}', not a state that can receive human readiness approval`,
+    );
+  }
+  const operatorLogin = ghUserLogin(primaryRoot);
+  if (!operatorLogin) {
+    throw new FactoryError(
+      "GITHUB_API_ERROR",
+      `unable to determine the GitHub actor marking issue #${issueNumber} ready`,
+    );
+  }
   if (
-    inspection.lifecycleState !== "factory:draft" &&
-    inspection.lifecycleState !== "factory:needs-human"
+    config.security.readyApprovers.length > 0 &&
+    !config.security.readyApprovers.some(
+      (login) => login.toLowerCase() === operatorLogin.toLowerCase(),
+    )
   ) {
     throw new FactoryError(
       "ISSUE_LIFECYCLE_REFUSED",
-      `issue #${issueNumber} is in lifecycle state '${inspection.lifecycleState ?? "invalid/none"}', not factory:draft or factory:needs-human`,
+      `GitHub actor ${operatorLogin} is not in security.readyApprovers; issue #${issueNumber} was not mutated`,
     );
   }
+  const preMutationEvents = fetchIssueLabelEvents(primaryRoot, issueNumber, config.provider.remote);
+  if (preMutationEvents.incomplete) {
+    throw new FactoryError(
+      "ISSUE_LIFECYCLE_REFUSED",
+      `issue #${issueNumber} event history is incomplete, so the latest factory:ready binding point cannot be proven; no approval mutation was performed`,
+    );
+  }
+  const preMutationComments = fetchIssueComments(primaryRoot, issueNumber, config.provider.remote);
+  if (preMutationComments.incomplete) {
+    throw new FactoryError(
+      "ISSUE_LIFECYCLE_REFUSED",
+      `issue #${issueNumber} comment history is incomplete, so existing ready binding metadata cannot be proven; no approval mutation was performed`,
+    );
+  }
+  const reviewedDigest = digestIssueSpec(inspection.issue.title, inspection.issue.body ?? "");
   const body = inspection.issue.body
     ? leadingBoundedEvidence(inspection.issue.body, 6000)
     : "(issue body unavailable or empty; open the issue in GitHub and review it before confirming)";
@@ -497,9 +582,72 @@ export async function markIssueReadyCli(cwd: string, inputValue: string): Promis
   const answer = await askOperator("Type 'ready' after reviewing the complete specification: ");
   if (answer.toLowerCase() !== "ready")
     throw new FactoryError("CLI_USAGE", "operator did not confirm readiness");
-  const result = transitionIssueLifecycle(primaryRoot, issueNumber, "factory:ready", config);
+
+  const currentIssue = fetchIssueMetadata(primaryRoot, issueNumber, config.provider.remote);
+  const currentDigest = digestIssueSpec(currentIssue.title, currentIssue.body ?? "");
+  if (currentDigest !== reviewedDigest) {
+    throw new FactoryError(
+      "ISSUE_LIFECYCLE_REFUSED",
+      `issue #${issueNumber} title or body changed while readiness review was open; restart interactive 'issue mark-ready' and review the current specification`,
+    );
+  }
+  const initialLifecycleLabels = [...inspection.lifecycleLabels].sort();
+  const currentLifecycleLabels = currentIssue.labels
+    .filter((label): label is LifecycleLabel =>
+      (LIFECYCLE_LABELS as readonly string[]).includes(label),
+    )
+    .sort();
+  if (initialLifecycleLabels.join("\n") !== currentLifecycleLabels.join("\n")) {
+    throw new FactoryError(
+      "ISSUE_LIFECYCLE_REFUSED",
+      `issue #${issueNumber} lifecycle labels changed while readiness review was open; no approval mutation was performed`,
+    );
+  }
+
+  const movedToReady =
+    inspection.lifecycleState === "factory:draft" ||
+    inspection.lifecycleState === "factory:needs-human";
+  const result = movedToReady
+    ? transitionIssueLifecycle(primaryRoot, issueNumber, "factory:ready", config)
+    : undefined;
+  const events = fetchIssueLabelEvents(primaryRoot, issueNumber, config.provider.remote);
+  if (events.incomplete) {
+    throw new FactoryError(
+      "ISSUE_LIFECYCLE_REFUSED",
+      `issue #${issueNumber} event history became incomplete before the ready binding could be written; inspect the issue before retrying`,
+    );
+  }
+  const readyEvent = latestFactoryReadyEvent(events.events);
+  if (!readyEvent?.createdAt) {
+    throw new FactoryError(
+      "GITHUB_API_ERROR",
+      `unable to prove the latest factory:ready labeling event timestamp for issue #${issueNumber}`,
+    );
+  }
+  const binding = writeInteractiveIssueReadyBinding(primaryRoot, issueNumber, config, {
+    title: currentIssue.title,
+    ...(currentIssue.body !== undefined ? { body: currentIssue.body } : {}),
+    readyEventCreatedAt: readyEvent.createdAt,
+    actorLogin: operatorLogin,
+  });
+  const confirmation = loadIssueLifecycleInspection(primaryRoot, issueNumber, config);
+  const expectedLifecycleState = movedToReady ? "factory:ready" : inspection.lifecycleState;
+  if (
+    confirmation.lifecycleState !== expectedLifecycleState ||
+    confirmation.lifecycleLabels.length !== 1 ||
+    confirmation.readySpecBinding?.state !== "matched" ||
+    !confirmation.implementationAllowed
+  ) {
+    throw new FactoryError(
+      "ISSUE_LIFECYCLE_REFUSED",
+      `issue #${issueNumber} ready approval could not be confirmed as implementation-eligible after writing the binding (${confirmation.readySpecBinding?.problem ?? confirmation.problems.join("; ")}). Stop and inspect the issue for concurrent edits, incomplete metadata, or competing approval metadata before retrying.`,
+    );
+  }
   process.stdout.write(
-    `Issue #${issueNumber} marked factory:ready (removed: ${result.removed.join(", ") || "none"})\n`,
+    (movedToReady
+      ? `Issue #${issueNumber} marked factory:ready (removed: ${result?.removed.join(", ") || "none"})\n`
+      : `Issue #${issueNumber} readiness approval renewed\n`) +
+      `  Specification digest: sha256 ${binding.record.specDigest}${binding.commentId !== undefined ? ` (binding comment ${binding.commentId})` : ""}\n`,
   );
 }
 

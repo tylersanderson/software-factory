@@ -138,8 +138,8 @@ describe("self-hosted factory security policy", () => {
 
   test("generated operating contract reflects the configured readiness approver", () => {
     const context = readFileSync(path.resolve(".factory/context.md"), "utf8");
-    expect(context).toContain("ready-actor provenance: `tylersanderson`");
-    expect(context).not.toContain("ready-actor provenance: optional/not configured");
+    expect(context).toContain("ready-approval provenance: `tylersanderson`");
+    expect(context).not.toContain("ready-approval provenance: optional/not configured");
   });
 
   test("generated operating contract lists every configured high-risk path", () => {

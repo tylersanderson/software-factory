@@ -4,7 +4,8 @@ import path from "node:path";
 import { inferCliPrefix } from "./cli-invocation.js";
 import type { FactoryConfig } from "./config.js";
 import { FactoryError } from "./errors.js";
-import { ghApiJson, ghApiMutation, ghUserLogin } from "./github-cli.js";
+import { ghApiMutation, ghUserLogin } from "./github-cli.js";
+import { compareIssueComments, fetchIssueComments, type IssueComment } from "./issue-comments.js";
 import { isRecord } from "./json-util.js";
 import { writeFileAtomicBuffer } from "./worktree-state.js";
 
@@ -25,12 +26,7 @@ export interface IssueOwnershipRecord {
   claimedAt: string;
 }
 
-export interface IssueOwnershipComment {
-  id: number;
-  body: string;
-  createdAt?: string;
-  authorLogin?: string;
-}
+export type IssueOwnershipComment = IssueComment;
 
 export interface IssueOwnershipCommentParse {
   marked: boolean;
@@ -142,18 +138,6 @@ export function parseIssueOwnershipComment(
   return { marked: true, record: parsed };
 }
 
-function compareComments(left: IssueOwnershipComment, right: IssueOwnershipComment): number {
-  const leftTime = left.createdAt ? Date.parse(left.createdAt) : Number.NaN;
-  const rightTime = right.createdAt ? Date.parse(right.createdAt) : Number.NaN;
-  if (Number.isFinite(leftTime) && Number.isFinite(rightTime) && leftTime !== rightTime) {
-    return leftTime - rightTime;
-  }
-  if (Number.isFinite(leftTime) !== Number.isFinite(rightTime)) {
-    return Number.isFinite(leftTime) ? 1 : -1;
-  }
-  return left.id - right.id;
-}
-
 function sameOwner(left: IssueOwnershipOwner, right: IssueOwnershipOwner): boolean {
   return (
     left.actorLogin.toLowerCase() === right.actorLogin.toLowerCase() &&
@@ -192,7 +176,7 @@ export function inspectIssueOwnership(input: {
       parsed: parseIssueOwnershipComment(comment.body, input.issueNumber),
     }))
     .filter((entry) => entry.parsed.marked)
-    .sort((left, right) => compareComments(left.comment, right.comment));
+    .sort((left, right) => compareIssueComments(left.comment, right.comment));
   if (marked.length === 0) {
     return { ...base, legacyInProgress: inProgress, state: "absent", problems: [] };
   }
@@ -250,35 +234,7 @@ export function fetchIssueOwnershipComments(
   issueNumber: number,
   remote: string,
 ): { comments: IssueOwnershipComment[]; incomplete: boolean } {
-  const comments: IssueOwnershipComment[] = [];
-  let incomplete = false;
-  for (let page = 1; page <= 100; page += 1) {
-    const raw = ghApiJson(
-      primaryRoot,
-      remote,
-      `issues/${issueNumber}/comments?per_page=100&page=${page}`,
-      `ownership comments for issue #${issueNumber}`,
-    );
-    if (!Array.isArray(raw)) {
-      throw new FactoryError("GITHUB_API_ERROR", `invalid comment list for issue #${issueNumber}`);
-    }
-    for (const item of raw) {
-      if (!isRecord(item) || typeof item.id !== "number" || typeof item.body !== "string") {
-        continue;
-      }
-      comments.push({
-        id: item.id,
-        body: item.body,
-        ...(typeof item.created_at === "string" ? { createdAt: item.created_at } : {}),
-        ...(isRecord(item.user) && typeof item.user.login === "string"
-          ? { authorLogin: item.user.login }
-          : {}),
-      });
-    }
-    if (raw.length < 100) break;
-    if (page === 100) incomplete = true;
-  }
-  return { comments, incomplete };
+  return fetchIssueComments(primaryRoot, issueNumber, remote);
 }
 
 export function issueOwnershipMirrorPath(primaryRoot: string, issueNumber: number): string {
