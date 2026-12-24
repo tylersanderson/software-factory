@@ -69,8 +69,14 @@ export type { VerificationCommandInput, VerificationExecution } from "./core/ver
 export type { PrApprovalArtifact, PrExceptionKind } from "./core/pr-approvals.js";
 export type {
   PrReviewEvidence,
+  PrReviewEvidenceAssessment,
+  PrReviewEvidenceScopeAssessment,
   PrReviewEvidenceStatus,
   PrReviewFindingCounts,
+  PrReviewIntegrationEvidence,
+  PrReviewIntegrationEvidenceAssessment,
+  PrReviewIntegrationEvidenceStatus,
+  PrReviewKind,
 } from "./core/pr-review-evidence.js";
 export { listPrApprovals, revokePrApprovals } from "./core/pr-approvals.js";
 export {

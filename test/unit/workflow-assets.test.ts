@@ -101,6 +101,10 @@ describe("workflow asset safety contracts", () => {
       "account for every reported criterion id",
       "never execute them automatically",
       "sfactory pr record-review --issue <issue-number>",
+      "integration review is only for a routine two-parent merge",
+      "--kind integration --first-parent <p> --upstream <u> --feature-head <f> --feature-merge-base <b>",
+      "a full feature re-review is required",
+      "evidence recorded for one head never becomes evidence for a later head",
       "never place review evidence under .factory/approvals/",
       "never treat a record — especially a self-written record — as independent approval",
     ]);

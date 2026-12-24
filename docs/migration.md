@@ -8,6 +8,12 @@ This guide migrates an existing repository to Software Factory or replaces a pre
 
 There is no automatic config migration: if you are adopting Software Factory into a repository that has hand-written factory configuration or scripts, compare your existing fields manually with [configuration.md](configuration.md), write a minimal config with `"schemaVersion": 1`, and run `sfactory sync --check` before syncing.
 
+## Review evidence schema v2
+
+Review evidence introduced explicit `reviewKind` support in schema v2. Existing schema v1 `.factory/reviews/` records remain readable with their original meaning: exact-head/exact-merge-base feature-review workflow evidence. Do not rewrite or copy them by hand. New records are written as schema v2; feature records make the kind explicit, and integration records additionally pin the exact first parent, incorporated upstream commit, terminal feature-reviewed head, and terminal feature fixed point.
+
+No automatic migration is required. If an integration merge makes old feature evidence insufficient for the new head, run the `factory-review` integration checklist and record new integration evidence through `sfactory pr record-review --kind integration` with the exact commit tuple. If the prior feature chain is absent or upstream changes affect feature semantics, perform and record a full feature re-review instead; exact feature evidence for the merge head supersedes integration evidence. Approval artifacts are unaffected, remain exact head/base bound, and must never be copied into or reused as review evidence.
+
 ## Fresh migration
 
 1. Install the package as an exact-version dev dependency in Node projects:

@@ -36,6 +36,7 @@ function fakeGithubApi(options: {
   prAuthor?: string;
   prHeadRef?: string;
   prHeadSha?: string;
+  prBaseSha?: string;
   prMerged?: boolean;
   prState?: "open" | "closed";
   prBody?: string;
@@ -47,6 +48,7 @@ function fakeGithubApi(options: {
   const prFilesPage2 = options.prFilesPage2 ?? [];
   const prHeadRef = options.prHeadRef ?? "dependabot/npm/x";
   const prHeadSha = options.prHeadSha ? JSON.stringify(options.prHeadSha) : "oid";
+  const prBaseSha = options.prBaseSha ? JSON.stringify(options.prBaseSha) : "oid";
   const prMerged = options.prMerged === true;
   const prState = options.prState ?? "open";
   return `const { execFileSync } = require("node:child_process");
@@ -84,7 +86,7 @@ if (/^repos\\/example\\/repo\\/pulls\\/55$/.test(endpoint)) {
     merged: ${JSON.stringify(prMerged)},
     merged_at: ${JSON.stringify(prMerged ? "2026-01-02T00:00:00Z" : null)},
     head: { ref: ${JSON.stringify(prHeadRef)}, sha: ${prHeadSha} },
-    base: { ref: "main", sha: oid },
+    base: { ref: "main", sha: ${prBaseSha} },
     changed_files: ${options.changedFiles ?? prFiles.length},
     body: ${JSON.stringify(options.prBody ?? "")},
     user: { login: ${JSON.stringify(options.prAuthor ?? "app/dependabot")} },
@@ -1706,6 +1708,136 @@ describe("PR inspection operator output", () => {
         evidence: { specIssue: 42 },
       });
       expect(fresh.approval.approved).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  test("pr inspect distinguishes feature and integration evidence for a base-branch integration merge", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const initial = git(repo, ["rev-parse", "HEAD"]).trim();
+    git(repo, ["checkout", "-q", "-b", "integration-feature"]);
+    writeFileSync(path.join(repo, "feature.txt"), "feature\n");
+    git(repo, ["add", "feature.txt"]);
+    git(repo, ["commit", "-qm", "feature work"]);
+    const featureHead = git(repo, ["rev-parse", "HEAD"]).trim();
+    git(repo, ["checkout", "-q", "main"]);
+    writeFileSync(path.join(repo, "upstream.txt"), "upstream\n");
+    git(repo, ["add", "upstream.txt"]);
+    git(repo, ["commit", "-qm", "upstream work"]);
+    const upstreamHead = git(repo, ["rev-parse", "HEAD"]).trim();
+    git(repo, ["checkout", "-q", "integration-feature"]);
+    git(repo, ["merge", "-q", "--no-edit", "main"]);
+    const integrationHead = git(repo, ["rev-parse", "HEAD"]).trim();
+    expect(git(repo, ["show", "-s", "--format=%P", integrationHead]).trim()).toBe(
+      `${featureHead} ${upstreamHead}`,
+    );
+    const restore = installFakeGh(repo, {
+      api: fakeGithubApi({
+        prBody: "Closes #42",
+        prHeadRef: "integration-feature",
+        prHeadSha: integrationHead,
+        prBaseSha: upstreamHead,
+      }),
+    });
+    try {
+      expectCliSuccess(
+        runCli(
+          [
+            "pr",
+            "record-review",
+            "--issue",
+            "42",
+            "--head",
+            featureHead,
+            "--merge-base",
+            initial,
+            "--standards-findings",
+            "0",
+            "--spec-findings",
+            "0",
+          ],
+          repo,
+        ),
+      );
+
+      const missingIntegration = parseCliJson<{
+        review: {
+          status: string;
+          feature: { status: string };
+          integration: { required: boolean; status: string };
+        };
+      }>(runCli(["pr", "inspect", "55", "--json"], repo));
+      expect(missingIntegration.review).toMatchObject({
+        status: "missing",
+        feature: { status: "fresh" },
+        integration: { required: true, status: "missing" },
+      });
+      const missingHuman = runCli(["pr", "inspect", "55"], repo);
+      expectCliSuccess(missingHuman);
+      expect(missingHuman.stdout).toContain("Feature review evidence: fresh");
+      expect(missingHuman.stdout).toContain("Integration review evidence: missing");
+
+      const recorded = parseCliJson<{
+        evidence: {
+          schemaVersion: number;
+          reviewKind: string;
+          integration?: { firstParentOid: string; upstreamOid: string };
+        };
+      }>(
+        runCli(
+          [
+            "pr",
+            "record-review",
+            "--issue",
+            "42",
+            "--head",
+            integrationHead,
+            "--merge-base",
+            upstreamHead,
+            "--kind",
+            "integration",
+            "--first-parent",
+            featureHead,
+            "--upstream",
+            upstreamHead,
+            "--feature-head",
+            featureHead,
+            "--feature-merge-base",
+            initial,
+            "--standards-findings",
+            "0",
+            "--spec-findings",
+            "0",
+            "--json",
+          ],
+          repo,
+        ),
+      );
+      expect(recorded.evidence).toMatchObject({
+        schemaVersion: 2,
+        reviewKind: "integration",
+        integration: { firstParentOid: featureHead, upstreamOid: upstreamHead },
+      });
+
+      const fresh = parseCliJson<{
+        review: {
+          status: string;
+          feature: { status: string };
+          integration: { required: boolean; status: string };
+        };
+      }>(runCli(["pr", "inspect", "55", "--json"], repo));
+      expect(fresh.review).toMatchObject({
+        status: "fresh",
+        feature: { status: "fresh" },
+        integration: { required: true, status: "fresh" },
+      });
+      const freshHuman = runCli(["pr", "inspect", "55"], repo);
+      expectCliSuccess(freshHuman);
+      expect(freshHuman.stdout).toContain("Review evidence: fresh");
+      expect(freshHuman.stdout).toContain("Feature review evidence: fresh");
+      expect(freshHuman.stdout).toContain("Integration review evidence: fresh");
     } finally {
       restore();
     }
