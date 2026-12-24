@@ -123,7 +123,7 @@ function validReviewKind(value: unknown): value is PrReviewKind {
   return value === "feature" || value === "integration";
 }
 
-export function prReviewEvidenceKind(evidence: PrReviewEvidence): PrReviewKind {
+function prReviewEvidenceKind(evidence: PrReviewEvidence): PrReviewKind {
   return evidence.schemaVersion === 1 ? "feature" : (evidence.reviewKind ?? "feature");
 }
 

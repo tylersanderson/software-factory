@@ -9,6 +9,8 @@
 
 ### Migration required
 
+- upgrade cooperating factory installations/automation together after schema v2 review evidence is first written. New binaries continue to read schema v1 records as legacy feature reviews, but older binaries fail closed on schema v2 records and will report review evidence as missing or malformed until upgraded.
+
 - update lifecycle automation to run read-only `sfactory issue inspect <issue>` and choose the appropriate claim mode before transitioning to `factory:in-progress` or creating its worktree. Use `fresh` for eligible unowned work, `resume` only when continuing the same interrupted run with matching continuity, and deliberate `takeover` for legacy unowned or unavailable-owner handoffs.
 - for each issue marked ready before digest binding existed, review the current title/body and personally re-run `sfactory issue mark-ready <issue>` in an interactive terminal. Existing `factory:ready`, `factory:in-progress`, and `factory:in-review` states can be renewed without rolling back lifecycle state; in-review renewal leaves the label unchanged and does not make implementation eligible again. Confirm `readySpecBinding.state` is `matched` before implementation or before relying on in-review PR lifecycle evidence. The visible binding author is now the effective approval provenance, while historical ready-label actor fields remain diagnostic evidence. Title/body edits intentionally invalidate old bindings, while ordinary comments do not.
 

@@ -191,6 +191,15 @@ describe("PR review evidence", () => {
       },
     });
     expect(parsePrReviewEvidence(integration.evidence).digest).toBe(integration.evidence.digest);
+    expect(() =>
+      parsePrReviewEvidence({
+        ...integration.evidence,
+        integration: {
+          ...integration.evidence.integration!,
+          firstParentOid: alternateFeatureHead,
+        },
+      }),
+    ).toThrow(/digest/);
   });
 
   test("rejects invalid review-kind schema combinations and malformed integration tuples", () => {
