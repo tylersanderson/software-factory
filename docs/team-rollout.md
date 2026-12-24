@@ -125,7 +125,8 @@ Teams need a shared playbook for control-plane and untrusted-author exceptions:
 3. decide whether the revision is acceptable before approving;
 4. run interactive `sfactory pr approve <pr>` personally;
 5. use isolated `pr verify`/`pr exec` for dynamic evidence;
-6. re-review after force pushes because approvals bind exact commits and expire after seven days.
+6. use read-only `pr merge-readiness` as a consolidated cross-check, not as a merge decision;
+7. re-review after force pushes because approvals bind exact commits and expire after seven days.
 
 Approval artifacts are local operator records, not portable cryptographic proof. Do not copy them between machines and do not treat them as a substitute for external review.
 
@@ -133,7 +134,7 @@ Approval artifacts are local operator records, not portable cryptographic proof.
 
 Most operational commands support `--json`. Successful payloads use `schemaVersion: 1` and stable `sfactory.*` type discriminators. Fatal errors in JSON mode go to stderr as `sfactory.error` envelopes, keeping stdout free of partial success data.
 
-Use this for dashboards or scheduled hygiene checks, but do not automate human trust decisions merely because JSON is available. `issue mark-ready` and `pr approve` intentionally remain interactive.
+Use this for dashboards or scheduled hygiene checks, but do not automate human trust decisions merely because JSON is available. In particular, `pr merge-readiness` status `ready` means only that no factory-visible blocker was found; it is not merge approval. `issue mark-ready` and `pr approve` intentionally remain interactive.
 
 ## 10. Roll out in phases
 

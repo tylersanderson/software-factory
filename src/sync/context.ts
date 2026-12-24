@@ -76,7 +76,7 @@ export function renderProjectContext(
     `- PR exceptions always require local interactive approval artifacts; PR execution mode: \`${config.security.prExecutionMode}\`.`,
     `- Isolation provider: \`${config.isolation.provider}\`; network: \`${config.isolation.network}\`.`,
     `- Human lifecycle approval command: \`${cliPrefix} issue mark-ready <issue-number>\` (records the title/body digest binding); lifecycle transitions: \`${cliPrefix} issue transition <issue-number> --to <label>\` (moving to factory:in-progress requires explicit \`--claim fresh|resume|takeover\`).`,
-    `- PR inspection/review-evidence/approval/verification: \`${cliPrefix} pr inspect\`, \`${cliPrefix} pr record-review\`, \`${cliPrefix} pr approve\`, \`${cliPrefix} pr verify\`.`,
+    `- PR inspection/review-evidence/approval/verification/readiness: \`${cliPrefix} pr inspect\`, \`${cliPrefix} pr record-review\`, \`${cliPrefix} pr approve\`, \`${cliPrefix} pr verify\`, \`${cliPrefix} pr merge-readiness\`.`,
     "",
     "## Agent targets and workflow invocation",
     "",

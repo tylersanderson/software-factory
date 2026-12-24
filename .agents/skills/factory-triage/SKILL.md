@@ -29,7 +29,7 @@ Use the PR or issue number supplied by the user. Otherwise list open Dependabot 
 
 ### 2. Inspect the risk before touching it
 
-For a dependency PR, run `sfactory pr inspect <pr-number> --json` first. Use its server-side metadata as the authority for author trust, rename-aware control-plane detection, incomplete file metadata, approval requirements, configured risk patterns, and execution-sensitive classification. Also inspect:
+For a dependency PR, run `sfactory pr inspect <pr-number> --json` first and use `sfactory pr merge-readiness <pr-number> --json` as a read-only cross-check. Use their server-side metadata as evidence for author trust, rename-aware control-plane detection, incomplete file metadata, approval requirements, configured risk patterns, execution-sensitive classification, exact-head checks, isolation availability, and lifecycle linkage. Merge-readiness output is machine evidence only: `ready` is not merge approval and `indeterminate` means evidence is incomplete. Also inspect:
 
 - package(s), version ranges, direct/transitive status;
 - whether the update is security-related;
@@ -73,4 +73,4 @@ Classify the result clearly:
 - **Hold** — failures, uncertainty, breaking behavior, or scope creep remain;
 - **Close recommendation** — update is obsolete, irrelevant, or harmful, with evidence.
 
-Before reporting, run `sfactory pr apply-risk-label <pr-number>` when server-side recomputation classifies the PR as high risk. Include the isolated verification evidence, files changed beyond dependency metadata, risk assessment, approval exceptions required/satisfied, and remaining caveats. If a repair branch was pushed, report the PR URL. Never merge.
+Before reporting, run `sfactory pr apply-risk-label <pr-number>` when server-side recomputation classifies the PR as high risk, and rerun `sfactory pr merge-readiness <pr-number> --json` when relevant evidence changed. Include the isolated verification evidence, merge-readiness status/reasons, files changed beyond dependency metadata, risk assessment, approval exceptions required/satisfied, and remaining caveats. If a repair branch was pushed, report the PR URL. Never merge.

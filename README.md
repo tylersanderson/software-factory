@@ -205,7 +205,7 @@ These are agent skills/prompts, not shell commands. Do not type `/factory-run` i
 
 ### 3. Human review and merge
 
-Agents never merge. A human reviews the PR, waits for required checks, and merges.
+Agents never merge. A human reviews the PR, waits for required checks, and merges. `sfactory pr merge-readiness <pr>` can consolidate factory-visible approval, independent-review, Actions/required-check, isolation, risk, and lifecycle/specification-binding evidence into a read-only blocked/ready/indeterminate summary; `ready` is not a merge instruction or proof that merging is safe.
 
 ### 4. Clean up
 
@@ -270,7 +270,7 @@ Then choose an isolation provider deliberately. For example, configure a trusted
 }
 ```
 
-Use `sfactory pr inspect <pr>`, `sfactory pr approve <pr>` when exceptions require human approval, and `sfactory pr verify <pr>` for dynamic verification. Keep `prSetup` at `never` unless you understand that dependency installation in a PR checkout can execute PR-controlled code. Approval artifacts never override `prSetup: "never"`.
+Use `sfactory pr inspect <pr>`, `sfactory pr approve <pr>` when exceptions require human approval, `sfactory pr verify <pr>` for dynamic verification, and `sfactory pr merge-readiness <pr>` for the read-only consolidated summary. Keep `prSetup` at `never` unless you understand that dependency installation in a PR checkout can execute PR-controlled code. Approval artifacts never override `prSetup: "never"`.
 
 ## CLI overview
 
@@ -302,6 +302,7 @@ sfactory pr record-review --issue <issue> --head <sha> --merge-base <sha> --stan
 sfactory pr approve <pr>
 sfactory pr verify <pr> [--json]
 sfactory pr watch <pr> [--json] [--timeout-seconds <n>] [--interval-seconds <n>]
+sfactory pr merge-readiness <pr> [--json]
 sfactory pr exec <pr> --command <command> [--json]
 sfactory pr apply-risk-label <pr> [--json]
 sfactory pr approvals list [--json]
@@ -324,7 +325,7 @@ For `worktree create`, `--no-fetch` skips only the git fetch for the base ref; i
 
 `pr watch` allows up to 30 seconds for initially absent GitHub Actions runs to appear on the original PR head, bounded by the overall timeout. Missing checks are not evidence of passing CI. It also reads applicable required-check metadata and fails closed as indeterminate rather than treating Actions-only success as green when required non-Actions, unknown, missing, uninspectable, or incompletely paginated check evidence exists.
 
-Automation-oriented commands accept `--json`, including `sync`, `uninstall`, `recover`, `init --yes`, `doctor`, worktree lifecycle operations, issue/PR inspection, PR execution, PR CI watching, `labels create`, `port`, `config show`, `context`, and `skill list`. Successful payloads include `schemaVersion: 1` and a stable `type` discriminator (`sfactory.*`). `pr watch` also emits its typed `sfactory.pr-watch` stdout envelope for terminal CI failure, cancellation, missing checks, or timeout while exiting nonzero. Worktree results expose structured `nextAction` data rather than host-specific slash-command text. When `--json` is active, fatal CLI errors are written to **stderr** as a `sfactory.error` JSON envelope with `code`, `message`, and `recoveryRequired`, keeping stdout free of partial success data. Plain-text mode keeps the bracketed error-code format documented in [docs/cli.md#structured-errors](docs/cli.md#structured-errors); automation should still treat any nonzero exit as failure.
+Automation-oriented commands accept `--json`, including `sync`, `uninstall`, `recover`, `init --yes`, `doctor`, worktree lifecycle operations, issue/PR inspection, PR execution, PR CI watching, PR merge-readiness summaries, `labels create`, `port`, `config show`, `context`, and `skill list`. Successful payloads include `schemaVersion: 1` and a stable `type` discriminator (`sfactory.*`). `pr watch` also emits its typed `sfactory.pr-watch` stdout envelope for terminal CI failure, cancellation, missing checks, or timeout while exiting nonzero; `pr merge-readiness` similarly emits `sfactory.pr-merge-readiness` on stdout for blocked and indeterminate results while exiting nonzero. Worktree results expose structured `nextAction` data rather than host-specific slash-command text. When `--json` is active, fatal CLI errors are written to **stderr** as a `sfactory.error` JSON envelope with `code`, `message`, and `recoveryRequired`, keeping stdout free of partial success data. Plain-text mode keeps the bracketed error-code format documented in [docs/cli.md#structured-errors](docs/cli.md#structured-errors); automation should still treat any nonzero exit as failure.
 
 <details>
 <summary>Complete list of structured error codes</summary>
