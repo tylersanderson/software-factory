@@ -14,6 +14,10 @@ import {
   type LifecycleLabel,
 } from "./lifecycle.js";
 import { sanitizeProcessOutput } from "./output-safety.js";
+import {
+  mergeReadinessGuidance,
+  type PrMergeReadinessGuidance,
+} from "./pr-merge-readiness-guidance.js";
 import { inspectPrMetadata, type PrInspection } from "./pr-inspection.js";
 import { fetchPrHeadMetadata, fetchPrMetadata, type PrMetadata } from "./pr-metadata.js";
 import {
@@ -65,6 +69,7 @@ export interface PrMergeReadinessReason {
   code: PrMergeReadinessReasonCode;
   impact: PrMergeReadinessImpact;
   message: string;
+  guidance: PrMergeReadinessGuidance;
 }
 
 export interface PrMergeReadinessIssueEvidence {
@@ -156,7 +161,12 @@ function reason(
   impact: PrMergeReadinessImpact,
   message: string,
 ): PrMergeReadinessReason {
-  return { code, impact, message: sanitizeProcessOutput(message, 500) };
+  return {
+    code,
+    impact,
+    message: sanitizeProcessOutput(message, 500),
+    guidance: mergeReadinessGuidance(code),
+  };
 }
 
 function uniquePositiveIntegers(values: number[]): number[] {
