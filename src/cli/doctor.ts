@@ -814,8 +814,8 @@ export function runDoctor(
         "lifecycle actor provenance",
         config.security.readyApprovers.length > 0 ? "ok" : "info",
         config.security.readyApprovers.length > 0
-          ? `factory:ready actors restricted to ${config.security.readyApprovers.join(", ")}`
-          : "security.readyApprovers is empty; lifecycle labels are strict but actor provenance is optional",
+          ? `readiness binding authors restricted to ${config.security.readyApprovers.join(", ")}`
+          : "security.readyApprovers is empty; lifecycle labels and digest bindings are strict but approval-author provenance is optional",
       );
       add(
         "PR execution mode",

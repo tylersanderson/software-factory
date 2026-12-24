@@ -2,7 +2,7 @@
 
 - **Factory issue** — a GitHub issue participating in the `factory:draft` to human-merge lifecycle.
 - **`factory:draft`** — rough requirement awaiting grounded refinement and human confirmation.
-- **`factory:ready`** — confirmed, testable issue eligible for `factory-run`; strict mode also requires a recorded ready-label event and optional configured actor provenance.
+- **`factory:ready`** — confirmed, testable issue eligible for `factory-run`; strict mode also requires a recorded ready-label event, a current title/body digest binding, and any configured approval-author provenance.
 - **`factory:in-progress`** — issue in implementation; moving to it requires an explicit fresh, resume, or takeover ownership claim.
 - **`factory:in-review`** — implementation PR awaits human review/merge.
 - **`factory:needs-human`** — escalation for ambiguity, missing authority, or repeated verification failure.

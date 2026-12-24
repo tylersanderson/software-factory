@@ -16,6 +16,8 @@ import {
   type IssueClaimMode,
   type IssueOwnershipClaimResult,
 } from "./issue-ownership.js";
+import { fetchIssueComments, type IssueComment } from "./issue-comments.js";
+import { evaluateIssueReadyBinding, type IssueReadyBindingStatus } from "./issue-ready-binding.js";
 
 export const FACTORY_READY_LABEL = "factory:ready";
 export const LIFECYCLE_LABELS = FACTORY_LIFECYCLE_LABELS;
@@ -47,6 +49,7 @@ export interface IssueLifecycleInspection {
   readyActor?: string;
   readyActorTrusted?: boolean;
   acceptanceCriteria: AcceptanceCriteriaInspection;
+  readySpecBinding?: IssueReadyBindingStatus;
   problems: string[];
 }
 
@@ -114,11 +117,21 @@ export function fetchIssueLabelEvents(
   return { events, incomplete };
 }
 
+export function latestFactoryReadyEvent(events: LabelEvent[]): LabelEvent | undefined {
+  const readyEvents = events.filter(
+    (event) => event.event === "labeled" && event.label === FACTORY_READY_LABEL,
+  );
+  readyEvents.sort((left, right) => (left.createdAt ?? "").localeCompare(right.createdAt ?? ""));
+  return readyEvents.at(-1);
+}
+
 export function inspectIssueLifecycle(
   config: FactoryConfig,
   issue: IssueMetadata,
   events: LabelEvent[],
   eventsIncomplete = false,
+  comments: IssueComment[] = [],
+  commentsIncomplete = false,
 ): IssueLifecycleInspection {
   const lifecycleLabels = issue.labels.filter((label): label is LifecycleLabel =>
     (LIFECYCLE_LABELS as readonly string[]).includes(label),
@@ -132,11 +145,7 @@ export function inspectIssueLifecycle(
         : `issue has multiple lifecycle labels: ${lifecycleLabels.join(", ")}`,
     );
   }
-  const readyEvents = events.filter(
-    (event) => event.event === "labeled" && event.label === FACTORY_READY_LABEL,
-  );
-  readyEvents.sort((left, right) => (left.createdAt ?? "").localeCompare(right.createdAt ?? ""));
-  const readyEvent = readyEvents.at(-1);
+  const readyEvent = latestFactoryReadyEvent(events);
   if (!readyEvent) problems.push("no recorded factory:ready labeling event exists");
   let readyActorTrusted: boolean | undefined;
   if (readyEvent) {
@@ -149,13 +158,6 @@ export function inspectIssueLifecycle(
           (login) => login.toLowerCase() === readyEvent.actorLogin!.toLowerCase(),
         ),
       );
-      if (!readyActorTrusted) {
-        problems.push(
-          readyEvent.actorLogin
-            ? `factory:ready actor ${readyEvent.actorLogin} is not in security.readyApprovers`
-            : "factory:ready labeling event has no actor provenance",
-        );
-      }
     }
   }
   if (eventsIncomplete) {
@@ -163,12 +165,25 @@ export function inspectIssueLifecycle(
       "issue event history is incomplete; latest ready-label provenance cannot be proven",
     );
   }
+  const readySpecBinding = readyEvent
+    ? evaluateIssueReadyBinding({
+        config,
+        issueNumber: issue.number,
+        title: issue.title,
+        ...(issue.body !== undefined ? { body: issue.body } : {}),
+        ...(readyEvent.createdAt ? { readyEventCreatedAt: readyEvent.createdAt } : {}),
+        comments,
+        commentsIncomplete,
+      })
+    : undefined;
+  if (readySpecBinding?.problem) problems.push(readySpecBinding.problem);
   const implementationAllowed =
     lifecycleLabels.length === 1 &&
     (state === "factory:ready" || state === "factory:in-progress") &&
     Boolean(readyEvent) &&
-    readyActorTrusted !== false &&
-    !eventsIncomplete;
+    readySpecBinding?.state === "matched" &&
+    !eventsIncomplete &&
+    !commentsIncomplete;
   if (
     lifecycleLabels.length === 1 &&
     state !== "factory:ready" &&
@@ -178,14 +193,20 @@ export function inspectIssueLifecycle(
   }
   // Advisory signal only: GitHub bumps updated_at for comments and metadata
   // edits as well as body/title edits, so this hint can never block implementation.
-  // It exists to help operators spot issues whose specification may have changed
-  // after the latest human ready-labeling event.
+  // A matched binding's server-visible comment time is the reference when available
+  // so the approval comment itself does not make the hint permanently noisy.
+  const advisoryReference =
+    readySpecBinding?.state === "matched"
+      ? (readySpecBinding.bindingCommentCreatedAt ??
+        readySpecBinding.bindingRecordedAt ??
+        readyEvent?.createdAt)
+      : readyEvent?.createdAt;
   const editedAfterReady = Boolean(
-    readyEvent?.createdAt &&
+    advisoryReference &&
     issue.updatedAt &&
     !Number.isNaN(Date.parse(issue.updatedAt)) &&
-    !Number.isNaN(Date.parse(readyEvent.createdAt)) &&
-    Date.parse(issue.updatedAt) > Date.parse(readyEvent.createdAt),
+    !Number.isNaN(Date.parse(advisoryReference)) &&
+    Date.parse(issue.updatedAt) > Date.parse(advisoryReference),
   );
   return {
     issue,
@@ -198,6 +219,7 @@ export function inspectIssueLifecycle(
     ...(readyEvent?.actorLogin ? { readyActor: readyEvent.actorLogin } : {}),
     ...(readyActorTrusted !== undefined ? { readyActorTrusted } : {}),
     acceptanceCriteria: parseAcceptanceCriteriaBlock(issue.body),
+    ...(readySpecBinding ? { readySpecBinding } : {}),
     problems,
   };
 }
@@ -209,7 +231,15 @@ export function loadIssueLifecycleInspection(
 ): IssueLifecycleInspection {
   const issue = fetchIssueMetadata(primaryRoot, issueNumber, config.provider.remote);
   const events = fetchIssueLabelEvents(primaryRoot, issueNumber, config.provider.remote);
-  return inspectIssueLifecycle(config, issue, events.events, events.incomplete);
+  const comments = fetchIssueComments(primaryRoot, issueNumber, config.provider.remote);
+  return inspectIssueLifecycle(
+    config,
+    issue,
+    events.events,
+    events.incomplete,
+    comments.comments,
+    comments.incomplete,
+  );
 }
 
 export function assertIssueImplementationAllowed(inspection: IssueLifecycleInspection): void {

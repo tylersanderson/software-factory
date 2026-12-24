@@ -38,7 +38,7 @@ export function buildSessionContext(input) {
         notes.push("Security warning: host execution is enabled for dynamic PR commands; use isolated mode unless the operator intentionally accepts host credential exposure.");
     }
     if (config.security.readyApprovers.length === 0) {
-        notes.push("Security note: factory:ready actor provenance is optional because security.readyApprovers is empty.");
+        notes.push("Security note: readiness approval-author provenance is optional because security.readyApprovers is empty.");
     }
     if (config.isolation.network === "bridge" && config.security.prExecutionMode === "isolated") {
         notes.push("Security warning: isolated PR execution has bridge networking enabled.");

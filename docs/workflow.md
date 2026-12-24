@@ -19,10 +19,10 @@ A normal implementation item must pass through the specification gate:
 3. inspect the actual code and resolve ambiguity;
 4. show the proposed specification to a human;
 5. after confirmation, publish the specification;
-6. have the human operator run `sfactory issue mark-ready <issue-number>` in an interactive terminal;
-7. invoke `factory-run` for that issue only after it is actually `factory:ready`.
+6. have the human operator run `sfactory issue mark-ready <issue-number>` in an interactive terminal, which records the server-visible title/body digest binding;
+7. invoke `factory-run` for that issue only after it is actually `factory:ready` and inspection reports a matched digest binding.
 
-Agents never mutate lifecycle labels directly through `gh`, GraphQL, or the REST API. Human readiness approval uses `issue mark-ready`; deterministic non-readiness transitions use:
+Agents never mutate lifecycle labels or ready specification digest bindings directly through `gh`, GraphQL, or the REST API. Human readiness approval uses `issue mark-ready`; deterministic non-readiness transitions use:
 
 ```bash
 sfactory issue transition <issue-number> --to factory:in-progress --claim fresh
@@ -39,9 +39,10 @@ Default `security.lifecycleMode: "strict"` mechanically validates issue lifecycl
 - exactly one valid lifecycle label;
 - state `factory:ready` or `factory:in-progress` for implementation;
 - a recorded `factory:ready` labeling event;
-- when `security.readyApprovers` is nonempty, the latest ready-label actor matching a complete configured login; comparison is case-insensitive because GitHub account identity is case-insensitive.
+- a current specification digest binding written through interactive `sfactory issue mark-ready`, tied to the latest ready event and matching the current title/body;
+- when `security.readyApprovers` is nonempty, the visible binding author matching a complete configured login; comparison is case-insensitive because GitHub account identity is case-insensitive. Marked comments from non-allowlisted authors cannot supersede an existing allowlisted binding. The historical ready-label actor remains diagnostic evidence rather than the effective approval identity.
 
-The default empty `readyApprovers` means lifecycle state remains strict but actor provenance is optional: any actor who applied the ready label is accepted. Configure complete human logins for stronger enforcement. GitHub label events and local interactive terminal checks are workflow evidence, not cryptographic proof that a human approved immutable specification content; later issue edits or a compromised local agent can still require renewed human review.
+The default empty `readyApprovers` means lifecycle state remains strict but actor allowlisting is optional: a well-formed author-consistent binding from any visible GitHub author is accepted, and a marked binding comment from any visible author can supersede earlier bindings. Configure complete human logins for stronger enforcement and resistance to binding-comment denial of service. GitHub label events, binding comments, and local interactive terminal checks are workflow evidence, not cryptographic proof that a human approved immutable specification content. Digest mismatch, missing legacy bindings, or malformed/unproven binding metadata fail closed until a human reviews the current issue and re-runs `issue mark-ready`; ordinary comment-only updates do not invalidate the digest.
 
 `factory-run` must still validate that the issue body contains a clear goal, testable criteria, scope boundaries, and enough context. The lifecycle gate is not a substitute for specification quality. In strict mode, issue-worktree creation also enforces the same implementation eligibility so explicit slug arguments cannot become a lifecycle bypass; advisory mode preserves the raw git-layout primitive for local convenience.
 
@@ -164,7 +165,7 @@ Issue worktrees are built from trusted project state and use `sfactory worktree 
 
 After a human merge, `sfactory pr inspect <pr-number>` is the read-only cleanup inspection point. When the merged PR head branch names a factory issue and a registered issue worktree is still at exactly that branch and commit, it reports dry-run-only `worktree clean` guidance plus the `wouldDeleteBranch` preview. If `pr watch` is run after the PR has already merged, successful output includes the same guidance. Agents and automation must not execute the command as a side effect; the operator decides whether to preview and clean. No `factory:merged` lifecycle label exists.
 
-The `factory-ci-repair` prompt workflow uses that watch output as machine evidence for a conservative repair loop. In the MVP it fails closed unless the PR head branch exactly matches one local factory issue worktree and the associated issue has coherent lifecycle metadata with recorded ready provenance. It never repairs arbitrary external PRs, never merges, never reruns workflows, and never pushes to the base branch. Repair is bounded by the configured `maxRepairCycles`; exhaustion or non-actionable infrastructure/permission/cancellation/indeterminate failures escalate through `sfactory issue transition <issue-number> --to factory:needs-human`.
+The `factory-ci-repair` prompt workflow uses that watch output as machine evidence for a conservative repair loop. In the MVP it fails closed unless the PR head branch exactly matches one local factory issue worktree and the associated issue has coherent lifecycle metadata with recorded ready provenance and a matched specification digest binding. It never repairs arbitrary external PRs, never merges, never reruns workflows, and never pushes to the base branch. Repair is bounded by the configured `maxRepairCycles`; exhaustion or non-actionable infrastructure/permission/cancellation/indeterminate failures escalate through `sfactory issue transition <issue-number> --to factory:needs-human`.
 
 ## Branch naming
 

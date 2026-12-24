@@ -32,7 +32,7 @@ There is no automatic config migration: if you are adopting Software Factory int
    - high-risk paths;
    - safe copy/setup behavior;
    - PR setup trust policy;
-   - exact `security.readyApprovers` logins when ready-label actor provenance should be enforced (empty keeps actor provenance optional while lifecycle state remains strict);
+   - exact `security.readyApprovers` logins when readiness approval/binding-author provenance should be enforced (empty keeps actor allowlisting optional while lifecycle state and binding integrity remain strict);
    - Docker/Podman/custom isolation before dynamic PR verification.
 
 4. Run:
@@ -45,7 +45,7 @@ There is no automatic config migration: if you are adopting Software Factory int
 
 5. Review and commit all generated files together with the package/config changes.
 
-6. Validate the actual lifecycle with a small issue: create it with `--label factory:draft`, invoke `factory-spec`, confirm the specification, run interactive `sfactory issue mark-ready <issue>`, and invoke `factory-run` only after the issue is actually labeled `factory:ready`.
+6. Validate the actual lifecycle with a small issue: create it with `--label factory:draft`, invoke `factory-spec`, confirm the specification, run interactive `sfactory issue mark-ready <issue>`, and invoke `factory-run` only after the issue is actually labeled `factory:ready` and `issue inspect` reports a matched specification digest binding.
 
 7. Add `sfactory sync --check` to CI if you want managed-drift detection.
 
