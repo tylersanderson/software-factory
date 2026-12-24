@@ -58,5 +58,6 @@
       "assets/templates/",
       "assets/schema/"
     ]
-  }
+  },
+  "projectDocs": ["AGENTS.md", "docs/factory-improvement.md"]
 }
