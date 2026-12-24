@@ -254,6 +254,12 @@ describe("documentation and example contracts", () => {
     expect(reference).toContain("incomplete-evidence");
     expect(reference).toContain("diagnostic");
     expect(reference).toContain("unrecognized future reason code");
+    expect(reference).toContain("Evidence consistency matrix");
+    expect(reference).toContain("not an atomic cross-system snapshot");
+    expect(reference).toContain("best-effort mutable linked-issue evidence");
+    expect(reference).toContain("required-check configuration");
+    expect(reference).toContain("point-in-time local filesystem reads");
+    expect(reference).toContain("isolation probe");
     for (const code of Object.keys(PR_MERGE_READINESS_GUIDANCE)) {
       expect(reference, `docs/cli.md missing guidance row for ${code}`).toMatch(
         new RegExp("\\| `" + code + "`\\s+\\|"),

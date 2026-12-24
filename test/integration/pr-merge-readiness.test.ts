@@ -33,6 +33,7 @@ function fakeMergeReadinessApi(options: {
   files?: unknown[];
   issueLabels?: string[];
   confirmationHeadSha?: string;
+  confirmationIssueUpdatedAt?: string;
   initiallyMissingBinding?: boolean;
 }): string {
   const files = options.files ?? [{ filename: "src/example.ts" }];
@@ -113,11 +114,17 @@ if (/^repos\\/example\\/repo\\/actions\\/runs\\/1001\\/jobs\\?per_page=100&page=
   process.exit(0);
 }
 if (endpoint === "repos/example/repo/issues/42") {
+  const counterPath = ".merge-readiness-issue-read-count";
+  let issueReads = 0;
+  try { issueReads = Number(fs.readFileSync(counterPath, "utf8")) || 0; } catch {}
+  issueReads += 1;
+  fs.writeFileSync(counterPath, String(issueReads));
+  const confirmationIssueUpdatedAt = ${JSON.stringify(options.confirmationIssueUpdatedAt ?? "")};
   console.log(JSON.stringify({
     title: issueTitle,
     body: issueBody,
     labels: ${JSON.stringify(issueLabels)}.map((name) => ({ name })),
-    updated_at: "2026-01-01T00:00:00Z",
+    updated_at: issueReads > 1 && confirmationIssueUpdatedAt ? confirmationIssueUpdatedAt : "2026-01-01T00:00:00Z",
   }));
   process.exit(0);
 }
@@ -449,6 +456,37 @@ describe("pr merge-readiness command", () => {
       expect(payload.reasons).toContainEqual(
         expect.objectContaining({ code: "checks-missing", impact: "indeterminate" }),
       );
+    } finally {
+      restore();
+    }
+  });
+
+  test("reports indeterminate instead of mixing lifecycle evidence when the linked issue generation changes during collection", () => {
+    const repo = createGitRepo();
+    writeReadinessConfig(repo);
+    const restore = installReadinessFixture(repo, {
+      actions: "success",
+      confirmationIssueUpdatedAt: "2026-01-01T00:00:01Z",
+    });
+    try {
+      const result = runCli(["pr", "merge-readiness", "55", "--json"], repo);
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(1);
+      expect(result.stderr).toBe("");
+      const payload = JSON.parse(result.stdout) as {
+        status: string;
+        reasons: Array<{ code: string; impact: string }>;
+        evidence: { lifecycle: { issueEvidenceConfirmation?: string } };
+      };
+      expect(payload.status).toBe("indeterminate");
+      expect(payload.reasons).toContainEqual(
+        expect.objectContaining({
+          code: "issue-evidence-generation-changed",
+          impact: "indeterminate",
+        }),
+      );
+      expect(payload.evidence.lifecycle.issueEvidenceConfirmation).toBe("changed");
+      expect(result.stdout).not.toContain("ISSUE_BODY_SECRET_MARKER");
     } finally {
       restore();
     }

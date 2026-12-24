@@ -144,6 +144,7 @@ function inReviewIssue(): NonNullable<PrMergeReadinessInput["linkage"]["issue"]>
       currentDigest: "0".repeat(64),
     },
     eventsIncomplete: false,
+    confirmation: { state: "stable" },
   };
 }
 
@@ -431,6 +432,30 @@ describe("merge-readiness assessment", () => {
     }
   });
 
+  test("forces indeterminate when mutable linked-issue evidence changes or cannot be confirmed", () => {
+    for (const confirmation of [
+      { state: "changed" },
+      { state: "unconfirmed", detail: "confirmation API unavailable" },
+    ] as const) {
+      const result = assessPrMergeReadiness(
+        input({
+          issue: { ...inReviewIssue(), confirmation },
+        }),
+      );
+      expect(result.status).toBe("indeterminate");
+      expect(result.reasons).toContainEqual(
+        expect.objectContaining({
+          code:
+            confirmation.state === "changed"
+              ? "issue-evidence-generation-changed"
+              : "issue-evidence-generation-unconfirmed",
+          impact: "indeterminate",
+        }),
+      );
+      expect(result.evidence.lifecycle.issueEvidenceConfirmation).toBe(confirmation.state);
+    }
+  });
+
   test("redacts secret-like external error detail in machine-readable reasons and evidence", () => {
     const secret = "Bearer abcdefghijklmnop";
     const result = assessPrMergeReadiness(
@@ -606,6 +631,29 @@ describe("merge-readiness assessment", () => {
     }
   });
 
+  test("keeps incomplete issue comment or event provenance non-ready", () => {
+    const commentsIncomplete = assessPrMergeReadiness(
+      input({
+        issue: {
+          ...inReviewIssue(),
+          readySpecBinding: { ...inReviewIssue().readySpecBinding!, state: "unproven" },
+        },
+      }),
+    );
+    expect(commentsIncomplete.status).toBe("indeterminate");
+    expect(commentsIncomplete.reasons).toContainEqual(
+      expect.objectContaining({ code: "issue-ready-binding-unproven", impact: "indeterminate" }),
+    );
+
+    const eventsIncomplete = assessPrMergeReadiness(
+      input({ issue: { ...inReviewIssue(), eventsIncomplete: true } }),
+    );
+    expect(eventsIncomplete.status).toBe("indeterminate");
+    expect(eventsIncomplete.reasons).toContainEqual(
+      expect.objectContaining({ code: "issue-events-incomplete", impact: "indeterminate" }),
+    );
+  });
+
   test("reports a factory branch without a matching close reference as blocked", () => {
     const result = assessPrMergeReadiness(input({ closingIssues: [], issue: inReviewIssue() }));
     expect(result.status).toBe("blocked");
@@ -664,6 +712,8 @@ const expectedReasonCodes = [
   "issue-link-conflict",
   "issue-link-ambiguous",
   "issue-metadata-unavailable",
+  "issue-evidence-generation-changed",
+  "issue-evidence-generation-unconfirmed",
   "issue-events-incomplete",
   "issue-lifecycle-invalid",
   "issue-not-in-review",
