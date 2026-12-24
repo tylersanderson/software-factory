@@ -16,6 +16,10 @@ import {
   runInteractiveCli,
 } from "../helpers/cli.js";
 import { fakeGhPrHandler } from "../helpers/fake-gh-scripts.js";
+import {
+  fakeGitHubApi as fakeSharedGitHubApi,
+  type FakeGitHubFileInput,
+} from "../helpers/fake-github-api.js";
 import { fakeGithubIssueApi } from "../helpers/fake-github-issue-api.js";
 import {
   cleanupTempDirs,
@@ -31,8 +35,8 @@ afterEach(() => cleanupTempDirs());
 function fakeGithubApi(options: {
   issueLabels?: string[];
   issueEvents?: unknown[];
-  prFiles?: unknown[];
-  prFilesPage2?: unknown[];
+  prFiles?: FakeGitHubFileInput[];
+  prFilesPage2?: FakeGitHubFileInput[];
   prAuthor?: string;
   prHeadRef?: string;
   prHeadSha?: string;
@@ -41,82 +45,41 @@ function fakeGithubApi(options: {
   prBody?: string;
   changedFiles?: number;
 }): string {
-  const issueLabels = options.issueLabels ?? [];
-  const issueEvents = options.issueEvents ?? [];
-  const prFiles = options.prFiles ?? [];
-  const prFilesPage2 = options.prFilesPage2 ?? [];
-  const prHeadRef = options.prHeadRef ?? "dependabot/npm/x";
-  const prHeadSha = options.prHeadSha ? JSON.stringify(options.prHeadSha) : "oid";
-  const prMerged = options.prMerged === true;
-  const prState = options.prState ?? "open";
-  return `const { execFileSync } = require("node:child_process");
-const args = process.argv.slice(2);
-const endpoint = args[0] ?? "";
-const oid = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-if (endpoint === "user") {
-  console.log(JSON.stringify({ login: "human-operator" }));
-  process.exit(0);
-}
-if (/^repos\\/example\\/repo\\/issues\\/42$/.test(endpoint)) {
-  console.log(JSON.stringify({ title: "fixture issue", labels: ${JSON.stringify(issueLabels)}.map((name) => ({ name })) }));
-  process.exit(0);
-}
-if (/^repos\\/example\\/repo\\/issues\\/42\\/events\\?per_page=100&page=1$/.test(endpoint)) {
-  console.log(JSON.stringify(${JSON.stringify(issueEvents)}));
-  process.exit(0);
-}
-if (/^repos\\/example\\/repo\\/issues\\/42\\/events\\?per_page=100&page=\\d+$/.test(endpoint)) {
-  console.log("[]");
-  process.exit(0);
-}
-if (/^repos\\/example\\/repo\\/issues\\/42\\/comments\\?per_page=100&page=1$/.test(endpoint)) {
-  console.log("[]");
-  process.exit(0);
-}
-if (/^repos\\/example\\/repo\\/issues\\/42\\/comments\\?per_page=100&page=\\d+$/.test(endpoint)) {
-  console.log("[]");
-  process.exit(0);
-}
-if (/^repos\\/example\\/repo\\/pulls\\/55$/.test(endpoint)) {
-  console.log(JSON.stringify({
-    title: "fixture pull request",
-    state: ${JSON.stringify(prState)},
-    merged: ${JSON.stringify(prMerged)},
-    merged_at: ${JSON.stringify(prMerged ? "2026-01-02T00:00:00Z" : null)},
-    head: { ref: ${JSON.stringify(prHeadRef)}, sha: ${prHeadSha} },
-    base: { ref: "main", sha: oid },
-    changed_files: ${options.changedFiles ?? prFiles.length},
-    body: ${JSON.stringify(options.prBody ?? "")},
-    user: { login: ${JSON.stringify(options.prAuthor ?? "app/dependabot")} },
-  }));
-  process.exit(0);
-}
-if (/^repos\\/example\\/repo\\/pulls\\/55\\/files\\?per_page=100&page=1$/.test(endpoint)) {
-  console.log(JSON.stringify(${JSON.stringify(prFiles)}));
-  process.exit(0);
-}
-if (/^repos\\/example\\/repo\\/pulls\\/55\\/files\\?per_page=100&page=2$/.test(endpoint)) {
-  console.log(JSON.stringify(${JSON.stringify(prFilesPage2)}));
-  process.exit(0);
-}
-if (/^repos\\/example\\/repo\\/pulls\\/55\\/files\\?per_page=100&page=\\d+$/.test(endpoint)) {
-  console.log("[]");
-  process.exit(0);
-}
-if (endpoint === "repos/example/repo/issues/42/labels" && args.includes("POST")) {
-  console.log("[]");
-  process.exit(0);
-}
-if (endpoint.startsWith("repos/example/repo/issues/42/labels/") && args.includes("DELETE")) {
-  console.log("[]");
-  process.exit(0);
-}
-if (endpoint === "repos/example/repo/issues/55/labels" && args.includes("POST")) {
-  console.log("[]");
-  process.exit(0);
-}
-console.error("unexpected gh api invocation: " + args.join(" "));
-process.exit(1);`;
+  const prFiles = [...(options.prFiles ?? []), ...(options.prFilesPage2 ?? [])];
+  return fakeSharedGitHubApi({
+    pulls: [
+      {
+        number: 55,
+        title: "fixture pull request",
+        state: options.prState ?? "open",
+        merged: options.prMerged === true,
+        body: options.prBody ?? "",
+        headRef: options.prHeadRef ?? "dependabot/npm/x",
+        ...(options.prHeadSha ? { headSha: options.prHeadSha } : {}),
+        author: options.prAuthor ?? "app/dependabot",
+        files: prFiles,
+        changedFiles: options.changedFiles ?? prFiles.length,
+      },
+    ],
+    issues: [
+      {
+        number: 42,
+        title: "fixture issue",
+        labels: options.issueLabels ?? [],
+        events: options.issueEvents ?? [],
+        comments: [],
+        includeReadyBinding: false,
+      },
+      {
+        number: 55,
+        title: "fixture pull request",
+        labels: [],
+        events: [],
+        comments: [],
+        includeReadyBinding: false,
+      },
+    ],
+  });
 }
 
 function readyEvent(actor = "human-operator"): unknown {
