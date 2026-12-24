@@ -7,6 +7,7 @@ import {
   validateLocalConfigOverride,
 } from "../../src/core/config.js";
 import { FACTORY_ERROR_CODES } from "../../src/core/errors.js";
+import { PR_MERGE_READINESS_GUIDANCE } from "../../src/core/pr-merge-readiness-guidance.js";
 import { expectCliSuccess, runCli } from "../helpers/cli.js";
 
 function readme(): string {
@@ -240,6 +241,24 @@ describe("documentation and example contracts", () => {
     expect(troubleshooting).toContain("init refuses to overwrite an existing config");
     expect(readme()).toContain("vendor/sfactory");
     expect(readme()).toContain("machine-specific absolute or temporary tarball path");
+  });
+
+  test("CLI reference documents operator guidance for every merge-readiness reason code", () => {
+    const reference = readFileSync(path.resolve("docs/cli.md"), "utf8");
+    expect(reference).toContain('"guidance"');
+    expect(reference).toContain('"evidenceDomainNote"');
+    expect(reference).toContain('"kind": "human-decision"');
+    expect(reference).toContain('"summary"');
+    expect(reference).toContain('"nextAction"');
+    expect(reference).toContain("human-decision");
+    expect(reference).toContain("incomplete-evidence");
+    expect(reference).toContain("diagnostic");
+    expect(reference).toContain("unrecognized future reason code");
+    for (const code of Object.keys(PR_MERGE_READINESS_GUIDANCE)) {
+      expect(reference, `docs/cli.md missing guidance row for ${code}`).toMatch(
+        new RegExp("\\| `" + code + "`\\s+\\|"),
+      );
+    }
   });
 
   test("CLI reference covers the public command surface", () => {

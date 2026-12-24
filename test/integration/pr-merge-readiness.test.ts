@@ -177,7 +177,11 @@ console.error("unexpected gh api invocation: " + args.join(" "));
 process.exit(1);`;
 }
 
-function writeReadinessConfig(repo: string, trustedAuthors: string[] = ["app/dependabot"]): void {
+function writeReadinessConfig(
+  repo: string,
+  trustedAuthors: string[] = ["app/dependabot"],
+  riskPaths: string[] = [],
+): void {
   writeFactoryConfig(repo, {
     security: {
       lifecycleMode: "strict",
@@ -196,6 +200,7 @@ function writeReadinessConfig(repo: string, trustedAuthors: string[] = ["app/dep
       provider: "custom",
       customRunner: { executable: "node", args: ["{worktree}", "{command}"] },
     },
+    ...(riskPaths.length > 0 ? { risk: { paths: riskPaths } } : {}),
   });
 }
 
@@ -237,6 +242,7 @@ describe("pr merge-readiness command", () => {
         pr: number;
         headSha: string;
         status: string;
+        evidenceDomainNote: string;
         reasons: unknown[];
         evidence: {
           lifecycle: {
@@ -260,6 +266,9 @@ describe("pr merge-readiness command", () => {
       expect(payload.pr).toBe(55);
       expect(payload.headSha).toMatch(/^[0-9a-f]{40}$/);
       expect(payload.status).toBe("ready");
+      expect(payload.evidenceDomainNote).toContain(
+        "GitHub mergeability/check status and factory-visible readiness are separate",
+      );
       expect(payload.reasons).toEqual([]);
       expect(payload.evidence.checks).toMatchObject({
         available: true,
@@ -351,13 +360,28 @@ describe("pr merge-readiness command", () => {
       const payload = JSON.parse(result.stdout) as {
         type: string;
         status: string;
-        reasons: Array<{ code: string; impact: string }>;
+        reasons: Array<{
+          code: string;
+          impact: string;
+          guidance: { kind: string; summary: string; nextAction: string };
+        }>;
       };
       expect(payload.type).toBe("sfactory.pr-merge-readiness");
       expect(payload.status).toBe("blocked");
       expect(payload.reasons).toContainEqual(
-        expect.objectContaining({ code: "approval-missing", impact: "blocker" }),
+        expect.objectContaining({
+          code: "approval-missing",
+          impact: "blocker",
+          guidance: expect.objectContaining({
+            kind: "human-decision",
+            summary: expect.any(String),
+            nextAction: expect.stringContaining("pr approve"),
+          }),
+        }),
       );
+      expect(JSON.stringify(payload.reasons)).not.toContain("PR_BODY_SECRET_MARKER");
+      expect(JSON.stringify(payload.reasons)).not.toContain("ISSUE_BODY_SECRET_MARKER");
+      expect(JSON.stringify(payload.reasons)).not.toContain(".factory/");
       expect(
         restore
           .invocations()
@@ -371,6 +395,38 @@ describe("pr merge-readiness command", () => {
       expect(human.stdout).toContain("[blocker] approval-missing");
       expect(human.stdout).toContain("not a merge instruction");
       expect(human.stdout).not.toContain("PR_BODY_SECRET_MARKER");
+    } finally {
+      restore();
+    }
+  });
+
+  test("groups mixed blocker, indeterminate, and warning guidance deterministically in human output", () => {
+    const repo = createGitRepo();
+    writeReadinessConfig(repo, [], ["src/**"]);
+    const restore = installReadinessFixture(repo, { actions: "missing" });
+    try {
+      const result = runCli(["pr", "merge-readiness", "55"], repo);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toBe("");
+      expect(result.stdout).toContain("Evidence domains");
+      expect(result.stdout).toContain(
+        "GitHub mergeability/check status and factory-visible readiness are separate",
+      );
+      expect(result.stdout).toContain("not a merge instruction");
+      expect(result.stdout).toContain("[blocker] approval-missing");
+      expect(result.stdout).toContain("[indeterminate] checks-missing");
+      expect(result.stdout).toContain("[warning] high-risk-paths");
+      expect(result.stdout).toContain("Guidance [human-decision]");
+      expect(result.stdout).toContain("Guidance [incomplete-evidence]");
+      expect(result.stdout).toContain("Next action:");
+      expect(result.stdout).toContain("not merge authorization");
+
+      const blockers = result.stdout.indexOf("Blockers");
+      const indeterminate = result.stdout.indexOf("Incomplete or indeterminate evidence");
+      const warnings = result.stdout.indexOf("Warnings");
+      expect(blockers).toBeGreaterThanOrEqual(0);
+      expect(indeterminate).toBeGreaterThan(blockers);
+      expect(warnings).toBeGreaterThan(indeterminate);
     } finally {
       restore();
     }
