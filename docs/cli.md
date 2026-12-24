@@ -398,7 +398,10 @@ JSON type: `sfactory.pr-merge-readiness`. Envelope shape:
     "review": {
       "required": true,
       "status": "fresh",
-      "warning": false
+      "warning": false,
+      "featureStatus": "fresh",
+      "integrationRequired": false,
+      "integrationStatus": "not-required"
     },
     "isolation": {
       "required": true,

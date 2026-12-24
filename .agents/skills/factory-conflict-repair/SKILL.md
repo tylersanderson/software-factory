@@ -90,7 +90,7 @@ When verification is green, commit the merge with a concise message that mention
 A merge repair creates a new exact head, so prior feature-review evidence is stale even when the semantic feature diff is unchanged. After committing the merge and before push, invoke the independent `factory-review` workflow for the final head. For a routine two-parent base-branch integration merge, use integration-review scope and pin the exact tuple:
 
 - `H` — final integration merge head;
-- `M` — PR evidence merge-base, normally equal to `U` for a routine base-branch integration;
+- `M` — PR evidence merge-base, which must equal `U` for a routine base-branch integration;
 - `P` — first parent of `H` (the branch head immediately before this integration);
 - `U` — second parent of `H` (the exact upstream/base commit incorporated);
 - `F` — terminal feature-reviewed head the integration chain relies on;
