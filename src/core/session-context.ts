@@ -74,7 +74,7 @@ export function buildSessionContext(input: SessionContextInput): string {
   }
   if (config.security.readyApprovers.length === 0) {
     notes.push(
-      "Security note: factory:ready actor provenance is optional because security.readyApprovers is empty.",
+      "Security note: readiness approval-author provenance is optional because security.readyApprovers is empty.",
     );
   }
   if (config.isolation.network === "bridge" && config.security.prExecutionMode === "isolated") {

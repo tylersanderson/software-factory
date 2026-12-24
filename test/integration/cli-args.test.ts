@@ -59,12 +59,43 @@ describe("CLI argument validation", () => {
     }
   });
 
+  test("pr record-review validates flag values before repository environment lookup", () => {
+    const repo = createGitRepo();
+    const sha = "0123456789abcdef0123456789abcdef01234567";
+    const badHead = runCli(["pr", "record-review", "--issue", "42", "--head", "not-a-sha"], repo);
+    expect(badHead.status).toBe(1);
+    expect(badHead.stderr).toContain("[CLI_USAGE]");
+    expect(badHead.stderr).toContain("--head");
+
+    const badIssue = runCli(
+      [
+        "pr",
+        "record-review",
+        "--issue",
+        "not-an-issue",
+        "--head",
+        sha,
+        "--merge-base",
+        sha,
+        "--standards-findings",
+        "0",
+        "--spec-findings",
+        "0",
+      ],
+      repo,
+    );
+    expect(badIssue.status).toBe(1);
+    expect(badIssue.stderr).toContain("[CLI_USAGE]");
+    expect(badIssue.stderr).toContain("--issue");
+  });
+
   test("rejects irrelevant flags on pr subcommands instead of ignoring them", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
     for (const args of [
       ["pr", "verify", "5", "--command", "npm test"],
       ["pr", "inspect", "5", "--command", "npm test"],
+      ["pr", "record-review", "--command", "npm test"],
       ["pr", "approve", "5", "--json"],
       ["pr", "apply-risk-label", "5", "--command", "npm test"],
       ["pr", "exec", "5", "--to", "factory:draft"],
@@ -129,6 +160,7 @@ describe("CLI positional argument validation", () => {
       ["issue", "mark-ready", "5", "extra"],
       ["issue", "transition", "5", "extra"],
       ["pr", "inspect", "5", "extra"],
+      ["pr", "record-review", "extra"],
       ["pr", "approve", "5", "extra"],
       ["pr", "verify", "5", "extra"],
       ["pr", "watch", "5", "extra"],

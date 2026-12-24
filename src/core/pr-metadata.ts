@@ -1,4 +1,5 @@
 import { isRecord } from "./json-util.js";
+import { isCommitOid } from "./oid.js";
 import { ghApiJson } from "./github-cli.js";
 import { FactoryError } from "./errors.js";
 import { extractClosingIssueNumbers } from "./pr-linkage.js";
@@ -21,6 +22,7 @@ export interface PrMetadata {
   baseRefOid: string;
   authorLogin?: string;
   state?: string;
+  body?: string;
   merged: boolean;
   mergedAt?: string;
   files: PrChangedFile[];
@@ -37,7 +39,7 @@ function requireString(value: unknown, field: string): string {
 
 function requireOid(value: unknown, field: string): string {
   const oid = requireString(value, field);
-  if (!/^[0-9a-f]{40}$/i.test(oid))
+  if (!isCommitOid(oid))
     throw new FactoryError(
       "GITHUB_API_ERROR",
       `invalid ${field}: expected a 40-character commit SHA`,
@@ -78,6 +80,7 @@ function parsePrMetadataBase(raw: unknown, prNumber: number): PrHeadMetadata {
     baseRefOid: requireOid(base.sha, "PR base SHA"),
     merged: raw.merged === true || (raw.merged === undefined && mergedAt !== undefined),
     ...(typeof raw.state === "string" ? { state: raw.state } : {}),
+    ...(typeof raw.body === "string" ? { body: raw.body } : {}),
     closingIssues: extractClosingIssueNumbers(typeof raw.body === "string" ? raw.body : ""),
     ...(mergedAt ? { mergedAt } : {}),
     ...(typeof user.login === "string" ? { authorLogin: user.login } : {}),

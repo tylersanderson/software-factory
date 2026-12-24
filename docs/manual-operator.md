@@ -16,7 +16,7 @@ If you want a human/unsupported agent to read the packaged workflows without hos
 
 ## Issue lifecycle without agent automation
 
-Create or select an issue, refine it yourself, then use the factory lifecycle commands. Readiness approval is interactive because it represents human intent:
+Create or select an issue, refine it yourself, then use the factory lifecycle commands. Readiness approval is interactive because it represents human intent; approval writes a server-visible digest binding for the exact issue title/body. If either later changes, inspect the issue and deliberately re-run `issue mark-ready` after reviewing the current text:
 
 ```bash
 gh issue create --title "Small task" --label factory:draft --body "Rough idea"

@@ -36,7 +36,9 @@ export function renderProjectContext(
     "- Never attempt to bypass PR approval requirements; untrusted or control-plane PR changes require a human operator to create a local approval artifact with `pr approve`.",
     "- Never create, edit, copy, or delete files under `.factory/approvals/`; those are human-operator approval artifacts.",
     "- Never create, edit, copy, or delete files under `.factory/issue-ownership/`; those are local ownership-continuity mirrors, not authority to edit directly.",
+    "- Never create, edit, copy, or delete files under `.factory/reviews/` directly; record final review evidence only with `pr record-review`. Review evidence is never approval or merge eligibility.",
     "- Strict issue-worktree creation/reuse requires matching implementation ownership; never bypass an ownership refusal with manual git worktree or branch operations.",
+    "- Strict implementation requires a current ready specification digest binding; never create, edit, copy, or delete ready-binding comments or otherwise mutate them with `gh` or the GitHub API.",
     `- Never execute dependency installation, build, test, or verification commands directly inside a factory PR worktree; use \`${cliPrefix} pr verify\` or \`${cliPrefix} pr exec\` so configured isolation is used.`,
     "",
     "## Commands",
@@ -54,11 +56,11 @@ export function renderProjectContext(
     "",
     "## Security posture",
     "",
-    `- Lifecycle enforcement: \`${config.security.lifecycleMode}\`; ready-actor provenance: ${config.security.readyApprovers.length > 0 ? `\`${config.security.readyApprovers.join(", ")}\`` : "optional/not configured"}.`,
+    `- Lifecycle enforcement: \`${config.security.lifecycleMode}\`; ready-approval provenance: ${config.security.readyApprovers.length > 0 ? `\`${config.security.readyApprovers.join(", ")}\`` : "optional/not configured"}.`,
     `- PR exceptions always require local interactive approval artifacts; PR execution mode: \`${config.security.prExecutionMode}\`.`,
     `- Isolation provider: \`${config.isolation.provider}\`; network: \`${config.isolation.network}\`.`,
-    `- Human lifecycle approval command: \`${cliPrefix} issue mark-ready <issue-number>\`; lifecycle transitions: \`${cliPrefix} issue transition <issue-number> --to <label>\` (moving to factory:in-progress requires explicit \`--claim fresh|resume|takeover\`).`,
-    `- PR inspection/approval/verification/readiness: \`${cliPrefix} pr inspect\`, \`${cliPrefix} pr approve\`, \`${cliPrefix} pr verify\`, \`${cliPrefix} pr merge-readiness\`.`,
+    `- Human lifecycle approval command: \`${cliPrefix} issue mark-ready <issue-number>\` (records the title/body digest binding); lifecycle transitions: \`${cliPrefix} issue transition <issue-number> --to <label>\` (moving to factory:in-progress requires explicit \`--claim fresh|resume|takeover\`).`,
+    `- PR inspection/review-evidence/approval/verification/readiness: \`${cliPrefix} pr inspect\`, \`${cliPrefix} pr record-review\`, \`${cliPrefix} pr approve\`, \`${cliPrefix} pr verify\`, \`${cliPrefix} pr merge-readiness\`.`,
     "",
     "## Agent targets and workflow invocation",
     "",
@@ -105,7 +107,7 @@ export function renderProjectContext(
   lines.push("", "## Review", "");
   lines.push(
     config.review.required
-      ? `- Independent review is required. Invoke the configured \`${config.review.skill}\` skill for your agent host before opening a PR.`
+      ? `- Independent review is required. Invoke the configured \`${config.review.skill}\` skill for your agent host before opening a PR and record final evidence with \`${cliPrefix} pr record-review\`.`
       : "- Independent review is optional by project configuration.",
   );
   lines.push("");

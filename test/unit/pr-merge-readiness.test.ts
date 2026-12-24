@@ -5,7 +5,7 @@ import {
   type PrMergeReadinessInput,
 } from "../../src/core/pr-merge-readiness.js";
 import { extractClosingIssueNumbers } from "../../src/core/pr-linkage.js";
-import type { PrWatchCheck } from "../../src/core/pr-watch.js";
+import type { PrWatchCheck, PrWatchSnapshot } from "../../src/core/pr-watch.js";
 
 const headSha = "a".repeat(40);
 const baseSha = "b".repeat(40);
@@ -17,6 +17,7 @@ function inspection(overrides: {
   approved?: boolean;
   headBaseMismatch?: boolean;
   highRisk?: boolean;
+  review?: PrInspection["review"];
 }): PrInspection {
   const requiredExceptions = overrides.requiredExceptions ?? [];
   return {
@@ -54,6 +55,12 @@ function inspection(overrides: {
       problems: [],
       ...(overrides.headBaseMismatch ? { headBaseMismatch: true } : {}),
     },
+    review: overrides.review ?? {
+      required: true,
+      status: "fresh",
+      warning: false,
+      problems: [],
+    },
   };
 }
 
@@ -75,7 +82,7 @@ function input(
   overrides: {
     inspection?: PrInspection;
     prState?: string;
-    snapshot?: { checks: PrWatchCheck[]; checksIncomplete: boolean };
+    snapshot?: PrWatchSnapshot;
     actionsError?: string;
     isolationAvailable?: boolean;
     isolationRequired?: boolean;
@@ -124,7 +131,12 @@ function inReviewIssue(): NonNullable<PrMergeReadinessInput["linkage"]["issue"]>
     lifecycleState: "factory:in-review",
     validLifecycleState: true,
     readyEvent: { event: "labeled", label: "factory:ready", actorLogin: "human-operator" },
-    readyActorTrusted: true,
+    readySpecBinding: {
+      state: "matched",
+      algorithm: "sha256",
+      canonicalization: "sfactory-issue-spec-v1",
+      currentDigest: "0".repeat(64),
+    },
     eventsIncomplete: false,
   };
 }
@@ -230,6 +242,151 @@ describe("merge-readiness assessment", () => {
     expect(result.status).toBe("indeterminate");
     expect(result.reasons).toContainEqual(
       expect.objectContaining({ code, impact: "indeterminate" }),
+    );
+  });
+
+  test("reports missing or stale required review evidence as indeterminate", () => {
+    for (const status of ["missing", "stale"] as const) {
+      const result = assessPrMergeReadiness(
+        input({
+          inspection: inspection({
+            review: { required: true, status, warning: true, problems: [] },
+          }),
+          issue: inReviewIssue(),
+        }),
+      );
+      expect(result.status).toBe("indeterminate");
+      expect(result.reasons).toContainEqual(
+        expect.objectContaining({
+          code: status === "missing" ? "review-evidence-missing" : "review-evidence-stale",
+          impact: "indeterminate",
+        }),
+      );
+      expect(result.evidence.review).toMatchObject({ required: true, status, warning: true });
+    }
+
+    const notRequired = assessPrMergeReadiness(
+      input({
+        inspection: inspection({
+          review: { required: false, status: "missing", warning: false, problems: [] },
+        }),
+        issue: inReviewIssue(),
+      }),
+    );
+    expect(notRequired.status).toBe("ready");
+  });
+
+  test.each([
+    {
+      name: "incomplete required-check metadata",
+      snapshot: {
+        checks: [check("success")],
+        checksIncomplete: false,
+        requiredChecks: [],
+        requiredChecksIncomplete: true,
+      },
+      code: "required-checks-incomplete",
+    },
+    {
+      name: "uninspectable external required checks",
+      snapshot: {
+        checks: [check("success")],
+        checksIncomplete: false,
+        requiredChecks: [
+          {
+            context: "external-required",
+            provider: "external" as const,
+            providerInspectable: false,
+            status: "completed" as const,
+            conclusion: "success" as const,
+          },
+        ],
+        requiredChecksIncomplete: false,
+      },
+      code: "required-checks-uninspectable",
+    },
+  ])("reports $name as indeterminate", ({ snapshot, code }) => {
+    const result = assessPrMergeReadiness(input({ snapshot, issue: inReviewIssue() }));
+    expect(result.status).toBe("indeterminate");
+    expect(result.reasons).toContainEqual(
+      expect.objectContaining({ code, impact: "indeterminate" }),
+    );
+    expect(result.evidence.checks).toMatchObject({
+      requiredIncomplete: snapshot.requiredChecksIncomplete,
+      requiredTotal: snapshot.requiredChecks.length,
+    });
+  });
+
+  test.each([
+    {
+      name: "missing required-check evidence",
+      requiredCheck: {
+        context: "required-verify",
+        provider: "github-actions" as const,
+        providerInspectable: true,
+        status: "missing" as const,
+        conclusion: null,
+      },
+      code: "required-checks-missing",
+    },
+    {
+      name: "non-terminal required-check evidence",
+      requiredCheck: {
+        context: "required-verify",
+        provider: "github-actions" as const,
+        providerInspectable: true,
+        status: "pending" as const,
+        conclusion: null,
+      },
+      code: "required-checks-nonterminal",
+    },
+  ])("reports $name as indeterminate", ({ requiredCheck, code }) => {
+    const result = assessPrMergeReadiness(
+      input({
+        snapshot: {
+          checks: [check("success")],
+          checksIncomplete: false,
+          requiredChecks: [requiredCheck],
+          requiredChecksIncomplete: false,
+        },
+        issue: inReviewIssue(),
+      }),
+    );
+    expect(result.status).toBe("indeterminate");
+    expect(result.reasons).toContainEqual(
+      expect.objectContaining({ code, impact: "indeterminate" }),
+    );
+    expect(result.reasons).not.toContainEqual(
+      expect.objectContaining({ code: "checks-nonterminal" }),
+    );
+  });
+
+  test("keeps failing Actions evidence blocked even when required checks are still pending", () => {
+    const result = assessPrMergeReadiness(
+      input({
+        snapshot: {
+          checks: [check("failure")],
+          checksIncomplete: false,
+          requiredChecks: [
+            {
+              context: "required-verify",
+              provider: "github-actions",
+              providerInspectable: true,
+              status: "pending",
+              conclusion: null,
+            },
+          ],
+          requiredChecksIncomplete: false,
+        },
+        issue: inReviewIssue(),
+      }),
+    );
+    expect(result.status).toBe("blocked");
+    expect(result.reasons).toContainEqual(
+      expect.objectContaining({ code: "checks-failing", impact: "blocker" }),
+    );
+    expect(result.reasons).toContainEqual(
+      expect.objectContaining({ code: "required-checks-nonterminal", impact: "indeterminate" }),
     );
   });
 
@@ -388,7 +545,7 @@ describe("merge-readiness assessment", () => {
     );
   });
 
-  test("reports missing ready provenance or untrusted ready provenance as blocked", () => {
+  test("reports missing ready provenance or invalid specification binding as blocked", () => {
     const missing = assessPrMergeReadiness(
       input({ issue: { ...inReviewIssue(), readyEvent: undefined } }),
     );
@@ -396,12 +553,51 @@ describe("merge-readiness assessment", () => {
       expect.objectContaining({ code: "issue-ready-provenance-missing", impact: "blocker" }),
     );
 
-    const untrusted = assessPrMergeReadiness(
-      input({ issue: { ...inReviewIssue(), readyActorTrusted: false } }),
+    const missingBinding = assessPrMergeReadiness(
+      input({
+        issue: {
+          ...inReviewIssue(),
+          readySpecBinding: {
+            ...inReviewIssue().readySpecBinding!,
+            state: "missing",
+          },
+        },
+      }),
     );
-    expect(untrusted.reasons).toContainEqual(
-      expect.objectContaining({ code: "issue-ready-actor-untrusted", impact: "blocker" }),
+    expect(missingBinding.status).toBe("blocked");
+    expect(missingBinding.reasons).toContainEqual(
+      expect.objectContaining({ code: "issue-ready-binding-missing", impact: "blocker" }),
     );
+
+    for (const state of ["malformed", "stale", "mismatch"] as const) {
+      const invalid = assessPrMergeReadiness(
+        input({
+          issue: {
+            ...inReviewIssue(),
+            readySpecBinding: { ...inReviewIssue().readySpecBinding!, state },
+          },
+        }),
+      );
+      expect(invalid.status).toBe("blocked");
+      expect(invalid.reasons).toContainEqual(
+        expect.objectContaining({ code: "issue-ready-binding-invalid", impact: "blocker" }),
+      );
+    }
+  });
+
+  test("reports unproven specification binding evidence as indeterminate", () => {
+    for (const readySpecBinding of [
+      undefined,
+      { ...inReviewIssue().readySpecBinding!, state: "unproven" as const },
+    ]) {
+      const result = assessPrMergeReadiness(
+        input({ issue: { ...inReviewIssue(), readySpecBinding } }),
+      );
+      expect(result.status).toBe("indeterminate");
+      expect(result.reasons).toContainEqual(
+        expect.objectContaining({ code: "issue-ready-binding-unproven", impact: "indeterminate" }),
+      );
+    }
   });
 
   test("reports a factory branch without a matching close reference as blocked", () => {

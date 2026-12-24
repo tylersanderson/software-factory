@@ -56,7 +56,7 @@ Run the interactive operator command yourself:
 sfactory issue mark-ready <issue>
 ```
 
-This is deliberately interactive. An agent must not self-approve readiness. In repositories that configure `security.readyApprovers`, the GitHub actor applying the ready label must also be in that allowlist.
+This is deliberately interactive. An agent must not self-approve readiness or write the readiness binding. The command records a server-visible digest of the exact issue title/body; later title/body edits fail closed until you review and run it again, while ordinary comments do not invalidate approval. In repositories that configure `security.readyApprovers`, the GitHub actor applying the ready label and writing the binding must also be in that allowlist.
 
 ## 4. Create the isolated worktree
 
