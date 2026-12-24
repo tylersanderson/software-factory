@@ -2,6 +2,10 @@ import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { loadConfig } from "../../src/core/config.js";
+import {
+  makeIssueReadyBindingRecord,
+  renderIssueReadyBindingComment,
+} from "../../src/core/issue-ready-binding.js";
 import { transitionIssueLifecycle } from "../../src/core/lifecycle.js";
 import { createIssueWorktree } from "../../src/core/worktree.js";
 import { fakeGhIssueHandler } from "../helpers/fake-gh-scripts.js";
@@ -15,6 +19,37 @@ import {
 } from "../helpers/git-fixture.js";
 
 afterEach(() => cleanupTempDirs());
+
+interface FakeIssueState {
+  title: string;
+  body?: string;
+  labels: string[];
+  comments: Array<{
+    id: number;
+    body: string;
+    created_at: string;
+    user?: { login: string };
+  }>;
+}
+
+function simulateHumanReadyRenewal(state: FakeIssueState): void {
+  const id = Math.max(0, ...state.comments.map((comment) => comment.id)) + 1;
+  const createdAt = new Date(Date.parse("2026-01-03T00:00:00Z") + id * 1000).toISOString();
+  const record = makeIssueReadyBindingRecord({
+    issueNumber: 42,
+    title: state.title,
+    body: state.body ?? "",
+    readyEventCreatedAt: "2026-01-01T00:00:00Z",
+    actorLogin: "human-operator",
+    recordedAt: createdAt,
+  });
+  state.comments.push({
+    id,
+    body: renderIssueReadyBindingComment(record),
+    created_at: createdAt,
+    user: { login: "human-operator" },
+  });
+}
 
 describe("issue metadata driven branch naming", () => {
   test("positive title and label metadata determine slug and prefix with exact gh invocation", () => {
@@ -115,12 +150,13 @@ describe("issue metadata driven branch naming", () => {
       const created = createIssueWorktree(repo, "42");
       expect(created.status).toBe("created");
       const statePath = path.join(repo, ".fake-github-issue-state.json");
-      const state = JSON.parse(readFileSync(statePath, "utf8")) as {
-        title: string;
-        labels: string[];
-      };
+      const state = JSON.parse(readFileSync(statePath, "utf8")) as FakeIssueState;
       state.title = "Renamed strict issue";
       state.labels = ["factory:in-progress", "enhancement"];
+      writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
+
+      expect(() => createIssueWorktree(repo, "42")).toThrow(/title\/body digest does not match/);
+      simulateHumanReadyRenewal(state);
       writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
 
       const reused = createIssueWorktree(repo, "42");
@@ -153,21 +189,21 @@ describe("issue metadata driven branch naming", () => {
       const created = createIssueWorktree(repo, "42");
       writeFileSync(path.join(created.path, "untracked-work.txt"), "preserve me\n");
       const statePath = path.join(repo, ".fake-github-issue-state.json");
-      const state = JSON.parse(readFileSync(statePath, "utf8")) as {
-        title: string;
-        labels: string[];
-        comments: Array<{ body: string }>;
-      };
+      const state = JSON.parse(readFileSync(statePath, "utf8")) as FakeIssueState;
       state.title = "Renamed strict issue";
       state.labels = ["factory:in-progress", "enhancement"];
-      const ownershipBody = state.comments[0]?.body ?? "";
+      simulateHumanReadyRenewal(state);
+      const ownershipComment = state.comments.find((comment) =>
+        comment.body.includes("sfactory:issue-ownership-v1"),
+      );
+      const ownershipBody = ownershipComment?.body ?? "";
       const payload = ownershipBody.match(/<!-- sfactory:issue-ownership-v1\n([^\n]+)\n-->/)?.[1];
       expect(payload).toBeTruthy();
       const record = JSON.parse(payload!) as {
         owner: { actorLogin: string; sessionId: string };
       };
       record.owner = { actorLogin: "human-operator", sessionId: "other-session" };
-      state.comments[0]!.body = ownershipBody.replace(payload!, JSON.stringify(record));
+      ownershipComment!.body = ownershipBody.replace(payload!, JSON.stringify(record));
       writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
 
       expect(() => createIssueWorktree(repo, "42")).toThrow(

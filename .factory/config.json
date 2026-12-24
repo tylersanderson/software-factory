@@ -4,5 +4,58 @@
   "verifyCommand": "npm run verify",
   "security": {
     "readyApprovers": ["tylersanderson"]
+  },
+  "maintenance": {
+    "notesPath": "docs/factory.md"
+  },
+  "isolation": {
+    "provider": "docker",
+    "image": "node:22-bookworm@sha256:9e8b1147e80ab337b0f2f41bfac690fea276ca07260da6131096cee403152d63",
+    "network": "none",
+    "pull": "missing",
+    "readOnlyRootfs": true
+  },
+  "risk": {
+    "paths": [
+      ".factory/",
+      ".agents/",
+      ".devin/",
+      ".github/CODEOWNERS",
+      ".github/dependabot.yml",
+      "AGENTS.md",
+      "src/cli/labels.ts",
+      "src/cli/security-commands.ts",
+      "src/core/config.ts",
+      "src/core/guard.ts",
+      "src/core/trust.ts",
+      "src/core/control-plane.ts",
+      "src/core/pr-approvals.ts",
+      "src/core/issue-ownership.ts",
+      "src/core/lifecycle.ts",
+      "src/core/isolation.ts",
+      "src/core/verification.ts",
+      "src/core/risk.ts",
+      "src/core/execution-sensitive.ts",
+      "src/core/pr-inspection.ts",
+      "src/core/pr-review-evidence.ts",
+      "src/core/oid.ts",
+      "src/core/session-context.ts",
+      "src/core/process-env.ts",
+      "src/core/setup-process.ts",
+      "src/core/setup-process-runner.ts",
+      "src/core/output-safety.ts",
+      "src/core/fs-safety.ts",
+      "src/core/git.ts",
+      "src/core/git-hooks.ts",
+      "src/core/*worktree*.ts",
+      "src/agents/",
+      "src/hooks/",
+      "src/sync/",
+      ".github/workflows/",
+      "assets/hook-shim.mjs",
+      "assets/skills/",
+      "assets/templates/",
+      "assets/schema/"
+    ]
   }
 }

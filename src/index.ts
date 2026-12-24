@@ -67,6 +67,11 @@ export type { PrCleanupGuidance } from "./core/pr-cleanup-guidance.js";
 export { runVerificationCommand } from "./core/verification.js";
 export type { VerificationCommandInput, VerificationExecution } from "./core/verification.js";
 export type { PrApprovalArtifact, PrExceptionKind } from "./core/pr-approvals.js";
+export type {
+  PrReviewEvidence,
+  PrReviewEvidenceStatus,
+  PrReviewFindingCounts,
+} from "./core/pr-review-evidence.js";
 export { listPrApprovals, revokePrApprovals } from "./core/pr-approvals.js";
 export {
   FACTORY_CONFIG_SCHEMA_REF,

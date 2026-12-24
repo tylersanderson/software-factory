@@ -568,7 +568,7 @@ export async function initProject(options: InitOptions): Promise<InitResult> {
       }
       if (options.advanced === true) {
         const approverAnswer = await prompter.ask(
-          "GitHub logins allowed to approve factory:ready, comma-separated (empty means label state is strict but actor provenance is optional)",
+          "GitHub logins allowed to approve factory:ready, comma-separated (empty means lifecycle state and digest bindings are strict but approval-author provenance is optional)",
           "",
         );
         readyApprovers = approverAnswer

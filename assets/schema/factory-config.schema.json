@@ -496,7 +496,7 @@
           },
           "uniqueItems": true,
           "default": [],
-          "description": "Complete GitHub logins allowed to apply factory:ready; matching is case-insensitive because GitHub account identity is case-insensitive. Empty means lifecycle state is strict but actor provenance is optional."
+          "description": "Complete GitHub logins allowed to approve readiness and write specification digest bindings; matching is case-insensitive because GitHub account identity is case-insensitive. Empty means lifecycle state and digest bindings are strict but approval-author provenance is optional."
         },
         "prExecutionMode": {
           "enum": ["isolated", "host"],

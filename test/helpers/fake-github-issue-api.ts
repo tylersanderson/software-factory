@@ -8,17 +8,21 @@ export interface FakeIssueComment {
 export function fakeGithubIssueApi(options: {
   issueNumber?: number;
   issueTitle?: string;
+  issueBody?: string;
   issueLabels?: string[];
   issueEvents?: unknown[];
   issueComments?: FakeIssueComment[];
+  includeReadyBinding?: boolean;
   injectCommentOnPost?: FakeIssueComment;
   userLogin?: string;
 }): string {
   const issueNumber = options.issueNumber ?? 42;
   const initialState = {
     title: options.issueTitle ?? "fixture issue",
+    body: options.issueBody ?? "",
     labels: options.issueLabels ?? ["factory:ready"],
     comments: options.issueComments ?? [],
+    includeReadyBinding: options.includeReadyBinding ?? true,
     nextCommentId:
       Math.max(0, ...(options.issueComments ?? []).map((comment) => comment.id)) + 1 || 1,
   };
@@ -32,11 +36,41 @@ export function fakeGithubIssueApi(options: {
   ];
   return `const fs = require("node:fs");
 const path = require("node:path");
+const crypto = require("node:crypto");
 const args = process.argv.slice(2);
 const endpoint = args[0] ?? "";
 const statePath = path.join(process.cwd(), ".fake-github-issue-state.json");
 let state = ${JSON.stringify(initialState)};
 if (fs.existsSync(statePath)) state = JSON.parse(fs.readFileSync(statePath, "utf8"));
+function digestIssueSpec(title, body) {
+  const titleBytes = Buffer.byteLength(title, "utf8");
+  const bodyBytes = Buffer.byteLength(body, "utf8");
+  return crypto.createHash("sha256")
+    .update("sfactory-issue-spec-v1\\n" + titleBytes + "\\n" + title + "\\n" + bodyBytes + "\\n" + body + "\\n", "utf8")
+    .digest("hex");
+}
+function readyBindingBody() {
+  const record = {
+    schemaVersion: 1,
+    kind: "sfactory.issue-ready-binding",
+    issue: ${issueNumber},
+    digestAlgorithm: "sha256",
+    specDigest: digestIssueSpec(state.title, state.body || ""),
+    specCanonicalization: "sfactory-issue-spec-v1",
+    readyEventCreatedAt: "2026-01-01T00:00:00Z",
+    approvedBy: { actorLogin: ${JSON.stringify(options.userLogin ?? "human-operator")} },
+    recordedAt: "2026-01-01T00:00:01Z",
+  };
+  return "<!-- sfactory:issue-ready-binding-v1\\n" + JSON.stringify(record) + "\\n-->\\n\\nSoftware Factory ready specification binding.\\n";
+}
+if (state.includeReadyBinding !== false && !state.comments.some((comment) => comment.body.includes("sfactory:issue-ready-binding-v1"))) {
+  state.comments.push({
+    id: state.nextCommentId++,
+    body: readyBindingBody(),
+    created_at: "2026-01-01T00:00:01Z",
+    user: { login: ${JSON.stringify(options.userLogin ?? "human-operator")} },
+  });
+}
 function saveState() {
   fs.writeFileSync(statePath, JSON.stringify(state, null, 2) + "\\n");
 }
@@ -47,6 +81,7 @@ if (endpoint === "user") {
 if (endpoint === "repos/example/repo/issues/${issueNumber}") {
   console.log(JSON.stringify({
     title: state.title,
+    body: state.body,
     updated_at: "2026-01-01T00:00:00Z",
     labels: state.labels.map((name) => ({ name })),
   }));

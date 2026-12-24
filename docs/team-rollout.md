@@ -56,7 +56,7 @@ Start with a small reviewed `.factory/config.json`:
 
 Avoid copying a maximal example into every repository. Configured setup commands, network access, trusted authors, and pass-through environment variables all expand execution or trust surface.
 
-Use `security.readyApprovers` when the team needs actor provenance for readiness. An empty list means readiness still requires a valid labeling event but does not restrict the actor beyond repository permissions.
+Use `security.readyApprovers` when the team needs approval-author provenance for readiness. An empty list means readiness still requires a valid labeling event and digest binding but does not restrict the binding author beyond repository permissions.
 
 ## 4. Choose linked or vendored mode deliberately
 

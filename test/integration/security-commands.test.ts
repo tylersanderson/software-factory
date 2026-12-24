@@ -1,6 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
+import {
+  makeIssueReadyBindingRecord,
+  renderIssueReadyBindingComment,
+} from "../../src/core/issue-ready-binding.js";
 import { packageVersion } from "../../src/core/package-meta.js";
 import { writePrApprovalArtifact } from "../../src/core/pr-approvals.js";
 import {
@@ -33,6 +37,7 @@ function fakeGithubApi(options: {
   prHeadSha?: string;
   prMerged?: boolean;
   prState?: "open" | "closed";
+  prBody?: string;
   changedFiles?: number;
 }): string {
   const issueLabels = options.issueLabels ?? [];
@@ -80,6 +85,7 @@ if (/^repos\\/example\\/repo\\/pulls\\/55$/.test(endpoint)) {
     head: { ref: ${JSON.stringify(prHeadRef)}, sha: ${prHeadSha} },
     base: { ref: "main", sha: oid },
     changed_files: ${options.changedFiles ?? prFiles.length},
+    body: ${JSON.stringify(options.prBody ?? "")},
     user: { login: ${JSON.stringify(options.prAuthor ?? "app/dependabot")} },
   }));
   process.exit(0);
@@ -208,6 +214,90 @@ describe("strict issue lifecycle integration", () => {
       expectCliSuccess(claim);
       const created = runCli(["worktree", "create", "42", "--json"], repo);
       expectCliSuccess(created);
+    } finally {
+      restore();
+    }
+  });
+
+  test("strict mode fails closed for a pre-migration ready issue without a digest binding", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:ready"],
+        issueEvents: [readyEvent()],
+        includeReadyBinding: false,
+      }),
+    });
+    try {
+      const inspection = parseCliJson<{
+        implementationAllowed: boolean;
+        readySpecBinding?: { state: string };
+        problems: string[];
+      }>(runCli(["issue", "inspect", "42", "--json"], repo));
+      expect(inspection.implementationAllowed).toBe(false);
+      expect(inspection.readySpecBinding?.state).toBe("missing");
+      expect(inspection.problems.join("\n")).toContain("re-run the interactive 'issue mark-ready'");
+
+      const created = runCli(["worktree", "create", "42", "--json"], repo);
+      expectCliJsonFailure(created, "ISSUE_LIFECYCLE_REFUSED");
+      expect(created.stderr).toContain("no specification digest binding");
+    } finally {
+      restore();
+    }
+  });
+
+  test("a server-visible digest binding validates through issue inspect", () => {
+    const repo = createGitRepo();
+    secureConfig(repo, {
+      security: {
+        lifecycleMode: "strict",
+        readyApprovers: ["human-operator"],
+        prExecutionMode: "isolated",
+        strictCommandPolicy: true,
+      },
+    });
+    const record = makeIssueReadyBindingRecord({
+      issueNumber: 42,
+      title: "fixture issue",
+      body: "approved specification",
+      readyEventCreatedAt: "2026-01-01T00:00:00Z",
+      actorLogin: "human-operator",
+      recordedAt: "2026-01-01T00:00:01Z",
+    });
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:ready"],
+        issueEvents: [readyEvent()],
+        issueBody: "approved specification",
+        issueComments: [
+          {
+            id: 90,
+            body: renderIssueReadyBindingComment(record),
+            created_at: "2026-01-01T00:00:01Z",
+            user: { login: "human-operator" },
+          },
+        ],
+        includeReadyBinding: false,
+      }),
+    });
+    try {
+      const inspection = parseCliJson<{
+        implementationAllowed: boolean;
+        readySpecBinding?: {
+          state: string;
+          bindingDigest: string;
+          bindingCommentId: number;
+          bindingCommentAuthorLogin: string;
+        };
+      }>(runCli(["issue", "inspect", "42", "--json"], repo));
+      expect(inspection.implementationAllowed).toBe(true);
+      expect(inspection.readySpecBinding).toMatchObject({
+        state: "matched",
+        bindingDigest: record.specDigest,
+        bindingCommentId: 90,
+        bindingCommentAuthorLogin: "human-operator",
+      });
     } finally {
       restore();
     }
@@ -1330,6 +1420,181 @@ describe("PR inspection operator output", () => {
         "build-and-dependency": ["package.json"],
         "repo-config": [".vscode/settings.json"],
       });
+    } finally {
+      restore();
+    }
+  });
+
+  test("pr inspect warns when review evidence is missing, then reports fresh matching evidence", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    git(repo, ["checkout", "-qb", "reviewed-feature"]);
+    writeFileSync(path.join(repo, "feature.txt"), "reviewed\n");
+    git(repo, ["add", "feature.txt"]);
+    git(repo, ["commit", "-qm", "reviewed feature"]);
+    const reviewedHead = git(repo, ["rev-parse", "HEAD"]).trim();
+    git(repo, ["checkout", "-q", "main"]);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubApi({
+        prBody: "Closes: #42",
+        prHeadRef: "reviewed-feature",
+        prHeadSha: reviewedHead,
+      }),
+    });
+    try {
+      const missingHuman = runCli(["pr", "inspect", "55"], repo);
+      expectCliSuccess(missingHuman);
+      expect(missingHuman.stdout).toContain("Review evidence: missing (warning");
+      const missing = parseCliJson<{
+        review: { required: boolean; status: string; warning: boolean; problems: string[] };
+      }>(runCli(["pr", "inspect", "55", "--json"], repo));
+      expect(missing.review).toMatchObject({ required: true, status: "missing", warning: true });
+
+      const head = reviewedHead;
+      const mergeBase = git(repo, ["merge-base", "HEAD", reviewedHead]).trim();
+      expect(mergeBase).not.toBe(head);
+      const recorded = parseCliJson<{
+        type: string;
+        path: string;
+        evidence: {
+          type: string;
+          specIssue: number;
+          headOid: string;
+          mergeBaseOid: string;
+          findingCounts: { standards: number; spec: number };
+          skill: string;
+          packageVersion: string;
+        };
+      }>(
+        runCli(
+          [
+            "pr",
+            "record-review",
+            "--issue",
+            "42",
+            "--head",
+            head,
+            "--merge-base",
+            mergeBase,
+            "--standards-findings",
+            "0",
+            "--spec-findings",
+            "1",
+            "--json",
+          ],
+          repo,
+        ),
+      );
+      expect(recorded.type).toBe("sfactory.pr-review-evidence-record");
+      expect(recorded.path).toContain(`${path.sep}.factory${path.sep}reviews${path.sep}`);
+      expect(recorded.path).not.toContain(`${path.sep}.factory${path.sep}approvals${path.sep}`);
+      expect(recorded.evidence).toMatchObject({
+        type: "sfactory.pr-review-evidence",
+        specIssue: 42,
+        headOid: head,
+        mergeBaseOid: mergeBase,
+        findingCounts: { standards: 0, spec: 1 },
+        skill: "factory-review",
+        packageVersion: packageVersion(),
+      });
+
+      const freshHuman = runCli(["pr", "inspect", "55"], repo);
+      expectCliSuccess(freshHuman);
+      expect(freshHuman.stdout).toContain("Review evidence: fresh");
+      const fresh = parseCliJson<{
+        approval: { approved: boolean };
+        review: {
+          status: string;
+          warning: boolean;
+          mergeBaseOid: string;
+          evidencePath: string;
+          evidence: { specIssue: number };
+        };
+      }>(runCli(["pr", "inspect", "55", "--json"], repo));
+      expect(fresh.review).toMatchObject({
+        status: "fresh",
+        warning: false,
+        mergeBaseOid: mergeBase,
+        evidencePath: recorded.path,
+        evidence: { specIssue: 42 },
+      });
+      expect(fresh.approval.approved).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  test("pr inspect reports stale review evidence when the head or linked issue changes", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubApi({ prBody: "Closes #42" }),
+    });
+    try {
+      const currentHead = git(repo, ["rev-parse", "HEAD"]).trim();
+      const oldHead = "0123456789abcdef0123456789abcdef01234567";
+      expect(oldHead).not.toBe(currentHead);
+      expectCliSuccess(
+        runCli(
+          [
+            "pr",
+            "record-review",
+            "--issue",
+            "42",
+            "--head",
+            oldHead,
+            "--merge-base",
+            currentHead,
+            "--standards-findings",
+            "0",
+            "--spec-findings",
+            "0",
+          ],
+          repo,
+        ),
+      );
+      const staleHead = parseCliJson<{ review: { status: string; problems: string[] } }>(
+        runCli(["pr", "inspect", "55", "--json"], repo),
+      );
+      expect(staleHead.review.status).toBe("stale");
+      expect(staleHead.review.problems.join("\n")).toContain("does not match current PR head");
+    } finally {
+      restore();
+    }
+  });
+
+  test("pr inspect reports stale review evidence for a different spec issue link", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubApi({ prBody: "Closes #43" }),
+    });
+    try {
+      const head = git(repo, ["rev-parse", "HEAD"]).trim();
+      expectCliSuccess(
+        runCli(
+          [
+            "pr",
+            "record-review",
+            "--issue",
+            "42",
+            "--head",
+            head,
+            "--merge-base",
+            head,
+            "--standards-findings",
+            "0",
+            "--spec-findings",
+            "0",
+          ],
+          repo,
+        ),
+      );
+      const payload = parseCliJson<{ review: { status: string; problems: string[] } }>(
+        runCli(["pr", "inspect", "55", "--json"], repo),
+      );
+      expect(payload.review.status).toBe("stale");
+      expect(payload.review.problems.join("\n")).toContain("PR links issue(s) #43");
     } finally {
       restore();
     }

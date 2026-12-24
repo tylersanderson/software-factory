@@ -148,7 +148,7 @@ Depending on selected targets the tree can include:
 .factory/config.local.schema.json synced local-override schema in vendored mode
 .factory/context.md         generated operating contract when needed
 .factory/manifest.json      managed-file ownership/hashes
-.factory/.gitignore         ignores locks/journals/backups/approvals/worktree/ownership state/local config
+.factory/.gitignore         ignores locks/journals/backups/approvals/reviews/worktree/ownership state/local config
 .factory/hook.mjs           linked-mode hook shim
 .factory/runtime/           vendored hook runtime; do not edit
 .prettierignore             project-owned formatter ignore; sfactory manages only its marked vendored-runtime block
@@ -185,11 +185,11 @@ gh issue create \
   --body "Rough idea: add a small, reversible improvement."
 ```
 
-Invoke `factory-spec` in your agent host. The agent inspects the repository, asks only necessary questions, proposes testable acceptance criteria, and waits for confirmation. Only after confirmation does it publish the specification and ask the human operator to run `sfactory issue mark-ready <issue-number>` interactively to apply `factory:ready`. Agents never mutate lifecycle labels directly.
+Invoke `factory-spec` in your agent host. The agent inspects the repository, asks only necessary questions, proposes testable acceptance criteria, and waits for confirmation. Only after confirmation does it publish the specification and ask the human operator to run `sfactory issue mark-ready <issue-number>` interactively to apply `factory:ready` and record a server-visible digest of the exact issue title/body. Agents never mutate lifecycle labels or readiness bindings directly.
 
 ### 2. Implement the issue
 
-After the issue is labeled `factory:ready`, invoke `factory-run <issue>` in your host. The agent explicitly claims or resumes issue ownership, creates an isolated sibling worktree, implements and verifies within a bounded repair budget, runs independent `factory-review`, and opens a PR linking `Closes #<issue>`. Use `factory-triage <pr>` only for PR verification/repair work; it is not the implementation entrypoint. If factory-owned PR CI fails after the PR is opened, invoke `factory-ci-repair <pr>` in the same host style as the other skills to perform a bounded ownership-checked repair loop.
+After the issue is labeled `factory:ready` and inspection reports a matched specification digest binding, invoke `factory-run <issue>` in your host. The agent explicitly claims or resumes issue ownership, creates an isolated sibling worktree, implements and verifies within a bounded repair budget, runs independent `factory-review`, records structured review evidence bound to the final head/merge-base/spec issue, and opens a PR linking `Closes #<issue>`. Review evidence is workflow evidence only; it is not approval or merge eligibility. Title or body edits invalidate implementation until a human reviews and re-runs `issue mark-ready`; ordinary comments do not. Use `factory-triage <pr>` only for PR verification/repair work; it is not the implementation entrypoint. If factory-owned PR CI fails after the PR is opened, invoke `factory-ci-repair <pr>` in the same host style as the other skills to perform a bounded ownership-checked repair loop.
 
 | Host         | Specification invocation                                  | Implementation invocation                                | Triage invocation                                           | CI repair invocation                                           |
 | ------------ | --------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------- |
@@ -298,6 +298,7 @@ sfactory issue list [--state <lifecycle-label>] [--limit <n>] [--json]
 sfactory issue mark-ready <issue>
 sfactory issue transition <issue> --to <lifecycle-label> [--claim <fresh|resume|takeover>] [--json]
 sfactory pr inspect <pr> [--json]
+sfactory pr record-review --issue <issue> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--json]
 sfactory pr approve <pr>
 sfactory pr verify <pr> [--json]
 sfactory pr watch <pr> [--json] [--timeout-seconds <n>] [--interval-seconds <n>]
@@ -321,7 +322,7 @@ For `worktree create`, `--no-fetch` skips only the git fetch for the base ref; i
 
 ### Machine-readable output
 
-`pr watch` allows up to 30 seconds for initially absent GitHub Actions runs to appear on the original PR head, bounded by the overall timeout. Missing checks are not evidence of passing CI.
+`pr watch` allows up to 30 seconds for initially absent GitHub Actions runs to appear on the original PR head, bounded by the overall timeout. Missing checks are not evidence of passing CI. It also reads applicable required-check metadata and fails closed as indeterminate rather than treating Actions-only success as green when required non-Actions, unknown, missing, uninspectable, or incompletely paginated check evidence exists.
 
 Automation-oriented commands accept `--json`, including `sync`, `uninstall`, `recover`, `init --yes`, `doctor`, worktree lifecycle operations, issue/PR inspection, PR execution, PR CI watching, `labels create`, `port`, `config show`, `context`, and `skill list`. Successful payloads include `schemaVersion: 1` and a stable `type` discriminator (`sfactory.*`). `pr watch` also emits its typed `sfactory.pr-watch` stdout envelope for terminal CI failure, cancellation, missing checks, or timeout while exiting nonzero. Worktree results expose structured `nextAction` data rather than host-specific slash-command text. When `--json` is active, fatal CLI errors are written to **stderr** as a `sfactory.error` JSON envelope with `code`, `message`, and `recoveryRequired`, keeping stdout free of partial success data. Plain-text mode keeps the bracketed error-code format documented in [docs/cli.md#structured-errors](docs/cli.md#structured-errors); automation should still treat any nonzero exit as failure.
 
@@ -439,7 +440,7 @@ Issue and PR worktrees also record preparation provenance in `.factory/worktree-
 - Dynamic dependency/build/test/verification execution in PR worktrees uses configured Docker/Podman/custom isolation by default. `isolation.provider: "none"` fails closed rather than executing on the host; `security.prExecutionMode: "host"` is an explicit unsafe compatibility setting.
 - Tracked/relative `core.hooksPath` configurations are incompatible with PR worktree creation and fail closed. Factory-controlled PR checkout also forces a temporary empty hooks path and uses a detached HEAD.
 - Use GitHub branch protection and required checks in addition to the local guard.
-- Treat public issue and PR text as prompt-injection input. Maintainers should review content before approving readiness; `security.readyApprovers` can optionally enforce complete ready-label actor login identities using case-insensitive GitHub account matching. Introducing or changing that list does not rewrite historical ready events, so operators must re-approve open ready issues whose latest recorded actor is absent or no longer listed.
+- Treat public issue and PR text as prompt-injection input. Maintainers should review content before approving readiness; `security.readyApprovers` can optionally enforce complete readiness-binding author login identities using case-insensitive GitHub account matching and prevent marked comments from other authors superseding an existing allowlisted binding. Introducing or changing that list does not rewrite historical bindings, so operators must re-approve open ready issues whose binding author is absent or no longer listed.
 - Do not configure copying of real `.env` files, credentials, or key material into worktrees.
 - The guard additionally blocks destructive local work destruction (`git clean -f`, `git reset --hard`), `core.hooksPath` redirection through persistent `git config` writes or `git -c`/`--config-env`/`GIT_CONFIG_*` injection, base-branch deletion/rename/force-update forms, `git/refs` mutations and `gh repo delete`/`archive` through the GitHub API, and catastrophic recursive removal shapes including trailing-slash home variants.
 - `FACTORY_ALLOW_PRIMARY_CHECKOUT=1` is an escape hatch for primary-checkout protections; use it only intentionally. `FACTORY_ALLOW_DESTRUCTIVE_LOCAL=1` re-enables forced `git clean`/`git reset --hard` for a session that intentionally accepts permanent work destruction.

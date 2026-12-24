@@ -38,7 +38,36 @@ In `linked` mode, consumers instead commit a single static `.factory/hook.mjs` s
 
 The nested package boundary is essential because consumers may be CommonJS, ESM, or non-Node projects. The version lets copied hook runtimes render exact-version fallback commands without reading installation provenance back out of the mutable manifest.
 
-Hook evaluation uses synchronous subprocess execution (`execFileSync`/`spawnSync`) throughout the core. That is a deliberate pre-1.0 simplification: the CLI is short-lived, and deterministic synchronous control flow keeps the failure model auditable. The cost is full process-spawn latency on every guarded shell command. If hook latency becomes an operational complaint, the leverage point is an async refactor of `runCommand`/`runGit` behind the same call signatures; it is recorded here as known deferred work rather than an oversight.
+Hook evaluation uses synchronous subprocess execution (`execFileSync`/`spawnSync`) throughout the core. That is a deliberate pre-1.0 simplification: the CLI is short-lived, and deterministic synchronous control flow keeps the failure model auditable. The cost is full process-spawn latency on every guarded shell command.
+
+### Guard latency evidence
+
+Measure the current cost offline after building the project:
+
+```bash
+npm run build && node scripts/measure-guard-latency.mjs --json
+```
+
+The harness creates a temporary primary checkout and linked worktree, measures representative allow and deny decisions (including nested-shell analysis at the current depth limit and one over-limit denial), checks that every fixture outcome still matches its expected allow/deny decision, and reports durations by command class. It does not print fixture command lines or command arguments, so measurement output cannot copy a secret embedded in a command. JSON output contains the complete duration samples; the default human output is an aggregate summary. The three measurement layers are:
+
+- `static-evaluation` — parsing and policy decisions with injected branch/worktree resolvers;
+- `in-process-hook` — the same primary-checkout resolution, config loading, real git probes, and evaluation performed by the host hook, without a fresh Node process;
+- `end-to-end-hook` — the complete Devin guard hook child process, including Node startup, stdio payload handling, evaluation, and wire-format emission.
+
+A 2026-12-23 measurement on macOS arm64 with Node v24.14.1 used 30 recorded iterations after 2 warmup iterations. Results are machine-dependent evidence, not a product metric or service-level objective:
+
+| command class              | static median | in-process median | end-to-end median | end-to-end p95 |
+| -------------------------- | ------------: | ----------------: | ----------------: | -------------: |
+| `allow.read-only`          |       0.005ms |            40.9ms |            81.7ms |         88.3ms |
+| `allow.branch-sensitive`   |       0.006ms |            48.4ms |            89.3ms |         93.6ms |
+| `deny.merge`               |       0.006ms |            41.4ms |            82.5ms |         84.8ms |
+| `deny.protected-push`      |       0.006ms |            42.2ms |            82.5ms |         86.3ms |
+| `allow.nested-depth-limit` |       0.020ms |            42.2ms |            83.0ms |         88.6ms |
+| `deny.nested-over-limit`   |       0.014ms |            41.4ms |            82.6ms |         89.3ms |
+
+The Node child-process startup baseline had a 26.4ms median and 29.6ms p95. Guard parsing and policy evaluation are therefore effectively noise, including at the nested-shell depth limit; fixed process startup plus serial filesystem/git probes account for nearly all observed latency. Individual maxima reached 111.2ms, but p95 values stayed below 100ms in this run.
+
+No numeric latency budget existed before this measurement. The pre-1.0 decision recorded here uses ordinary representative end-to-end median latency below about 100ms, no persistent p95 above 100ms, and no material cost in guard parsing itself. On this evidence the async refactor is closed as not needed: making `runCommand`/`runGit` asynchronous cannot remove Node startup or the need to spawn git probes, and much of the expensive probe sequence is data-dependent, so asynchronous execution would not remove the dominant serial spawn cost. Keep the synchronous model unless repeated current measurements exceed that budget or host evidence demonstrates an operational problem. Any future refactor must preserve the existing allow/deny outcomes, host wire formats, fail-closed malformed-input behavior, timeout behavior, and the invariant that the guard is accident prevention, not a sandbox.
 
 ## Adapter capabilities
 
@@ -51,6 +80,7 @@ Control-plane path protection in `src/core/control-plane.ts` deliberately remain
 The core is deliberately split into single-concern modules so each invariant has exactly one owner:
 
 - **worktree engine** — `src/core/worktree.ts` is a thin re-export facade over `issue-worktree` and `pr-worktree` (creation flows) plus `worktree-clean`/`worktree-status`/`worktree-repair`/`worktree-prune` (maintenance flows). Shared implementation ownership is separate in `issue-ownership` (shared comment records, local continuity mirrors, claim validation) and is consumed by lifecycle transitions and strict issue-worktree creation rather than re-exported as a public worktree API. Importers depend on the facade; no cross-module function duplication exists.
+- **review evidence** — `src/core/pr-review-evidence.ts` owns the schema, digest validation, atomic write path, and freshness assessment for agent-written independent-review workflow records under `.factory/reviews/`; `pr-inspection` only consumes that assessment and approval code remains separate under `pr-approvals`.
 - **pure planning where practical** — decision logic that does not need the filesystem or git is extracted into pure functions (for example `issue-branch-plan.ts` decides branch resolution and reuse policy from plain inputs) so behavior is unit-testable without process or git fixtures.
 - **external tool seams** — `src/core/github-cli.ts` is the only module that spawns `gh`; all GitHub API and CLI interaction flows through its narrow `gh`/`ghApiJson` helpers, and a contract test forbids direct `gh` invocation elsewhere. Git execution is likewise centralized in `src/core/git.ts`.
 - **structured errors** — `src/core/errors.ts` declares the closed `FactoryError` code taxonomy; core/cli/sync throw `FactoryError` rather than plain `Error` so automation can branch on stable codes. The taxonomy is contract-tested.
@@ -62,7 +92,7 @@ For the operator-facing ownership matrix, see [ownership.md](ownership.md).
 
 `sync` treats `.factory/runtime/` and each installed `factory-*` skill directory as exact managed directories. Depending on `agents.targets`, skill roots can include `.agents/skills`, `.claude/skills`, `.windsurf/skills`, and `.gemini/skills`. Generated Windsurf workflows and Gemini command wrappers are managed files.
 
-Hashes are recorded in `.factory/manifest.json`, alongside SHA-256 fingerprints of the generated hook entries written into each merged host hook file. Those fingerprints let later sfactory versions recognize unmodified factory hook output after the generated shape changes — upgrades replace them without `--force`, while entries matching neither the current shape nor a recorded fingerprint still fail closed as possible user customizations. `.factory/.gitignore` is managed so local locks, operation journals, backups, and worktree preparation state and issue-ownership mirrors do not become accidental project content. A file modified after installation conflicts rather than being silently overwritten. `--force` is an explicit override. When a target is removed from `agents.targets`, previously managed files for that target are removed when their hashes still match; user-modified or unrecognized content conflicts rather than being silently deleted.
+Hashes are recorded in `.factory/manifest.json`, alongside SHA-256 fingerprints of the generated hook entries written into each merged host hook file. Those fingerprints let later sfactory versions recognize unmodified factory hook output after the generated shape changes — upgrades replace them without `--force`, while entries matching neither the current shape nor a recorded fingerprint still fail closed as possible user customizations. `.factory/.gitignore` is managed so local locks, operation journals, backups, and worktree preparation state, issue-ownership mirrors, approval artifacts, and review evidence do not become accidental project content. A file modified after installation conflicts rather than being silently overwritten. `--force` is an explicit override. When a target is removed from `agents.targets`, previously managed files for that target are removed when their hashes still match; user-modified or unrecognized content conflicts rather than being silently deleted.
 
 Merged files are different:
 
@@ -99,7 +129,7 @@ The CLI and guard enforce a small set of deterministic invariants: worktree owne
 - git/GitHub identifiers and branch names are passed using argument arrays, not shell interpolation;
 - configured setup commands are trusted project configuration and may execute arbitrary code;
 - setup commands use explicit executable/argv or explicit shell forms, filtered environments, timeouts, and sanitized bounded error output;
-- strict lifecycle mode validates exactly-one lifecycle state, implementation eligibility, recorded readiness, and optional ready actors matched as complete case-insensitive GitHub login identities; lifecycle transitions go through factory commands rather than direct agent label mutation;
+- strict lifecycle mode validates exactly-one lifecycle state, implementation eligibility, recorded readiness, current specification digest bindings, and optional approval authors matched as complete case-insensitive GitHub login identities; lifecycle transitions go through factory commands rather than direct agent label mutation;
 - PR metadata uses paginated REST changed-file data and rename-aware control-plane detection; incomplete metadata fails closed;
 - PR checkout is restricted by author trust policy and fails closed for control-plane modifications or checkout-controlled hooks;
 - PR exceptions require local interactive approval artifacts bound to exact head/base commits. Artifact digests are integrity checks, not portable cryptographic proof;

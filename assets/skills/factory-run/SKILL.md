@@ -27,7 +27,7 @@ Implement one `factory:ready` GitHub issue through the sfactory workflow. You wr
 
 If the user provided a number, use it. Otherwise list open issues labeled `factory:ready` and ask the user to choose if more than one is available.
 
-Run `sfactory issue inspect <issue-number>` and confirm `implementationAllowed` is true. Strict lifecycle mode mechanically requires exactly one valid lifecycle label, a recorded `factory:ready` labeling event, and any configured actor provenance. Treat successful validation as the human-approved lifecycle state. If validation fails — including when the issue is labeled `factory:draft`, has no lifecycle label, has multiple lifecycle labels, or lacks valid ready provenance — do not implement it. Explain the missing specification/approval step and suggest the `factory-spec` workflow instead. Do not bypass lifecycle validation from an agent session; treat any user-requested exception as outside the normal factory workflow and require explicit human operation.
+Run `sfactory issue inspect <issue-number>` and confirm `implementationAllowed` is true. Strict lifecycle mode mechanically requires exactly one valid lifecycle label, a recorded `factory:ready` labeling event, a current title/body specification digest binding written through interactive `issue mark-ready`, and any configured binding-author provenance. Treat successful validation as the human-approved lifecycle state. If validation fails — including when the issue is labeled `factory:draft`, has no lifecycle label, has multiple lifecycle labels, lacks valid ready/binding provenance, or has a missing/stale/mismatched digest binding — do not implement it. Explain the missing specification/approval step and suggest the `factory-spec` workflow instead, or tell the human operator to review the current issue and personally re-run `issue mark-ready` when only digest renewal is missing. Do not bypass lifecycle validation from an agent session; treat any user-requested exception as outside the normal factory workflow and require explicit human operation.
 
 Then confirm the issue has:
 
@@ -100,6 +100,8 @@ Commit the implementation with a concise message. Then invoke the independent `f
 Address actionable findings. Re-run affected verification gates. If findings are false positives, say why in the final report rather than silently ignoring them.
 
 ### 8. Open the PR
+
+Immediately before opening the PR, re-run `sfactory issue inspect <issue-number>` and confirm `implementationAllowed` is still true. A title/body edit during implementation invalidates the digest binding; do not open the PR until a human has reviewed the current specification and personally re-run `issue mark-ready`.
 
 Push the branch and open a PR with `Closes #<issue-number>`. Follow the repository PR template when present. Include:
 
