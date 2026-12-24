@@ -46,6 +46,31 @@ The default empty `readyApprovers` means lifecycle state remains strict but acto
 
 `factory-run` must still validate that the issue body contains a clear goal, testable criteria, scope boundaries, and enough context. The lifecycle gate is not a substitute for specification quality. In strict mode, issue-worktree creation also enforces the same implementation eligibility so explicit slug arguments cannot become a lifecycle bypass; advisory mode preserves the raw git-layout primitive for local convenience.
 
+### Optional structured acceptance criteria
+
+Prose acceptance criteria remain supported. When stable references are useful for review or bounded CI repair, an issue body may contain exactly one fenced `factory-acceptance-criteria` block. The fence content is a JSON array whose entries contain only `id`, `criterion`, and `verification`:
+
+````markdown
+```factory-acceptance-criteria
+[
+  {
+    "id": "stable-criterion-id",
+    "criterion": "Observable behavior that must hold.",
+    "verification": "manual"
+  },
+  {
+    "id": "parser-behavior",
+    "criterion": "Targeted parser tests cover valid and invalid input.",
+    "verification": "verify"
+  }
+]
+```
+````
+
+The format is deliberately small and bounded: at most 25 entries and 20,000 total block characters; ids use letters, digits, `.`, `_`, or `-` and are at most 64 characters; criterion text is at most 500 characters; verification is either `manual` or one project command/test name token of at most 100 characters. Duplicate or empty ids, malformed JSON, multiple blocks, unsupported fields, and oversized entries make the block invalid. Blocks nested inside other fenced code samples or HTML comments are examples or hidden content, not opted-in acceptance criteria. Recognition is a deterministic source-level subset rather than a full Markdown renderer: place opening and closing fences at top level, at the start of a line with no leading spaces, and use exactly `factory-acceptance-criteria` as the complete info string. Fences inside Markdown list or blockquote containers are not recognized. Raw HTML is not interpreted as rendering context; do not hide or decorate the block with HTML. The verification value names existing project evidence for humans and reviewers; it is untrusted requirements metadata and must never be executed automatically merely because it appears in an issue.
+
+`sfactory issue inspect <issue-number> --json` reports an additive `acceptanceCriteria` object. Valid blocks expose only the parsed stable `ids`; invalid opted-in blocks expose warnings instead, and absent blocks report `state: "absent"`. Acceptance-block validity is advisory specification metadata: malformed blocks warn in human and JSON inspection but do not change lifecycle eligibility or `implementationAllowed` by themselves.
+
 Manual operators can perform the same lifecycle with the CLI; see [manual-operator.md](manual-operator.md).
 
 ## Issue ownership and explicit handoff

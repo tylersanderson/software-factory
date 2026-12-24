@@ -563,6 +563,12 @@ export function inspectIssueCli(cwd: string, inputValue: string, json: boolean):
     return;
   }
   const ownershipLine = describeOwnershipForHuman(ownership);
+  const acceptanceCriteriaLine =
+    inspection.acceptanceCriteria.state === "valid"
+      ? `  Acceptance criteria: ${inspection.acceptanceCriteria.ids.map((id) => sanitizeProcessOutput(id, 100)).join(", ")}\n`
+      : inspection.acceptanceCriteria.state === "invalid"
+        ? `  Acceptance criteria warning: ${sanitizeProcessOutput(inspection.acceptanceCriteria.warnings.join("; "), 800)}\n`
+        : "";
   const readyBinding = inspection.readySpecBinding;
   const readyBindingLine = readyBinding
     ? `  Ready specification binding: ${readyBinding.state}${readyBinding.bindingCommentId !== undefined ? ` (comment ${readyBinding.bindingCommentId}${readyBinding.bindingCommentAuthorLogin ? ` by ${sanitizeProcessOutput(readyBinding.bindingCommentAuthorLogin, 200)}` : ""})` : ""}\n`
@@ -576,6 +582,7 @@ export function inspectIssueCli(cwd: string, inputValue: string, json: boolean):
         ? "  Notice: issue was edited or commented after the latest verified ready approval evidence; re-review the current specification in GitHub.\n"
         : "") +
       `  Ready event actor: ${inspection.readyActor ?? "unknown"} (historical label evidence)${config.security.readyApprovers.length === 0 ? "; approval-author provenance optional" : ""}\n` +
+      acceptanceCriteriaLine +
       `  Ownership: ${ownershipLine}\n` +
       (ownership.state === "claimed" ? `  Ownership continuity: ${ownership.continuity}\n` : "") +
       `  Issue worktree: ${worktree.available ? `available at ${worktree.path}` : `not available (${worktree.exists ? "present but invalid/incomplete" : "absent"})`}${worktree.dirty ? "; dirty" : ""}\n` +

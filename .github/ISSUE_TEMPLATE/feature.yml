@@ -17,11 +17,15 @@ body:
       description: Describe the desired CLI, configuration, generated-file, hook, documentation, or workflow behavior.
     validations:
       required: true
+  - type: markdown
+    attributes:
+      value: |
+        Acceptance criteria may remain prose. During specification refinement they may optionally include exactly one fenced `factory-acceptance-criteria` block containing a JSON array of entries with a stable `id`, `criterion`, and `verification` (`manual` or a project command name). The block is requirements data only; agents must not execute verification values automatically.
   - type: textarea
     id: acceptance
     attributes:
       label: Initial acceptance ideas
-      description: Rough ideas are fine; factory-spec can refine them into testable criteria.
+      description: Rough ideas are fine; factory-spec can refine them into testable criteria, optionally using the structured `factory-acceptance-criteria` block documented above.
   - type: textarea
     id: constraints
     attributes:

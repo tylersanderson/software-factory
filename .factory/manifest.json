@@ -27,12 +27,12 @@
     ".factory/runtime/hooks/host-hook.js": "22b7eb8dc6fa1ed4166823e0ba7bf38632c146ef9c13bfe413451a166d81db34",
     ".factory/runtime/hooks/session-start.js": "059313c59b566fc12a7b7b286abbc910620542f5836dcea1b74395559616720d",
     ".factory/runtime/hooks/stream-output.js": "69687010c3881b7777a235064519db475debb9b3e499731e67b6206df1c75d1d",
-    ".agents/skills/factory-spec/SKILL.md": "293b1445ba0184d35ade26f0b7ba7c70af9a51a9cc843349b029943d67e60645",
+    ".agents/skills/factory-spec/SKILL.md": "0801750e4659d49f8bb4fcf6e5bafe1ba86271825b97b87e984e44ca886277c4",
     ".agents/skills/factory-run/SKILL.md": "4ae078a8cd25faa4230830c4964caebebd82a3521d51c75121adf1f79c27f0da",
     ".agents/skills/factory-triage/SKILL.md": "3ba37932a352589bfbbb90e64dba268ac42e786d475e9006ce3e674e748b8c22",
-    ".agents/skills/factory-ci-repair/SKILL.md": "a7759c6002516224f032c98dd1a6bcc87150cff744ac6b87e2235244382db4cf",
-    ".agents/skills/factory-review/SKILL.md": "d732c4a2448c7987f14ac8961fd2df55824fa0ba94a54d4f6f41f5d59c05ca08",
-    ".factory/context.md": "5a33602e34d0fa29177d2088780db92729d344170aa53ec6b8204cbf4b487406",
+    ".agents/skills/factory-ci-repair/SKILL.md": "a5a0de113de258f81811b30dfc1fae47b8341411434b1cf10e4430caf57946d4",
+    ".agents/skills/factory-review/SKILL.md": "0d5beadb6fb84cd01cd0813900f4f1e6ee424d0b4daa47167a7397ddbc91baaa",
+    ".factory/context.md": "8f7e68f9c79b94997e85d413fafbf8adca8cda1dd7c30f2f273449621fef4917",
     ".factory/runtime/package.json": "bb3849156a0915289f15cf801d91878f3f76bcfa69f29d2a3296029d2f9ee58f"
   },
   "hooks": {

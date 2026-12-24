@@ -153,7 +153,9 @@ renew factory:ready approval and is interactive by design; it records a
 server-visible digest binding for the exact issue title/body. transition may
 move an issue to factory:draft, factory:in-progress, factory:in-review, or
 factory:needs-human. Moving to factory:in-progress requires explicit --claim
-fresh, resume, or takeover.`,
+fresh, resume, or takeover. inspect also reports optional structured
+acceptance-criteria ids or warnings as advisory metadata; verification labels
+are never executed automatically.`,
   pr: `sfactory pr inspect <pr-number> [--json]
   sfactory pr record-review --issue <issue-number> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--json]
   sfactory pr approve <pr-number>

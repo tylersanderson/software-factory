@@ -127,6 +127,12 @@ function readyEvent(actor = "human-operator"): unknown {
   };
 }
 
+function acceptanceBlockBody(content: string): string {
+  return ["## Acceptance criteria", "", "```factory-acceptance-criteria", content, "```"].join(
+    "\n",
+  );
+}
+
 function secureConfig(repo: string, extra: Record<string, unknown> = {}): void {
   writeFactoryConfig(repo, {
     security: {
@@ -298,6 +304,60 @@ describe("strict issue lifecycle integration", () => {
         bindingCommentId: 90,
         bindingCommentAuthorLogin: "human-operator",
       });
+    } finally {
+      restore();
+    }
+  });
+
+  test("issue inspect reports valid acceptance criteria ids in JSON without changing eligibility", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:ready"],
+        issueEvents: [readyEvent()],
+        issueBody: acceptanceBlockBody(
+          '[{"id":"ac-parser","criterion":"The parser accepts valid blocks.","verification":"test:unit"}]',
+        ),
+      }),
+    });
+    try {
+      const inspection = parseCliJson<{
+        implementationAllowed: boolean;
+        acceptanceCriteria?: { state: string; ids?: string[]; warnings?: string[] };
+      }>(runCli(["issue", "inspect", "42", "--json"], repo));
+      expect(inspection.implementationAllowed).toBe(true);
+      expect(inspection.acceptanceCriteria).toEqual({ state: "valid", ids: ["ac-parser"] });
+      const human = runCli(["issue", "inspect", "42"], repo);
+      expectCliSuccess(human);
+      expect(human.stdout).toContain("Acceptance criteria: ac-parser");
+    } finally {
+      restore();
+    }
+  });
+
+  test("issue inspect warns about malformed opted-in acceptance criteria without refusing implementation", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:ready"],
+        issueEvents: [readyEvent()],
+        issueBody: acceptanceBlockBody("not json"),
+      }),
+    });
+    try {
+      const inspection = parseCliJson<{
+        implementationAllowed: boolean;
+        acceptanceCriteria?: { state: string; ids?: string[]; warnings?: string[] };
+      }>(runCli(["issue", "inspect", "42", "--json"], repo));
+      expect(inspection.implementationAllowed).toBe(true);
+      expect(inspection.acceptanceCriteria?.state).toBe("invalid");
+      expect(inspection.acceptanceCriteria?.ids).toBeUndefined();
+      expect(inspection.acceptanceCriteria?.warnings?.join("\n")).toContain("not valid JSON");
+      const human = runCli(["issue", "inspect", "42"], repo);
+      expectCliSuccess(human);
+      expect(human.stdout).toContain("Acceptance criteria warning:");
     } finally {
       restore();
     }
