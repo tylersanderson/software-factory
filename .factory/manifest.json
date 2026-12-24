@@ -20,7 +20,7 @@
     ".factory/runtime/core/platform-path.js": "a0db772459e2af1bc6bf1c45bccaa33fb354c80e5d1c08989a2f0162abf75b4a",
     ".factory/runtime/core/portable-path.js": "64441daf785b5272fd8433e6a6ff1d8dd4ef674abd7bc1ecd908507f21c38b3a",
     ".factory/runtime/core/session-context.js": "232f80e7d3179ef2268c31999e200102d415a0d177966a8babbec38660b338a8",
-    ".factory/runtime/core/skills.js": "08d950d1cb63259701f41b1c4424ef4497350dd55c7fa43871539ac90731e678",
+    ".factory/runtime/core/skills.js": "cf458bdf98d2883f96bc20eafb93eed8f2ffd8f12187c13688bc55eef08f0170",
     ".factory/runtime/core/windows-executable.js": "653d3c3912f263c8370dbed5c7a0c4f836ded41d2ace11c43a1f006d258583b6",
     ".factory/runtime/core/worktree-paths.js": "0d144ad1c6931c93af70c8e25685dd35bd0b43cda3b7b9748738c3c272ccb251",
     ".factory/runtime/hooks/entrypoint.js": "e62af8286ac86d725e210db2deb7ca274fc772921b9411f01ae8a7dcdb70fe28",
@@ -30,9 +30,10 @@
     ".agents/skills/factory-spec/SKILL.md": "0801750e4659d49f8bb4fcf6e5bafe1ba86271825b97b87e984e44ca886277c4",
     ".agents/skills/factory-run/SKILL.md": "4ae078a8cd25faa4230830c4964caebebd82a3521d51c75121adf1f79c27f0da",
     ".agents/skills/factory-triage/SKILL.md": "aab93c97585c32a7f43f9b08f18bed5c357288845c86fc15605de7c0a243dc31",
-    ".agents/skills/factory-ci-repair/SKILL.md": "a5a0de113de258f81811b30dfc1fae47b8341411434b1cf10e4430caf57946d4",
+    ".agents/skills/factory-ci-repair/SKILL.md": "d6ef97a113c1bc07caad0ff24e3a854a50b0bde6b4fd05973f1a54aac13dc018",
+    ".agents/skills/factory-conflict-repair/SKILL.md": "04d4fdf24ca2afaaea27baf16b1cdc76e97855c653728eb9839e36cb301ae6b1",
     ".agents/skills/factory-review/SKILL.md": "0d5beadb6fb84cd01cd0813900f4f1e6ee424d0b4daa47167a7397ddbc91baaa",
-    ".factory/context.md": "c3394a87cdd5b7c9527e44b370cb777357ab70a8f374a6c45aaaeedb4df04457",
+    ".factory/context.md": "4babec3408ec148dbf3d549de63707beb5f494af2dbbc332777516c45f4e13d8",
     ".factory/runtime/package.json": "bb3849156a0915289f15cf801d91878f3f76bcfa69f29d2a3296029d2f9ee58f"
   },
   "hooks": {

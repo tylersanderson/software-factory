@@ -8,5 +8,6 @@ export const FACTORY_SKILLS = [
     "factory-run",
     "factory-triage",
     "factory-ci-repair",
+    "factory-conflict-repair",
     "factory-review",
 ];

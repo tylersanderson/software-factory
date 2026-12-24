@@ -32,6 +32,7 @@ import {
 import { writePrApprovalArtifact } from "../../src/core/pr-approvals.js";
 import { changedWorktreePathsSinceBase } from "../../src/core/worktree-mutation.js";
 import { fakeGhPrHandler } from "../helpers/fake-gh-scripts.js";
+import { fakeGitHubApi } from "../helpers/fake-github-api.js";
 import {
   cleanupTempDirs,
   createGitRepo,
@@ -1285,7 +1286,21 @@ if (args[0] === "checkout") {
   process.exit(0);
 }
 process.exit(1);`;
-    const restore = installFakeGh(repo, { pr: handler });
+    const restore = installFakeGh(repo, {
+      pr: handler,
+      api: fakeGitHubApi({
+        pulls: [
+          {
+            number: 64,
+            title: "fake pull request",
+            headRef: "dependabot/npm/x",
+            author: "app/dependabot",
+            files: [],
+            changedFiles: 0,
+          },
+        ],
+      }),
+    });
     try {
       const worktreeDir = path.join(path.dirname(repo), "repo-wt-pr-64");
       expect(() => createPrWorktree(repo, "64")).toThrow(/does not match PR #64 head/);

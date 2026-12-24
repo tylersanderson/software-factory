@@ -200,7 +200,7 @@ is the canonical always-up-to-date replacement for .factory/context.md.`,
   sfactory skill list [--json]
 
 Print the authoritative prompt for a factory skill (factory-spec, factory-run,
-factory-triage, factory-ci-repair, factory-review) from the installed sfactory package. Linked-mode
+factory-triage, factory-ci-repair, factory-conflict-repair, factory-review) from the installed sfactory package. Linked-mode
 skill stubs invoke this command so prompt updates ship with npm install.`,
 };
 
