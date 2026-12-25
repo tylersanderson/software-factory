@@ -144,7 +144,7 @@ authorization or readiness evidence. Offline issue worktree creation without
 GitHub metadata requires a repository deliberately configured for advisory
 lifecycle mode. For strict mode, use the supported GitHub-backed issue
 workflow; do not weaken lifecycle policy to get past a validation error.`,
-  issue: `sfactory issue inspect <issue-number> [--json]
+  issue: `sfactory issue inspect <issue-number> [--json] [--view <compact|full>]
   sfactory issue list [--state <lifecycle-label>] [--limit <n>] [--json]
   sfactory issue mark-ready <issue-number>
   sfactory issue transition <issue-number> --to <lifecycle-label> [--claim <fresh|resume|takeover>] [--json]
@@ -155,9 +155,11 @@ server-visible digest binding for the exact issue title/body. For an in-review
 issue it renews only the binding and leaves lifecycle/implementation eligibility
 unchanged. transition may move an issue to factory:draft, factory:in-progress,
 factory:in-review, or factory:needs-human. Moving to factory:in-progress
-requires explicit --claim fresh, resume, or takeover. inspect also reports
-optional structured acceptance-criteria ids or warnings as advisory metadata; verification labels
-are never executed automatically.`,
+requires explicit --claim fresh, resume, or takeover. Machine inspection is
+compact by default and omits issue.body; use --json --view full when the exact
+approved body is required for implementation or review. inspect also reports
+optional structured acceptance-criteria entries or warnings as advisory metadata;
+verification labels are never executed automatically.`,
   pr: `sfactory pr inspect <pr-number> [--json] [--detail <full|compact>]
   sfactory pr record-review --issue <issue-number> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--kind <feature|integration>] [--first-parent <sha> --upstream <sha> --feature-head <sha> --feature-merge-base <sha>] [--json]
   sfactory pr approve <pr-number>
@@ -191,12 +193,18 @@ Print the deterministic factory port for an issue or PR number.`,
 Print the effective resolved configuration, including default expansion, active
 agent integration targets, CLI invocation prefix, and any gitignored local
 override keys from .factory/config.local.json.`,
-  context: `sfactory context [--json]
+  context: `sfactory context [--json] [--section <section-id>]
 
 Print the project operating contract rendered live from .factory/config.json:
 CLI invocation prefix, verification gate, GitHub repository selector, security
 posture, high-risk paths, and workflow invocations. In linked install mode this
-is the canonical always-up-to-date replacement for .factory/context.md.`,
+is the canonical always-up-to-date replacement for .factory/context.md.
+
+--section retrieves one deterministic section (core-rules, commands,
+security-posture, agent-targets, verification-guidance, project-documentation,
+high-risk-paths, labels, maintenance, or review). With --json, full output also
+exposes a structured sections object; selective output uses the
+sfactory.context-section envelope.`,
   skill: `sfactory skill <name>
   sfactory skill list [--json]
 
@@ -305,6 +313,7 @@ const cliOptions = {
   claim: { type: "string" },
   state: { type: "string" },
   limit: { type: "string" },
+  view: { type: "string" },
   advanced: { type: "boolean" },
   "include-malformed": { type: "boolean" },
   "include-type-labels": { type: "boolean" },
@@ -313,6 +322,7 @@ const cliOptions = {
   "interval-seconds": { type: "string" },
   workflow: { type: "string" },
   detail: { type: "string" },
+  section: { type: "string" },
 } as const;
 
 type CliValues = Record<string, string | boolean | undefined>;
@@ -460,7 +470,7 @@ const WORKTREE_SUBCOMMAND_FLAGS: Record<string, string[]> = {
 };
 
 const ISSUE_SUBCOMMAND_FLAGS: Record<string, string[]> = {
-  inspect: ["json"],
+  inspect: ["json", "view"],
   list: ["json", "state", "limit"],
   "mark-ready": [],
   transition: ["json", "to", "claim"],
@@ -1019,7 +1029,20 @@ async function main(): Promise<void> {
     assertSubcommandFlags(values, "issue", ISSUE_SUBCOMMAND_FLAGS, subcommand, COMMAND_HELP.issue!);
     if (subcommand === "inspect" && rest[0]) {
       assertNoUnexpectedPositionals("issue", rest.slice(1));
-      inspectIssueCli(cwd, rest[0], bool(values, "json"));
+      const view = stringFlag(values, "view") ?? "compact";
+      if (view !== "compact" && view !== "full") {
+        throw new FactoryError(
+          "CLI_USAGE",
+          `invalid --view value '${view}'; expected compact or full`,
+        );
+      }
+      if (stringFlag(values, "view") !== undefined && !bool(values, "json")) {
+        throw new FactoryError(
+          "CLI_USAGE",
+          "--view selects machine JSON output and requires --json",
+        );
+      }
+      inspectIssueCli(cwd, rest[0], bool(values, "json"), view);
       return;
     }
     if (subcommand === "list") {
@@ -1262,8 +1285,12 @@ async function main(): Promise<void> {
 
   if (command === "context") {
     assertNoUnexpectedPositionals("context", [subcommand, ...rest]);
-    assertAllowedFlags(values, "context", ["json"]);
-    printContextCommand(primaryCheckoutRoot(projectCwd), bool(values, "json"));
+    assertAllowedFlags(values, "context", ["json", "section"]);
+    printContextCommand(
+      primaryCheckoutRoot(projectCwd),
+      bool(values, "json"),
+      stringFlag(values, "section"),
+    );
     return;
   }
 
@@ -1290,6 +1317,8 @@ const VALUE_OPTIONS = new Set([
   "timeout-seconds",
   "interval-seconds",
   "detail",
+  "section",
+  "view",
 ]);
 
 function positionalInvocationTokens(argv: string[]): string[] {

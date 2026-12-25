@@ -92,7 +92,7 @@ describe("documentation and example contracts", () => {
       "worktree list [--json]",
       "worktree verify <issue> [--json]",
       "worktree prune [--json]",
-      "issue inspect <issue> [--json]",
+      "issue inspect <issue> [--json] [--view <compact|full>]",
       "issue list",
       "issue mark-ready <issue>",
       "issue transition <issue> --to <lifecycle-label> [--claim <fresh|resume|takeover>] [--json]",

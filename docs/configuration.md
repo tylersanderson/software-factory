@@ -172,7 +172,51 @@ Project-specific instructions rendered into `.factory/context.md`, such as when 
 
 Default: `["AGENTS.md"]`
 
-Documents agents should read before implementation. Paths must be relative and stay inside the project.
+Project documents exposed in the operating contract. Plain-string entries remain valid and mean required-upfront documents, preserving the original behavior:
+
+```json
+{
+  "projectDocs": ["AGENTS.md"]
+}
+```
+
+Entries may instead use an explicit object form. Required-upfront documents are read when a workflow requires project documentation:
+
+```json
+{
+  "projectDocs": [{ "path": "AGENTS.md", "retrieval": "upfront" }]
+}
+```
+
+Conditional documents use deterministic on-demand retrieval metadata:
+
+```json
+{
+  "projectDocs": [
+    "AGENTS.md",
+    {
+      "path": "docs/incident-response.md",
+      "retrieval": "on-demand",
+      "trigger": "an incident-response decision or report is required",
+      "cue": "Incident reports include impact, timeline, mitigation, and follow-up sections."
+    }
+  ]
+}
+```
+
+Rules:
+
+- `path` must be relative and stay inside the project;
+- object entries require `retrieval: "upfront"` or `retrieval: "on-demand"`;
+- upfront entries do not carry `trigger` or `cue` metadata;
+- on-demand entries require non-empty `trigger` and `cue` strings of at most 500 characters without control characters;
+- `trigger` is the compact deterministic condition under which the agent reads the full authoritative document before acting or reporting;
+- `cue` is the compact deterministic behavioral or reporting obligation retained in generated context while the full document is not loaded;
+- cues are project-authored configuration, not AI-generated summaries, and they are never a substitute for reading the full document when the trigger occurs.
+
+Generated context separates `Required upfront` documents from `On-demand retrieval cues`. Workflow skills instruct agents not to preload on-demand documents merely because they are configured. Do not use conditional retrieval to make required project standards optional; reserve it for policy that applies only when its stated trigger occurs.
+
+Plain strings require no migration. Object entries are additive configuration input, but older sfactory versions reject them under their string-only validation; use conditional entries only after upgrading every factory consumer. Normalized effective config output represents plain strings and object entries in the object form.
 
 ### `worktree.copyFiles`
 
@@ -442,7 +486,7 @@ The older negative flags `--no-copy-config` and `--no-setup-commands` remain exp
 
 ## Generated context
 
-In vendored mode `sfactory sync` renders `.factory/context.md`. In linked mode the same operating contract is rendered live by `sfactory context` and injected into SessionStart hooks; sync renders `.factory/context.md` when hooks are disabled or when a configured target lacks stable SessionStart support. Agents read the trusted primary-checkout contract first. Do not edit generated context manually; edit config and sync again. Copies inside PR worktrees are evidence, not authority.
+In vendored mode `sfactory sync` renders `.factory/context.md`. In linked mode the same operating contract is rendered live by `sfactory context` and injected into SessionStart hooks; sync renders `.factory/context.md` when hooks are disabled or when a configured target lacks stable SessionStart support. SessionStart keeps the compact base safety rules inline and progressively references exact high-risk patterns by count, deterministic digest, and `sfactory context --section high-risk-paths --json` retrieval rather than inlining the full list. Agents read the trusted primary-checkout contract first. Do not edit generated context manually; edit config and sync again. Copies inside PR worktrees are evidence, not authority.
 
 ## Editor schema
 

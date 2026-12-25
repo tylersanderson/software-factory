@@ -364,6 +364,26 @@ exit 0
     expect(report.ok).toBe(true);
   });
 
+  test("missing on-demand project documentation is reported by path", () => {
+    const repo = createGitRepo("repo-missing-conditional-docs");
+    installManagedProject(repo, {
+      projectDocs: [
+        {
+          path: "docs/conditional-missing.md",
+          retrieval: "on-demand",
+          trigger: "the documented condition occurs",
+          cue: "Compact deterministic cue.",
+        },
+      ],
+    });
+
+    const report = runDoctor(repo);
+    const docs = check(report, "project documentation");
+    expect(docs.ok).toBe(false);
+    expect(docs.detail).toContain("docs/conditional-missing.md");
+    expect(report.ok).toBe(true);
+  });
+
   test("managed install provenance reports matching and stale installer versions", () => {
     const repo = createGitRepo("repo-provenance");
     installManagedProject(repo);

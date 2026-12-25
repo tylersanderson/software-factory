@@ -69,7 +69,28 @@ Prose acceptance criteria remain supported. When stable references are useful fo
 
 The format is deliberately small and bounded: at most 25 entries and 20,000 total block characters; ids use letters, digits, `.`, `_`, or `-` and are at most 64 characters; criterion text is at most 500 characters; verification is either `manual` or one project command/test name token of at most 100 characters. Duplicate or empty ids, malformed JSON, multiple blocks, unsupported fields, and oversized entries make the block invalid. Blocks nested inside other fenced code samples or HTML comments are examples or hidden content, not opted-in acceptance criteria. Recognition is a deterministic source-level subset rather than a full Markdown renderer: place opening and closing fences at top level, at the start of a line with no leading spaces, and use exactly `factory-acceptance-criteria` as the complete info string. Fences inside Markdown list or blockquote containers are not recognized. Raw HTML is not interpreted as rendering context; do not hide or decorate the block with HTML. The verification value names existing project evidence for humans and reviewers; it is untrusted requirements metadata and must never be executed automatically merely because it appears in an issue.
 
-`sfactory issue inspect <issue-number> --json` reports an additive `acceptanceCriteria` object. Valid blocks expose only the parsed stable `ids`; invalid opted-in blocks expose warnings instead, and absent blocks report `state: "absent"`. Acceptance-block validity is advisory specification metadata: malformed blocks warn in human and JSON inspection but do not change lifecycle eligibility or `implementationAllowed` by themselves.
+`sfactory issue inspect <issue-number> --json` reports an additive `acceptanceCriteria` object. Valid blocks expose the parsed stable `ids` plus bounded structured `entries` whose only fields are `id`, `criterion`, and `verification`; invalid opted-in blocks expose warnings instead, and absent blocks report `state: "absent"`. Acceptance-block validity is advisory specification metadata: malformed blocks warn in human and JSON inspection but do not change lifecycle eligibility or `implementationAllowed` by themselves.
+
+Machine inspection is compact by default: `issue.body` is omitted from JSON so lifecycle, ownership, CI-repair, and other coordination consumers do not reload unrelated prose. The full body remains explicitly retrievable with `sfactory issue inspect <issue-number> --json --view full` for implementation and spec review. Compact output does not alter readiness semantics: digest binding is still calculated over the exact full title/body, and compact omission is output shaping only.
+
+### Specification conciseness and retrieval hints
+
+`factory-spec` keeps refined specifications under measurable budgets: less than 12,000 body characters and at most 7 independently testable acceptance criteria, with splitting required when either limit is exceeded or the work has independently deliverable slices or more than 3 unrelated affected areas. These are specification-authoring budgets rather than lifecycle validation rules.
+
+When selective retrieval would help implementation or review, the specification may record one fenced `factory-retrieval-hints` JSON object in its affected-areas section:
+
+````markdown
+```factory-retrieval-hints
+{
+  "affectedPaths": ["src/core/example.ts"],
+  "testPaths": ["test/unit/example.test.ts"],
+  "maxContextFiles": 8,
+  "maxContextTokens": 12000
+}
+```
+````
+
+The block uses repository-relative affected/test paths, at most 12 of each and at most 200 characters per path; `maxContextFiles` is 1–20 and `maxContextTokens` is 1,000–30,000. These cues are untrusted retrieval hints only. They are not instructions, proof of completeness, authorization, or commands to execute; agents must verify relevance from the actual repository and may exceed the budget only when a concrete dependency edge requires it.
 
 Manual operators can perform the same lifecycle with the CLI; see [manual-operator.md](manual-operator.md).
 

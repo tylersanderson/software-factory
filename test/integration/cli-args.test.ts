@@ -59,6 +59,18 @@ describe("CLI argument validation", () => {
     }
   });
 
+  test("issue inspect validates the machine-output view value", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const result = runCli(["issue", "inspect", "5", "--json", "--view", "everything"], repo);
+    expect(result.status).toBe(1);
+    const payload = JSON.parse(result.stderr) as { code?: string; message?: string };
+    expect(payload.code).toBe("CLI_USAGE");
+    expect(payload.message).toContain("--view");
+    expect(payload.message).toContain("compact");
+    expect(payload.message).toContain("full");
+  });
+
   test("pr record-review validates flag values before repository environment lookup", () => {
     const repo = createGitRepo();
     const sha = "0123456789abcdef0123456789abcdef01234567";
@@ -196,6 +208,20 @@ describe("CLI argument validation", () => {
       code: "CLI_USAGE",
     });
     expect(envelope.message).toContain("--detail must be full or compact");
+  });
+
+  test("preserves JSON error envelopes when view appears before the issue subcommand", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const result = runCli(["issue", "--view", "everything", "inspect", "5", "--json"], repo);
+    expect(result.status).toBe(1);
+    const envelope = JSON.parse(result.stderr) as Record<string, unknown>;
+    expect(envelope).toMatchObject({
+      schemaVersion: 1,
+      type: "sfactory.error",
+      code: "CLI_USAGE",
+    });
+    expect(envelope.message).toContain("--view");
   });
 
   test("rejects irrelevant flags on pr subcommands instead of ignoring them", () => {

@@ -65,7 +65,7 @@ Use committed configuration to teach agents which files require care:
 
 - `risk.paths` for migration, deployment, data-access, security, or release-sensitive paths;
 - `verificationGuidance` for focused tests humans expect before the full gate;
-- `projectDocs` for stable architecture or operational references;
+- `projectDocs` for stable architecture or operational references, using on-demand trigger/cue entries for conditional operating policy;
 - `maintenance.notesPath` for repository-specific recurring maintenance knowledge.
 
 Do not encode secrets, host-specific absolute paths, or one person's machine layout into committed config. Use documentation links and relative project paths instead.

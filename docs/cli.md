@@ -73,11 +73,12 @@ Inspects an interrupted mutation journal. Without `--force`, prints recovery gui
 
 ## Issue lifecycle commands
 
-### `sfactory issue inspect <issue-number> [--json]`
+### `sfactory issue inspect <issue-number> [--json] [--view <compact|full>]`
 
 Fetches issue labels, lifecycle events, and comments, then reports:
 
-- title and, when returned by the API, body evidence (untrusted specification text in JSON form);
+- title and issue metadata; machine JSON defaults to the `compact` view, which omits `issue.body` so lifecycle/ownership automation does not pay for or accidentally treat unrelated prose as a compact handoff;
+- the exact untrusted specification body only when explicitly requested with `--json --view full` (the digest is still always calculated internally from the full current title/body);
 - exactly-one lifecycle-label validity;
 - current lifecycle state;
 - whether implementation is allowed;
@@ -87,12 +88,12 @@ Fetches issue labels, lifecycle events, and comments, then reports:
 - configured approver enforcement or optional-actor mode;
 - shared implementation ownership state (`claimed`, `absent`, `ambiguous`, or `unknown`), legacy unowned in-progress detection, and actor/session continuity;
 - whether the matching factory issue worktree exists locally, is registered and usable, and is dirty;
-- optional structured acceptance-criteria state: valid blocks report bounded stable ids, malformed opted-in blocks report warnings, and prose-only bodies report `absent`;
+- optional structured acceptance-criteria state: valid blocks report bounded stable `ids` plus bounded `entries` containing `id`, `criterion`, and `verification`; malformed opted-in blocks report warnings, and prose-only bodies report `absent`;
 - structured diagnostics when lifecycle, digest-binding, or ownership metadata is missing or inconsistent.
 
-Ownership inspection is read-only. It does not create comments, alter labels, write local continuity mirrors, or mutate worktrees. Additive JSON fields are `readySpecBinding`, `acceptanceCriteria`, `ownership`, and `worktree`; `readySpecBinding` is omitted when no ready event exists rather than fabricating binding evidence. Ownership is coordination metadata only, not readiness approval, author trust, authorization, or merge eligibility. `readySpecBinding` is server-visible integrity evidence, not a signature. Legacy `readyActor`/`readyActorTrusted` fields describe the historical label event; when they differ, the visible author of a current matched binding is the effective approval provenance. Acceptance-criteria warnings are advisory specification metadata and do not change `implementationAllowed`; verification labels in the block are never executed by inspection. See [workflow.md](workflow.md#optional-structured-acceptance-criteria) for the block format and bounds.
+Ownership inspection is read-only. It does not create comments, alter labels, write local continuity mirrors, or mutate worktrees. Additive JSON fields are `view`, `readySpecBinding`, `acceptanceCriteria`, `ownership`, and `worktree`; `readySpecBinding` is omitted when no ready event exists rather than fabricating binding evidence. `view` is `compact` by default and `full` only when explicitly selected. Ownership is coordination metadata only, not readiness approval, author trust, authorization, or merge eligibility. `readySpecBinding` is server-visible integrity evidence, not a signature. Legacy `readyActor`/`readyActorTrusted` fields describe the historical label event; when they differ, the visible author of a current matched binding is the effective approval provenance. Acceptance-criteria warnings are advisory specification metadata and do not change `implementationAllowed`; verification labels in the block are never executed by inspection. See [workflow.md](workflow.md#optional-structured-acceptance-criteria) for the block format and bounds.
 
-JSON type: `sfactory.issue-inspection`.
+JSON type: `sfactory.issue-inspection`. `--view` requires `--json`; human output remains compact lifecycle/ownership text and does not print the specification body.
 
 ### `sfactory issue list [--state <lifecycle-label>] [--limit <n>] [--json]`
 
@@ -483,9 +484,13 @@ Prints the effective configuration after factory defaults and any `.factory/conf
 
 ## Project contract and skill prompts
 
-### `sfactory context [--json]`
+### `sfactory context [--json] [--section <section-id>]`
 
-Renders the project operating contract live from `.factory/config.json` in the trusted primary checkout: core rules, the canonical CLI invocation prefix, verification gate, GitHub repository selector, security posture, high-risk paths, agent workflow invocations, and verification guidance. In `linked` install mode this command is the canonical always-current operating contract for SessionStart-capable hosts; linked sync still writes `.factory/context.md` when hooks are disabled or a selected host lacks stable SessionStart support. JSON type: `sfactory.context` with `installMode`, `cliPrefix`, `githubRepo`, and `markdown` fields.
+Renders the project operating contract live from `.factory/config.json` in the trusted primary checkout: core rules, the canonical CLI invocation prefix, verification gate, GitHub repository selector, security posture, high-risk paths, agent workflow invocations, and verification guidance. In `linked` install mode this command is the canonical always-current operating contract for SessionStart-capable hosts; linked sync still writes `.factory/context.md` when hooks are disabled or a selected host lacks stable SessionStart support.
+
+Full JSON type: `sfactory.context` with `installMode`, `cliPrefix`, `githubRepo`, `markdown`, and structured `sections` fields. Section ids are `core-rules`, `commands`, `security-posture`, `agent-targets`, `verification-guidance`, `project-documentation`, `high-risk-paths`, `labels`, `maintenance`, and `review`. Each section has `id`, `title`, rendered markdown `lines`, and composed `markdown`; list-oriented sections can add semantic `items`. The high-risk section always exposes exact configured patterns in `items` (without markdown backticks), plus `count`, `digestAlgorithm: "sha256"`, `digestCanonicalization: "sfactory-context-string-list-v1"`, and `digest`. The digest is over the exact JSON array serialization of the pattern strings; it is deterministic metadata, not an AI summary or trust decision.
+
+`--section <section-id>` retrieves one section as markdown. With `--json`, selective output uses the `sfactory.context-section` envelope with the same command metadata and a single `section` object. For example, `sfactory context --section high-risk-paths --json` is the supported progressive retrieval path for exact high-risk patterns (`section.items`). Unknown section ids fail with `INVALID_INPUT`. SessionStart keeps the verbatim base merge/base-branch/untrusted-data/artifact prohibitions inline and emits only the high-risk count, digest, and this retrieval command rather than expanding every configured path into each session.
 
 ### `sfactory skill <name>` and `sfactory skill list [--json]`
 

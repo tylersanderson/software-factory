@@ -10,6 +10,15 @@
     "Run targeted unit or integration tests for changed behavior.",
     "Run broader end-to-end verification when shared routing, layout, or data access changes."
   ],
+  "projectDocs": [
+    "AGENTS.md",
+    {
+      "path": "docs/incident-response.md",
+      "retrieval": "on-demand",
+      "trigger": "an incident-response decision or report is required",
+      "cue": "Incident reports include impact, timeline, mitigation, and follow-up sections."
+    }
+  ],
   "worktree": {
     "copyFiles": [
       {

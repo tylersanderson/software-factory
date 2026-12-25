@@ -62,6 +62,7 @@ const EXPECTED_RISK_PATHS = [
   "src/core/pr-review-evidence.ts",
   "src/core/oid.ts",
   "src/core/session-context.ts",
+  "src/core/project-context.ts",
   "src/core/process-env.ts",
   "src/core/setup-process.ts",
   "src/core/setup-process-runner.ts",
@@ -85,14 +86,24 @@ describe("repository factory improvement policy contract", () => {
     expect(existsSync(path.resolve("docs/factory-improvement.md"))).toBe(true);
 
     expect(validatedFactoryConfig().projectDocs).toEqual(
-      expect.arrayContaining(["AGENTS.md", "docs/factory-improvement.md"]),
+      expect.arrayContaining([
+        { path: "AGENTS.md", retrieval: "upfront" },
+        {
+          path: "docs/factory-improvement.md",
+          retrieval: "on-demand",
+          trigger: "a non-blocking factory improvement discovery is captured or reported",
+          cue: "Final factory reports include a `Factory improvement candidates` section, using `None` when no substantial candidates were found; read the full document before reporting any candidate.",
+        },
+      ]),
     );
 
     const agents = read("AGENTS.md");
     const sectionStart = agents.indexOf("## Software factory workflow");
     expect(sectionStart).toBeGreaterThanOrEqual(0);
     expect(agents.slice(sectionStart)).toContain("docs/factory-improvement.md");
-    expect(read(".factory/context.md")).toContain("- `docs/factory-improvement.md`");
+    expect(read(".factory/context.md")).toContain(
+      "- `docs/factory-improvement.md` — Trigger: a non-blocking factory improvement discovery is captured or reported. Cue: Final factory reports include a `Factory improvement candidates` section, using `None` when no substantial candidates were found; read the full document before reporting any candidate.",
+    );
   });
 
   test("policy preserves publication, lifecycle, security, dedupe, and noise boundaries", () => {
