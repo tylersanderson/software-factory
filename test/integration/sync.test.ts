@@ -11,8 +11,10 @@ import {
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { packageVersion } from "../../src/core/package-meta.js";
+import { FACTORY_SKILLS } from "../../src/core/skills.js";
 import { syncProject, syncProjectWithInternalOptions } from "../../src/sync/sync-project.js";
 import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
+import { injectManagedFile } from "../helpers/managed-fixture.js";
 
 afterEach(() => cleanupTempDirs());
 
@@ -187,6 +189,136 @@ describe("syncProject", () => {
     const check = syncProject(repo, { check: true, packageScripts: false });
     expect(check.conflicts).toEqual([]);
     expect(check.changed).toEqual([]);
+  });
+
+  test("multi-root vendored sync installs one canonical skill copy and thin host references", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      agents: {
+        targets: ["devin", "claude", "windsurf", "gemini"],
+        hooks: true,
+        skills: true,
+        instructions: true,
+      },
+    });
+    const result = syncProject(repo, { packageScripts: false });
+    expect(result.conflicts).toEqual([]);
+
+    for (const skill of FACTORY_SKILLS) {
+      const canonicalSkill = readFileSync(path.resolve("assets/skills", skill, "SKILL.md"), "utf8");
+      const canonicalPath = path.join(repo, ".agents/skills", skill, "SKILL.md");
+      expect(readFileSync(canonicalPath, "utf8")).toBe(canonicalSkill);
+      for (const hostRoot of [".claude/skills", ".windsurf/skills", ".gemini/skills"]) {
+        const hostSkill = readFileSync(path.join(repo, hostRoot, skill, "SKILL.md"), "utf8");
+        expect(hostSkill, `${hostRoot}/${skill}`).not.toBe(canonicalSkill);
+        expect(hostSkill, `${hostRoot}/${skill}`).toMatch(/^---\nname: /);
+        expect(hostSkill, `${hostRoot}/${skill}`).toContain(`name: ${skill}`);
+        expect(hostSkill, `${hostRoot}/${skill}`).toContain(`.agents/skills/${skill}/SKILL.md`);
+        expect(hostSkill, `${hostRoot}/${skill}`).toContain("never merge PRs");
+        expect(hostSkill.length, `${hostRoot}/${skill}`).toBeLessThan(canonicalSkill.length);
+      }
+    }
+
+    const windsurfWorkflow = readFileSync(
+      path.join(repo, ".windsurf/workflows/factory-run.md"),
+      "utf8",
+    );
+    expect(windsurfWorkflow).toContain(".agents/skills/factory-run/SKILL.md");
+    expect(windsurfWorkflow).not.toContain("## Safety and trust");
+    expect(readFileSync(path.join(repo, ".gemini/commands/factory-run.toml"), "utf8")).toContain(
+      ".agents/skills/factory-run/SKILL.md",
+    );
+
+    const check = syncProject(repo, { check: true, packageScripts: false });
+    expect(check.conflicts).toEqual([]);
+    expect(check.changed).toEqual([]);
+  });
+
+  test("a single non-neutral vendored skill root remains a self-contained full copy", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      agents: { targets: ["claude"], hooks: true, skills: true, instructions: true },
+    });
+    const result = syncProject(repo, { packageScripts: false });
+    expect(result.conflicts).toEqual([]);
+
+    const canonicalSkill = readFileSync(path.resolve("assets/skills/factory-run/SKILL.md"), "utf8");
+    expect(readFileSync(path.join(repo, ".claude/skills/factory-run/SKILL.md"), "utf8")).toBe(
+      canonicalSkill,
+    );
+    expect(existsSync(path.join(repo, ".agents/skills/factory-run/SKILL.md"))).toBe(false);
+  });
+
+  test("vendored sync chooses an existing host root as canonical when the neutral root is inactive", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      agents: { targets: ["claude", "windsurf"], hooks: true, skills: true, instructions: true },
+    });
+    const result = syncProject(repo, { packageScripts: false });
+    expect(result.conflicts).toEqual([]);
+
+    const canonicalSkill = readFileSync(path.resolve("assets/skills/factory-run/SKILL.md"), "utf8");
+    expect(readFileSync(path.join(repo, ".claude/skills/factory-run/SKILL.md"), "utf8")).toBe(
+      canonicalSkill,
+    );
+    expect(existsSync(path.join(repo, ".agents/skills"))).toBe(false);
+    const windsurfSkill = readFileSync(
+      path.join(repo, ".windsurf/skills/factory-run/SKILL.md"),
+      "utf8",
+    );
+    expect(windsurfSkill).not.toBe(canonicalSkill);
+    expect(windsurfSkill).toContain(".claude/skills/factory-run/SKILL.md");
+    expect(readFileSync(path.join(repo, ".windsurf/workflows/factory-run.md"), "utf8")).toContain(
+      ".claude/skills/factory-run/SKILL.md",
+    );
+  });
+
+  test("upgrading duplicated vendored skill copies replaces non-canonical full copies", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      agents: {
+        targets: ["devin", "claude", "windsurf", "gemini"],
+        hooks: true,
+        skills: true,
+        instructions: true,
+      },
+    });
+    expect(syncProject(repo, { packageScripts: false }).conflicts).toEqual([]);
+    const canonicalSkill = readFileSync(path.resolve("assets/skills/factory-run/SKILL.md"), "utf8");
+    for (const hostRoot of [".claude/skills", ".windsurf/skills", ".gemini/skills"]) {
+      injectManagedFile(repo, `${hostRoot}/factory-run/SKILL.md`, canonicalSkill);
+    }
+
+    const result = syncProject(repo, { packageScripts: false });
+    expect(result.conflicts).toEqual([]);
+    for (const hostRoot of [".claude/skills", ".windsurf/skills", ".gemini/skills"]) {
+      const hostSkill = readFileSync(path.join(repo, hostRoot, "factory-run", "SKILL.md"), "utf8");
+      expect(hostSkill, hostRoot).not.toBe(canonicalSkill);
+      expect(hostSkill, hostRoot).toContain(".agents/skills/factory-run/SKILL.md");
+    }
+  });
+
+  test("non-canonical vendored skill directories remain exact managed directories", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      agents: {
+        targets: ["devin", "claude"],
+        hooks: true,
+        skills: true,
+        instructions: true,
+      },
+    });
+    expect(syncProject(repo, { packageScripts: false }).conflicts).toEqual([]);
+    const userFile = path.join(repo, ".claude/skills/factory-run/local-notes.md");
+    writeFileSync(userFile, "project-local notes\n");
+
+    const result = syncProject(repo, { packageScripts: false });
+    expect(
+      result.conflicts.some((conflict) =>
+        conflict.includes(".claude/skills/factory-run/local-notes.md"),
+      ),
+    ).toBe(true);
+    expect(readFileSync(userFile, "utf8")).toBe("project-local notes\n");
   });
 
   test("renders the configured GitHub repository selector into project context", () => {
