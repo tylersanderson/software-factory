@@ -62,6 +62,7 @@ import { isRecord } from "./core/json-util.js";
 import { inferCliPrefix } from "./core/cli-invocation.js";
 import { watchPrCli } from "./cli/pr-watch-command.js";
 import { mergeReadinessPrCli } from "./cli/pr-merge-readiness-command.js";
+import { parsePrMachineDetail } from "./cli/machine-detail.js";
 
 const COMMAND_HELP: Record<string, string> = {
   init: `sfactory init [--yes] [--dry-run] [--force] [--json] [--verify-command <command>]
@@ -159,11 +160,11 @@ compact by default and omits issue.body; use --json --view full when the exact
 approved body is required for implementation or review. inspect also reports
 optional structured acceptance-criteria entries or warnings as advisory metadata;
 verification labels are never executed automatically.`,
-  pr: `sfactory pr inspect <pr-number> [--json]
+  pr: `sfactory pr inspect <pr-number> [--json] [--detail <full|compact>]
   sfactory pr record-review --issue <issue-number> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--kind <feature|integration>] [--first-parent <sha> --upstream <sha> --feature-head <sha> --feature-merge-base <sha>] [--json]
   sfactory pr approve <pr-number>
   sfactory pr verify <pr-number> [--json]
-  sfactory pr watch <pr-number> [--json] [--timeout-seconds <n>] [--interval-seconds <n>]
+  sfactory pr watch <pr-number> [--json] [--detail <full|compact>] [--timeout-seconds <n>] [--interval-seconds <n>]
   sfactory pr merge-readiness <pr-number> [--json]
   sfactory pr exec <pr-number> --command <command> [--json]
   sfactory pr apply-risk-label <pr-number> [--json]
@@ -320,6 +321,7 @@ const cliOptions = {
   "timeout-seconds": { type: "string" },
   "interval-seconds": { type: "string" },
   workflow: { type: "string" },
+  detail: { type: "string" },
   section: { type: "string" },
 } as const;
 
@@ -475,7 +477,7 @@ const ISSUE_SUBCOMMAND_FLAGS: Record<string, string[]> = {
 };
 
 const PR_SUBCOMMAND_FLAGS: Record<string, string[]> = {
-  inspect: ["json"],
+  inspect: ["json", "detail"],
   "record-review": [
     "json",
     "issue",
@@ -491,7 +493,7 @@ const PR_SUBCOMMAND_FLAGS: Record<string, string[]> = {
   ],
   approve: [],
   verify: ["json"],
-  watch: ["json", "timeout-seconds", "interval-seconds"],
+  watch: ["json", "detail", "timeout-seconds", "interval-seconds"],
   "merge-readiness": ["json"],
   exec: ["json", "command"],
   "apply-risk-label": ["json"],
@@ -1070,7 +1072,14 @@ async function main(): Promise<void> {
     assertSubcommandFlags(values, "pr", PR_SUBCOMMAND_FLAGS, subcommand, COMMAND_HELP.pr!);
     if (subcommand === "inspect" && rest[0]) {
       assertNoUnexpectedPositionals("pr", rest.slice(1));
-      inspectPrCli(cwd, rest[0], bool(values, "json"));
+      inspectPrCli(
+        cwd,
+        rest[0],
+        bool(values, "json"),
+        stringFlag(values, "detail") === undefined
+          ? undefined
+          : parsePrMachineDetail(stringFlag(values, "detail")),
+      );
       return;
     }
     if (subcommand === "record-review") {
@@ -1107,6 +1116,9 @@ async function main(): Promise<void> {
       assertNoUnexpectedPositionals("pr", rest.slice(1));
       await watchPrCli(cwd, rest[0], {
         json: bool(values, "json"),
+        ...(stringFlag(values, "detail") === undefined
+          ? {}
+          : { detail: parsePrMachineDetail(stringFlag(values, "detail")) }),
         ...(stringFlag(values, "timeout-seconds") !== undefined
           ? { timeoutSeconds: stringFlag(values, "timeout-seconds") }
           : {}),
@@ -1304,7 +1316,9 @@ const VALUE_OPTIONS = new Set([
   "limit",
   "timeout-seconds",
   "interval-seconds",
+  "detail",
   "section",
+  "view",
 ]);
 
 function positionalInvocationTokens(argv: string[]): string[] {

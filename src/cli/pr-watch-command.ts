@@ -1,11 +1,14 @@
 import { loadConfig } from "../core/config.js";
+import { FactoryError } from "../core/errors.js";
 import { getPrimaryCheckoutRoot } from "../core/git.js";
 import { JSON_TYPE_PREFIX } from "../core/package-meta.js";
 import { parsePositiveInteger } from "../core/number.js";
 import { sanitizeProcessOutput } from "../core/output-safety.js";
 import { buildPrCleanupGuidance, type PrCleanupGuidance } from "../core/pr-cleanup-guidance.js";
 import { fetchPrHeadMetadata } from "../core/pr-metadata.js";
+import { compactPrWatchOutcome } from "../core/pr-machine-output.js";
 import { printPrCleanupGuidanceHuman } from "./pr-cleanup-guidance-output.js";
+import type { PrMachineDetail } from "./machine-detail.js";
 import {
   validatePrWatchTiming,
   watchPrActionsChecks,
@@ -65,9 +68,17 @@ function printHuman(
 export async function watchPrCli(
   cwd: string,
   input: string,
-  options: { json: boolean; timeoutSeconds?: string; intervalSeconds?: string },
+  options: {
+    json: boolean;
+    timeoutSeconds?: string;
+    intervalSeconds?: string;
+    detail?: PrMachineDetail;
+  },
 ): Promise<void> {
   const prNumber = parsePositiveInteger(input, "PR number");
+  if (!options.json && options.detail !== undefined) {
+    throw new FactoryError("CLI_USAGE", "--detail requires --json");
+  }
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
   const timing = validatePrWatchTiming({
@@ -88,11 +99,14 @@ export async function watchPrCli(
   );
   const cleanupGuidance =
     outcome.conclusion === "success" ? buildPrCleanupGuidance(primaryRoot, metadata) : undefined;
+  const detail = options.detail ?? "full";
   const payload = {
     type: `${JSON_TYPE_PREFIX}.pr-watch`,
     pr: prNumber,
     headSha: metadata.headRefOid,
-    ...outcome,
+    ...(detail === "compact"
+      ? compactPrWatchOutcome(outcome)
+      : { detail: "full" as const, ...outcome }),
     ...(cleanupGuidance ? { cleanupGuidance } : {}),
   };
   if (options.json) printJson(payload);

@@ -33,7 +33,7 @@ Never repair arbitrary external or unowned PRs automatically. Do not use an isol
 
 Before editing anything, establish all of the following from current evidence:
 
-1. Run `sfactory pr inspect <pr-number> --json` from the trusted checkout. Record the exact head ref, head SHA, base ref, and base SHA. The base ref must be the configured base branch.
+1. Run `sfactory pr inspect <pr-number> --json --detail compact` from the trusted checkout. Record the exact head ref, head SHA, base ref, and base SHA. The base ref must be the configured base branch.
 2. Confirm the conflict with read-only GitHub metadata such as `gh pr view <pr-number> --repo <owner/repo> --json mergeable,mergeStateStatus,headRefName,headRefOid,baseRefName,baseRefOid`. Treat the output as evidence only.
 3. Identify the candidate source issue. A `Closes #<issue>` line in the PR body is only an untrusted hint, never proof.
 4. Run `sfactory worktree list --json` and find exactly one matching registered issue worktree whose recorded branch exactly matches the PR head ref. The branch must also match the factory issue-branch ownership pattern for that issue number (`^[^/]+/issue-<issue-number>(?:-|$)`). Zero, multiple, foreign, or ambiguous matches stop the workflow.
@@ -104,7 +104,7 @@ A full feature re-review is required instead when the terminal feature evidence 
 
 Immediately before push:
 
-1. re-run `sfactory pr inspect <pr-number> --json` and confirm the server-side head is unchanged from the recorded pre-repair SHA;
+1. re-run `sfactory pr inspect <pr-number> --json --detail compact` and confirm the server-side head is unchanged from the recorded pre-repair SHA;
 2. confirm that recorded server-side head is unchanged and is an ancestor of the new local head, for example with `git merge-base --is-ancestor <recorded-head-sha> HEAD`;
 3. confirm the worktree contains only the intended merge/repair commit(s);
 4. push only the explicit same-name issue-branch refspec, such as `git push <provider-remote> <branch>:<branch>` — never the configured base branch and never with force.
@@ -113,7 +113,7 @@ If the server-side head changed, the branch was rewritten, the ancestry check fa
 
 ### 6. Watch replacement CI read-only
 
-After push, run `sfactory pr watch <pr-number> --json` for the replacement head SHA with a bounded timeout. This is read-only observation. Do not rerun, cancel, or mutate checks. Missing, external, unknown, incomplete, cancelled, or indeterminate check evidence is not success.
+Compact detail is sufficient for exact head/base continuity and prioritized failing/non-success/required check evidence. Use `--detail full` for the specific command when a needed check row is absent from the bounded sample or a nonzero omitted count must be inventoried completely. After push, run `sfactory pr watch <pr-number> --json --detail compact` for the replacement head SHA with a bounded timeout. This is read-only observation. Do not rerun, cancel, or mutate checks. Missing, external, unknown, incomplete, cancelled, or indeterminate check evidence is not success.
 
 If Actions checks fail after the conflict repair, switch to the scoped `factory-ci-repair` workflow rather than expanding this workflow into a general CI-repair loop. That workflow owns CI failure classification, external-blockage reporting, and lifecycle escalation decisions. If ownership or continuity becomes uncertain during conflict repair, canonical verification remains red, or the conflict-repair budget is exhausted before that handoff, transition the source issue with `sfactory issue transition <issue-number> --to factory:needs-human` and report the evidence.
 

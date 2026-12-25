@@ -37,6 +37,8 @@ import {
   type PrExceptionKind,
 } from "../core/pr-approvals.js";
 import { inspectPr, inspectPrMetadata, type PrInspection } from "../core/pr-inspection.js";
+import { compactPrInspection } from "../core/pr-machine-output.js";
+import type { PrMachineDetail } from "./machine-detail.js";
 import { writePrReviewEvidence } from "../core/pr-review-evidence.js";
 import { fetchPrMetadata, prMetadataPaths, type PrMetadata } from "../core/pr-metadata.js";
 import {
@@ -282,12 +284,26 @@ export function recordPrReviewCli(
   );
 }
 
-export function inspectPrCli(cwd: string, input: string, json: boolean): void {
+export function inspectPrCli(
+  cwd: string,
+  input: string,
+  json: boolean,
+  detail?: PrMachineDetail,
+): void {
+  if (!json && detail !== undefined) {
+    throw new FactoryError("CLI_USAGE", "--detail requires --json");
+  }
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
   const inspection = inspectPr(primaryRoot, parsePositiveInteger(input, "PR number"), config);
-  if (json) printJson({ type: `${JSON_TYPE_PREFIX}.pr-inspection`, ...inspection });
-  else printInspectionHuman(inspection, inferCliPrefix(primaryRoot));
+  if (json) {
+    printJson({
+      type: `${JSON_TYPE_PREFIX}.pr-inspection`,
+      ...((detail ?? "full") === "compact"
+        ? compactPrInspection(inspection)
+        : { detail: "full" as const, ...inspection }),
+    });
+  } else printInspectionHuman(inspection, inferCliPrefix(primaryRoot));
 }
 
 function humanVerificationEvidence(

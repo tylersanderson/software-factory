@@ -167,6 +167,63 @@ describe("CLI argument validation", () => {
     }
   });
 
+  test("rejects unsupported PR machine-output detail levels before repository access", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    for (const args of [
+      ["pr", "inspect", "5", "--detail", "verbose"],
+      ["pr", "watch", "5", "--detail", "verbose"],
+    ]) {
+      const result = runCli(args, repo);
+      expect(result.status, args.join(" ")).toBe(1);
+      expect(result.stderr, args.join(" ")).toContain("[CLI_USAGE]");
+      expect(result.stderr, args.join(" ")).toContain("--detail must be full or compact");
+    }
+  });
+
+  test("rejects PR machine-output detail without JSON mode before repository access", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    for (const args of [
+      ["pr", "inspect", "5", "--detail", "compact"],
+      ["pr", "inspect", "5", "--detail", "full"],
+      ["pr", "watch", "5", "--detail", "compact"],
+    ]) {
+      const result = runCli(args, repo);
+      expect(result.status, args.join(" ")).toBe(1);
+      expect(result.stderr, args.join(" ")).toContain("[CLI_USAGE]");
+      expect(result.stderr, args.join(" ")).toContain("--detail requires --json");
+    }
+  });
+
+  test("preserves JSON error envelopes when detail appears before the PR subcommand", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const result = runCli(["pr", "--detail", "verbose", "inspect", "5", "--json"], repo);
+    expect(result.status).toBe(1);
+    const envelope = JSON.parse(result.stderr) as Record<string, unknown>;
+    expect(envelope).toMatchObject({
+      schemaVersion: 1,
+      type: "sfactory.error",
+      code: "CLI_USAGE",
+    });
+    expect(envelope.message).toContain("--detail must be full or compact");
+  });
+
+  test("preserves JSON error envelopes when view appears before the issue subcommand", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const result = runCli(["issue", "--view", "everything", "inspect", "5", "--json"], repo);
+    expect(result.status).toBe(1);
+    const envelope = JSON.parse(result.stderr) as Record<string, unknown>;
+    expect(envelope).toMatchObject({
+      schemaVersion: 1,
+      type: "sfactory.error",
+      code: "CLI_USAGE",
+    });
+    expect(envelope.message).toContain("--view");
+  });
+
   test("rejects irrelevant flags on pr subcommands instead of ignoring them", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
