@@ -628,7 +628,12 @@ export async function approvePrCli(cwd: string, input: string): Promise<void> {
   }
 }
 
-export function inspectIssueCli(cwd: string, inputValue: string, json: boolean): void {
+export function inspectIssueCli(
+  cwd: string,
+  inputValue: string,
+  json: boolean,
+  view: "compact" | "full" = "compact",
+): void {
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
   const issueNumber = parsePositiveInteger(inputValue, "issue number");
@@ -651,7 +656,16 @@ export function inspectIssueCli(cwd: string, inputValue: string, json: boolean):
     warnings: status.warnings,
   };
   if (json) {
-    printJson({ type: `${JSON_TYPE_PREFIX}.issue-inspection`, ...inspection, ownership, worktree });
+    const issue = { ...inspection.issue };
+    if (view === "compact") delete issue.body;
+    printJson({
+      type: `${JSON_TYPE_PREFIX}.issue-inspection`,
+      ...inspection,
+      issue,
+      ownership,
+      worktree,
+      view,
+    });
     return;
   }
   const ownershipLine = describeOwnershipForHuman(ownership);

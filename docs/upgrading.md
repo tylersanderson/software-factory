@@ -14,6 +14,10 @@ For each affected open issue:
 
 Ordinary issue comments do not invalidate a binding. Title or body edits intentionally produce `mismatch` and require the same human re-approval path. Machine JSON additive fields under `readySpecBinding` are part of the pre-1.0 CLI contract evolution; automation that treats unknown additive fields as errors must be updated when upgrading.
 
+## 0.3.0 compact issue-inspection output
+
+`sfactory issue inspect <issue-number> --json` now defaults to the compact machine view and omits `issue.body`. Lifecycle and ownership automation should not need the specification body; update consumers that still need exact specification text to request it deliberately with `--json --view full`. The full view remains byte-exact JSON string output for the current GitHub title/body, and the ready digest calculation is unchanged.
+
 ## Normal npm project upgrade (linked install mode)
 
 Projects with `"installMode": "linked"` (the auto-selected default for Node projects that depend on sfactory) resolve the hook runtime, skill prompts, schemas, and operating contract from the installed package. When hooks are disabled or a selected host lacks SessionStart support, linked sync still manages `.factory/context.md` as its on-disk fallback. Most upgrades are therefore just the dependency bump:
