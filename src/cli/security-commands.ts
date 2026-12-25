@@ -290,8 +290,12 @@ export function inspectPrCli(cwd: string, input: string, json: boolean): void {
   else printInspectionHuman(inspection, inferCliPrefix(primaryRoot));
 }
 
-function humanVerificationEvidence(execution: VerificationExecution, indent: string): string {
-  if (execution.passed) {
+function humanVerificationEvidence(
+  execution: VerificationExecution,
+  indent: string,
+  includePassedExecutionOutput = false,
+): string {
+  if (execution.passed && !includePassedExecutionOutput) {
     return execution.stderrTail ? `${indent}stderr tail:\n${execution.stderrTail}\n` : "";
   }
   return (
@@ -305,6 +309,7 @@ function printVerification(
   execution: VerificationExecution,
   extra: object,
   json: boolean,
+  includePassedExecutionOutput = false,
 ): void {
   const payload = { type, ...extra, execution };
   if (json) {
@@ -315,7 +320,7 @@ function printVerification(
     `Verification ${execution.passed ? "passed" : "failed"}: ${sanitizeProcessOutput(execution.command, 500)}\n` +
       `  Mode: ${execution.mode}${execution.runner ? ` (${execution.runner})` : ""}\n` +
       `  Exit: ${execution.status ?? `signal ${execution.signal ?? "unknown"}`}${execution.timedOut ? " (timed out)" : ""}\n` +
-      humanVerificationEvidence(execution, "  "),
+      humanVerificationEvidence(execution, "  ", includePassedExecutionOutput),
   );
 }
 
@@ -324,6 +329,7 @@ function printPathScopedVerification(
   result: PathScopedVerificationResult,
   extra: object,
   json: boolean,
+  includePassedExecutionOutput = false,
 ): void {
   const payload = { type, ...extra, pathScopes: result };
   if (json) {
@@ -344,7 +350,7 @@ function printPathScopedVerification(
 ` +
             `    Exit: ${execution.status ?? `signal ${execution.signal ?? "unknown"}`}${execution.timedOut ? " (timed out)" : ""}
 ` +
-            humanVerificationEvidence(execution, "    "),
+            humanVerificationEvidence(execution, "    ", includePassedExecutionOutput),
         )
         .join(""),
   );
@@ -472,10 +478,23 @@ export function verifyPrCli(
       workingTreeClean,
     },
   };
+  const postExecutionIntegrityFailed = !gitFileIntact || !workingTreeClean || !stableHead;
   if (verification.kind === "scoped") {
-    printPathScopedVerification(outputType, verification.pathScoped, prEvidence, json);
+    printPathScopedVerification(
+      outputType,
+      verification.pathScoped,
+      prEvidence,
+      json,
+      postExecutionIntegrityFailed,
+    );
   } else {
-    printVerification(outputType, verification.execution, prEvidence, json);
+    printVerification(
+      outputType,
+      verification.execution,
+      prEvidence,
+      json,
+      postExecutionIntegrityFailed,
+    );
   }
   if (!gitFileIntact) {
     throw new FactoryError(

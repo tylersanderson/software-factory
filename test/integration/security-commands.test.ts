@@ -1248,6 +1248,49 @@ console.error("gitfile-mutation-evidence");
     }
   });
 
+  test("pr exec human output retains stdout evidence when post-execution verification fails", () => {
+    const repo = createGitRepo();
+    const runnerDir = makeTempDir("sfactory-runner-");
+    const runnerScript = path.join(runnerDir, "runner.cjs");
+    writeFileSync(
+      runnerScript,
+      `const { chmodSync, rmSync, writeFileSync } = require("node:fs");
+const path = require("node:path");
+const worktree = process.argv[2];
+const target = path.join(worktree, ".git");
+const evil = "gitdir: " + path.join(worktree, "evil-gitdir") + "\\n";
+try { chmodSync(target, 0o666); } catch {}
+try {
+  writeFileSync(target, evil);
+} catch {
+  // Windows marks checkout metadata read-only in some environments; recreate instead.
+  rmSync(target, { force: true });
+  writeFileSync(target, evil);
+}
+console.log("gitfile-mutation-stdout-evidence");
+`,
+    );
+    customRunnerConfig(repo, runnerScript);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({ prFiles: [] }),
+    });
+    try {
+      const result = runCli(["pr", "exec", "55", "--command", "npm test"], repo);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain("stdout tail:");
+      expect(result.stdout).toContain("gitfile-mutation-stdout-evidence");
+      expect(result.stderr).toContain("VERIFICATION_FAILED");
+      expect(result.stderr).toContain("altered the worktree .git metadata file");
+      expect(result.stderr).not.toContain("gitfile-mutation-stdout-evidence");
+      expect(
+        (result.stdout + result.stderr).split("gitfile-mutation-stdout-evidence").length - 1,
+      ).toBe(1);
+    } finally {
+      restore();
+    }
+  });
+
   test("PR-controlled setup cannot mutate the approved head and still leave a successful checkout", () => {
     const repo = createGitRepo();
     const runnerDir = makeTempDir("sfactory-setup-mutator-");
