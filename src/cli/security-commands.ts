@@ -38,6 +38,7 @@ import {
 } from "../core/pr-approvals.js";
 import { inspectPr, inspectPrMetadata, type PrInspection } from "../core/pr-inspection.js";
 import { compactPrInspection } from "../core/pr-machine-output.js";
+import type { PrMachineDetail } from "./machine-detail.js";
 import { writePrReviewEvidence } from "../core/pr-review-evidence.js";
 import { fetchPrMetadata, prMetadataPaths, type PrMetadata } from "../core/pr-metadata.js";
 import {
@@ -287,7 +288,7 @@ export function inspectPrCli(
   cwd: string,
   input: string,
   json: boolean,
-  detail: "full" | "compact" = "full",
+  detail: PrMachineDetail = "full",
 ): void {
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);

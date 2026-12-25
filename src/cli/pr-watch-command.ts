@@ -7,6 +7,7 @@ import { buildPrCleanupGuidance, type PrCleanupGuidance } from "../core/pr-clean
 import { fetchPrHeadMetadata } from "../core/pr-metadata.js";
 import { compactPrWatchOutcome } from "../core/pr-machine-output.js";
 import { printPrCleanupGuidanceHuman } from "./pr-cleanup-guidance-output.js";
+import type { PrMachineDetail } from "./machine-detail.js";
 import {
   validatePrWatchTiming,
   watchPrActionsChecks,
@@ -70,7 +71,7 @@ export async function watchPrCli(
     json: boolean;
     timeoutSeconds?: string;
     intervalSeconds?: string;
-    detail?: "full" | "compact";
+    detail?: PrMachineDetail;
   },
 ): Promise<void> {
   const prNumber = parsePositiveInteger(input, "PR number");
