@@ -290,6 +290,14 @@ export function inspectPrCli(cwd: string, input: string, json: boolean): void {
   else printInspectionHuman(inspection, inferCliPrefix(primaryRoot));
 }
 
+function humanVerificationEvidence(execution: VerificationExecution, indent: string): string {
+  if (execution.stderrTail) return `${indent}stderr tail:\n${execution.stderrTail}\n`;
+  if (!execution.passed && execution.stdoutTail) {
+    return `${indent}stdout tail:\n${execution.stdoutTail}\n`;
+  }
+  return "";
+}
+
 function printVerification(
   type: string,
   execution: VerificationExecution,
@@ -305,7 +313,7 @@ function printVerification(
     `Verification ${execution.passed ? "passed" : "failed"}: ${sanitizeProcessOutput(execution.command, 500)}\n` +
       `  Mode: ${execution.mode}${execution.runner ? ` (${execution.runner})` : ""}\n` +
       `  Exit: ${execution.status ?? `signal ${execution.signal ?? "unknown"}`}${execution.timedOut ? " (timed out)" : ""}\n` +
-      (execution.stderrTail ? `  stderr tail:\n${execution.stderrTail}\n` : ""),
+      humanVerificationEvidence(execution, "  "),
   );
 }
 
@@ -334,11 +342,7 @@ function printPathScopedVerification(
 ` +
             `    Exit: ${execution.status ?? `signal ${execution.signal ?? "unknown"}`}${execution.timedOut ? " (timed out)" : ""}
 ` +
-            (execution.stderrTail
-              ? `    stderr tail:
-${execution.stderrTail}
-`
-              : ""),
+            humanVerificationEvidence(execution, "    "),
         )
         .join(""),
   );
