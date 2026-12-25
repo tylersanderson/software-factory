@@ -76,6 +76,16 @@ describe("workflow asset safety contracts", () => {
       "do not treat actions job success alone as ci success",
       "is never repairable success",
       "never attempt to rerun or repair an external checker",
+      "never edit, close, reopen, rerun, cancel, or otherwise mutate the pr or its checks",
+      "do not weaken tests, delete gates, disable ci",
+      "separate repair resolution from hosted-ci evidence completeness",
+      "externally blocked or missing required checks remain non-successful verification evidence",
+      "zero executed steps, absent runner assignment, and platform cancellation together are evidence of external blockage",
+      "not proof by itself in all contexts",
+      "do not transition the source issue to factory:needs-human solely for that external condition",
+      "without consuming repair budget or changing lifecycle solely because the provider is unavailable",
+      "ci is not green",
+      "operator-facing recovery guidance",
     ]);
   });
 
