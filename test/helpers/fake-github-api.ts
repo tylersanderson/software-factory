@@ -1,8 +1,27 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import {
+  DiagnosticCategory,
+  ModuleKind,
+  ScriptTarget,
+  flattenDiagnosticMessageText,
+  transpileModule,
+} from "typescript";
 import {
   ISSUE_READY_BINDING_MARKER,
   makeIssueReadyBindingRecord,
   renderIssueReadyBindingComment,
 } from "../../src/core/issue-ready-binding.js";
+import type {
+  FakeGitHubDispatcherBranchProtection,
+  FakeGitHubDispatcherCheckRun,
+  FakeGitHubDispatcherCollectionInput,
+  FakeGitHubDispatcherCommitStatus,
+  FakeGitHubDispatcherIssue,
+  FakeGitHubDispatcherPull,
+  FakeGitHubDispatcherState,
+  FakeGitHubDispatcherWorkflowRun,
+} from "./fake-github-api-dispatcher.js";
 
 export const FAKE_GITHUB_HEAD_SHA = "__FAKE_GITHUB_HEAD_SHA__";
 export const GITHUB_ACTIONS_APP_ID = 15368;
@@ -246,7 +265,7 @@ function normalizeFile(file: FakeGitHubFileInput): Record<string, unknown> {
   };
 }
 
-function normalizePull(input: FakeGitHubPullRequestInput): Record<string, unknown> {
+function normalizePull(input: FakeGitHubPullRequestInput): FakeGitHubDispatcherPull {
   const files = mapCollection(input.files ?? [], normalizeFile);
   return {
     number: input.number,
@@ -265,7 +284,7 @@ function normalizePull(input: FakeGitHubPullRequestInput): Record<string, unknow
   };
 }
 
-function normalizeWorkflowRun(input: FakeGitHubWorkflowRunInput): Record<string, unknown> {
+function normalizeWorkflowRun(input: FakeGitHubWorkflowRunInput): FakeGitHubDispatcherWorkflowRun {
   return {
     id: input.id,
     name: input.name ?? "CI",
@@ -276,7 +295,10 @@ function normalizeWorkflowRun(input: FakeGitHubWorkflowRunInput): Record<string,
   };
 }
 
-function normalizeCheckRun(input: FakeGitHubCheckRunInput, index: number): Record<string, unknown> {
+function normalizeCheckRun(
+  input: FakeGitHubCheckRunInput,
+  index: number,
+): FakeGitHubDispatcherCheckRun {
   return {
     id: input.id ?? 900 + index,
     name: input.name,
@@ -290,7 +312,9 @@ function normalizeCheckRun(input: FakeGitHubCheckRunInput, index: number): Recor
   };
 }
 
-function normalizeCommitStatus(input: FakeGitHubCommitStatusInput): Record<string, unknown> {
+function normalizeCommitStatus(
+  input: FakeGitHubCommitStatusInput,
+): FakeGitHubDispatcherCommitStatus {
   return {
     context: input.context,
     head_sha: input.headSha ?? FAKE_GITHUB_HEAD_SHA,
@@ -309,7 +333,7 @@ function readyEventCreatedAt(events: unknown[]): string {
   return "2026-01-01T00:00:00Z";
 }
 
-function normalizeIssue(input: FakeGitHubIssueInput, userLogin: string): Record<string, unknown> {
+function normalizeIssue(input: FakeGitHubIssueInput, userLogin: string): FakeGitHubDispatcherIssue {
   const comments = [...(input.comments ?? [])];
   const includeReadyBinding = input.includeReadyBinding === true;
   if (
@@ -341,10 +365,10 @@ function normalizeIssue(input: FakeGitHubIssueInput, userLogin: string): Record<
   };
 }
 
-function normalizeState(options: FakeGitHubApiOptions): Record<string, unknown> {
+function normalizeState(options: FakeGitHubApiOptions): FakeGitHubDispatcherState {
   const userLogin = options.userLogin ?? "human-operator";
-  const issues: Record<string, unknown> = {};
-  let legacyIssue: Record<string, unknown> = {};
+  const issues: Record<string, FakeGitHubDispatcherIssue> = {};
+  let legacyIssue: (FakeGitHubDispatcherIssue & { legacyIssueNumber: number }) | undefined;
   for (const issue of options.issues ?? []) {
     const normalized = normalizeIssue(issue, userLogin);
     if (issue.number === options.legacyIssueNumber) {
@@ -353,14 +377,17 @@ function normalizeState(options: FakeGitHubApiOptions): Record<string, unknown> 
       issues[String(issue.number)] = normalized;
     }
   }
-  const pulls: Record<string, unknown> = {};
+  const pulls: Record<string, FakeGitHubDispatcherPull> = {};
   for (const pull of options.pulls ?? []) pulls[String(pull.number)] = normalizePull(pull);
   const fallbackPull = options.fallbackPull ? normalizePull(options.fallbackPull) : undefined;
-  const workflowJobs: Record<string, unknown> = {};
+  const workflowJobs: Record<
+    string,
+    FakeGitHubDispatcherCollectionInput<Record<string, unknown>>
+  > = {};
   for (const entry of options.workflowJobs ?? []) workflowJobs[String(entry.runId)] = entry.jobs;
-  const rulesets: Record<string, unknown> = {};
+  const rulesets: Record<string, FakeGitHubDispatcherCollectionInput<Record<string, unknown>>> = {};
   for (const entry of options.rulesets ?? []) rulesets[entry.branch] = entry.rules;
-  const branchProtection: Record<string, unknown> = {};
+  const branchProtection: Record<string, FakeGitHubDispatcherBranchProtection> = {};
   for (const entry of options.branchProtection ?? []) {
     branchProtection[entry.branch] = {
       notFound: entry.notFound === true,
@@ -378,366 +405,53 @@ function normalizeState(options: FakeGitHubApiOptions): Record<string, unknown> 
     branchProtection,
     checkRuns: (options.checkRuns ?? []).map(normalizeCheckRun),
     commitStatuses: (options.commitStatuses ?? []).map(normalizeCommitStatus),
-    ...legacyIssue,
+    ...(legacyIssue ?? {}),
   };
+}
+
+const dispatcherSourcePath = fileURLToPath(
+  new URL("./fake-github-api-dispatcher.ts", import.meta.url),
+);
+let cachedDispatcherRuntimeSource: string | undefined;
+
+function fakeGitHubApiDispatcherRuntimeSource(): string {
+  if (cachedDispatcherRuntimeSource !== undefined) return cachedDispatcherRuntimeSource;
+  const source = readFileSync(dispatcherSourcePath, "utf8");
+  const transpiled = transpileModule(source, {
+    fileName: dispatcherSourcePath,
+    reportDiagnostics: true,
+    compilerOptions: {
+      module: ModuleKind.CommonJS,
+      target: ScriptTarget.ES2022,
+      esModuleInterop: true,
+    },
+  });
+  const errors = (transpiled.diagnostics ?? []).filter(
+    (diagnostic) => diagnostic.category === DiagnosticCategory.Error,
+  );
+  if (errors.length > 0) {
+    throw new Error(
+      `fake GitHub API dispatcher must transpile cleanly: ${errors
+        .map((diagnostic) => flattenDiagnosticMessageText(diagnostic.messageText, " "))
+        .join("; ")}`,
+    );
+  }
+  cachedDispatcherRuntimeSource = transpiled.outputText;
+  return cachedDispatcherRuntimeSource;
 }
 
 export function fakeGitHubApi(options: FakeGitHubApiOptions = {}): string {
   const repository = options.repository ?? "example/repo";
   const statePath = options.statePath ?? ".fake-github-api-state.json";
   const initialState = normalizeState(options);
-  return `const fs = require("node:fs");
-const path = require("node:path");
-const { execFileSync } = require("node:child_process");
-const args = process.argv.slice(2);
-const endpoint = args[0] ?? "";
-const repository = ${JSON.stringify(repository)};
-const statePath = path.join(process.cwd(), ${JSON.stringify(statePath)});
-const initialState = ${JSON.stringify(initialState)};
-const endpointOverrides = ${JSON.stringify(options.endpointOverrides ?? [])};
-let state = initialState;
-if (fs.existsSync(statePath)) state = JSON.parse(fs.readFileSync(statePath, "utf8"));
-const oid = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-function saveState() {
-  fs.writeFileSync(statePath, JSON.stringify(state, null, 2) + "\\n");
-}
-const ghApiValueFlags = new Set([
-  "-f",
-  "--field",
-  "-F",
-  "--raw-field",
-  "--input",
-  "-H",
-  "--header",
-  "-q",
-  "--jq",
-  "-t",
-  "--template",
-  "--hostname",
-  "--cache",
-  "--preview",
-]);
-const ghApiImplicitPostFlags = new Set(["-f", "--field", "-F", "--raw-field", "--input"]);
-function parseMethod() {
-  let parsed = "GET";
-  let explicitMethod = false;
-  let implicitPost = false;
-  for (let index = 0; index < args.length; index += 1) {
-    const token = args[index];
-    if (token === "--method" || token === "-X") {
-      parsed = String(args[index + 1] || parsed).toUpperCase();
-      explicitMethod = true;
-      index += 1;
-      continue;
-    }
-    if (token.startsWith("--method=")) {
-      parsed = token.slice("--method=".length).toUpperCase();
-      explicitMethod = true;
-      continue;
-    }
-    if (token.startsWith("-X") && token.length > 2) {
-      parsed = token.slice(2).toUpperCase();
-      explicitMethod = true;
-      continue;
-    }
-    if (ghApiValueFlags.has(token)) {
-      if (ghApiImplicitPostFlags.has(token)) implicitPost = true;
-      index += 1;
-      continue;
-    }
-    if (token.startsWith("--field=") || token.startsWith("--raw-field=") || token.startsWith("--input=")) {
-      implicitPost = true;
-      continue;
-    }
-    if ((token.startsWith("-f") || token.startsWith("-F")) && token.length > 2) implicitPost = true;
-  }
-  return explicitMethod || !implicitPost ? parsed : "POST";
-}
-const method = parseMethod();
-function failUnexpected() {
-  console.error("unexpected gh api invocation: " + method + " " + endpoint);
-  process.exit(1);
-}
-function requireGet() {
-  if (method !== "GET") failUnexpected();
-}
-function resolveOutput(value, key) {
-  if (value === ${JSON.stringify(FAKE_GITHUB_HEAD_SHA)} && /(^|_)sha$/i.test(key || "")) return oid;
-  if (Array.isArray(value)) return value.map((item) => resolveOutput(item, key));
-  if (value && typeof value === "object") {
-    const resolved = {};
-    for (const childKey of Object.keys(value)) resolved[childKey] = resolveOutput(value[childKey], childKey);
-    return resolved;
-  }
-  return value;
-}
-function writeJson(value) {
-  console.log(JSON.stringify(resolveOutput(value)));
-}
-function resolveSha(value) {
-  return value === ${JSON.stringify(FAKE_GITHUB_HEAD_SHA)} || value === undefined || value === null ? oid : value;
-}
-function splitEndpoint() {
-  const index = endpoint.indexOf("?");
-  return {
-    path: index < 0 ? endpoint : endpoint.slice(0, index),
-    query: index < 0 ? "" : endpoint.slice(index + 1),
+  const dispatcherConfig = {
+    repository,
+    statePath,
+    initialState,
+    endpointOverrides: options.endpointOverrides ?? [],
+    headShaToken: FAKE_GITHUB_HEAD_SHA,
   };
-}
-const endpointParts = splitEndpoint();
-function positivePage(raw) {
-  if (!/^page=[1-9][0-9]*$/.test(raw || "")) failUnexpected();
-  return Number(raw.slice("page=".length));
-}
-function paginatedQuery() {
-  const pairs = endpointParts.query.split("&");
-  if (pairs.length !== 2 || pairs[0] !== "per_page=100") failUnexpected();
-  return positivePage(pairs[1]);
-}
-function paginatedQueryWithFirst(name) {
-  const pairs = endpointParts.query.split("&");
-  if (pairs.length !== 3 || pairs[1] !== "per_page=100") failUnexpected();
-  const prefix = name + "=";
-  if (!pairs[0].startsWith(prefix) || pairs[0].length === prefix.length) failUnexpected();
-  return { value: pairs[0].slice(prefix.length), page: positivePage(pairs[2]) };
-}
-function collectionData(collection) {
-  if (Array.isArray(collection)) return { items: collection };
-  if (collection && Array.isArray(collection.items)) return collection;
-  return { items: [] };
-}
-function paginate(collection, page) {
-  const data = collectionData(collection);
-  if (data.alwaysFullPages === true && data.items.length > 0) {
-    const result = [];
-    while (result.length < 100) result.push(data.items[result.length % data.items.length]);
-    return result;
-  }
-  return data.items.slice((page - 1) * 100, page * 100);
-}
-function collectionTotal(collection, itemsOnEndpoint) {
-  const data = collectionData(collection);
-  return typeof data.totalCount === "number" ? data.totalCount : itemsOnEndpoint.length;
-}
-function repositoryRelativePath() {
-  const prefix = "repos/" + repository + "/";
-  if (!endpointParts.path.startsWith(prefix)) failUnexpected();
-  return endpointParts.path.slice(prefix.length);
-}
-function lookupBranch(map, encodedBranch) {
-  for (const branch of Object.keys(map || {})) {
-    if (encodeURIComponent(branch) === encodedBranch) return map[branch];
-  }
-  return undefined;
-}
-function lookupIssue(number) {
-  if (state.legacyIssueNumber === number) return state;
-  return (state.issues || {})[String(number)];
-}
-function lookupPull(number) {
-  return (state.pulls || {})[String(number)] || state.fallbackPull;
-}
-function trackedRead(subject, key, persist) {
-  subject.readCounts = subject.readCounts || {};
-  subject.readCounts[key] = Number(subject.readCounts[key] || 0) + 1;
-  if (persist) saveState();
-  return subject.readCounts[key];
-}
-function fieldValue(prefix) {
-  const found = args.find((value) => value.startsWith(prefix));
-  return found === undefined ? undefined : found.slice(prefix.length);
-}
-for (const override of endpointOverrides) {
-  const overrideMethod = String(override.method || "GET").toUpperCase();
-  if (override.endpoint !== endpoint || overrideMethod !== method) continue;
-  if (override.stderr) process.stderr.write(String(override.stderr) + (String(override.stderr).endsWith("\\n") ? "" : "\\n"));
-  if (override.response !== undefined) {
-    console.log(JSON.stringify(resolveOutput(override.response)));
-  } else if (override.stdout !== undefined) {
-    process.stdout.write(String(override.stdout) + (String(override.stdout).endsWith("\\n") ? "" : "\\n"));
-  }
-  process.exit(Number(override.exitCode || 0));
-}
-if (endpoint === "user") {
-  requireGet();
-  writeJson({ login: state.userLogin || "human-operator" });
-  process.exit(0);
-}
-const relative = repositoryRelativePath();
-const segments = relative.split("/");
-if (segments[0] === "pulls" && segments.length === 2 && /^[0-9]+$/.test(segments[1])) {
-  requireGet();
-  const pull = lookupPull(segments[1]);
-  if (!pull) failUnexpected();
-  const reads = trackedRead(pull, "metadata", Boolean(pull.confirmationHeadSha));
-  const headSha = reads > 1 && pull.confirmationHeadSha ? pull.confirmationHeadSha : resolveSha(pull.headSha);
-  writeJson({
-    title: pull.title,
-    state: pull.state,
-    merged: pull.merged,
-    merged_at: pull.merged ? "2026-01-02T00:00:00Z" : null,
-    body: pull.body,
-    head: { ref: pull.headRef, sha: headSha },
-    base: { ref: pull.baseRef, sha: resolveSha(pull.baseSha) },
-    changed_files: pull.changedFiles,
-    user: { login: pull.author },
-  });
-  process.exit(0);
-}
-if (
-  segments[0] === "pulls" &&
-  segments.length === 3 &&
-  /^[0-9]+$/.test(segments[1]) &&
-  segments[2] === "files"
-) {
-  requireGet();
-  const pull = lookupPull(segments[1]);
-  if (!pull) failUnexpected();
-  writeJson(paginate(pull.files, paginatedQuery()));
-  process.exit(0);
-}
-if (segments[0] === "actions" && segments[1] === "runs" && segments.length === 2) {
-  requireGet();
-  const query = paginatedQueryWithFirst("head_sha");
-  const matching = (state.workflowRuns || []).filter((run) => resolveSha(run.head_sha) === query.value);
-  writeJson({
-    total_count: matching.length,
-    workflow_runs: paginate(matching, query.page),
-  });
-  process.exit(0);
-}
-if (
-  segments[0] === "actions" &&
-  segments[1] === "runs" &&
-  segments.length === 4 &&
-  /^[0-9]+$/.test(segments[2]) &&
-  segments[3] === "jobs"
-) {
-  requireGet();
-  const jobs = (state.workflowJobs || {})[segments[2]];
-  if (!jobs) failUnexpected();
-  const pageJobs = paginate(jobs, paginatedQuery());
-  writeJson({ total_count: collectionTotal(jobs, collectionData(jobs).items), jobs: pageJobs });
-  process.exit(0);
-}
-if (segments[0] === "rules" && segments[1] === "branches" && segments.length === 3) {
-  requireGet();
-  const rules = lookupBranch(state.rulesets || {}, segments[2]);
-  if (!rules) failUnexpected();
-  writeJson(paginate(rules, paginatedQuery()));
-  process.exit(0);
-}
-if (
-  segments[0] === "branches" &&
-  segments.length === 4 &&
-  segments[2] === "protection" &&
-  segments[3] === "required_status_checks"
-) {
-  requireGet();
-  const protection = lookupBranch(state.branchProtection || {}, segments[1]);
-  if (!protection) failUnexpected();
-  if (protection.notFound) {
-    console.log(JSON.stringify({ message: "Branch not protected", status: "404" }));
-    console.error("gh: Branch not protected (HTTP 404)");
-    process.exit(1);
-  }
-  writeJson(protection.requiredStatusChecks || {});
-  process.exit(0);
-}
-if (segments[0] === "commits" && segments.length === 3 && segments[2] === "check-runs") {
-  requireGet();
-  const matching = (state.checkRuns || []).filter((run) => resolveSha(run.head_sha) === segments[1]);
-  writeJson({ total_count: matching.length, check_runs: paginate(matching, paginatedQuery()) });
-  process.exit(0);
-}
-if (segments[0] === "commits" && segments.length === 3 && segments[2] === "statuses") {
-  requireGet();
-  const matching = (state.commitStatuses || []).filter((status) => resolveSha(status.head_sha) === segments[1]);
-  writeJson(paginate(matching, paginatedQuery()));
-  process.exit(0);
-}
-if (segments[0] === "issues" && segments.length >= 2 && /^[0-9]+$/.test(segments[1])) {
-  const issueNumber = Number(segments[1]);
-  const issue = lookupIssue(issueNumber);
-  if (!issue) failUnexpected();
-  if (segments.length === 2) {
-    requireGet();
-    const mutation = issue.metadataReadMutation || null;
-    const reads = trackedRead(issue, "metadata", Boolean(mutation));
-    const mutate = mutation && reads >= mutation.read;
-    writeJson({
-      title: mutate && mutation.title !== undefined ? mutation.title : issue.title,
-      body: mutate && mutation.body !== undefined ? mutation.body : issue.body,
-      updated_at: "2026-01-01T00:00:00Z",
-      labels: (issue.labels || []).map((name) => ({ name })),
-    });
-    process.exit(0);
-  }
-  if (segments.length === 3 && segments[2] === "events") {
-    requireGet();
-    writeJson(paginate(issue.events || [], paginatedQuery()));
-    process.exit(0);
-  }
-  if (segments.length === 3 && segments[2] === "comments" && endpointParts.query) {
-    requireGet();
-    writeJson(paginate(issue.comments || [], paginatedQuery()));
-    process.exit(0);
-  }
-  if (segments.length === 3 && segments[2] === "comments" && method === "POST") {
-    const injected = issue.injectCommentOnPost || null;
-    issue.comments = issue.comments || [];
-    if (injected && !issue.comments.some((comment) => comment.id === injected.id)) {
-      issue.comments.push(injected);
-      issue.nextCommentId = Math.max(Number(issue.nextCommentId || 1), injected.id + 1);
-    }
-    const body = fieldValue("body=");
-    if (body === undefined) {
-      console.error("missing comment body field for POST " + endpointParts.path);
-      process.exit(1);
-    }
-    const created = {
-      id: Number(issue.nextCommentId || 1),
-      body,
-      created_at: new Date(Date.parse("2026-01-02T00:00:00Z") + issue.comments.length * 1000).toISOString(),
-      user: { login: state.userLogin || "human-operator" },
-    };
-    issue.nextCommentId = created.id + 1;
-    issue.comments.push(created);
-    saveState();
-    writeJson(created);
-    process.exit(0);
-  }
-  if (segments.length === 3 && segments[2] === "labels" && method === "POST") {
-    const label = fieldValue("labels[]=");
-    if (label === undefined) {
-      console.error("missing label field for POST " + endpointParts.path);
-      process.exit(1);
-    }
-    issue.labels = issue.labels || [];
-    if (!issue.labels.includes(label)) {
-      issue.labels.push(label);
-      if (label === "factory:ready") {
-        issue.events = issue.events || [];
-        issue.events.push({
-          event: "labeled",
-          label: { name: "factory:ready" },
-          actor: { login: state.userLogin || "human-operator" },
-          created_at: "2026-01-02T00:00:00Z",
-        });
-      }
-    }
-    saveState();
-    writeJson([]);
-    process.exit(0);
-  }
-  if (segments.length === 4 && segments[2] === "labels" && method === "DELETE") {
-    const label = decodeURIComponent(segments[3]);
-    issue.labels = (issue.labels || []).filter((candidate) => candidate !== label);
-    saveState();
-    writeJson([]);
-    process.exit(0);
-  }
-}
-failUnexpected();
+  return `${fakeGitHubApiDispatcherRuntimeSource()}
+fakeGitHubApiDispatcher(${JSON.stringify(dispatcherConfig, null, 2)});
 `;
 }
