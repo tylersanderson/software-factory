@@ -136,6 +136,7 @@ describe("doctor security checks", () => {
     const guard = check(report, "agent hook probe: claude");
     expect(guard.ok).toBe(false);
     expect(guard.detail).toContain("likely vendored runtime/config compatibility skew");
+    expect(guard.detail).toContain("cd '");
     expect(guard.detail).toContain("--cwd");
     expect(guard.detail).toContain(" sync");
     expect(guard.detail).toContain("do not hand-edit .factory/runtime");

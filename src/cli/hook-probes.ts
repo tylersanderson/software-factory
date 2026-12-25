@@ -4,7 +4,7 @@ import { AGENT_ADAPTERS } from "../agents/adapters.js";
 import { HOST_HOOK_CODECS, isHookHost, verifyGuardDenyOutput } from "../agents/hook-codecs.js";
 import { loadConfig, type FactoryConfig } from "../core/config.js";
 import { inferCliPrefix } from "../core/cli-invocation.js";
-import { runCommand } from "../core/git.js";
+import { getPrimaryCheckoutRoot, runCommand } from "../core/git.js";
 
 export function hookEntrypoint(cwd: string, installMode: "linked" | "vendored"): string {
   return installMode === "linked"
@@ -38,7 +38,7 @@ function isRuntimeConfigSkewProbeOutput(
   if (installMode !== "vendored") return false;
   if (!output.includes("projectDocs must be an array of strings")) return false;
   try {
-    loadConfig(cwd);
+    loadConfig(getPrimaryCheckoutRoot(cwd));
     return true;
   } catch {
     return false;
@@ -46,9 +46,18 @@ function isRuntimeConfigSkewProbeOutput(
 }
 
 function runtimeConfigSkewDetail(cwd: string, prefix: string): string {
-  const cliPrefix = inferCliPrefix(cwd);
+  let primaryRoot: string;
+  try {
+    primaryRoot = getPrimaryCheckoutRoot(cwd);
+  } catch {
+    primaryRoot = cwd;
+  }
+  const cliPrefix = inferCliPrefix(primaryRoot);
+  const primary = quotePosixShell(primaryRoot);
   const target = quotePosixShell(cwd);
-  return `${prefix}: likely vendored runtime/config compatibility skew; the hook runtime rejected configuration that the current factory CLI parses. Ask the human operator to run exactly \`${cliPrefix} --cwd ${target} sync\` and then \`${cliPrefix} --cwd ${target} doctor\` from the trusted primary checkout. Do not hand-edit .factory/runtime, disable hooks, or start a merge merely to inspect.`;
+  const syncCommand = `cd ${primary} && ${cliPrefix} --cwd ${target} sync`;
+  const doctorCommand = `cd ${primary} && ${cliPrefix} --cwd ${target} doctor`;
+  return `${prefix}: likely vendored runtime/config compatibility skew; the hook runtime rejected configuration that the current factory CLI parses. Ask the human operator to run exactly \`${syncCommand}\` and then \`${doctorCommand}\` from the trusted primary checkout. Do not hand-edit .factory/runtime, disable hooks, or start a merge merely to inspect.`;
 }
 
 export function probeHostGuard(

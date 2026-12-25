@@ -6,6 +6,7 @@ import { evaluateExecCommand } from "../core/guard.js";
 import { configPathFor, hasValidObjectFormProjectDocs, loadConfig } from "../core/config.js";
 import {
   getCurrentBranch,
+  getGitCommonDir,
   getPrimaryCheckoutRoot,
   getRepositoryRoot,
   isLinkedWorktree,
@@ -116,6 +117,19 @@ function runtimePackageVersionsDiffer(
   );
 }
 
+function sharesRepositoryWithEntrypoint(currentEntrypoint: string, workdir: string): boolean {
+  try {
+    const runtimeRoot = getRepositoryRoot(runtimeDirForEntrypoint(currentEntrypoint));
+    const targetRoot = getRepositoryRoot(workdir);
+    if (!runtimeRoot || !targetRoot) return false;
+    return (
+      comparablePath(getGitCommonDir(runtimeRoot)) === comparablePath(getGitCommonDir(targetRoot))
+    );
+  } catch {
+    return false;
+  }
+}
+
 function quotePosixShell(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
@@ -190,6 +204,9 @@ async function invokePrimaryRuntime(
   } catch {
     return { state: "not-applicable" };
   }
+  if (!sharesRepositoryWithEntrypoint(currentEntrypoint, workdir)) {
+    return { state: "not-applicable" };
+  }
   const primaryEntrypoint = path.join(primaryRoot, ".factory", "runtime", "hooks", "host-hook.js");
   if (comparablePath(currentEntrypoint) === comparablePath(primaryEntrypoint)) {
     return { state: "not-applicable" };
@@ -218,11 +235,18 @@ async function invokePrimaryRuntime(
       reason: `trusted primary vendored hook runtime at ${primaryEntrypoint} does not expose the expected hook interface. Ask the human operator to run exactly \`${primaryCheckoutCommand(primaryRoot, "sync")}\` in the trusted primary checkout, then retry.`,
     };
   }
-  const code =
-    kind === "guard"
-      ? await runtime.runHostGuard(host, payload)
-      : await runtime.runHostSessionStart(host, payload);
-  return { state: "handled", code };
+  try {
+    const code =
+      kind === "guard"
+        ? await runtime.runHostGuard(host, payload)
+        : await runtime.runHostSessionStart(host, payload);
+    return { state: "handled", code };
+  } catch (error) {
+    return {
+      state: "failed",
+      reason: `trusted primary vendored hook runtime at ${primaryEntrypoint} failed during ${kind} evaluation: ${error instanceof Error ? error.message : String(error)}. Ask the human operator to run exactly \`${primaryCheckoutCommand(primaryRoot, "sync")}\` in the trusted primary checkout, then retry.`,
+    };
+  }
 }
 
 async function emitGuardDeny(host: HookHost, reason: string): Promise<number> {
@@ -289,12 +313,9 @@ export async function runHostGuard(host: HookHost, payload: HookPayload): Promis
     } catch (error) {
       const configPath = configPathFor(primaryRoot);
       if (existsSync(configPath)) {
-        let routingSuffix = "";
-        if (isLikelyRuntimeConfigSkew(error, configPath)) {
-          const delegated = await invokePrimaryRuntime(host, "guard", payload, workdir, true);
-          if (delegated.state === "handled") return delegated.code;
-          routingSuffix = delegatedFailureSuffix(delegated);
-        }
+        const delegated = await invokePrimaryRuntime(host, "guard", payload, workdir, true);
+        if (delegated.state === "handled") return delegated.code;
+        const routingSuffix = delegatedFailureSuffix(delegated);
         return await emitGuardUnavailable(
           host,
           `${configLoadFailureGuidance(error, primaryRoot, workdir)}${routingSuffix}`,
@@ -334,11 +355,13 @@ export async function runHostGuard(host: HookHost, payload: HookPayload): Promis
 export async function runHostSessionStart(host: HookHost, payload: HookPayload): Promise<number> {
   const workdir = invocationDirectory(host, payload);
   const failure = primaryConfigLoadFailure(workdir);
-  if (failure && isLikelyRuntimeConfigSkew(failure.error, failure.configPath)) {
+  if (failure) {
     const delegated = await invokePrimaryRuntime(host, "session-start", payload, workdir, true);
     if (delegated.state === "handled") return delegated.code;
-    const guidance = `${configLoadFailureGuidance(failure.error, failure.primaryRoot, workdir)}${delegatedFailureSuffix(delegated)}`;
-    return emitSessionWarning(host, `Factory hook runtime warning: ${guidance}`);
+    if (isLikelyRuntimeConfigSkew(failure.error, failure.configPath)) {
+      const guidance = `${configLoadFailureGuidance(failure.error, failure.primaryRoot, workdir)}${delegatedFailureSuffix(delegated)}`;
+      return emitSessionWarning(host, `Factory hook runtime warning: ${guidance}`);
+    }
   }
   const context = buildSessionStartContext(workdir);
   if (!context) return 0;

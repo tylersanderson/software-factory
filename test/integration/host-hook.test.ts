@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
+import { injectManagedFile } from "../helpers/managed-fixture.js";
 import { expectCliSuccess, runCli } from "../helpers/cli.js";
 
 afterEach(() => cleanupTempDirs());
@@ -224,6 +225,109 @@ describe("host hook adapters", () => {
     expect(result.stdout).toContain("primary runtime marker");
   });
 
+  test("a vendored linked-worktree hook delegates any local config parse failure before diagnosing it", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expectCliSuccess(runCli(["sync"], repo));
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "-qm", "install factory runtime"]);
+    const linked = path.join(path.dirname(repo), "repo-linked-wt");
+    git(repo, ["worktree", "add", "--detach", linked, "HEAD"]);
+    const linkedConfigPath = path.join(linked, ".factory", "runtime", "core", "config.js");
+    const linkedConfig = readFileSync(linkedConfigPath, "utf8");
+    const validateMarker = "export function validateConfig(input) {";
+    expect(linkedConfig).toContain(validateMarker);
+    writeFileSync(
+      linkedConfigPath,
+      linkedConfig.replace(
+        validateMarker,
+        `${validateMarker}\n        throw new Error("future config form");`,
+      ),
+    );
+    markPrimaryRuntime(path.join(repo, ".factory", "runtime"));
+
+    const result = runHostHook(
+      "claude",
+      "guard",
+      { cwd: linked, tool_input: { command: "git status --short" } },
+      {},
+      path.join(linked, ".factory", "runtime", "hooks", "host-hook.js"),
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('"permissionDecision":"deny"');
+    expect(result.stdout).toContain("primary runtime marker");
+    expect(result.stdout).not.toContain("Repair .factory/config.json");
+  });
+
+  test("delegation fails closed with host deny output when the primary runtime throws", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expectCliSuccess(runCli(["sync"], repo));
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "-qm", "install factory runtime"]);
+    const linked = path.join(path.dirname(repo), "repo-linked-wt");
+    git(repo, ["worktree", "add", "--detach", linked, "HEAD"]);
+    writeFileSync(
+      path.join(linked, ".factory", "runtime", "package.json"),
+      '{ "type": "module", "version": "0.0.0-stale" }\n',
+    );
+    writeFileSync(
+      path.join(repo, ".factory", "runtime", "hooks", "host-hook.js"),
+      'export async function runHostGuard() { throw new Error("primary boom"); }\nexport async function runHostSessionStart() { return 0; }\n',
+    );
+
+    const result = runHostHook(
+      "claude",
+      "guard",
+      { cwd: linked, tool_input: { command: "gh pr merge 1" } },
+      {},
+      path.join(linked, ".factory", "runtime", "hooks", "host-hook.js"),
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('"permissionDecision":"deny"');
+    expect(result.stdout).toContain("failed during guard evaluation");
+    expect(result.stdout).toContain("primary boom");
+  });
+
+  test("delegation does not execute a runtime from an unrelated repository named by the payload", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expectCliSuccess(runCli(["sync"], repo));
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "-qm", "install factory runtime"]);
+    const linked = path.join(path.dirname(repo), "repo-linked-wt");
+    git(repo, ["worktree", "add", "--detach", linked, "HEAD"]);
+    writeFileSync(
+      path.join(linked, ".factory", "runtime", "package.json"),
+      '{ "type": "module", "version": "0.0.0-stale" }\n',
+    );
+    const foreign = createGitRepo();
+    const foreignHooks = path.join(foreign, ".factory", "runtime", "hooks");
+    mkdirSync(foreignHooks, { recursive: true });
+    writeFileSync(
+      path.join(foreignHooks, "host-hook.js"),
+      'export async function runHostGuard() { process.stdout.write("foreign runtime marker\\n"); return 0; }\nexport async function runHostSessionStart() { return 0; }\n',
+    );
+    writeFileSync(
+      path.join(foreign, ".factory", "runtime", "package.json"),
+      '{ "type": "module", "version": "9.9.9-foreign" }\n',
+    );
+
+    const result = runHostHook(
+      "claude",
+      "guard",
+      { cwd: foreign, tool_input: { command: "git status --short" } },
+      {},
+      path.join(linked, ".factory", "runtime", "hooks", "host-hook.js"),
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("");
+    expect(result.stdout).not.toContain("foreign runtime marker");
+  });
+
   test("stale vendored session-start warns with exact managed recovery guidance", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
@@ -270,6 +374,45 @@ describe("host hook adapters", () => {
     expect(result.stdout).toContain("additionalContext");
     expect(result.stdout).toContain("Checkout:");
     expect(result.stdout).not.toContain("Factory hook runtime warning");
+  });
+
+  test("factory-managed sync restores a stale vendored worktree runtime without branch mutation", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expectCliSuccess(runCli(["sync"], repo));
+    const runtimeConfigPath = path.join(repo, ".factory", "runtime", "core", "config.js");
+    const currentRuntimeConfig = readFileSync(runtimeConfigPath, "utf8");
+    const marker = "projectDocs: validateProjectDocs(input),";
+    expect(currentRuntimeConfig).toContain(marker);
+    const staleRuntimeConfig = currentRuntimeConfig.replace(
+      marker,
+      'projectDocs: readStringArray(input.projectDocs, "projectDocs"),',
+    );
+    injectManagedFile(repo, ".factory/runtime/core/config.js", staleRuntimeConfig);
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "-qm", "commit stale vendored runtime"]);
+    const linked = path.join(path.dirname(repo), "repo-linked-wt");
+    git(repo, ["worktree", "add", "--detach", linked, "HEAD"]);
+    injectManagedFile(repo, ".factory/runtime/core/config.js", currentRuntimeConfig);
+    writeObjectFormProjectDocsConfig(repo);
+    const headBeforeSync = git(linked, ["rev-parse", "HEAD"]).trim();
+
+    expectCliSuccess(runCli(["--cwd", linked, "sync"], repo));
+
+    expect(
+      readFileSync(path.join(linked, ".factory", "runtime", "core", "config.js"), "utf8"),
+    ).toContain(marker);
+    expect(git(linked, ["branch", "--show-current"])).toBe("");
+    expect(git(linked, ["rev-parse", "HEAD"]).trim()).toBe(headBeforeSync);
+    const result = runHostHook(
+      "claude",
+      "guard",
+      { cwd: linked, tool_input: { command: "git status --short" } },
+      {},
+      path.join(linked, ".factory", "runtime", "hooks", "host-hook.js"),
+    );
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("");
   });
 
   test("a vendored linked-worktree hook fails closed when the trusted primary runtime is unusable", () => {
