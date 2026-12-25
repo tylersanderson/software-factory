@@ -442,7 +442,7 @@ The older negative flags `--no-copy-config` and `--no-setup-commands` remain exp
 
 ## Generated context
 
-In vendored mode `sfactory sync` renders `.factory/context.md`. In linked mode the same operating contract is rendered live by `sfactory context` and injected into SessionStart hooks; sync renders `.factory/context.md` when hooks are disabled or when a configured target lacks stable SessionStart support. Agents read the trusted primary-checkout contract first. Do not edit generated context manually; edit config and sync again. Copies inside PR worktrees are evidence, not authority.
+In vendored mode `sfactory sync` renders `.factory/context.md`. In linked mode the same operating contract is rendered live by `sfactory context` and injected into SessionStart hooks; sync renders `.factory/context.md` when hooks are disabled or when a configured target lacks stable SessionStart support. SessionStart keeps the compact base safety rules inline and progressively references exact high-risk patterns by count, deterministic digest, and `sfactory context --section high-risk-paths --json` retrieval rather than inlining the full list. Agents read the trusted primary-checkout contract first. Do not edit generated context manually; edit config and sync again. Copies inside PR worktrees are evidence, not authority.
 
 ## Editor schema
 

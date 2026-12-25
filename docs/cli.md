@@ -479,9 +479,13 @@ Prints the effective configuration after factory defaults and any `.factory/conf
 
 ## Project contract and skill prompts
 
-### `sfactory context [--json]`
+### `sfactory context [--json] [--section <section-id>]`
 
-Renders the project operating contract live from `.factory/config.json` in the trusted primary checkout: core rules, the canonical CLI invocation prefix, verification gate, GitHub repository selector, security posture, high-risk paths, agent workflow invocations, and verification guidance. In `linked` install mode this command is the canonical always-current operating contract for SessionStart-capable hosts; linked sync still writes `.factory/context.md` when hooks are disabled or a selected host lacks stable SessionStart support. JSON type: `sfactory.context` with `installMode`, `cliPrefix`, `githubRepo`, and `markdown` fields.
+Renders the project operating contract live from `.factory/config.json` in the trusted primary checkout: core rules, the canonical CLI invocation prefix, verification gate, GitHub repository selector, security posture, high-risk paths, agent workflow invocations, and verification guidance. In `linked` install mode this command is the canonical always-current operating contract for SessionStart-capable hosts; linked sync still writes `.factory/context.md` when hooks are disabled or a selected host lacks stable SessionStart support.
+
+Full JSON type: `sfactory.context` with `installMode`, `cliPrefix`, `githubRepo`, `markdown`, and structured `sections` fields. Section ids are `core-rules`, `commands`, `security-posture`, `agent-targets`, `verification-guidance`, `project-documentation`, `high-risk-paths`, `labels`, `maintenance`, and `review`. Each section has `id`, `title`, rendered markdown `lines`, and composed `markdown`; list-oriented sections can add semantic `items`. The high-risk section always exposes exact configured patterns in `items` (without markdown backticks), plus `count`, `digestAlgorithm: "sha256"`, `digestCanonicalization: "sfactory-context-string-list-v1"`, and `digest`. The digest is over the exact JSON array serialization of the pattern strings; it is deterministic metadata, not an AI summary or trust decision.
+
+`--section <section-id>` retrieves one section as markdown. With `--json`, selective output uses the `sfactory.context-section` envelope with the same command metadata and a single `section` object. For example, `sfactory context --section high-risk-paths --json` is the supported progressive retrieval path for exact high-risk patterns (`section.items`). Unknown section ids fail with `INVALID_INPUT`. SessionStart keeps the verbatim base merge/base-branch/untrusted-data/artifact prohibitions inline and emits only the high-risk count, digest, and this retrieval command rather than expanding every configured path into each session.
 
 ### `sfactory skill <name>` and `sfactory skill list [--json]`
 

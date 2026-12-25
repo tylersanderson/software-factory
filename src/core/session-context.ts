@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { DEFAULT_CONFIG, type FactoryConfig } from "./config.js";
+import { baseContextRules } from "./project-context.js";
 
 export interface SessionContextInput {
   branch?: string;
@@ -51,6 +52,8 @@ export function buildSessionContext(input: SessionContextInput): string {
       notes.push(`Active branch: ${input.branch}.`);
     }
   }
+
+  notes.push(...baseContextRules(config));
 
   for (const file of input.missingFiles ?? []) {
     const copyRule = config.worktree.copyFiles.find((entry) => entry.to === file);
