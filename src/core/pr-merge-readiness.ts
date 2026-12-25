@@ -16,6 +16,11 @@ import {
 } from "./lifecycle.js";
 import { sanitizeProcessOutput } from "./output-safety.js";
 import {
+  prMergeReadinessReasonMetadata,
+  type PrMergeReadinessImpact,
+  type PrMergeReadinessReasonCode,
+} from "./pr-merge-readiness-contract.js";
+import {
   mergeReadinessGuidance,
   PR_MERGE_READINESS_EVIDENCE_DOMAIN_NOTE,
   type PrMergeReadinessGuidance,
@@ -29,45 +34,15 @@ import {
   type PrWatchSnapshot,
   type PrWatchStatus,
 } from "./pr-watch.js";
+import { JSON_TYPE_PREFIX } from "./package-meta.js";
 import { issueNumberFromBranch } from "./slug.js";
 
 export type PrMergeReadinessStatus = "blocked" | "ready" | "indeterminate";
-export type PrMergeReadinessImpact = "blocker" | "indeterminate" | "warning";
-
-export type PrMergeReadinessReasonCode =
-  | "pr-not-open"
-  | "pr-metadata-changed"
-  | "pr-metadata-unavailable"
-  | "files-incomplete"
-  | "approval-missing"
-  | "approval-head-base-mismatch"
-  | "review-evidence-missing"
-  | "review-evidence-stale"
-  | "checks-unavailable"
-  | "checks-incomplete"
-  | "required-checks-incomplete"
-  | "required-checks-uninspectable"
-  | "required-checks-missing"
-  | "required-checks-nonterminal"
-  | "checks-missing"
-  | "checks-nonterminal"
-  | "checks-failing"
-  | "checks-not-successful"
-  | "isolation-unavailable"
-  | "high-risk-paths"
-  | "issue-link-missing-close-reference"
-  | "issue-link-conflict"
-  | "issue-link-ambiguous"
-  | "issue-metadata-unavailable"
-  | "issue-evidence-generation-changed"
-  | "issue-evidence-generation-unconfirmed"
-  | "issue-events-incomplete"
-  | "issue-lifecycle-invalid"
-  | "issue-not-in-review"
-  | "issue-ready-provenance-missing"
-  | "issue-ready-binding-missing"
-  | "issue-ready-binding-invalid"
-  | "issue-ready-binding-unproven";
+export type {
+  PrMergeReadinessImpact,
+  PrMergeReadinessReasonCategory,
+  PrMergeReadinessReasonCode,
+} from "./pr-merge-readiness-contract.js";
 
 export interface PrMergeReadinessReason {
   code: PrMergeReadinessReasonCode;
@@ -169,14 +144,10 @@ export interface PrMergeReadinessAssessment {
   };
 }
 
-function reason(
-  code: PrMergeReadinessReasonCode,
-  impact: PrMergeReadinessImpact,
-  message: string,
-): PrMergeReadinessReason {
+function reason(code: PrMergeReadinessReasonCode, message: string): PrMergeReadinessReason {
   return {
     code,
-    impact,
+    impact: prMergeReadinessReasonMetadata(code).impact,
     message: sanitizeProcessOutput(message, 500),
     guidance: mergeReadinessGuidance(code),
   };
@@ -218,7 +189,6 @@ function assessChecks(actions: PrMergeReadinessInput["actions"]): CheckAssessmen
     reasons.push(
       reason(
         "checks-unavailable",
-        "indeterminate",
         `GitHub Actions metadata is unavailable: ${sanitizeProcessOutput(actions.detail, 500)}`,
       ),
     );
@@ -257,7 +227,6 @@ function assessChecks(actions: PrMergeReadinessInput["actions"]): CheckAssessmen
     reasons.push(
       reason(
         "checks-incomplete",
-        "indeterminate",
         "GitHub Actions check pagination is incomplete, so successful-looking checks cannot prove the head state",
       ),
     );
@@ -266,7 +235,6 @@ function assessChecks(actions: PrMergeReadinessInput["actions"]): CheckAssessmen
     reasons.push(
       reason(
         "required-checks-incomplete",
-        "indeterminate",
         "required-check ruleset or branch-protection metadata is incomplete, so required verification coverage cannot be proven",
       ),
     );
@@ -278,7 +246,6 @@ function assessChecks(actions: PrMergeReadinessInput["actions"]): CheckAssessmen
     reasons.push(
       reason(
         "required-checks-uninspectable",
-        "indeterminate",
         `${uninspectableRequired.length} required check(s) are external or otherwise not inspectable as same-head GitHub Actions evidence`,
       ),
     );
@@ -288,7 +255,6 @@ function assessChecks(actions: PrMergeReadinessInput["actions"]): CheckAssessmen
     reasons.push(
       reason(
         "required-checks-missing",
-        "indeterminate",
         `${missingRequired.length} required check(s) have no same-head check evidence`,
       ),
     );
@@ -300,7 +266,6 @@ function assessChecks(actions: PrMergeReadinessInput["actions"]): CheckAssessmen
     reasons.push(
       reason(
         "required-checks-nonterminal",
-        "indeterminate",
         `${nonterminalRequired.length} required check(s) are not terminal`,
       ),
     );
@@ -308,17 +273,12 @@ function assessChecks(actions: PrMergeReadinessInput["actions"]): CheckAssessmen
 
   if (actionsOnlyOutcome.status === "missing") {
     reasons.push(
-      reason(
-        "checks-missing",
-        "indeterminate",
-        "no GitHub Actions checks are visible for the exact PR head SHA",
-      ),
+      reason("checks-missing", "no GitHub Actions checks are visible for the exact PR head SHA"),
     );
   } else if (actionsOnlyOutcome.status !== "completed") {
     reasons.push(
       reason(
         "checks-nonterminal",
-        "indeterminate",
         `GitHub Actions checks are not terminal (current state: ${actionsOnlyOutcome.status})`,
       ),
     );
@@ -332,7 +292,6 @@ function assessChecks(actions: PrMergeReadinessInput["actions"]): CheckAssessmen
       reasons.push(
         reason(
           "checks-failing",
-          "blocker",
           `GitHub Actions checks ended with conclusion '${failingConclusion}' for the exact PR head SHA`,
         ),
       );
@@ -343,7 +302,6 @@ function assessChecks(actions: PrMergeReadinessInput["actions"]): CheckAssessmen
       reasons.push(
         reason(
           "checks-not-successful",
-          "indeterminate",
           `GitHub Actions checks do not provide successful verification evidence (conclusion: ${outcome.status === "completed" ? (outcome.conclusion ?? "none") : "nonterminal"})`,
         ),
       );
@@ -369,7 +327,6 @@ function assessLifecycleLinkage(linkage: PrMergeReadinessInput["linkage"]): Life
     reasons.push(
       reason(
         "issue-link-missing-close-reference",
-        "blocker",
         `the factory branch names issue #${linkage.branchIssue}, but the PR body has no same-repository closing reference to it`,
       ),
     );
@@ -381,7 +338,6 @@ function assessLifecycleLinkage(linkage: PrMergeReadinessInput["linkage"]): Life
     reasons.push(
       reason(
         "issue-link-conflict",
-        "blocker",
         `the factory branch names issue #${linkage.branchIssue}, but the PR closing reference names issue #${closingIssues[0]}`,
       ),
     );
@@ -389,7 +345,6 @@ function assessLifecycleLinkage(linkage: PrMergeReadinessInput["linkage"]): Life
     reasons.push(
       reason(
         "issue-link-ambiguous",
-        "indeterminate",
         `multiple closing issues are visible (${closingIssues.map((item) => `#${item}`).join(", ")}), so lifecycle linkage is ambiguous`,
       ),
     );
@@ -403,7 +358,6 @@ function assessLifecycleLinkage(linkage: PrMergeReadinessInput["linkage"]): Life
       reasons.push(
         reason(
           "issue-evidence-generation-changed",
-          "indeterminate",
           `linked issue #${linkedIssue} mutable evidence changed while it was being collected; rerun the command instead of trusting mixed lifecycle evidence`,
         ),
       );
@@ -411,7 +365,6 @@ function assessLifecycleLinkage(linkage: PrMergeReadinessInput["linkage"]): Life
       reasons.push(
         reason(
           "issue-evidence-generation-unconfirmed",
-          "indeterminate",
           `linked issue #${linkedIssue} mutable evidence generation could not be confirmed after collection: ${issue.confirmation.detail}`,
         ),
       );
@@ -420,7 +373,6 @@ function assessLifecycleLinkage(linkage: PrMergeReadinessInput["linkage"]): Life
       reasons.push(
         reason(
           "issue-lifecycle-invalid",
-          "blocker",
           `linked issue #${linkedIssue} does not have exactly one factory lifecycle label`,
         ),
       );
@@ -428,7 +380,6 @@ function assessLifecycleLinkage(linkage: PrMergeReadinessInput["linkage"]): Life
       reasons.push(
         reason(
           "issue-not-in-review",
-          "blocker",
           `linked issue #${linkedIssue} is in '${issue.lifecycleState ?? "no lifecycle state"}', not factory:in-review`,
         ),
       );
@@ -437,7 +388,6 @@ function assessLifecycleLinkage(linkage: PrMergeReadinessInput["linkage"]): Life
       reasons.push(
         reason(
           "issue-events-incomplete",
-          "indeterminate",
           `linked issue #${linkedIssue} event history is incomplete, so ready provenance cannot be proven`,
         ),
       );
@@ -447,7 +397,6 @@ function assessLifecycleLinkage(linkage: PrMergeReadinessInput["linkage"]): Life
         reasons.push(
           reason(
             "issue-ready-provenance-missing",
-            "blocker",
             `linked issue #${linkedIssue} has no recorded factory:ready labeling event`,
           ),
         );
@@ -455,7 +404,6 @@ function assessLifecycleLinkage(linkage: PrMergeReadinessInput["linkage"]): Life
         reasons.push(
           reason(
             "issue-ready-binding-unproven",
-            "indeterminate",
             `linked issue #${linkedIssue} ready specification binding state is unavailable`,
           ),
         );
@@ -464,7 +412,6 @@ function assessLifecycleLinkage(linkage: PrMergeReadinessInput["linkage"]): Life
           reasons.push(
             reason(
               "issue-ready-binding-unproven",
-              "indeterminate",
               `linked issue #${linkedIssue} ready specification binding cannot be proven`,
             ),
           );
@@ -472,7 +419,6 @@ function assessLifecycleLinkage(linkage: PrMergeReadinessInput["linkage"]): Life
           reasons.push(
             reason(
               "issue-ready-binding-missing",
-              "blocker",
               `linked issue #${linkedIssue} has no current specification digest binding for its ready approval`,
             ),
           );
@@ -480,7 +426,6 @@ function assessLifecycleLinkage(linkage: PrMergeReadinessInput["linkage"]): Life
           reasons.push(
             reason(
               "issue-ready-binding-invalid",
-              "blocker",
               `linked issue #${linkedIssue} ready specification binding is ${issue.readySpecBinding.state}`,
             ),
           );
@@ -491,7 +436,6 @@ function assessLifecycleLinkage(linkage: PrMergeReadinessInput["linkage"]): Life
     reasons.push(
       reason(
         "issue-metadata-unavailable",
-        "indeterminate",
         `linked issue #${linkedIssue} metadata is unavailable${linkage.loadError ? `: ${linkage.loadError}` : ""}`,
       ),
     );
@@ -513,7 +457,6 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
     reasons.push(
       reason(
         "pr-not-open",
-        "blocker",
         inspection.merged
           ? "the pull request is already merged"
           : "the pull request is closed without being merged",
@@ -525,7 +468,6 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
     reasons.push(
       reason(
         "pr-metadata-changed",
-        "indeterminate",
         "PR metadata changed while evidence was being collected; rerun the command for the new exact head instead of trusting mixed evidence",
       ),
     );
@@ -533,7 +475,6 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
     reasons.push(
       reason(
         "pr-metadata-unavailable",
-        "indeterminate",
         `the pinned PR metadata could not be confirmed after evidence collection: ${input.metadataConfirmation.detail}`,
       ),
     );
@@ -543,7 +484,6 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
     reasons.push(
       reason(
         "files-incomplete",
-        "indeterminate",
         "changed-file metadata is incomplete, so control-plane and risk classification cannot be proven complete",
       ),
     );
@@ -554,7 +494,6 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
       reasons.push(
         reason(
           "approval-head-base-mismatch",
-          "blocker",
           "a local approval artifact exists for this pull request, but it is bound to a different head or base commit",
         ),
       );
@@ -562,7 +501,6 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
       reasons.push(
         reason(
           "approval-missing",
-          "blocker",
           `missing local approval for required exception(s): ${inspection.approval.requiredExceptions.join(", ")}`,
         ),
       );
@@ -580,7 +518,6 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
     reasons.push(
       reason(
         missing ? "review-evidence-missing" : "review-evidence-stale",
-        "indeterminate",
         missing
           ? `required independent-review evidence is missing for the exact PR head and merge-base (${scopeDetail})`
           : `required independent-review evidence is stale for the exact PR head or merge-base (${scopeDetail})`,
@@ -598,7 +535,6 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
     reasons.push(
       reason(
         "isolation-unavailable",
-        "indeterminate",
         input.isolation.provider === "none"
           ? "isolation.provider is none, so isolated dynamic PR verification evidence is unavailable"
           : `isolation required for dynamic PR verification is unavailable: ${input.isolation.detail}`,
@@ -610,7 +546,6 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
     reasons.push(
       reason(
         "high-risk-paths",
-        "warning",
         `${input.riskLabel} is relevant to the changed paths; this requires explicit human risk review but is not by itself a factory-visible blocker`,
       ),
     );
@@ -686,6 +621,16 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
           : {}),
       },
     },
+  };
+}
+
+export function prMergeReadinessJsonEnvelope(assessment: PrMergeReadinessAssessment) {
+  const { number, ...rest } = assessment;
+  return {
+    schemaVersion: 1,
+    type: `${JSON_TYPE_PREFIX}.pr-merge-readiness`,
+    pr: number,
+    ...rest,
   };
 }
 

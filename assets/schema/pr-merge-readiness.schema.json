@@ -1,0 +1,348 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "sfactory pr merge-readiness envelope",
+  "description": "Versioned machine-output contract for sfactory.pr-merge-readiness. Required machine-contract fields are listed in each required array. Additive optional fields may appear at object levels marked additionalProperties true; consumers must ignore unknown additive fields and must not treat them as proof of readiness.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schemaVersion",
+    "type",
+    "pr",
+    "headSha",
+    "baseSha",
+    "status",
+    "evidenceDomainNote",
+    "reasons",
+    "evidence"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1,
+      "description": "Required machine-contract envelope version."
+    },
+    "type": {
+      "const": "sfactory.pr-merge-readiness"
+    },
+    "pr": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "headSha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "baseSha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "status": {
+      "enum": ["blocked", "ready", "indeterminate"]
+    },
+    "evidenceDomainNote": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["code", "impact", "message", "guidance"],
+        "properties": {
+          "code": {
+            "enum": [
+              "approval-head-base-mismatch",
+              "approval-missing",
+              "checks-failing",
+              "checks-incomplete",
+              "checks-missing",
+              "checks-nonterminal",
+              "checks-not-successful",
+              "checks-unavailable",
+              "files-incomplete",
+              "high-risk-paths",
+              "isolation-unavailable",
+              "issue-events-incomplete",
+              "issue-evidence-generation-changed",
+              "issue-evidence-generation-unconfirmed",
+              "issue-lifecycle-invalid",
+              "issue-link-ambiguous",
+              "issue-link-conflict",
+              "issue-link-missing-close-reference",
+              "issue-metadata-unavailable",
+              "issue-not-in-review",
+              "issue-ready-binding-invalid",
+              "issue-ready-binding-missing",
+              "issue-ready-binding-unproven",
+              "issue-ready-provenance-missing",
+              "pr-metadata-changed",
+              "pr-metadata-unavailable",
+              "pr-not-open",
+              "required-checks-incomplete",
+              "required-checks-missing",
+              "required-checks-nonterminal",
+              "required-checks-uninspectable",
+              "review-evidence-missing",
+              "review-evidence-stale"
+            ]
+          },
+          "impact": {
+            "enum": ["blocker", "indeterminate", "warning"]
+          },
+          "message": {
+            "type": "string"
+          },
+          "guidance": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": ["kind", "summary", "nextAction"],
+            "properties": {
+              "kind": {
+                "enum": ["human-decision", "incomplete-evidence", "diagnostic"]
+              },
+              "summary": {
+                "type": "string"
+              },
+              "nextAction": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["approval", "checks", "review", "isolation", "risk", "lifecycle"],
+      "properties": {
+        "approval": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["requiredExceptions", "approved", "headBaseMismatch"],
+          "properties": {
+            "requiredExceptions": {
+              "type": "array",
+              "items": {
+                "enum": ["control-plane", "untrusted"]
+              },
+              "uniqueItems": true
+            },
+            "approved": {
+              "type": "boolean"
+            },
+            "headBaseMismatch": {
+              "type": "boolean"
+            }
+          }
+        },
+        "checks": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["available"],
+          "if": {
+            "properties": {
+              "available": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "available",
+              "status",
+              "conclusion",
+              "total",
+              "incomplete",
+              "requiredTotal",
+              "requiredIncomplete"
+            ],
+            "properties": {
+              "available": {
+                "const": true
+              },
+              "status": {
+                "enum": ["queued", "in_progress", "pending", "completed", "missing", "unknown"]
+              },
+              "conclusion": {
+                "enum": [
+                  "success",
+                  "failure",
+                  "cancelled",
+                  "skipped",
+                  "neutral",
+                  "timed_out",
+                  "action_required",
+                  "startup_failure",
+                  "stale",
+                  "indeterminate",
+                  null
+                ]
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "incomplete": {
+                "type": "boolean"
+              },
+              "requiredTotal": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "requiredIncomplete": {
+                "type": "boolean"
+              }
+            }
+          },
+          "else": {
+            "required": ["available", "detail"],
+            "properties": {
+              "available": {
+                "const": false
+              },
+              "detail": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "review": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": [
+            "required",
+            "status",
+            "warning",
+            "featureStatus",
+            "integrationRequired",
+            "integrationStatus"
+          ],
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "status": {
+              "enum": ["missing", "fresh", "stale"]
+            },
+            "warning": {
+              "type": "boolean"
+            },
+            "featureStatus": {
+              "enum": ["missing", "fresh", "stale"]
+            },
+            "integrationRequired": {
+              "type": "boolean"
+            },
+            "integrationStatus": {
+              "enum": ["missing", "fresh", "stale", "not-required"]
+            }
+          }
+        },
+        "isolation": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["required", "available", "provider", "detail"],
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "available": {
+              "type": "boolean"
+            },
+            "provider": {
+              "enum": ["none", "docker", "podman", "custom"]
+            },
+            "detail": {
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "none",
+                "invalid-config",
+                "missing-client",
+                "client-error",
+                "daemon-unavailable",
+                "image-local",
+                "image-missing-deferred-pull",
+                "image-missing",
+                "image-uninspectable",
+                "custom-missing",
+                "custom-available"
+              ],
+              "description": "Optional additive provider probe state."
+            }
+          }
+        },
+        "risk": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["label", "relevant", "configuredMatches", "executionSensitiveMatches"],
+          "properties": {
+            "label": {
+              "type": "string",
+              "minLength": 1
+            },
+            "relevant": {
+              "type": "boolean"
+            },
+            "configuredMatches": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "executionSensitiveMatches": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "lifecycle": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["visible", "closingIssues"],
+          "properties": {
+            "visible": {
+              "type": "boolean"
+            },
+            "branchIssue": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Optional additive linkage field present only when the deterministic branch name identifies an issue."
+            },
+            "closingIssues": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "uniqueItems": true
+            },
+            "issue": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Optional additive linked issue number present only when exactly one consistent candidate is visible."
+            },
+            "lifecycleState": {
+              "enum": [
+                "factory:draft",
+                "factory:ready",
+                "factory:in-progress",
+                "factory:in-review",
+                "factory:needs-human"
+              ],
+              "description": "Optional additive lifecycle evidence present only when visible."
+            },
+            "readySpecBindingState": {
+              "enum": ["matched", "missing", "malformed", "stale", "mismatch", "unproven"],
+              "description": "Optional additive specification-binding evidence present only when visible."
+            },
+            "issueEvidenceConfirmation": {
+              "enum": ["stable", "changed", "unconfirmed"],
+              "description": "Optional additive mutable-issue generation confirmation present only when a unique linked issue is visible."
+            }
+          }
+        }
+      }
+    }
+  }
+}

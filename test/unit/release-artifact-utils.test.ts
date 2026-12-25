@@ -85,6 +85,7 @@ function validPackageEntries(): TestTarEntry[] {
     { name: "package/dist/hooks/host-hook.js", content: "hook" },
     { name: "package/assets/skills/factory-run/SKILL.md", content: "skill" },
     { name: "package/assets/schema/factory-config.schema.json", content: "{}" },
+    { name: "package/assets/schema/pr-merge-readiness.schema.json", content: "{}" },
   ];
 }
 
@@ -123,7 +124,7 @@ describe("release tarball parser and validator", () => {
       ]),
     );
     expect(parseTarEntries(gnu).some((entry) => entry.name === longName)).toBe(true);
-    expect(validateReleaseTarball(gnu, expected).fileCount).toBe(12);
+    expect(validateReleaseTarball(gnu, expected).fileCount).toBe(13);
 
     const pax = gzipSync(
       createTar([
@@ -133,7 +134,7 @@ describe("release tarball parser and validator", () => {
       ]),
     );
     expect(parseTarEntries(pax).some((entry) => entry.name === longName)).toBe(true);
-    expect(validateReleaseTarball(pax, expected).fileCount).toBe(12);
+    expect(validateReleaseTarball(pax, expected).fileCount).toBe(13);
 
     const unicodeName = `package/dist/é-${"unicode-path-segment-".repeat(5)}.js`;
     const unicodePax = gzipSync(
@@ -144,7 +145,7 @@ describe("release tarball parser and validator", () => {
       ]),
     );
     expect(parseTarEntries(unicodePax).some((entry) => entry.name === unicodeName)).toBe(true);
-    expect(validateReleaseTarball(unicodePax, expected).fileCount).toBe(12);
+    expect(validateReleaseTarball(unicodePax, expected).fileCount).toBe(13);
   });
 
   test("rejects malformed PAX records instead of falling back to basic names", () => {
