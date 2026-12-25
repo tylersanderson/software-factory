@@ -16,7 +16,16 @@ Ordinary issue comments do not invalidate a binding. Title or body edits intenti
 
 ## 0.3.0 conditional project-document entries
 
-Existing plain-string `projectDocs` configuration remains valid and retains required-upfront semantics; no migration is needed when a project does not use conditional documents. Object entries with `retrieval`, `trigger`, and `cue` are additive input in schema version 1, but older sfactory versions validate `projectDocs` as strings only and will reject those objects. Coordinate the upgrade of every factory consumer before committing conditional entries. Automation consuming normalized effective config (including `config show`) must also handle object-form entries even when the committed input uses plain strings.
+Existing plain-string `projectDocs` configuration remains valid and retains required-upfront semantics; no migration is needed when a project does not use conditional documents. Object entries with `retrieval`, `trigger`, and `cue` are additive input in schema version 1, but sfactory versions before conditional project-document support validate `projectDocs` as strings only and reject those objects. That rejection is an explicit vendored hook-runtime compatibility boundary for already-created worktrees. Coordinate the upgrade of every factory consumer before committing conditional entries. Automation consuming normalized effective config (including `config show`) must also handle object-form entries even when the committed input uses plain strings.
+
+Current vendored hook entrypoints in factory worktrees delegate guard/session evaluation to the trusted primary checkout runtime when vendored runtime package versions differ or local runtime/config compatibility skew is detected, so that staleness does not require a branch merge before inspection. Legacy worktree copies created before this routing may still fail closed while parsing object-form `projectDocs`. If a hook denial reports vendored runtime/config compatibility skew, do not hand-edit `.factory/runtime/`, disable hooks, or start a merge merely to inspect. A human operator should run factory-managed sync against the worktree from the trusted primary checkout, using the exact CLI prefix from the project operating contract:
+
+```bash
+sfactory --cwd <issue-worktree> sync
+sfactory --cwd <issue-worktree> doctor
+```
+
+Quote paths as required by the operator shell. Review any sync conflicts rather than forcing them; after sync succeeds, restart the ownership, continuity, conflict-state, and upstream inspection workflow from the beginning. The sync writes factory-managed files in the issue worktree and does not execute dependency installation, build, test, setup, or arbitrary repository-controlled code.
 
 ## 0.3.0 compact issue-inspection output
 

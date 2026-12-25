@@ -43,6 +43,16 @@ Before editing anything, establish all of the following from current evidence:
 
 If any proof is missing or ambiguous, stop. Do not infer ownership from branch-name similarity alone.
 
+## Stale vendored hook runtime recovery
+
+If a hook denial or config-load failure reports likely vendored runtime/config compatibility skew — including a legacy string-only `projectDocs must be an array of strings` rejection while the trusted config uses object-form entries — stop before any merge or branch mutation. Do not hand-edit `.factory/runtime/`, disable hooks, or start even a non-committing merge merely to make inspection possible. Give the human operator exact recovery instructions instead:
+
+1. from the trusted primary checkout, run `sfactory --cwd <issue-worktree> sync` using the exact CLI invocation prefix and shell quoting appropriate for the worktree path;
+2. then run `sfactory --cwd <issue-worktree> doctor` from the trusted primary checkout;
+3. review sync conflicts rather than forcing them; use `--force` only when the human operator has inspected the managed-file conflict and deliberately chosen replacement.
+
+After the operator confirms successful recovery, restart eligibility inspection from the first step rather than relying on partial evidence gathered before the runtime repair. Current vendored hook entrypoints may delegate read-only guard evaluation to the trusted primary runtime; that routing is only accident-prevention plumbing, not ownership evidence, approval, or permission to mutate. If recovery cannot be completed without weakening controls or executing arbitrary repository-controlled code, stop and report the blocker.
+
 ## Workflow
 
 ### 1. Inspect upstream before merging

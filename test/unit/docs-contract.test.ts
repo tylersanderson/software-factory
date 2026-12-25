@@ -147,6 +147,9 @@ describe("documentation and example contracts", () => {
       "requires exactly",
       "schemaVersion",
       "retained for at least one minor release when feasible",
+      "vendored hook-runtime input compatibility",
+      "additive input forms",
+      "explicit runtime compatibility boundary",
     ]) {
       expect(compatibility.toLowerCase()).toContain(text.toLowerCase());
     }

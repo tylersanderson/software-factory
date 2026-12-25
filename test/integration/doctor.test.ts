@@ -14,6 +14,17 @@ function check(report: ReturnType<typeof runDoctor>, name: string) {
   return found!;
 }
 
+function writeStaleProjectDocsRuntime(runtimeRoot: string): void {
+  const configPath = path.join(runtimeRoot, "core", "config.js");
+  const current = readFileSync(configPath, "utf8");
+  const marker = "projectDocs: validateProjectDocs(input),";
+  expect(current).toContain(marker);
+  writeFileSync(
+    configPath,
+    current.replace(marker, 'projectDocs: readStringArray(input.projectDocs, "projectDocs"),'),
+  );
+}
+
 describe("doctor security checks", () => {
   test("accepts a tracked non-secret template copied to an ignored destination", () => {
     const repo = createGitRepo();
@@ -98,6 +109,39 @@ describe("doctor security checks", () => {
     expect(synced.conflicts).toEqual([]);
     const report = runDoctor(repo);
     expect(check(report, "agent hook probe: claude").ok).toBe(true);
+  });
+
+  test("doctor distinguishes stale vendored runtime config skew and prints managed recovery guidance", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      agents: { targets: ["claude"], hooks: true, skills: true, instructions: true },
+    });
+    const synced = syncProject(repo, { packageScripts: false });
+    expect(synced.conflicts).toEqual([]);
+    writeStaleProjectDocsRuntime(path.join(repo, ".factory", "runtime"));
+    writeFactoryConfig(repo, {
+      agents: { targets: ["claude"], hooks: true, skills: true, instructions: true },
+      projectDocs: [
+        "AGENTS.md",
+        {
+          path: "docs/conditional.md",
+          retrieval: "on-demand",
+          trigger: "the documented condition occurs",
+          cue: "Compact deterministic cue.",
+        },
+      ],
+    });
+
+    const report = runDoctor(repo);
+    const guard = check(report, "agent hook probe: claude");
+    expect(guard.ok).toBe(false);
+    expect(guard.detail).toContain("likely vendored runtime/config compatibility skew");
+    expect(guard.detail).toContain("--cwd");
+    expect(guard.detail).toContain(" sync");
+    expect(guard.detail).toContain("do not hand-edit .factory/runtime");
+    const session = check(report, "agent hook session probe: claude");
+    expect(session.ok).toBe(false);
+    expect(session.detail).toContain("vendored runtime/config compatibility skew");
   });
 
   test("reports injected Windows UNC and long-path advisories without failing doctor", () => {

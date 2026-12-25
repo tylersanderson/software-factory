@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { AGENT_ADAPTERS } from "../agents/adapters.js";
 import { HOST_HOOK_CODECS, isHookHost, verifyGuardDenyOutput } from "../agents/hook-codecs.js";
-import type { FactoryConfig } from "../core/config.js";
+import { loadConfig, type FactoryConfig } from "../core/config.js";
 import { inferCliPrefix } from "../core/cli-invocation.js";
 import { runCommand } from "../core/git.js";
 
@@ -26,6 +26,31 @@ function guardProbePayload(target: string, cwd: string, command?: string): Recor
   return isHookHost(target) ? HOST_HOOK_CODECS[target].probePayload(cwd, command) : { cwd };
 }
 
+function quotePosixShell(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+function isRuntimeConfigSkewProbeOutput(
+  cwd: string,
+  output: string,
+  installMode: "linked" | "vendored",
+): boolean {
+  if (installMode !== "vendored") return false;
+  if (!output.includes("projectDocs must be an array of strings")) return false;
+  try {
+    loadConfig(cwd);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function runtimeConfigSkewDetail(cwd: string, prefix: string): string {
+  const cliPrefix = inferCliPrefix(cwd);
+  const target = quotePosixShell(cwd);
+  return `${prefix}: likely vendored runtime/config compatibility skew; the hook runtime rejected configuration that the current factory CLI parses. Ask the human operator to run exactly \`${cliPrefix} --cwd ${target} sync\` and then \`${cliPrefix} --cwd ${target} doctor\` from the trusted primary checkout. Do not hand-edit .factory/runtime, disable hooks, or start a merge merely to inspect.`;
+}
+
 export function probeHostGuard(
   cwd: string,
   target: string,
@@ -47,9 +72,14 @@ export function probeHostGuard(
     };
   }
   if (probe.stdout.trim() || probe.stderr.trim()) {
+    const output = (probe.stdout || probe.stderr).trim();
+    const prefix = `guard probe unexpectedly emitted output: ${output}`;
+    if (isRuntimeConfigSkewProbeOutput(cwd, output, installMode)) {
+      return { ok: false, detail: runtimeConfigSkewDetail(cwd, prefix) };
+    }
     return {
       ok: false,
-      detail: `guard probe unexpectedly emitted output: ${(probe.stdout || probe.stderr).trim()}`,
+      detail: prefix,
     };
   }
   if (!isHookHost(target)) {
@@ -101,6 +131,12 @@ export function probeHostSession(
     const context = parsed.hookSpecificOutput?.additionalContext ?? parsed.additionalContext;
     if (typeof context === "string" && context.includes("Checkout:")) {
       return { ok: true, detail: "session-context runtime emitted the expected context shape" };
+    }
+    if (
+      typeof context === "string" &&
+      context.includes("vendored runtime/config compatibility skew")
+    ) {
+      return { ok: false, detail: context };
     }
     return {
       ok: false,

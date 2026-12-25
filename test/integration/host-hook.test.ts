@@ -1,15 +1,59 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
+import { expectCliSuccess, runCli } from "../helpers/cli.js";
 
 afterEach(() => cleanupTempDirs());
 
 const hostHook = path.resolve(process.cwd(), "dist/hooks/host-hook.js");
 
-function runHostHook(host: string, kind: string, input: unknown, env: NodeJS.ProcessEnv = {}) {
-  return spawnSync(process.execPath, [hostHook, host, kind], {
+function writeStaleProjectDocsRuntime(runtimeRoot: string): void {
+  const configPath = path.join(runtimeRoot, "core", "config.js");
+  const current = readFileSync(configPath, "utf8");
+  const marker = "projectDocs: validateProjectDocs(input),";
+  expect(current).toContain(marker);
+  writeFileSync(
+    configPath,
+    current.replace(marker, 'projectDocs: readStringArray(input.projectDocs, "projectDocs"),'),
+  );
+}
+
+function writeObjectFormProjectDocsConfig(repo: string): void {
+  writeFactoryConfig(repo, {
+    projectDocs: [
+      "AGENTS.md",
+      {
+        path: "docs/conditional.md",
+        retrieval: "on-demand",
+        trigger: "the documented condition occurs",
+        cue: "Compact deterministic cue.",
+      },
+    ],
+  });
+}
+
+function markPrimaryRuntime(runtimeRoot: string): void {
+  const guardPath = path.join(runtimeRoot, "core", "guard.js");
+  const current = readFileSync(guardPath, "utf8");
+  const start = current.indexOf("export function evaluateExecCommand");
+  const end = start === -1 ? -1 : current.indexOf("\n}\n", start);
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(end).toBeGreaterThan(start);
+  const replacement =
+    'export function evaluateExecCommand() { return { allowed: false, reason: "primary runtime marker" }; }\n';
+  writeFileSync(guardPath, `${current.slice(0, start)}${replacement}${current.slice(end + 3)}`);
+}
+
+function runHostHook(
+  host: string,
+  kind: string,
+  input: unknown,
+  env: NodeJS.ProcessEnv = {},
+  hookPath = hostHook,
+) {
+  return spawnSync(process.execPath, [hookPath, host, kind], {
     input: JSON.stringify(input),
     encoding: "utf8",
     env: { ...process.env, ...env },
@@ -73,6 +117,186 @@ describe("host hook adapters", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('"permissionDecision":"deny"');
     expect(result.stdout).toContain("Repair .factory/config.json");
+  });
+
+  test("stale vendored runtime reports compatibility skew with exact managed recovery guidance", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expectCliSuccess(runCli(["sync"], repo));
+    writeStaleProjectDocsRuntime(path.join(repo, ".factory", "runtime"));
+    writeObjectFormProjectDocsConfig(repo);
+
+    const result = runHostHook(
+      "claude",
+      "guard",
+      { cwd: repo, tool_input: { command: "git status --short" } },
+      {},
+      path.join(repo, ".factory", "runtime", "hooks", "host-hook.js"),
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('"permissionDecision":"deny"');
+    expect(result.stdout).toContain("likely vendored runtime/config compatibility skew");
+    expect(result.stdout).toContain("--cwd");
+    expect(result.stdout).toContain(" sync");
+    expect(result.stdout).toContain("do not hand-edit .factory/runtime");
+    expect(result.stdout).not.toContain("Repair .factory/config.json or run");
+  });
+
+  test("stale runtime guidance does not misclassify malformed object-form projectDocs", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expectCliSuccess(runCli(["sync"], repo));
+    writeStaleProjectDocsRuntime(path.join(repo, ".factory", "runtime"));
+    writeFactoryConfig(repo, {
+      projectDocs: [
+        {
+          path: "docs/conditional.md",
+          retrieval: "on-demand",
+          trigger: "the documented condition occurs",
+        },
+      ],
+    });
+
+    const result = runHostHook(
+      "claude",
+      "guard",
+      { cwd: repo, tool_input: { command: "git status --short" } },
+      {},
+      path.join(repo, ".factory", "runtime", "hooks", "host-hook.js"),
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('"permissionDecision":"deny"');
+    expect(result.stdout).toContain("Repair .factory/config.json");
+    expect(result.stdout).not.toContain("compatibility skew");
+  });
+
+  test("a vendored linked-worktree hook delegates to the trusted primary runtime", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expectCliSuccess(runCli(["sync"], repo));
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "-qm", "install factory runtime"]);
+    const linked = path.join(path.dirname(repo), "repo-linked-wt");
+    git(repo, ["worktree", "add", "--detach", linked, "HEAD"]);
+    writeStaleProjectDocsRuntime(path.join(linked, ".factory", "runtime"));
+    writeObjectFormProjectDocsConfig(repo);
+    markPrimaryRuntime(path.join(repo, ".factory", "runtime"));
+
+    const result = runHostHook(
+      "claude",
+      "guard",
+      { cwd: linked, tool_input: { command: "git status --short" } },
+      {},
+      path.join(linked, ".factory", "runtime", "hooks", "host-hook.js"),
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('"permissionDecision":"deny"');
+    expect(result.stdout).toContain("primary runtime marker");
+  });
+
+  test("a vendored linked-worktree hook delegates when runtime package versions differ", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expectCliSuccess(runCli(["sync"], repo));
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "-qm", "install factory runtime"]);
+    const linked = path.join(path.dirname(repo), "repo-linked-wt");
+    git(repo, ["worktree", "add", "--detach", linked, "HEAD"]);
+    writeFileSync(
+      path.join(linked, ".factory", "runtime", "package.json"),
+      '{ "type": "module", "version": "0.0.0-stale" }\n',
+    );
+    markPrimaryRuntime(path.join(repo, ".factory", "runtime"));
+
+    const result = runHostHook(
+      "claude",
+      "guard",
+      { cwd: linked, tool_input: { command: "git status --short" } },
+      {},
+      path.join(linked, ".factory", "runtime", "hooks", "host-hook.js"),
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('"permissionDecision":"deny"');
+    expect(result.stdout).toContain("primary runtime marker");
+  });
+
+  test("stale vendored session-start warns with exact managed recovery guidance", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expectCliSuccess(runCli(["sync"], repo));
+    writeStaleProjectDocsRuntime(path.join(repo, ".factory", "runtime"));
+    writeObjectFormProjectDocsConfig(repo);
+
+    const result = runHostHook(
+      "claude",
+      "session-start",
+      { cwd: repo },
+      {},
+      path.join(repo, ".factory", "runtime", "hooks", "host-hook.js"),
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("additionalContext");
+    expect(result.stdout).toContain("Factory hook runtime warning");
+    expect(result.stdout).toContain("likely vendored runtime/config compatibility skew");
+    expect(result.stdout).toContain("--cwd");
+    expect(result.stdout).toContain(" sync");
+  });
+
+  test("a vendored linked-worktree session-start delegates around local runtime config skew", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expectCliSuccess(runCli(["sync"], repo));
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "-qm", "install factory runtime"]);
+    const linked = path.join(path.dirname(repo), "repo-linked-wt");
+    git(repo, ["worktree", "add", "--detach", linked, "HEAD"]);
+    writeStaleProjectDocsRuntime(path.join(linked, ".factory", "runtime"));
+    writeObjectFormProjectDocsConfig(repo);
+
+    const result = runHostHook(
+      "claude",
+      "session-start",
+      { cwd: linked },
+      {},
+      path.join(linked, ".factory", "runtime", "hooks", "host-hook.js"),
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("additionalContext");
+    expect(result.stdout).toContain("Checkout:");
+    expect(result.stdout).not.toContain("Factory hook runtime warning");
+  });
+
+  test("a vendored linked-worktree hook fails closed when the trusted primary runtime is unusable", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expectCliSuccess(runCli(["sync"], repo));
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "-qm", "install factory runtime"]);
+    const linked = path.join(path.dirname(repo), "repo-linked-wt");
+    git(repo, ["worktree", "add", "--detach", linked, "HEAD"]);
+    writeStaleProjectDocsRuntime(path.join(linked, ".factory", "runtime"));
+    writeObjectFormProjectDocsConfig(repo);
+    const primaryEntrypoint = path.join(repo, ".factory", "runtime", "hooks", "host-hook.js");
+    writeFileSync(primaryEntrypoint, "");
+
+    const result = runHostHook(
+      "claude",
+      "guard",
+      { cwd: linked, tool_input: { command: "git status --short" } },
+      {},
+      path.join(linked, ".factory", "runtime", "hooks", "host-hook.js"),
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('"permissionDecision":"deny"');
+    expect(result.stdout).toContain("trusted primary vendored hook runtime");
+    expect(result.stdout).toContain("sync");
   });
 
   test("malformed guard input fails closed with host-specific deny output", () => {
