@@ -40,6 +40,10 @@
 - `factory-ci-repair` prompt workflow for ownership-checked bounded repair of failing factory PR CI in the original issue worktree, including log-evidence trust rules, failure classification, repair-budget exhaustion, and deterministic lifecycle escalation. The workflow separates actionable repair resolution from hosted-CI evidence completeness: externally blocked or missing required checks remain non-successful verification evidence, while evidence-backed external blockage is reported with operator recovery guidance instead of automatically escalating to `factory:needs-human` solely because the provider is unavailable.
 - merged factory PR cleanup guidance in `sfactory pr inspect` (and in successful `sfactory pr watch` output when the PR is already merged): exact branch/head matching identifies the registered issue worktree, the machine/human output includes a `wouldDeleteBranch` dry-run preview, and the only rendered cleanup command is operator-run `worktree clean ... --dry-run`, with no lifecycle-label or worktree mutation.
 
+### Changed
+
+- multi-root vendored skill installation now uses a canonical-plus-reference layout: one active host root stores the authoritative full skill prompt, other host roots preserve discovery frontmatter through thin local references with base safety invariants, and generated Windsurf workflows/Gemini commands reference the canonical file instead of embedding another full copy. Single-root vendored installations still store the complete prompt directly in that root, linked mode is unchanged, and non-Node installations remain fully local.
+
 ### Fixed
 
 - `npm run clean` now retries transient `EBUSY`, `ENOTEMPTY`, and `EPERM` removal races with bounded backoff before failing, making local builds resilient to metadata files created while `dist` is being removed without suppressing final filesystem errors.

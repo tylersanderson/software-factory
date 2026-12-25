@@ -184,7 +184,7 @@
     "installMode": {
       "enum": ["linked", "vendored"],
       "default": "vendored",
-      "description": "How factory runtime, skills, schema, and context are delivered. 'linked' installs thin shims that resolve the installed sfactory package (automatic updates on npm install in Node projects). 'vendored' copies runtime, skills, context, and schema into the repository for non-Node or fully self-contained usage."
+      "description": "How factory runtime, skills, schema, and context are delivered. 'linked' installs thin shims that resolve the installed sfactory package (automatic updates on npm install in Node projects). 'vendored' copies runtime, context, schema, and one canonical copy of each skill into the repository (with thin host references in multi-root installations) for non-Node or fully self-contained usage."
     },
     "agents": {
       "type": "object",

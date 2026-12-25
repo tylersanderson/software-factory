@@ -11,7 +11,8 @@ import {
   renderLinkedHookShim,
   renderLinkedSkillStub,
   renderLinkedWindsurfWorkflow,
-  renderWindsurfWorkflow,
+  renderVendoredSkillReference,
+  renderVendoredWindsurfWorkflow,
 } from "../agents/adapters.js";
 import { loadBaseConfig, type FactoryConfig, type AgentTarget } from "../core/config.js";
 import { withFactoryLock } from "../core/lock.js";
@@ -349,6 +350,57 @@ function desiredSkillRoots(config: FactoryConfig): string[] {
   return dedupe(config.agents.targets.flatMap((target) => AGENT_ADAPTERS[target].skillRoots));
 }
 
+function vendoredCanonicalSkillRoot(
+  activeSkillRoots: string[],
+  allSkillRoots: string[],
+): string | undefined {
+  return allSkillRoots.find((root) => activeSkillRoots.includes(root));
+}
+
+function removePreviouslyManagedNonStubSkillFiles(
+  projectRoot: string,
+  destination: string,
+  manifestFiles: Record<string, string>,
+  result: SyncResult,
+  options: SyncOptions,
+): void {
+  const normalizedDestination = normalizeRelative(destination);
+  const skillMdRel = normalizeRelative(path.join(destination, "SKILL.md"));
+  for (const rel of Object.keys(manifestFiles)) {
+    if (rel.startsWith(`${normalizedDestination}/`) && rel !== skillMdRel) {
+      removeManagedFile(projectRoot, rel, manifestFiles, result, options);
+    }
+  }
+}
+
+function removeNonCanonicalSkillFiles(
+  projectRoot: string,
+  destination: string,
+  manifestFiles: Record<string, string>,
+  result: SyncResult,
+  options: SyncOptions,
+): void {
+  const normalizedDestination = normalizeRelative(destination);
+  const skillMdRel = normalizeRelative(path.join(destination, "SKILL.md"));
+  ensureNoSymlinkPath(projectRoot, normalizedDestination);
+  removePreviouslyManagedNonStubSkillFiles(
+    projectRoot,
+    destination,
+    manifestFiles,
+    result,
+    options,
+  );
+  for (const existingFile of listFilesRecursive(path.join(projectRoot, normalizedDestination))) {
+    const rel = normalizeRelative(path.join(normalizedDestination, existingFile.relativePath));
+    if (rel !== skillMdRel && manifestFiles[rel] === undefined) {
+      addConflict(
+        result,
+        `${rel} exists inside a managed directory but is not a recognized managed file`,
+      );
+    }
+  }
+}
+
 function hasHookTarget(config: FactoryConfig): boolean {
   return (
     config.agents.hooks &&
@@ -475,20 +527,28 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
     Object.values(AGENT_ADAPTERS).flatMap((adapter) => adapter.skillRoots),
   );
   const activeSkillRoots = desiredSkillRoots(config);
+  const canonicalVendoredSkillRoot =
+    installMode === "vendored"
+      ? vendoredCanonicalSkillRoot(activeSkillRoots, allSkillRoots)
+      : undefined;
   for (const skill of FACTORY_SKILLS) {
+    const canonicalSkillPath = canonicalVendoredSkillRoot
+      ? normalizeRelative(path.join(canonicalVendoredSkillRoot, skill, "SKILL.md"))
+      : "";
     for (const skillRoot of allSkillRoots) {
       const destination = path.join(skillRoot, skill);
       if (activeSkillRoots.includes(skillRoot)) {
+        const skillMdRel = normalizeRelative(path.join(destination, "SKILL.md"));
         if (installMode === "linked") {
-          const normalizedDestination = normalizeRelative(destination);
-          const skillMdRel = normalizeRelative(path.join(destination, "SKILL.md"));
           // Drop any other previously managed files inside the skill tree so
           // migrating from vendored mode leaves only the thin stub.
-          for (const rel of Object.keys(oldFiles)) {
-            if (rel.startsWith(`${normalizedDestination}/`) && rel !== skillMdRel) {
-              removeManagedFile(projectRoot, rel, oldFiles, result, options);
-            }
-          }
+          removePreviouslyManagedNonStubSkillFiles(
+            projectRoot,
+            destination,
+            oldFiles,
+            result,
+            options,
+          );
           syncManagedGeneratedFile(
             projectRoot,
             skillMdRel,
@@ -498,11 +558,27 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
             result,
             options,
           );
-        } else {
+        } else if (skillRoot === canonicalVendoredSkillRoot) {
           syncManagedDirectory(
             projectRoot,
             path.join(packageRoot(), "assets", "skills", skill),
             destination,
+            oldFiles,
+            newFiles,
+            result,
+            options,
+          );
+        } else {
+          removeNonCanonicalSkillFiles(projectRoot, destination, oldFiles, result, options);
+          syncManagedGeneratedFile(
+            projectRoot,
+            skillMdRel,
+            renderVendoredSkillReference(
+              skill,
+              readAsset("skills", skill, "SKILL.md"),
+              canonicalSkillPath,
+              cliPrefix,
+            ),
             oldFiles,
             newFiles,
             result,
@@ -518,7 +594,9 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
   const windsurfSkillsEnabled = config.agents.skills && config.agents.targets.includes("windsurf");
   const geminiSkillsEnabled = config.agents.skills && config.agents.targets.includes("gemini");
   for (const skill of FACTORY_SKILLS) {
-    const skillSource = readAsset("skills", skill, "SKILL.md");
+    const canonicalSkillPath = canonicalVendoredSkillRoot
+      ? normalizeRelative(path.join(canonicalVendoredSkillRoot, skill, "SKILL.md"))
+      : normalizeRelative(path.join(".agents", "skills", skill, "SKILL.md"));
     const workflowPath = path.join(".windsurf", "workflows", `${skill}.md`);
     if (windsurfSkillsEnabled) {
       syncManagedGeneratedFile(
@@ -526,7 +604,7 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
         workflowPath,
         installMode === "linked"
           ? renderLinkedWindsurfWorkflow(skill, cliPrefix)
-          : renderWindsurfWorkflow(skill, skillSource),
+          : renderVendoredWindsurfWorkflow(skill, canonicalSkillPath, cliPrefix),
         oldFiles,
         newFiles,
         result,
@@ -543,7 +621,7 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
         commandPath,
         installMode === "linked"
           ? renderLinkedGeminiCommand(skill, cliPrefix)
-          : renderGeminiCommand(skill),
+          : renderGeminiCommand(skill, canonicalSkillPath),
         oldFiles,
         newFiles,
         result,
