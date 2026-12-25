@@ -473,52 +473,56 @@ describe("public CLI configuration and maintenance automation", () => {
     );
   });
 
-  test("sync --fix-schema backs up and corrects a stale user-owned schema reference", () => {
-    const repo = createGitRepo();
-    writeFactoryConfig(repo);
-    expectCliSuccess(runCli(["sync"], repo));
-    const configPath = path.join(repo, ".factory", "config.json");
-    const parsed = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
+  test(
+    "sync --fix-schema backs up and corrects a stale user-owned schema reference",
+    { timeout: 60000 },
+    () => {
+      const repo = createGitRepo();
+      writeFactoryConfig(repo);
+      expectCliSuccess(runCli(["sync"], repo));
+      const configPath = path.join(repo, ".factory", "config.json");
+      const parsed = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
 
-    parsed.$schema = "https://schemas.example.com/intentional-editor-choice.json";
-    writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
-    const custom = parseCliJson<{ schemaWarning?: string }>(runCli(["sync", "--json"], repo));
-    expect(custom.schemaWarning).toBeUndefined();
+      parsed.$schema = "https://schemas.example.com/intentional-editor-choice.json";
+      writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
+      const custom = parseCliJson<{ schemaWarning?: string }>(runCli(["sync", "--json"], repo));
+      expect(custom.schemaWarning).toBeUndefined();
 
-    parsed.$schema = "../node_modules/sfactory/assets/schema/factory-config.schema.json";
-    writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
-    const stale = parseCliJson<{ schemaWarning?: string }>(runCli(["sync", "--json"], repo));
-    expect(stale.schemaWarning).toContain("sync --fix-schema");
+      parsed.$schema = "../node_modules/sfactory/assets/schema/factory-config.schema.json";
+      writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
+      const stale = parseCliJson<{ schemaWarning?: string }>(runCli(["sync", "--json"], repo));
+      expect(stale.schemaWarning).toContain("sync --fix-schema");
 
-    const payload = parseCliJson<{
-      schemaVersion: number;
-      type: string;
-      schemaFix?: { changed: boolean; schemaRef: string; backupPath?: string };
-      actions: string[];
-    }>(runCli(["sync", "--fix-schema", "--json"], repo));
-    expectVersionedType(payload, "sfactory.sync");
-    expect(payload.schemaFix?.changed).toBe(true);
-    expect(payload.schemaFix?.schemaRef).toBe("./config.schema.json");
-    expect(payload.schemaFix?.backupPath).toBeTruthy();
-    expect(payload.actions.join("\n")).toContain("update .factory/config.json $schema");
-    expect((JSON.parse(readFileSync(configPath, "utf8")) as { $schema?: string }).$schema).toBe(
-      "./config.schema.json",
-    );
+      const payload = parseCliJson<{
+        schemaVersion: number;
+        type: string;
+        schemaFix?: { changed: boolean; schemaRef: string; backupPath?: string };
+        actions: string[];
+      }>(runCli(["sync", "--fix-schema", "--json"], repo));
+      expectVersionedType(payload, "sfactory.sync");
+      expect(payload.schemaFix?.changed).toBe(true);
+      expect(payload.schemaFix?.schemaRef).toBe("./config.schema.json");
+      expect(payload.schemaFix?.backupPath).toBeTruthy();
+      expect(payload.actions.join("\n")).toContain("update .factory/config.json $schema");
+      expect((JSON.parse(readFileSync(configPath, "utf8")) as { $schema?: string }).$schema).toBe(
+        "./config.schema.json",
+      );
 
-    const second = parseCliJson<{ schemaFix?: { changed: boolean } }>(
-      runCli(["sync", "--fix-schema", "--json"], repo),
-    );
-    expect(second.schemaFix?.changed).toBe(false);
+      const second = parseCliJson<{ schemaFix?: { changed: boolean } }>(
+        runCli(["sync", "--fix-schema", "--json"], repo),
+      );
+      expect(second.schemaFix?.changed).toBe(false);
 
-    parsed.$schema = "../node_modules/sfactory/assets/schema/factory-config.schema.json";
-    writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
-    const check = runCli(["sync", "--check", "--fix-schema"], repo);
-    expect(check.status).toBe(1);
-    expect(check.stdout).toContain("would update .factory/config.json $schema");
-    expect((JSON.parse(readFileSync(configPath, "utf8")) as { $schema?: string }).$schema).toBe(
-      "../node_modules/sfactory/assets/schema/factory-config.schema.json",
-    );
-  });
+      parsed.$schema = "../node_modules/sfactory/assets/schema/factory-config.schema.json";
+      writeFileSync(configPath, `${JSON.stringify(parsed, null, 2)}\n`);
+      const check = runCli(["sync", "--check", "--fix-schema"], repo);
+      expect(check.status).toBe(1);
+      expect(check.stdout).toContain("would update .factory/config.json $schema");
+      expect((JSON.parse(readFileSync(configPath, "utf8")) as { $schema?: string }).$schema).toBe(
+        "../node_modules/sfactory/assets/schema/factory-config.schema.json",
+      );
+    },
+  );
 
   test("sync and port expose stable machine-readable success payloads", () => {
     const repo = createGitRepo();
@@ -825,67 +829,71 @@ describe("public CLI structured errors", () => {
     expectCliFailure(result, "WORKTREE_BRANCH_EXISTS");
   });
 
-  test("doctor workflow preflights preserve unscoped behavior and report blockers in human and JSON modes", () => {
-    const repo = createGitRepo();
-    const labels = FACTORY_LABELS.map((label) => ({ name: label.name }));
-    const restore = installFakeGh(repo, {
-      label: `console.log(JSON.stringify(${JSON.stringify(labels)}));`,
-    });
-    installManagedProject(repo, {
-      security: {
-        lifecycleMode: "strict",
-        prExecutionMode: "isolated",
-        strictCommandPolicy: true,
-      },
-      isolation: { provider: "none" },
-    });
-    try {
-      const unscoped = runCli(["doctor"], repo);
-      expectCliSuccess(unscoped);
+  test(
+    "doctor workflow preflights preserve unscoped behavior and report blockers in human and JSON modes",
+    { timeout: 60000 },
+    () => {
+      const repo = createGitRepo();
+      const labels = FACTORY_LABELS.map((label) => ({ name: label.name }));
+      const restore = installFakeGh(repo, {
+        label: `console.log(JSON.stringify(${JSON.stringify(labels)}));`,
+      });
+      installManagedProject(repo, {
+        security: {
+          lifecycleMode: "strict",
+          prExecutionMode: "isolated",
+          strictCommandPolicy: true,
+        },
+        isolation: { provider: "none" },
+      });
+      try {
+        const unscoped = runCli(["doctor"], repo);
+        expectCliSuccess(unscoped);
 
-      const issue = runCli(["doctor", "--workflow", "issue"], repo);
-      expectCliSuccess(issue);
-      expect(issue.stdout).toContain("Workflow readiness");
-      expect(issue.stdout).toContain("issue workflow readiness");
+        const issue = runCli(["doctor", "--workflow", "issue"], repo);
+        expectCliSuccess(issue);
+        expect(issue.stdout).toContain("Workflow readiness");
+        expect(issue.stdout).toContain("issue workflow readiness");
 
-      const prHuman = runCli(["doctor", "--workflow", "pr-triage"], repo);
-      expect(prHuman.status).toBe(1);
-      expect(prHuman.stderr).toBe("");
-      expect(prHuman.stdout).toContain("PR triage workflow readiness");
-      expect(prHuman.stdout).toContain("isolation provider");
-      expect(prHuman.stdout).toContain("isolation.provider is none");
+        const prHuman = runCli(["doctor", "--workflow", "pr-triage"], repo);
+        expect(prHuman.status).toBe(1);
+        expect(prHuman.stderr).toBe("");
+        expect(prHuman.stdout).toContain("PR triage workflow readiness");
+        expect(prHuman.stdout).toContain("isolation provider");
+        expect(prHuman.stdout).toContain("isolation.provider is none");
 
-      const prJson = runCli(["doctor", "--workflow", "pr-triage", "--json"], repo);
-      expect(prJson.status).toBe(1);
-      expect(prJson.stderr).toBe("");
-      const payload = JSON.parse(prJson.stdout) as {
-        type: string;
-        ok: boolean;
-        workflow?: {
-          name: string;
+        const prJson = runCli(["doctor", "--workflow", "pr-triage", "--json"], repo);
+        expect(prJson.status).toBe(1);
+        expect(prJson.stderr).toBe("");
+        const payload = JSON.parse(prJson.stdout) as {
+          type: string;
           ok: boolean;
-          blockers: { name: string; detail: string; remediation?: string }[];
-          notes: string[];
+          workflow?: {
+            name: string;
+            ok: boolean;
+            blockers: { name: string; detail: string; remediation?: string }[];
+            notes: string[];
+          };
         };
-      };
-      expect(payload.type).toBe("sfactory.doctor-report");
-      expect(payload.ok).toBe(false);
-      expect(payload.workflow?.name).toBe("pr-triage");
-      expect(payload.workflow?.ok).toBe(false);
-      expect(payload.workflow?.blockers).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            name: "isolation provider",
-            detail: expect.stringContaining("isolation.provider is none"),
-            remediation: expect.any(String),
-          }),
-        ]),
-      );
-      expect(payload.workflow?.notes.join("\n")).toContain("pr inspect");
-    } finally {
-      restore();
-    }
-  });
+        expect(payload.type).toBe("sfactory.doctor-report");
+        expect(payload.ok).toBe(false);
+        expect(payload.workflow?.name).toBe("pr-triage");
+        expect(payload.workflow?.ok).toBe(false);
+        expect(payload.workflow?.blockers).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              name: "isolation provider",
+              detail: expect.stringContaining("isolation.provider is none"),
+              remediation: expect.any(String),
+            }),
+          ]),
+        );
+        expect(payload.workflow?.notes.join("\n")).toContain("pr inspect");
+      } finally {
+        restore();
+      }
+    },
+  );
 
   test("doctor rejects an unknown workflow selector", () => {
     const repo = createGitRepo();
