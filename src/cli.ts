@@ -63,6 +63,9 @@ import { inferCliPrefix } from "./core/cli-invocation.js";
 import { watchPrCli } from "./cli/pr-watch-command.js";
 import { mergeReadinessPrCli } from "./cli/pr-merge-readiness-command.js";
 import { parsePrMachineDetail } from "./cli/machine-detail.js";
+import { installCliOutputErrorHandlers } from "./cli/output-errors.js";
+
+installCliOutputErrorHandlers();
 
 const COMMAND_HELP: Record<string, string> = {
   init: `sfactory init [--yes] [--dry-run] [--force] [--json] [--verify-command <command>]
