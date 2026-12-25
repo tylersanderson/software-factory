@@ -179,7 +179,7 @@
     },
     "schemaVersion": {
       "const": 1,
-      "description": "Factory config schema version. Must be exactly 1 for this release."
+      "description": "Factory config schema version. Must be exactly 1 for this release. This is not forward compatibility for older vendored hook runtimes: additive input forms within a schema version must remain parseable by supported runtimes unless an explicit runtime compatibility boundary is documented."
     },
     "installMode": {
       "enum": ["linked", "vendored"],
@@ -425,7 +425,7 @@
       "items": {
         "$ref": "#/$defs/projectDocument"
       },
-      "description": "Project documents exposed in the operating contract. Plain strings are required-upfront documents for backwards compatibility; object entries can distinguish required-upfront retrieval from deterministic on-demand trigger/cue retrieval."
+      "description": "Project documents exposed in the operating contract. Plain strings are required-upfront documents for backwards compatibility; object entries can distinguish required-upfront retrieval from deterministic on-demand trigger/cue retrieval. Object entries are additive schema-version-1 input that older vendored hook runtimes reject, so use them only after coordinated runtime upgrade or under a documented compatibility boundary and managed-sync recovery path."
     },
     "worktree": {
       "type": "object",

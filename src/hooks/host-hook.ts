@@ -1,9 +1,16 @@
 #!/usr/bin/env node
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { evaluateExecCommand } from "../core/guard.js";
-import { configPathFor, loadConfig } from "../core/config.js";
-import { getCurrentBranch, getPrimaryCheckoutRoot, isLinkedWorktree } from "../core/git.js";
+import { configPathFor, hasValidObjectFormProjectDocs, loadConfig } from "../core/config.js";
+import {
+  getCurrentBranch,
+  getGitCommonDir,
+  getPrimaryCheckoutRoot,
+  getRepositoryRoot,
+  isLinkedWorktree,
+} from "../core/git.js";
 import { isDirectExecution } from "./entrypoint.js";
 import { writeFully } from "./stream-output.js";
 import { normalizeHostPathInput } from "../core/platform-path.js";
@@ -57,6 +64,191 @@ function invocationDirectory(host: HookHost, payload: HookPayload): string {
   return path.resolve(normalizeHostPathInput(payloadCwd(payload) ?? envValue ?? process.cwd()));
 }
 
+function realpathIfPossible(target: string): string {
+  try {
+    return realpathSync.native(target);
+  } catch {
+    return target;
+  }
+}
+
+function comparablePath(target: string): string {
+  let resolved = path.resolve(target);
+  if (existsSync(resolved)) resolved = realpathIfPossible(resolved);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+function runtimeDirForEntrypoint(filePath: string): string {
+  return path.dirname(path.dirname(filePath));
+}
+
+function isVendoredRuntimeEntrypoint(filePath: string): boolean {
+  if (path.basename(filePath) !== "host-hook.js") return false;
+  const hooksDir = path.dirname(filePath);
+  if (path.basename(hooksDir) !== "hooks") return false;
+  const runtimeDir = path.dirname(hooksDir);
+  if (path.basename(runtimeDir) !== "runtime") return false;
+  return path.basename(path.dirname(runtimeDir)) === ".factory";
+}
+
+function readRuntimePackageVersion(runtimeDir: string): string | undefined {
+  try {
+    const parsed = JSON.parse(
+      readFileSync(path.join(runtimeDir, "package.json"), "utf8"),
+    ) as unknown;
+    if (typeof parsed !== "object" || parsed === null) return undefined;
+    const version = (parsed as { version?: unknown }).version;
+    return typeof version === "string" && version ? version : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function runtimePackageVersionsDiffer(
+  currentEntrypoint: string,
+  primaryEntrypoint: string,
+): boolean {
+  const currentVersion = readRuntimePackageVersion(runtimeDirForEntrypoint(currentEntrypoint));
+  const primaryVersion = readRuntimePackageVersion(runtimeDirForEntrypoint(primaryEntrypoint));
+  return (
+    currentVersion !== undefined &&
+    primaryVersion !== undefined &&
+    currentVersion !== primaryVersion
+  );
+}
+
+function sharesRepositoryWithEntrypoint(currentEntrypoint: string, workdir: string): boolean {
+  try {
+    const runtimeRoot = getRepositoryRoot(runtimeDirForEntrypoint(currentEntrypoint));
+    const targetRoot = getRepositoryRoot(workdir);
+    if (!runtimeRoot || !targetRoot) return false;
+    return (
+      comparablePath(getGitCommonDir(runtimeRoot)) === comparablePath(getGitCommonDir(targetRoot))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function quotePosixShell(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+function primaryCheckoutCommand(primaryRoot: string, args: string): string {
+  return `cd ${quotePosixShell(primaryRoot)} && ${inferCliPrefix(primaryRoot)} ${args}`;
+}
+
+function readJsonFile(filePath: string): unknown {
+  return JSON.parse(readFileSync(filePath, "utf8")) as unknown;
+}
+
+function isLikelyRuntimeConfigSkew(error: unknown, configPath: string): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  if (!message.includes("projectDocs must be an array of strings")) return false;
+  try {
+    return hasValidObjectFormProjectDocs(readJsonFile(configPath));
+  } catch {
+    return false;
+  }
+}
+
+function configLoadFailureGuidance(error: unknown, primaryRoot: string, workdir: string): string {
+  const detail = error instanceof Error ? error.message : String(error);
+  const configPath = configPathFor(primaryRoot);
+  if (!isLikelyRuntimeConfigSkew(error, configPath)) {
+    return `${detail}. Repair .factory/config.json or run ${inferCliPrefix(primaryRoot)} doctor before executing shell commands.`;
+  }
+  const targetRoot = getRepositoryRoot(workdir) ?? workdir;
+  const syncCommand = primaryCheckoutCommand(
+    primaryRoot,
+    `--cwd ${quotePosixShell(targetRoot)} sync`,
+  );
+  const doctorCommand = primaryCheckoutCommand(
+    primaryRoot,
+    `--cwd ${quotePosixShell(targetRoot)} doctor`,
+  );
+  return `${detail}. This is likely vendored runtime/config compatibility skew: the hook runtime cannot parse a newer valid projectDocs form. Ask the human operator to run exactly \`${syncCommand}\` and then \`${doctorCommand}\` from the trusted primary checkout. The sync command uses factory-managed file synchronization only; do not hand-edit .factory/runtime, disable hooks, or start a merge merely to inspect.`;
+}
+
+interface HostHookRuntimeModule {
+  runHostGuard(host: HookHost, payload: HookPayload): Promise<number>;
+  runHostSessionStart(host: HookHost, payload: HookPayload): Promise<number>;
+}
+
+function isHostHookRuntimeModule(value: unknown): value is HostHookRuntimeModule {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Partial<HostHookRuntimeModule>;
+  return (
+    typeof candidate.runHostGuard === "function" &&
+    typeof candidate.runHostSessionStart === "function"
+  );
+}
+
+type PrimaryRuntimeInvocation =
+  | { state: "not-applicable" }
+  | { state: "failed"; reason: string }
+  | { state: "handled"; code: number };
+
+async function invokePrimaryRuntime(
+  host: HookHost,
+  kind: "guard" | "session-start",
+  payload: HookPayload,
+  workdir: string,
+  force = false,
+): Promise<PrimaryRuntimeInvocation> {
+  const currentEntrypoint = fileURLToPath(import.meta.url);
+  if (!isVendoredRuntimeEntrypoint(currentEntrypoint)) return { state: "not-applicable" };
+  let primaryRoot: string;
+  try {
+    primaryRoot = getPrimaryCheckoutRoot(workdir);
+  } catch {
+    return { state: "not-applicable" };
+  }
+  if (!sharesRepositoryWithEntrypoint(currentEntrypoint, workdir)) {
+    return { state: "not-applicable" };
+  }
+  const primaryEntrypoint = path.join(primaryRoot, ".factory", "runtime", "hooks", "host-hook.js");
+  if (comparablePath(currentEntrypoint) === comparablePath(primaryEntrypoint)) {
+    return { state: "not-applicable" };
+  }
+  if (!force && !runtimePackageVersionsDiffer(currentEntrypoint, primaryEntrypoint)) {
+    return { state: "not-applicable" };
+  }
+  if (!existsSync(primaryEntrypoint)) {
+    return {
+      state: "failed",
+      reason: `trusted primary vendored hook runtime is missing at ${primaryEntrypoint}. Ask the human operator to run exactly \`${primaryCheckoutCommand(primaryRoot, "sync")}\` in the trusted primary checkout, then retry.`,
+    };
+  }
+  let runtime: unknown;
+  try {
+    runtime = await import(pathToFileURL(primaryEntrypoint).href);
+  } catch (error) {
+    return {
+      state: "failed",
+      reason: `unable to load trusted primary vendored hook runtime at ${primaryEntrypoint}: ${error instanceof Error ? error.message : String(error)}. Ask the human operator to run exactly \`${primaryCheckoutCommand(primaryRoot, "sync")}\` in the trusted primary checkout, then retry.`,
+    };
+  }
+  if (!isHostHookRuntimeModule(runtime)) {
+    return {
+      state: "failed",
+      reason: `trusted primary vendored hook runtime at ${primaryEntrypoint} does not expose the expected hook interface. Ask the human operator to run exactly \`${primaryCheckoutCommand(primaryRoot, "sync")}\` in the trusted primary checkout, then retry.`,
+    };
+  }
+  try {
+    const code =
+      kind === "guard"
+        ? await runtime.runHostGuard(host, payload)
+        : await runtime.runHostSessionStart(host, payload);
+    return { state: "handled", code };
+  } catch (error) {
+    return {
+      state: "failed",
+      reason: `trusted primary vendored hook runtime at ${primaryEntrypoint} failed during ${kind} evaluation: ${error instanceof Error ? error.message : String(error)}. Ask the human operator to run exactly \`${primaryCheckoutCommand(primaryRoot, "sync")}\` in the trusted primary checkout, then retry.`,
+    };
+  }
+}
+
 async function emitGuardDeny(host: HookHost, reason: string): Promise<number> {
   const encoded = HOST_HOOK_CODECS[host].encodeGuardDeny(reason);
   if (encoded.json !== undefined) await writeJson(encoded.json);
@@ -69,6 +261,40 @@ function emitGuardUnavailable(host: HookHost, reason: string): Promise<number> {
   // cannot establish that the command is safe. Fail closed rather than letting
   // an adapter or runtime incompatibility silently remove the mechanical guard.
   return emitGuardDeny(host, `sfactory guard unavailable: ${reason}`);
+}
+
+interface PrimaryConfigLoadFailure {
+  error: unknown;
+  primaryRoot: string;
+  configPath: string;
+}
+
+function primaryConfigLoadFailure(workdir: string): PrimaryConfigLoadFailure | undefined {
+  try {
+    const primaryRoot = getPrimaryCheckoutRoot(workdir);
+    const configPath = configPathFor(primaryRoot);
+    if (!existsSync(configPath)) return undefined;
+    try {
+      loadConfig(primaryRoot);
+      return undefined;
+    } catch (error) {
+      return { error, primaryRoot, configPath };
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+function delegatedFailureSuffix(delegated: PrimaryRuntimeInvocation): string {
+  return delegated.state === "failed"
+    ? ` Trusted primary runtime routing was unavailable: ${delegated.reason}`
+    : "";
+}
+
+async function emitSessionWarning(host: HookHost, warning: string): Promise<number> {
+  const encoded = HOST_HOOK_CODECS[host].encodeSessionContext(warning);
+  if (encoded !== undefined) await writeJson(encoded);
+  return 0;
 }
 
 export async function runHostGuard(host: HookHost, payload: HookPayload): Promise<number> {
@@ -85,10 +311,14 @@ export async function runHostGuard(host: HookHost, payload: HookPayload): Promis
     try {
       config = loadConfig(primaryRoot);
     } catch (error) {
-      if (existsSync(configPathFor(primaryRoot))) {
+      const configPath = configPathFor(primaryRoot);
+      if (existsSync(configPath)) {
+        const delegated = await invokePrimaryRuntime(host, "guard", payload, workdir, true);
+        if (delegated.state === "handled") return delegated.code;
+        const routingSuffix = delegatedFailureSuffix(delegated);
         return await emitGuardUnavailable(
           host,
-          `${error instanceof Error ? error.message : String(error)}. Repair .factory/config.json or run ${inferCliPrefix(primaryRoot)} doctor before executing shell commands.`,
+          `${configLoadFailureGuidance(error, primaryRoot, workdir)}${routingSuffix}`,
         );
       }
       config = undefined;
@@ -123,7 +353,20 @@ export async function runHostGuard(host: HookHost, payload: HookPayload): Promis
 }
 
 export async function runHostSessionStart(host: HookHost, payload: HookPayload): Promise<number> {
-  const context = buildSessionStartContext(invocationDirectory(host, payload));
+  const workdir = invocationDirectory(host, payload);
+  const failure = primaryConfigLoadFailure(workdir);
+  if (failure) {
+    const delegated = await invokePrimaryRuntime(host, "session-start", payload, workdir, true);
+    if (delegated.state === "handled") return delegated.code;
+    if (isLikelyRuntimeConfigSkew(failure.error, failure.configPath)) {
+      const guidance = `${configLoadFailureGuidance(failure.error, failure.primaryRoot, workdir)}${delegatedFailureSuffix(delegated)}`;
+      return emitSessionWarning(host, `Factory hook runtime warning: ${guidance}`);
+    }
+    if (delegated.state === "failed") {
+      return emitSessionWarning(host, `Factory hook runtime warning: ${delegated.reason}`);
+    }
+  }
+  const context = buildSessionStartContext(workdir);
   if (!context) return 0;
   const encoded = HOST_HOOK_CODECS[host].encodeSessionContext(context);
   if (encoded !== undefined) await writeJson(encoded);
@@ -156,6 +399,18 @@ export async function runHostHookCli(argv: string[]): Promise<number> {
     if (kind === "guard") return emitGuardUnavailable(host, "malformed hook JSON input");
     return 0;
   }
+
+  const delegated = await invokePrimaryRuntime(
+    host,
+    kind,
+    parsed.payload,
+    invocationDirectory(host, parsed.payload),
+  );
+  if (delegated.state === "failed") {
+    if (kind === "guard") return emitGuardUnavailable(host, delegated.reason);
+    return emitSessionWarning(host, `Factory hook runtime warning: ${delegated.reason}`);
+  }
+  if (delegated.state === "handled") return delegated.code;
 
   if (kind === "guard") {
     return runHostGuard(host, parsed.payload);

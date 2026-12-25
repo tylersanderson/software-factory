@@ -194,8 +194,21 @@ Malformed hook payloads fail closed intentionally. Re-run `sfactory sync`, inspe
 
 The guard fails closed for every shell command whose working directory is not inside a git repository, because it cannot resolve the trusted primary checkout that its path-sensitive policies depend on. This is deliberate: fail-open would let an agent escape all protection by `cd`-ing into a scratch directory. Run commands from inside the checkout; genuinely repo-independent scratch work belongs outside the guarded agent session.
 
+### Guard reports vendored runtime/config compatibility skew
+
+A vendored hook runtime can be older than the trusted primary checkout configuration it is asked to validate. Current vendored worktree entrypoints delegate evaluation to the trusted primary runtime when vendored runtime package versions differ or the local runtime cannot parse project configuration (including compatibility skew), but legacy copies created before this routing may fail closed while parsing newer additive input such as object-form `projectDocs`. When the guard reports likely runtime/config compatibility skew, do not hand-edit `.factory/runtime/`, disable hooks, bypass ownership inspection, or start a merge merely to inspect the worktree.
+
+A human operator should run factory-managed sync and validation from the trusted primary checkout with the exact CLI prefix shown in the project operating contract:
+
+```bash
+sfactory --cwd <issue-worktree> sync
+sfactory --cwd <issue-worktree> doctor
+```
+
+Quote paths as required by the operator shell. The sync command writes factory-managed files in the target worktree but does not execute dependency installation, build, test, setup, or arbitrary repository-controlled code. If sync reports conflicts or config validation still fails, stop and inspect the reported files; use `--force` only after a human determines that the managed-file conflicts should be overwritten. After successful recovery, restart the interrupted workflow's ownership, continuity, conflict-state, and upstream inspection from the beginning.
+
 ### Generated host hook runtime does not resolve
 
-Devin, Gemini, Cursor, and Windsurf hooks intentionally use a relative command (`node .factory/runtime/hooks/host-hook.js ...` in vendored mode, `node .factory/hook.mjs ...` in linked mode). The host must execute hooks from the project root and `node` must be on `PATH`. Open the project root rather than a parent/child directory, sync again, and validate the hook live. Codex uses git metadata instead; on Windows its generated command is PowerShell-specific and cmd execution is unsupported.
+Devin, Gemini, Cursor, and Windsurf hooks intentionally use a relative command (`node .factory/runtime/hooks/host-hook.js ...` in vendored mode, `node .factory/hook.mjs ...` in linked mode). The host must execute hooks from the project root and `node` must be on `PATH`. In a vendored factory worktree, that entrypoint delegates evaluation to the trusted primary checkout runtime when vendored runtime package versions differ or the local runtime cannot parse project configuration (including compatibility skew); failure to load the trusted primary runtime fails closed for guard evaluation. Open the project root rather than a parent/child directory, sync again, and validate the hook live. Codex uses git metadata instead; on Windows its generated command is PowerShell-specific and cmd execution is unsupported.
 
 In linked mode, guard denials whose operator message says the `sfactory` package cannot be loaded mean the shim could not resolve the package — either locally or from the trusted primary checkout, which it locates through git metadata as a fallback (this covers factory worktrees, which are siblings of the primary checkout and cannot see its `node_modules` through ordinary resolution). The shim fails closed intentionally. Run `npm install` in the primary checkout; in monorepos the package must be resolvable through the checkout's `node_modules` chain. The primary-checkout fallback requires `git` on `PATH` and a worktree layout whose git metadata is intact.

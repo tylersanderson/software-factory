@@ -953,6 +953,17 @@ function validateProjectDocs(input: Record<string, unknown>): ProjectDocumentCon
   });
 }
 
+export function hasValidObjectFormProjectDocs(input: unknown): boolean {
+  if (!isRecord(input) || !Array.isArray(input.projectDocs)) return false;
+  if (!input.projectDocs.some((entry) => isRecord(entry))) return false;
+  try {
+    validateProjectDocs(input);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function validateMaxRepairCycles(input: Record<string, unknown>): number {
   const maxRepairCycles = input.maxRepairCycles ?? DEFAULT_CONFIG.maxRepairCycles;
   if (!Number.isInteger(maxRepairCycles) || Number(maxRepairCycles) < 1) {

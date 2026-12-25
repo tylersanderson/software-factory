@@ -45,6 +45,12 @@ Generated host hooks are owned when they exactly match the current generated sha
 
 `.factory/config.json` requires exactly `"schemaVersion": 1` so format evolution fails with actionable errors instead of uncertain interpretation. Missing, non-integer, and future versions are all rejected with migration guidance; no automatic migration exists. The version field does not provide forward compatibility: older installed packages reject newly added fields regardless.
 
+### Vendored hook-runtime input compatibility
+
+An unchanged `schemaVersion` is not permission to assume every vendored hook runtime can parse newly admitted input. Within one schema version, additive input forms must remain parseable by every vendored hook runtime still supported for active factory worktrees. If a form cannot satisfy that rule, the release must declare an explicit runtime compatibility boundary in the changelog and upgrade documentation: which runtime version first parses the form, which older runtimes reject it, and the operator-controlled recovery path for already-created worktrees. Do not commit the newer form to a project until its trusted primary checkout has been upgraded and synced, and coordinate or recover active worktrees before expecting agents to use hooks there.
+
+A compatibility boundary is a deliberate migration contract, not a silent schema mutation. When no boundary is documented, additive input forms within schema version 1 must be treated as required to remain parseable by supported vendored runtimes. When a boundary is documented, recovery still uses trusted-primary or factory-managed sync mechanics; it never requires hand-editing `.factory/runtime/`, disabling hooks, bypassing ownership inspection, or merging a branch merely to make read-only inspection possible.
+
 Upgrade the package, project config, and generated files together. In `linked` install mode most upgrades are just the dependency bump — hook runtime, skill prompts, schema, and the operating contract resolve live from the installed package, and `sfactory sync` is needed only when a release adds skills or changes host hook shapes (SessionStart prints a drift advisory in that case). In vendored mode:
 
 1. read the target release notes and changelog;

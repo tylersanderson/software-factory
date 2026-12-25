@@ -190,6 +190,18 @@ describe("published JSON schema contract", () => {
     ).toContain("Unicode NFC");
   });
 
+  test("schema descriptions state vendored runtime compatibility boundaries for additive config input", () => {
+    const typedSchema = schema as {
+      properties?: {
+        schemaVersion?: { description?: string };
+        projectDocs?: { description?: string };
+      };
+    };
+    expect(typedSchema.properties?.schemaVersion?.description).toContain("compatibility boundary");
+    expect(typedSchema.properties?.projectDocs?.description).toContain("vendored hook runtimes");
+    expect(typedSchema.properties?.projectDocs?.description).toContain("compatibility boundary");
+  });
+
   test("rejects invalid trust, timeout, path, and topology scalar values", () => {
     for (const input of [
       { worktree: { prSetup: "sometimes" } },
