@@ -149,34 +149,43 @@ function readJsonFile(filePath: string): unknown {
   return JSON.parse(readFileSync(filePath, "utf8")) as unknown;
 }
 
-function runtimeConfigCompatibility(
+interface RuntimeConfigCompatibilityAssessment {
+  baseConfigValid: boolean;
+  classification: ConfigRuntimeCompatibilityClassification | undefined;
+}
+
+function assessRuntimeConfigCompatibility(
   primaryRoot: string,
-): ConfigRuntimeCompatibilityClassification | undefined {
+): RuntimeConfigCompatibilityAssessment {
   try {
     loadBaseConfig(primaryRoot);
-    return undefined;
+    return { baseConfigValid: true, classification: undefined };
   } catch (baseError) {
     try {
       const classification = classifyConfigRuntimeCompatibility(
         baseError,
         readJsonFile(configPathFor(primaryRoot)),
       );
-      return classification.isCompatibility ? classification : undefined;
+      return {
+        baseConfigValid: false,
+        classification: classification.isCompatibility ? classification : undefined,
+      };
     } catch {
-      return undefined;
+      return { baseConfigValid: false, classification: undefined };
     }
   }
 }
 
 function isLikelyRuntimeConfigSkew(primaryRoot: string): boolean {
-  return runtimeConfigCompatibility(primaryRoot) !== undefined;
+  return assessRuntimeConfigCompatibility(primaryRoot).classification !== undefined;
 }
 
 function configLoadFailureGuidance(error: unknown, primaryRoot: string, workdir: string): string {
   const detail = error instanceof Error ? error.message : String(error);
-  const compatibility = runtimeConfigCompatibility(primaryRoot);
+  const assessment = assessRuntimeConfigCompatibility(primaryRoot);
+  const compatibility = assessment.classification;
   if (!compatibility) {
-    const repairTarget = detail.includes("config.local.json")
+    const repairTarget = assessment.baseConfigValid
       ? ".factory/config.local.json"
       : ".factory/config.json";
     return `${detail}. Repair ${repairTarget} or run ${inferCliPrefix(primaryRoot)} doctor before executing shell commands.`;

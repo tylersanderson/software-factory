@@ -12,6 +12,7 @@ import {
 } from "./schema-resolution.js";
 import {
   configPathFor,
+  DEFAULT_CONFIG,
   FACTORY_CONFIG_LINKED_SCHEMA_REF,
   FACTORY_CONFIG_SCHEMA_REF,
   loadConfig,
@@ -605,8 +606,9 @@ function fallbackHookProbeConfig(cwd: string): HookProbeConfig | undefined {
     if (!isRecord(parsed)) return undefined;
     if (parsed.agents !== undefined && !isRecord(parsed.agents)) return undefined;
     const agents = isRecord(parsed.agents) ? parsed.agents : {};
-    if (agents.hooks !== undefined && agents.hooks !== true) return undefined;
-    const rawTargets = agents.targets ?? ["devin"];
+    const hooks = agents.hooks ?? DEFAULT_CONFIG.agents.hooks;
+    if (hooks !== true) return undefined;
+    const rawTargets = agents.targets ?? DEFAULT_CONFIG.agents.targets;
     if (!Array.isArray(rawTargets)) return undefined;
     const targets = rawTargets.filter(
       (target): target is FactoryConfig["agents"]["targets"][number] =>
@@ -622,7 +624,7 @@ function fallbackHookProbeConfig(cwd: string): HookProbeConfig | undefined {
     }
     return {
       targets,
-      hooks: true,
+      hooks,
       installMode: parsed.installMode === "linked" ? "linked" : "vendored",
     };
   } catch {
