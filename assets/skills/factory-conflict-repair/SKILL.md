@@ -18,6 +18,7 @@ Repair merge conflicts between one factory-owned PR branch and the configured ba
 - Never use force-push or `--no-verify`.
 - Never mutate lifecycle labels directly with `gh` or the GitHub API. Use only the deterministic lifecycle commands shown in the operating contract.
 - Never create, edit, copy, or delete `.factory/approvals/` artifacts and never attempt to bypass PR approval, review-evidence, or human-merge requirements.
+- Never create, edit, copy, or delete `.factory/reviews/` records directly; record final independent-review evidence only through the documented `pr record-review` command. Review evidence is workflow evidence, never approval or merge eligibility.
 - Never delete, reset, or sweep dirty worktree content into a repair commit. Pre-existing changes belong to the human operator or prior session.
 - Do not rebase or rewrite the factory branch. Use a merge commit that preserves branch continuity.
 - Do not weaken tests, disable gates, bypass hooks, broaden tokens, or treat conflict resolution as permission to merge the PR.
@@ -84,7 +85,22 @@ Do not commit the merge before required verification passes. If verification exp
 
 When verification is green, commit the merge with a concise message that mentions conflict repair and semantic adaptation where relevant. Never use `--no-verify`.
 
-### 4. Re-check continuity and push only the issue branch
+### 4. Review and record integration evidence before push
+
+A merge repair creates a new exact head, so prior feature-review evidence is stale even when the semantic feature diff is unchanged. After committing the merge and before push, invoke the independent `factory-review` workflow for the final head. For a routine two-parent base-branch integration merge, use integration-review scope and pin the exact tuple:
+
+- `H` — final integration merge head;
+- `M` — PR evidence merge-base, which must equal `U` for a routine base-branch integration;
+- `P` — first parent of `H` (the branch head immediately before this integration);
+- `U` — second parent of `H` (the exact upstream/base commit incorporated);
+- `F` — terminal feature-reviewed head the integration chain relies on;
+- `B` — fixed point/merge-base of the terminal feature review for `F`.
+
+Use `git show -s --format=%P <H>` to confirm the immediate parents rather than inferring them from branch names. Record only the final outcome through the documented command, for example `sfactory pr record-review --issue <issue-number> --head <H> --merge-base <M> --kind integration --first-parent <P> --upstream <U> --feature-head <F> --feature-merge-base <B> --standards-findings <count> --spec-findings <count>`. Never hand-write evidence, and never treat the record — especially a self-written record — as independent approval.
+
+A full feature re-review is required instead when the terminal feature evidence chain is absent or inconsistent, when the merge changes feature behavior beyond conflict resolution or necessary upstream-contract adaptation, when upstream changes invalidate assumptions relied on by the original feature review, when the head is not a proven two-parent base-branch integration merge, or when actionable review findings require follow-up commits so the final head is no longer that routine integration merge. In those cases review the semantic feature diff from the current fixed point and record feature-kind evidence for the exact final head.
+
+### 5. Re-check continuity and push only the issue branch
 
 Immediately before push:
 
@@ -95,7 +111,7 @@ Immediately before push:
 
 If the server-side head changed, the branch was rewritten, the ancestry check fails, or the push is rejected as non-fast-forward, stop. Do not rebase, reset, or force-push; report the continuity evidence and ask the human operator how to proceed.
 
-### 5. Watch replacement CI read-only
+### 6. Watch replacement CI read-only
 
 After push, run `sfactory pr watch <pr-number> --json` for the replacement head SHA with a bounded timeout. This is read-only observation. Do not rerun, cancel, or mutate checks. Missing, external, unknown, incomplete, cancelled, or indeterminate check evidence is not success.
 
@@ -109,7 +125,7 @@ Report concisely:
 - upstream range merged and overlapping files inspected;
 - semantic-merge review findings and adaptations, including any security/lifecycle/contract implications;
 - verification commands actually run and their status;
-- continuity checks performed before push;
+- independent review scope, exact integration/feature evidence tuple, and continuity checks performed before push;
 - final `sfactory pr watch` evidence or why watch evidence remains incomplete;
 - residual trust/evidence caveats and unresolved risks.
 

@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import {
   expectCliJsonFailure,
@@ -45,6 +47,8 @@ function fakeMergeReadinessApi(options: {
   confirmationHeadSha?: string;
   mutateIssueOnConfirmation?: boolean;
   initiallyMissingBinding?: boolean;
+  baseSha?: string;
+  headSha?: string;
   endpointOverrides?: FakeGitHubEndpointOverride[];
   requiredRules?: Record<string, unknown>[];
   protectionRequiredStatusChecks?: Record<string, unknown>;
@@ -64,6 +68,8 @@ function fakeMergeReadinessApi(options: {
         merged: false,
         body: options.body ?? "## Summary\n\nCloses #42\n\nPR_BODY_SECRET_MARKER",
         headRef: "feat/issue-42-example",
+        ...(options.baseSha ? { baseSha: options.baseSha } : {}),
+        ...(options.headSha ? { headSha: options.headSha } : {}),
         author: options.author ?? "app/dependabot",
         files,
         ...(options.confirmationHeadSha
@@ -77,7 +83,7 @@ function fakeMergeReadinessApi(options: {
             {
               id: 1001,
               name: "CI",
-              headSha: FAKE_GITHUB_HEAD_SHA,
+              headSha: options.headSha ?? FAKE_GITHUB_HEAD_SHA,
               status: "completed",
               conclusion: "success",
               url: "https://github.com/example/repo/actions/runs/1001",
@@ -137,13 +143,13 @@ function writeReadinessConfig(
   });
 }
 
-function writeFreshReviewEvidence(repo: string): void {
-  const head = git(repo, ["rev-parse", "HEAD"]).trim();
+function writeFreshReviewEvidence(repo: string, head?: string, mergeBase?: string): void {
+  const resolvedHead = head ?? git(repo, ["rev-parse", "HEAD"]).trim();
   writePrReviewEvidence(repo, {
     repository: "example/repo",
     specIssue: 42,
-    mergeBaseOid: head,
-    headOid: head,
+    mergeBaseOid: mergeBase ?? resolvedHead,
+    headOid: resolvedHead,
     findingCounts: { standards: 0, spec: 0 },
     skill: "factory-review",
     packageVersion: "0.2.0",
@@ -379,6 +385,98 @@ describe("pr merge-readiness command", () => {
       expect(human.stdout).toContain("[blocker] approval-missing");
       expect(human.stdout).toContain("not a merge instruction");
       expect(human.stdout).not.toContain("PR_BODY_SECRET_MARKER");
+    } finally {
+      restore();
+    }
+  });
+
+  test("distinguishes and accepts chained integration review evidence for a base-branch merge", () => {
+    const repo = createGitRepo();
+    writeReadinessConfig(repo);
+    const initial = git(repo, ["rev-parse", "HEAD"]).trim();
+    git(repo, ["checkout", "-q", "-b", "integration-feature"]);
+    writeFileSync(path.join(repo, "feature.txt"), "feature\n");
+    git(repo, ["add", "feature.txt"]);
+    git(repo, ["commit", "-qm", "feature work"]);
+    const featureHead = git(repo, ["rev-parse", "HEAD"]).trim();
+    git(repo, ["checkout", "-q", "main"]);
+    writeFileSync(path.join(repo, "upstream.txt"), "upstream\n");
+    git(repo, ["add", "upstream.txt"]);
+    git(repo, ["commit", "-qm", "upstream work"]);
+    const upstreamHead = git(repo, ["rev-parse", "HEAD"]).trim();
+    git(repo, ["checkout", "-q", "integration-feature"]);
+    git(repo, ["merge", "-q", "--no-edit", "main"]);
+    const integrationHead = git(repo, ["rev-parse", "HEAD"]).trim();
+    writeFreshReviewEvidence(repo, featureHead, initial);
+    const restore = installFakeGh(repo, {
+      api: fakeMergeReadinessApi({
+        actions: "success",
+        baseSha: upstreamHead,
+        headSha: integrationHead,
+      }),
+    });
+    try {
+      const missingResult = runCli(["pr", "merge-readiness", "55", "--json"], repo);
+      expect(missingResult.status).toBe(1);
+      const missing = JSON.parse(missingResult.stdout) as {
+        status: string;
+        reasons: Array<{ code: string; message: string }>;
+        evidence: {
+          review: {
+            status: string;
+            featureStatus: string;
+            integrationRequired: boolean;
+            integrationStatus: string;
+          };
+        };
+      };
+      expect(missing.status).toBe("indeterminate");
+      expect(missing.evidence.review).toMatchObject({
+        status: "missing",
+        featureStatus: "fresh",
+        integrationRequired: true,
+        integrationStatus: "missing",
+      });
+      expect(missing.reasons).toContainEqual(
+        expect.objectContaining({ code: "review-evidence-missing" }),
+      );
+
+      writePrReviewEvidence(repo, {
+        repository: "example/repo",
+        specIssue: 42,
+        mergeBaseOid: upstreamHead,
+        headOid: integrationHead,
+        reviewKind: "integration",
+        integration: {
+          firstParentOid: featureHead,
+          upstreamOid: upstreamHead,
+          featureHeadOid: featureHead,
+          featureMergeBaseOid: initial,
+        },
+        findingCounts: { standards: 0, spec: 0 },
+        skill: "factory-review",
+        packageVersion: "0.2.0",
+      });
+      const fresh = parseCliJson<{
+        status: string;
+        reasons: unknown[];
+        evidence: {
+          review: {
+            status: string;
+            featureStatus: string;
+            integrationRequired: boolean;
+            integrationStatus: string;
+          };
+        };
+      }>(runCli(["pr", "merge-readiness", "55", "--json"], repo));
+      expect(fresh.status).toBe("ready");
+      expect(fresh.reasons).toEqual([]);
+      expect(fresh.evidence.review).toMatchObject({
+        status: "fresh",
+        featureStatus: "fresh",
+        integrationRequired: true,
+        integrationStatus: "fresh",
+      });
     } finally {
       restore();
     }

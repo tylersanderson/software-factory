@@ -142,6 +142,18 @@ function printInspectionHuman(inspection: PrInspection, cliPrefix = "sfactory"):
             ? ""
             : " (not required)"
       }\n` +
+      (inspection.review.integration.required
+        ? `  Feature review evidence: ${inspection.review.feature.status}${
+            inspection.review.feature.problems[0]
+              ? ` (${sanitizeProcessOutput(inspection.review.feature.problems[0], 300)})`
+              : ""
+          }\n` +
+          `  Integration review evidence: ${inspection.review.integration.status}${
+            inspection.review.integration.problems[0]
+              ? ` (${sanitizeProcessOutput(inspection.review.integration.problems[0], 300)})`
+              : ""
+          }\n`
+        : "") +
       (!inspection.approval.approved && inspection.approval.requiredExceptions.length > 0
         ? `  Next: ${cliPrefix} pr approve ${inspection.number}\n`
         : ""),
@@ -173,6 +185,11 @@ export function recordPrReviewCli(
     issue?: string;
     head?: string;
     mergeBase?: string;
+    kind?: string;
+    firstParent?: string;
+    upstream?: string;
+    featureHead?: string;
+    featureMergeBase?: string;
     standardsFindings?: string;
     specFindings?: string;
   },
@@ -182,6 +199,43 @@ export function recordPrReviewCli(
   const specIssue = parsePositiveInteger(input.issue, "--issue", "CLI_USAGE");
   const headOid = requiredOidFlag(input.head, "--head");
   const mergeBaseOid = requiredOidFlag(input.mergeBase, "--merge-base");
+  const reviewKind = input.kind ?? "feature";
+  if (reviewKind !== "feature" && reviewKind !== "integration") {
+    throw new FactoryError("CLI_USAGE", "--kind must be feature or integration");
+  }
+  const integrationFlags = [
+    input.firstParent,
+    input.upstream,
+    input.featureHead,
+    input.featureMergeBase,
+  ];
+  if (reviewKind === "feature" && integrationFlags.some((value) => value !== undefined)) {
+    throw new FactoryError(
+      "CLI_USAGE",
+      "--first-parent, --upstream, --feature-head, and --feature-merge-base require --kind integration",
+    );
+  }
+  if (reviewKind === "integration" && integrationFlags.some((value) => value === undefined)) {
+    throw new FactoryError(
+      "CLI_USAGE",
+      "--kind integration requires --first-parent, --upstream, --feature-head, and --feature-merge-base commit SHAs",
+    );
+  }
+  const integration =
+    reviewKind === "integration"
+      ? {
+          firstParentOid: requiredOidFlag(input.firstParent, "--first-parent"),
+          upstreamOid: requiredOidFlag(input.upstream, "--upstream"),
+          featureHeadOid: requiredOidFlag(input.featureHead, "--feature-head"),
+          featureMergeBaseOid: requiredOidFlag(input.featureMergeBase, "--feature-merge-base"),
+        }
+      : undefined;
+  if (integration && mergeBaseOid !== integration.upstreamOid) {
+    throw new FactoryError(
+      "CLI_USAGE",
+      "--kind integration requires --merge-base and --upstream to be the same incorporated upstream commit",
+    );
+  }
   const findingCounts = {
     standards: parseNonNegativeInteger(input.standardsFindings, "--standards-findings"),
     spec: parseNonNegativeInteger(input.specFindings, "--spec-findings"),
@@ -200,6 +254,8 @@ export function recordPrReviewCli(
     specIssue,
     headOid,
     mergeBaseOid,
+    reviewKind,
+    ...(integration ? { integration } : {}),
     findingCounts,
     skill: config.review.skill,
     packageVersion: packageVersion(),
@@ -217,6 +273,10 @@ export function recordPrReviewCli(
       `  Spec issue: #${written.evidence.specIssue}\n` +
       `  Head: ${written.evidence.headOid}\n` +
       `  Merge-base: ${written.evidence.mergeBaseOid}\n` +
+      `  Review kind: ${written.evidence.reviewKind ?? "feature"}\n` +
+      (written.evidence.integration
+        ? `  Integration commits: first-parent=${written.evidence.integration.firstParentOid}, upstream=${written.evidence.integration.upstreamOid}, feature-head=${written.evidence.integration.featureHeadOid}, feature-merge-base=${written.evidence.integration.featureMergeBaseOid}\n`
+        : "") +
       `  Findings: standards=${written.evidence.findingCounts.standards}, spec=${written.evidence.findingCounts.spec}\n` +
       "  Note: workflow evidence only; it is not approval, authorization, or merge eligibility.\n",
   );

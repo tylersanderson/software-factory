@@ -12,13 +12,24 @@ export interface PrReviewFindingCounts {
   spec: number;
 }
 
+export type PrReviewKind = "feature" | "integration";
+
+export interface PrReviewIntegrationEvidence {
+  firstParentOid: string;
+  upstreamOid: string;
+  featureHeadOid: string;
+  featureMergeBaseOid: string;
+}
+
 export interface PrReviewEvidence {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
   type: "sfactory.pr-review-evidence";
   repository: string;
   specIssue: number;
   mergeBaseOid: string;
   headOid: string;
+  reviewKind?: PrReviewKind;
+  integration?: PrReviewIntegrationEvidence;
   findingCounts: PrReviewFindingCounts;
   skill: string;
   packageVersion: string;
@@ -27,16 +38,44 @@ export interface PrReviewEvidence {
 }
 
 export type PrReviewEvidenceStatus = "missing" | "fresh" | "stale";
+export type PrReviewIntegrationEvidenceStatus = PrReviewEvidenceStatus | "not-required";
 
-export interface PrReviewEvidenceAssessment {
+export interface PrReviewEvidenceScopeAssessment {
   status: PrReviewEvidenceStatus;
   problems: string[];
   evidencePath?: string;
   evidence?: PrReviewEvidence;
 }
 
+export interface PrReviewIntegrationEvidenceAssessment {
+  required: boolean;
+  status: PrReviewIntegrationEvidenceStatus;
+  problems: string[];
+  evidencePath?: string;
+  evidence?: PrReviewEvidence;
+}
+
+export interface PrReviewEvidenceAssessment {
+  status: PrReviewEvidenceStatus;
+  problems: string[];
+  evidencePath?: string;
+  evidence?: PrReviewEvidence;
+  feature: PrReviewEvidenceScopeAssessment;
+  integration: PrReviewIntegrationEvidenceAssessment;
+}
+
+export interface PrReviewEvidenceAssessmentInput {
+  repository: string;
+  headOid: string;
+  mergeBaseOid?: string;
+  baseRefOid?: string;
+  linkedIssueNumbers: number[];
+  commitParents?: (headOid: string) => readonly string[] | undefined;
+  isAncestor?: (ancestorOid: string, descendantOid: string) => boolean | undefined;
+}
+
 function canonicalEvidencePayload(evidence: Omit<PrReviewEvidence, "digest">): string {
-  return JSON.stringify({
+  const payload: Record<string, unknown> = {
     schemaVersion: evidence.schemaVersion,
     type: evidence.type,
     repository: evidence.repository,
@@ -50,7 +89,17 @@ function canonicalEvidencePayload(evidence: Omit<PrReviewEvidence, "digest">): s
     skill: evidence.skill,
     packageVersion: evidence.packageVersion,
     reviewedAt: evidence.reviewedAt,
-  });
+  };
+  if (evidence.schemaVersion === 2) payload.reviewKind = evidence.reviewKind;
+  if (evidence.integration) {
+    payload.integration = {
+      firstParentOid: evidence.integration.firstParentOid.toLowerCase(),
+      upstreamOid: evidence.integration.upstreamOid.toLowerCase(),
+      featureHeadOid: evidence.integration.featureHeadOid.toLowerCase(),
+      featureMergeBaseOid: evidence.integration.featureMergeBaseOid.toLowerCase(),
+    };
+  }
+  return JSON.stringify(payload);
 }
 
 export function prReviewEvidenceDigest(evidence: Omit<PrReviewEvidence, "digest">): string {
@@ -70,12 +119,72 @@ function validCount(value: unknown): value is number {
   return Number.isInteger(value) && Number(value) >= 0 && Number(value) <= 1_000_000;
 }
 
+function validReviewKind(value: unknown): value is PrReviewKind {
+  return value === "feature" || value === "integration";
+}
+
+function prReviewEvidenceKind(evidence: PrReviewEvidence): PrReviewKind {
+  return evidence.schemaVersion === 1 ? "feature" : (evidence.reviewKind ?? "feature");
+}
+
+function parseIntegrationEvidence(value: unknown): PrReviewIntegrationEvidence {
+  if (!isRecord(value)) {
+    throw new FactoryError(
+      "INVALID_INPUT",
+      "integration review evidence requires first-parent/upstream commit IDs",
+    );
+  }
+  if (
+    !isCommitOid(value.firstParentOid) ||
+    !isCommitOid(value.upstreamOid) ||
+    !isCommitOid(value.featureHeadOid) ||
+    !isCommitOid(value.featureMergeBaseOid)
+  ) {
+    throw new FactoryError("INVALID_INPUT", "integration review commit IDs are invalid");
+  }
+  return {
+    firstParentOid: value.firstParentOid.toLowerCase(),
+    upstreamOid: value.upstreamOid.toLowerCase(),
+    featureHeadOid: value.featureHeadOid.toLowerCase(),
+    featureMergeBaseOid: value.featureMergeBaseOid.toLowerCase(),
+  };
+}
+
 export function parsePrReviewEvidence(value: unknown): PrReviewEvidence {
   if (!isRecord(value)) {
     throw new FactoryError("INVALID_INPUT", "review evidence must be an object");
   }
-  if (value.schemaVersion !== 1) {
-    throw new FactoryError("INVALID_INPUT", "review evidence schemaVersion must be 1");
+  if (value.schemaVersion !== 1 && value.schemaVersion !== 2) {
+    throw new FactoryError("INVALID_INPUT", "review evidence schemaVersion must be 1 or 2");
+  }
+  const schemaVersion = value.schemaVersion;
+  if (schemaVersion === 1 && (value.reviewKind !== undefined || value.integration !== undefined)) {
+    throw new FactoryError(
+      "INVALID_INPUT",
+      "schemaVersion 1 records cannot include reviewKind or integration fields",
+    );
+  }
+  if (schemaVersion === 2 && !validReviewKind(value.reviewKind)) {
+    throw new FactoryError(
+      "INVALID_INPUT",
+      "schemaVersion 2 review evidence reviewKind must be feature or integration",
+    );
+  }
+  if (schemaVersion === 2 && value.reviewKind === "feature" && value.integration !== undefined) {
+    throw new FactoryError(
+      "INVALID_INPUT",
+      "feature review evidence must not include integration scope fields",
+    );
+  }
+  if (
+    schemaVersion === 2 &&
+    value.reviewKind === "integration" &&
+    value.integration === undefined
+  ) {
+    throw new FactoryError(
+      "INVALID_INPUT",
+      "integration review evidence requires first-parent/upstream commit IDs",
+    );
   }
   if (value.type !== "sfactory.pr-review-evidence") {
     throw new FactoryError("INVALID_INPUT", "review evidence type is invalid");
@@ -114,13 +223,19 @@ export function parsePrReviewEvidence(value: unknown): PrReviewEvidence {
   if (typeof value.digest !== "string" || !/^[0-9a-f]{64}$/.test(value.digest)) {
     throw new FactoryError("INVALID_INPUT", "review evidence digest is invalid");
   }
+  const integration =
+    schemaVersion === 2 && value.reviewKind === "integration"
+      ? parseIntegrationEvidence(value.integration)
+      : undefined;
   const evidence: PrReviewEvidence = {
-    schemaVersion: 1,
+    schemaVersion,
     type: "sfactory.pr-review-evidence",
     repository: value.repository,
     specIssue: Number(value.specIssue),
     mergeBaseOid: value.mergeBaseOid.toLowerCase(),
     headOid: value.headOid.toLowerCase(),
+    ...(schemaVersion === 2 ? { reviewKind: value.reviewKind as PrReviewKind } : {}),
+    ...(integration ? { integration } : {}),
     findingCounts: {
       standards: value.findingCounts.standards,
       spec: value.findingCounts.spec,
@@ -148,19 +263,42 @@ export function prReviewEvidencePath(
   return path.join(prReviewEvidenceDirectory(primaryRoot), `${evidence.digest}.json`);
 }
 
+export interface WritePrReviewEvidenceInput {
+  repository: string;
+  specIssue: number;
+  mergeBaseOid: string;
+  headOid: string;
+  reviewKind?: PrReviewKind;
+  integration?: PrReviewIntegrationEvidence;
+  findingCounts: PrReviewFindingCounts;
+  skill: string;
+  packageVersion: string;
+  reviewedAt?: string;
+}
+
 export function writePrReviewEvidence(
   primaryRoot: string,
-  input: Omit<PrReviewEvidence, "schemaVersion" | "type" | "digest" | "reviewedAt"> & {
-    reviewedAt?: string;
-  },
+  input: WritePrReviewEvidenceInput,
 ): { evidence: PrReviewEvidence; path: string } {
+  const reviewKind = input.reviewKind ?? "feature";
   const base = {
-    schemaVersion: 1 as const,
+    schemaVersion: 2 as const,
     type: "sfactory.pr-review-evidence" as const,
     repository: input.repository,
     specIssue: input.specIssue,
     mergeBaseOid: input.mergeBaseOid.toLowerCase(),
     headOid: input.headOid.toLowerCase(),
+    reviewKind,
+    ...(input.integration
+      ? {
+          integration: {
+            firstParentOid: input.integration.firstParentOid.toLowerCase(),
+            upstreamOid: input.integration.upstreamOid.toLowerCase(),
+            featureHeadOid: input.integration.featureHeadOid.toLowerCase(),
+            featureMergeBaseOid: input.integration.featureMergeBaseOid.toLowerCase(),
+          },
+        }
+      : {}),
     findingCounts: {
       standards: input.findingCounts.standards,
       spec: input.findingCounts.spec,
@@ -189,8 +327,14 @@ function pathIsSymlink(target: string): boolean {
   }
 }
 
+interface EvidenceEntry {
+  evidence: PrReviewEvidence;
+  path: string;
+  file: string;
+}
+
 function readEvidence(primaryRoot: string): {
-  entries: { evidence: PrReviewEvidence; path: string; file: string }[];
+  entries: EvidenceEntry[];
   problems: string[];
 } {
   const directory = prReviewEvidenceDirectory(primaryRoot);
@@ -201,7 +345,7 @@ function readEvidence(primaryRoot: string): {
       problems: ["review evidence path contains a symlink; refusing to trust it"],
     };
   }
-  const entries: { evidence: PrReviewEvidence; path: string; file: string }[] = [];
+  const entries: EvidenceEntry[] = [];
   const problems: string[] = [];
   let files: string[];
   try {
@@ -237,28 +381,50 @@ function readEvidence(primaryRoot: string): {
   return { entries, problems };
 }
 
-function newestFirst(
-  left: { evidence: PrReviewEvidence; path: string },
-  right: { evidence: PrReviewEvidence; path: string },
-): number {
+function newestFirst(left: EvidenceEntry, right: EvidenceEntry): number {
   const time = Date.parse(right.evidence.reviewedAt) - Date.parse(left.evidence.reviewedAt);
   if (time !== 0) return time;
   return right.evidence.digest.localeCompare(left.evidence.digest);
 }
 
-export function assessPrReviewEvidence(
-  primaryRoot: string,
-  input: {
-    repository: string;
-    headOid: string;
-    mergeBaseOid?: string;
-    linkedIssueNumbers: number[];
-  },
-): PrReviewEvidenceAssessment {
-  const { entries, problems } = readEvidence(primaryRoot);
-  const repositoryEntries = entries.filter(
-    (entry) => entry.evidence.repository === input.repository,
+function scope(
+  status: PrReviewEvidenceStatus,
+  problems: string[],
+  entry?: EvidenceEntry,
+): PrReviewEvidenceScopeAssessment {
+  return {
+    status,
+    problems,
+    ...(entry ? { evidencePath: entry.path, evidence: entry.evidence } : {}),
+  };
+}
+
+function linkProblem(evidence: PrReviewEvidence, linkedIssueNumbers: number[]): string | undefined {
+  if (linkedIssueNumbers.length === 1 && linkedIssueNumbers[0] === evidence.specIssue) {
+    return undefined;
+  }
+  return linkedIssueNumbers.length > 0
+    ? `review evidence is for issue #${evidence.specIssue}, but the PR links issue(s) ${linkedIssueNumbers.map((issue) => `#${issue}`).join(", ")}`
+    : `review evidence is for issue #${evidence.specIssue}, but the PR does not link a spec issue`;
+}
+
+function matchingRepository(entries: EvidenceEntry[], repository: string, kind?: PrReviewKind) {
+  return entries.filter(
+    (entry) =>
+      entry.evidence.repository === repository &&
+      (kind === undefined || prReviewEvidenceKind(entry.evidence) === kind),
   );
+}
+
+function assessExactEvidence(
+  entries: EvidenceEntry[],
+  input: PrReviewEvidenceAssessmentInput,
+  kind: PrReviewKind,
+): PrReviewEvidenceScopeAssessment {
+  const repositoryEntries = matchingRepository(entries, input.repository, kind);
+  const integration = kind === "integration";
+  const evidenceLabel = integration ? "integration review evidence" : "review evidence";
+  const freshnessLabel = integration ? "integration review freshness" : "review evidence freshness";
   const head = input.headOid.toLowerCase();
   const mergeBase = input.mergeBaseOid?.toLowerCase();
   const exact = mergeBase
@@ -270,28 +436,11 @@ export function assessPrReviewEvidence(
     : [];
   if (exact.length > 0) {
     const match = exact[0]!;
-    if (
-      input.linkedIssueNumbers.length === 1 &&
-      input.linkedIssueNumbers[0] === match.evidence.specIssue
-    ) {
-      return {
-        status: "fresh",
-        problems,
-        evidencePath: match.path,
-        evidence: match.evidence,
-      };
-    }
-    return {
-      status: "stale",
-      problems: [
-        ...problems,
-        input.linkedIssueNumbers.length > 0
-          ? `review evidence is for issue #${match.evidence.specIssue}, but the PR links issue(s) ${input.linkedIssueNumbers.map((issue) => `#${issue}`).join(", ")}`
-          : `review evidence is for issue #${match.evidence.specIssue}, but the PR does not link a spec issue`,
-      ],
-      evidencePath: match.path,
-      evidence: match.evidence,
-    };
+    const problems = [
+      linkProblem(match.evidence, input.linkedIssueNumbers),
+      integration ? integrationStructureProblem(match.evidence, input) : undefined,
+    ].filter((problem): problem is string => typeof problem === "string");
+    return problems.length > 0 ? scope("stale", problems, match) : scope("fresh", [], match);
   }
 
   const sameHead = repositoryEntries
@@ -299,36 +448,27 @@ export function assessPrReviewEvidence(
     .sort(newestFirst);
   if (!mergeBase) {
     if (sameHead.length > 0) {
-      const match = sameHead[0]!;
-      return {
-        status: "stale",
-        problems: [
-          ...problems,
-          "current PR merge-base could not be determined locally; review evidence freshness cannot be proven",
+      return scope(
+        "stale",
+        [
+          `current PR merge-base could not be determined locally; ${freshnessLabel} cannot be proven`,
         ],
-        evidencePath: match.path,
-        evidence: match.evidence,
-      };
+        sameHead[0],
+      );
     }
-    return {
-      status: "missing",
-      problems: [
-        ...problems,
-        "current PR merge-base could not be determined locally; review evidence freshness cannot be proven",
-      ],
-    };
+    return scope("missing", [
+      `current PR merge-base could not be determined locally; ${freshnessLabel} cannot be proven`,
+    ]);
   }
   if (sameHead.length > 0) {
     const match = sameHead[0]!;
-    return {
-      status: "stale",
-      problems: [
-        ...problems,
-        `review evidence merge-base ${match.evidence.mergeBaseOid} does not match current merge-base ${mergeBase}`,
+    return scope(
+      "stale",
+      [
+        `${evidenceLabel} merge-base ${match.evidence.mergeBaseOid} does not match current merge-base ${mergeBase}`,
       ],
-      evidencePath: match.path,
-      evidence: match.evidence,
-    };
+      match,
+    );
   }
 
   const linked = repositoryEntries
@@ -336,18 +476,294 @@ export function assessPrReviewEvidence(
     .sort(newestFirst);
   if (linked.length > 0) {
     const match = linked[0]!;
-    return {
-      status: "stale",
-      problems: [
-        ...problems,
-        `review evidence head ${match.evidence.headOid} does not match current PR head ${head}`,
-      ],
-      evidencePath: match.path,
-      evidence: match.evidence,
+    return scope(
+      "stale",
+      [`${evidenceLabel} head ${match.evidence.headOid} does not match current PR head ${head}`],
+      match,
+    );
+  }
+  return scope("missing", [
+    integration
+      ? "no integration review evidence matches the current PR head and merge-base"
+      : "no review evidence matches the current PR head and merge-base",
+  ]);
+}
+
+function safeCommitParents(
+  input: PrReviewEvidenceAssessmentInput,
+  headOid: string,
+): string[] | undefined {
+  if (!input.commitParents) return undefined;
+  try {
+    const parents = input.commitParents(headOid.toLowerCase());
+    if (!parents) return undefined;
+    const normalized = parents.map((parent) => parent.toLowerCase());
+    return normalized.every((parent) => isCommitOid(parent)) ? normalized : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function safeIsAncestor(
+  input: PrReviewEvidenceAssessmentInput,
+  ancestorOid: string,
+  descendantOid: string,
+): boolean | undefined {
+  if (!input.isAncestor) return undefined;
+  try {
+    return input.isAncestor(ancestorOid.toLowerCase(), descendantOid.toLowerCase());
+  } catch {
+    return undefined;
+  }
+}
+
+function integrationMergeContext(
+  input: PrReviewEvidenceAssessmentInput,
+): { required: false } | { required: true; firstParentOid: string; upstreamOid: string } {
+  const parents = safeCommitParents(input, input.headOid);
+  if (!parents || parents.length !== 2 || !input.baseRefOid) return { required: false };
+  const upstreamOid = parents[1]!;
+  if (safeIsAncestor(input, upstreamOid, input.baseRefOid) !== true) return { required: false };
+  return { required: true, firstParentOid: parents[0]!, upstreamOid };
+}
+
+function integrationStructureProblem(
+  evidence: PrReviewEvidence,
+  input: PrReviewEvidenceAssessmentInput,
+): string | undefined {
+  const integration = evidence.integration;
+  if (!integration) return "integration review evidence is missing its integration commit tuple";
+  const parents = safeCommitParents(input, evidence.headOid);
+  if (!parents) {
+    return `integration merge commit ${evidence.headOid} parentage could not be proven locally`;
+  }
+  if (parents.length !== 2) {
+    return `integration review supports exactly two-parent integration merges; commit ${evidence.headOid} has ${parents.length} parent(s)`;
+  }
+  if (parents[0] !== integration.firstParentOid) {
+    return `integration evidence first parent ${integration.firstParentOid} does not match merge commit first parent ${parents[0]}`;
+  }
+  if (parents[1] !== integration.upstreamOid) {
+    return `integration evidence upstream commit ${integration.upstreamOid} does not match merge commit second parent ${parents[1]}`;
+  }
+  if (evidence.mergeBaseOid !== integration.upstreamOid) {
+    return `integration evidence merge-base ${evidence.mergeBaseOid} does not match incorporated upstream commit ${integration.upstreamOid}`;
+  }
+  if (!input.baseRefOid) {
+    return "current PR base commit is unavailable; integration upstream ancestry cannot be proven";
+  }
+  const ancestor = safeIsAncestor(input, integration.upstreamOid, input.baseRefOid);
+  if (ancestor !== true) {
+    return ancestor === false
+      ? `integration upstream commit ${integration.upstreamOid} is not an ancestor of the current PR base ${input.baseRefOid}`
+      : `integration upstream ancestry for ${integration.upstreamOid} could not be proven locally`;
+  }
+  return undefined;
+}
+
+function assessFeatureFoundation(
+  entries: EvidenceEntry[],
+  input: PrReviewEvidenceAssessmentInput,
+  firstParentOid: string,
+  specIssue: number | undefined,
+  pinnedFeature?: { headOid: string; mergeBaseOid: string },
+): PrReviewEvidenceScopeAssessment {
+  const repositoryEntries = matchingRepository(entries, input.repository).filter(
+    (entry) => specIssue === undefined || entry.evidence.specIssue === specIssue,
+  );
+  const visited = new Set<string>();
+  let currentHead = firstParentOid.toLowerCase();
+  let pinned = pinnedFeature;
+  for (let depth = 0; depth < 100; depth += 1) {
+    if (visited.has(currentHead)) {
+      return scope("stale", [
+        `integration evidence chain contains a commit cycle at ${currentHead}`,
+      ]);
+    }
+    visited.add(currentHead);
+
+    const featureEntries = repositoryEntries
+      .filter(
+        (entry) =>
+          prReviewEvidenceKind(entry.evidence) === "feature" &&
+          entry.evidence.headOid === currentHead,
+      )
+      .sort(newestFirst);
+    if (pinned && currentHead === pinned.headOid) {
+      const pinnedMergeBase = pinned.mergeBaseOid;
+      const exactFeature = featureEntries.find(
+        (entry) => entry.evidence.mergeBaseOid === pinnedMergeBase,
+      );
+      if (exactFeature) return scope("fresh", [], exactFeature);
+      if (featureEntries.length > 0) {
+        const match = featureEntries[0]!;
+        return scope(
+          "stale",
+          [
+            `pinned feature review merge-base ${match.evidence.mergeBaseOid} does not match integration chain fixed point ${pinned.mergeBaseOid}`,
+          ],
+          match,
+        );
+      }
+      return scope("missing", [
+        `pinned feature review evidence is missing for head ${pinned.headOid} and merge-base ${pinned.mergeBaseOid}`,
+      ]);
+    }
+    if (!pinned && featureEntries.length > 0) {
+      return scope("fresh", [], featureEntries[0]);
+    }
+
+    const integration = repositoryEntries
+      .filter(
+        (entry) =>
+          prReviewEvidenceKind(entry.evidence) === "integration" &&
+          entry.evidence.headOid === currentHead,
+      )
+      .sort(newestFirst);
+    if (integration.length === 0) break;
+    const match = integration[0]!;
+    const structuralProblem = integrationStructureProblem(match.evidence, input);
+    if (structuralProblem) return scope("stale", [structuralProblem], match);
+    const recordPinned = {
+      headOid: match.evidence.integration!.featureHeadOid,
+      mergeBaseOid: match.evidence.integration!.featureMergeBaseOid,
     };
+    if (
+      pinned &&
+      (pinned.headOid !== recordPinned.headOid || pinned.mergeBaseOid !== recordPinned.mergeBaseOid)
+    ) {
+      return scope(
+        "stale",
+        [
+          `integration evidence chain pins inconsistent feature review commits (${pinned.headOid}/${pinned.mergeBaseOid} versus ${recordPinned.headOid}/${recordPinned.mergeBaseOid})`,
+        ],
+        match,
+      );
+    }
+    pinned ??= recordPinned;
+    currentHead = match.evidence.integration!.firstParentOid;
+  }
+
+  if (pinned) {
+    return scope("missing", [
+      `integration evidence chain does not reach pinned feature review head ${pinned.headOid} and merge-base ${pinned.mergeBaseOid}`,
+    ]);
+  }
+  const related = repositoryEntries
+    .filter((entry) => prReviewEvidenceKind(entry.evidence) === "feature")
+    .sort(newestFirst);
+  if (related.length > 0) {
+    const match = related[0]!;
+    return scope(
+      "stale",
+      [
+        `feature review evidence chain does not cover required pre-integration head ${firstParentOid}; nearest evidence is for head ${match.evidence.headOid}`,
+      ],
+      match,
+    );
+  }
+  return scope("missing", [
+    `no feature review evidence covers the pre-integration head chain starting at ${firstParentOid}`,
+  ]);
+}
+
+function uniqueProblems(problems: string[]): string[] {
+  return [...new Set(problems)];
+}
+
+function integrationAssessment(
+  required: boolean,
+  scopeAssessment: PrReviewEvidenceScopeAssessment | undefined,
+): PrReviewIntegrationEvidenceAssessment {
+  if (!required) {
+    return { required: false, status: "not-required", problems: [] };
   }
   return {
-    status: "missing",
-    problems: [...problems, "no review evidence matches the current PR head and merge-base"],
+    required: true,
+    status: scopeAssessment?.status ?? "missing",
+    problems: scopeAssessment?.problems ?? [
+      "integration review evidence assessment is unavailable",
+    ],
+    ...(scopeAssessment?.evidencePath ? { evidencePath: scopeAssessment.evidencePath } : {}),
+    ...(scopeAssessment?.evidence ? { evidence: scopeAssessment.evidence } : {}),
+  };
+}
+
+export function assessPrReviewEvidence(
+  primaryRoot: string,
+  input: PrReviewEvidenceAssessmentInput,
+): PrReviewEvidenceAssessment {
+  const { entries, problems: readProblems } = readEvidence(primaryRoot);
+  const mergeContext = integrationMergeContext(input);
+
+  if (!mergeContext.required) {
+    const feature = assessExactEvidence(entries, input, "feature");
+    const integration = integrationAssessment(false, undefined);
+    return {
+      status: feature.status,
+      problems: uniqueProblems([...readProblems, ...feature.problems]),
+      ...(feature.evidencePath ? { evidencePath: feature.evidencePath } : {}),
+      ...(feature.evidence ? { evidence: feature.evidence } : {}),
+      feature,
+      integration,
+    };
+  }
+
+  const directFeature = assessExactEvidence(entries, input, "feature");
+  if (directFeature.status === "fresh") {
+    const integration = integrationAssessment(false, undefined);
+    return {
+      status: "fresh",
+      problems: uniqueProblems([...readProblems, ...directFeature.problems]),
+      ...(directFeature.evidencePath ? { evidencePath: directFeature.evidencePath } : {}),
+      ...(directFeature.evidence ? { evidence: directFeature.evidence } : {}),
+      feature: directFeature,
+      integration,
+    };
+  }
+
+  const mergeBase = input.mergeBaseOid?.toLowerCase();
+  const exactIntegrationCandidates = mergeBase
+    ? matchingRepository(entries, input.repository, "integration")
+        .filter(
+          (entry) =>
+            entry.evidence.headOid === input.headOid.toLowerCase() &&
+            entry.evidence.mergeBaseOid === mergeBase,
+        )
+        .sort(newestFirst)
+    : [];
+  const chainSpecIssue =
+    input.linkedIssueNumbers.length === 1
+      ? input.linkedIssueNumbers[0]
+      : exactIntegrationCandidates[0]?.evidence.specIssue;
+  const integrationScope = assessExactEvidence(entries, input, "integration");
+  const exactIntegration = exactIntegrationCandidates[0]?.evidence.integration;
+  const feature = assessFeatureFoundation(
+    entries,
+    input,
+    mergeContext.firstParentOid,
+    chainSpecIssue,
+    exactIntegration
+      ? {
+          headOid: exactIntegration.featureHeadOid,
+          mergeBaseOid: exactIntegration.featureMergeBaseOid,
+        }
+      : undefined,
+  );
+  const integration = integrationAssessment(true, integrationScope);
+  const status: PrReviewEvidenceStatus =
+    feature.status === "fresh" && integration.status === "fresh"
+      ? "fresh"
+      : feature.status === "stale" || integration.status === "stale"
+        ? "stale"
+        : "missing";
+  const primaryEvidence = integration.evidence ? integration : feature;
+  return {
+    status,
+    problems: uniqueProblems([...readProblems, ...feature.problems, ...integration.problems]),
+    ...(primaryEvidence.evidencePath ? { evidencePath: primaryEvidence.evidencePath } : {}),
+    ...(primaryEvidence.evidence ? { evidence: primaryEvidence.evidence } : {}),
+    feature,
+    integration,
   };
 }

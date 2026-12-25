@@ -22,7 +22,9 @@ import { findMatchingPrApproval, type PrExceptionKind } from "./pr-approvals.js"
 import {
   assessPrReviewEvidence,
   type PrReviewEvidence,
+  type PrReviewEvidenceScopeAssessment,
   type PrReviewEvidenceStatus,
+  type PrReviewIntegrationEvidenceAssessment,
 } from "./pr-review-evidence.js";
 import { assessRiskPaths, type RiskAssessment } from "./risk.js";
 import { isTrustedPrAuthor } from "./trust.js";
@@ -70,6 +72,8 @@ export interface PrInspection {
     mergeBaseOid?: string;
     evidencePath?: string;
     evidence?: PrReviewEvidence;
+    feature: PrReviewEvidenceScopeAssessment;
+    integration: PrReviewIntegrationEvidenceAssessment;
     problems: string[];
   };
 }
@@ -89,6 +93,32 @@ function currentMergeBaseOid(primaryRoot: string, metadata: PrMetadata): string 
   });
   const oid = result.stdout.trim().toLowerCase();
   return result.ok && isCommitOid(oid) ? oid : undefined;
+}
+
+function commitParents(primaryRoot: string, headOid: string): string[] | undefined {
+  const result = runGit(primaryRoot, ["show", "-s", "--format=%P", headOid], {
+    allowFailure: true,
+  });
+  if (!result.ok) return undefined;
+  const parents = result.stdout
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((parent) => parent.toLowerCase());
+  return parents.length > 0 && parents.every((parent) => isCommitOid(parent)) ? parents : undefined;
+}
+
+function commitIsAncestor(
+  primaryRoot: string,
+  ancestorOid: string,
+  descendantOid: string,
+): boolean | undefined {
+  const result = runGit(primaryRoot, ["merge-base", "--is-ancestor", ancestorOid, descendantOid], {
+    allowFailure: true,
+  });
+  if (result.status === 0) return true;
+  if (result.status === 1) return false;
+  return undefined;
 }
 
 function authorTrusted(config: FactoryConfig, metadata: PrMetadata): boolean {
@@ -136,10 +166,23 @@ export function inspectPrMetadata(
         headOid: metadata.headRefOid,
         ...(mergeBaseOid ? { mergeBaseOid } : {}),
         linkedIssueNumbers: linkedIssueNumbers(metadata.body),
+        baseRefOid: metadata.baseRefOid,
+        commitParents: (headOid) => commitParents(primaryRoot, headOid),
+        isAncestor: (ancestorOid, descendantOid) =>
+          commitIsAncestor(primaryRoot, ancestorOid, descendantOid),
       })
     : {
         status: "missing" as const,
         problems: ["repository remote could not be resolved safely"],
+        feature: {
+          status: "missing" as const,
+          problems: ["repository remote could not be resolved safely"],
+        },
+        integration: {
+          required: false,
+          status: "not-required" as const,
+          problems: [],
+        },
       };
   return {
     number: metadata.number,
@@ -185,6 +228,8 @@ export function inspectPrMetadata(
       ...(mergeBaseOid ? { mergeBaseOid } : {}),
       ...(reviewAssessment.evidencePath ? { evidencePath: reviewAssessment.evidencePath } : {}),
       ...(reviewAssessment.evidence ? { evidence: reviewAssessment.evidence } : {}),
+      feature: reviewAssessment.feature,
+      integration: reviewAssessment.integration,
       problems: reviewAssessment.problems,
     },
   };

@@ -158,7 +158,7 @@ requires explicit --claim fresh, resume, or takeover. inspect also reports
 optional structured acceptance-criteria ids or warnings as advisory metadata; verification labels
 are never executed automatically.`,
   pr: `sfactory pr inspect <pr-number> [--json]
-  sfactory pr record-review --issue <issue-number> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--json]
+  sfactory pr record-review --issue <issue-number> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--kind <feature|integration>] [--first-parent <sha> --upstream <sha> --feature-head <sha> --feature-merge-base <sha>] [--json]
   sfactory pr approve <pr-number>
   sfactory pr verify <pr-number> [--json]
   sfactory pr watch <pr-number> [--json] [--timeout-seconds <n>] [--interval-seconds <n>]
@@ -293,6 +293,11 @@ const cliOptions = {
   issue: { type: "string" },
   head: { type: "string" },
   "merge-base": { type: "string" },
+  kind: { type: "string" },
+  "first-parent": { type: "string" },
+  upstream: { type: "string" },
+  "feature-head": { type: "string" },
+  "feature-merge-base": { type: "string" },
   "standards-findings": { type: "string" },
   "spec-findings": { type: "string" },
   to: { type: "string" },
@@ -461,7 +466,19 @@ const ISSUE_SUBCOMMAND_FLAGS: Record<string, string[]> = {
 
 const PR_SUBCOMMAND_FLAGS: Record<string, string[]> = {
   inspect: ["json"],
-  "record-review": ["json", "issue", "head", "merge-base", "standards-findings", "spec-findings"],
+  "record-review": [
+    "json",
+    "issue",
+    "head",
+    "merge-base",
+    "kind",
+    "first-parent",
+    "upstream",
+    "feature-head",
+    "feature-merge-base",
+    "standards-findings",
+    "spec-findings",
+  ],
   approve: [],
   verify: ["json"],
   watch: ["json", "timeout-seconds", "interval-seconds"],
@@ -1041,6 +1058,11 @@ async function main(): Promise<void> {
           issue: stringFlag(values, "issue"),
           head: stringFlag(values, "head"),
           mergeBase: stringFlag(values, "merge-base"),
+          kind: stringFlag(values, "kind"),
+          firstParent: stringFlag(values, "first-parent"),
+          upstream: stringFlag(values, "upstream"),
+          featureHead: stringFlag(values, "feature-head"),
+          featureMergeBase: stringFlag(values, "feature-merge-base"),
           standardsFindings: stringFlag(values, "standards-findings"),
           specFindings: stringFlag(values, "spec-findings"),
         },

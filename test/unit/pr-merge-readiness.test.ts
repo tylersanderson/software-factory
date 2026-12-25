@@ -65,6 +65,8 @@ function inspection(overrides: {
       required: true,
       status: "fresh",
       warning: false,
+      feature: { status: "fresh", problems: [] },
+      integration: { required: false, status: "not-required", problems: [] },
       problems: [],
     },
   };
@@ -257,7 +259,14 @@ describe("merge-readiness assessment", () => {
       const result = assessPrMergeReadiness(
         input({
           inspection: inspection({
-            review: { required: true, status, warning: true, problems: [] },
+            review: {
+              required: true,
+              status,
+              warning: true,
+              feature: { status, problems: [] },
+              integration: { required: false, status: "not-required", problems: [] },
+              problems: [],
+            },
           }),
           issue: inReviewIssue(),
         }),
@@ -269,18 +278,68 @@ describe("merge-readiness assessment", () => {
           impact: "indeterminate",
         }),
       );
-      expect(result.evidence.review).toMatchObject({ required: true, status, warning: true });
+      expect(result.evidence.review).toMatchObject({
+        required: true,
+        status,
+        warning: true,
+        featureStatus: status,
+        integrationRequired: false,
+        integrationStatus: "not-required",
+      });
     }
 
     const notRequired = assessPrMergeReadiness(
       input({
         inspection: inspection({
-          review: { required: false, status: "missing", warning: false, problems: [] },
+          review: {
+            required: false,
+            status: "missing",
+            warning: false,
+            feature: { status: "missing", problems: [] },
+            integration: { required: false, status: "not-required", problems: [] },
+            problems: [],
+          },
         }),
         issue: inReviewIssue(),
       }),
     );
     expect(notRequired.status).toBe("ready");
+  });
+
+  test("exposes feature and integration review scope detail for integration merge evidence", () => {
+    const result = assessPrMergeReadiness(
+      input({
+        inspection: inspection({
+          review: {
+            required: true,
+            status: "missing",
+            warning: true,
+            feature: { status: "fresh", problems: [] },
+            integration: {
+              required: true,
+              status: "missing",
+              problems: [
+                "no integration review evidence matches the current PR head and merge-base",
+              ],
+            },
+            problems: [],
+          },
+        }),
+        issue: inReviewIssue(),
+      }),
+    );
+    expect(result.status).toBe("indeterminate");
+    expect(result.reasons).toContainEqual(
+      expect.objectContaining({ code: "review-evidence-missing", impact: "indeterminate" }),
+    );
+    expect(
+      result.reasons.find((item) => item.code === "review-evidence-missing")?.message,
+    ).toContain("feature review fresh; integration review missing");
+    expect(result.evidence.review).toMatchObject({
+      featureStatus: "fresh",
+      integrationRequired: true,
+      integrationStatus: "missing",
+    });
   });
 
   test.each([

@@ -140,6 +140,9 @@ export interface PrMergeReadinessAssessment {
       required: boolean;
       status: PrInspection["review"]["status"];
       warning: boolean;
+      featureStatus: PrInspection["review"]["feature"]["status"];
+      integrationRequired: boolean;
+      integrationStatus: PrInspection["review"]["integration"]["status"];
     };
     isolation: {
       required: boolean;
@@ -568,13 +571,19 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
 
   if (inspection.review.required && inspection.review.status !== "fresh") {
     const missing = inspection.review.status === "missing";
+    const scopeDetail = [
+      `feature review ${inspection.review.feature.status}`,
+      inspection.review.integration.required
+        ? `integration review ${inspection.review.integration.status}`
+        : "integration review not required",
+    ].join("; ");
     reasons.push(
       reason(
         missing ? "review-evidence-missing" : "review-evidence-stale",
         "indeterminate",
         missing
-          ? "required independent-review evidence is missing for the exact PR head and merge-base"
-          : "required independent-review evidence is stale for the exact PR head or merge-base",
+          ? `required independent-review evidence is missing for the exact PR head and merge-base (${scopeDetail})`
+          : `required independent-review evidence is stale for the exact PR head or merge-base (${scopeDetail})`,
       ),
     );
   }
@@ -638,6 +647,9 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
         required: inspection.review.required,
         status: inspection.review.status,
         warning: inspection.review.warning,
+        featureStatus: inspection.review.feature.status,
+        integrationRequired: inspection.review.integration.required,
+        integrationStatus: inspection.review.integration.status,
       },
       isolation: {
         required: input.isolation.required,

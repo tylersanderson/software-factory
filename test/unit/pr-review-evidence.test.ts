@@ -6,6 +6,7 @@ import { findMatchingPrApproval } from "../../src/core/pr-approvals.js";
 import {
   assessPrReviewEvidence,
   parsePrReviewEvidence,
+  prReviewEvidenceDigest,
   prReviewEvidenceDirectory,
   writePrReviewEvidence,
 } from "../../src/core/pr-review-evidence.js";
@@ -23,6 +24,48 @@ afterEach(() => {
 const head = "0123456789abcdef0123456789abcdef01234567";
 const mergeBase = "89abcdef0123456789abcdef0123456789abcdef";
 const other = "abcdef0123456789abcdef0123456789abcdef0123";
+
+const featureHead = "1".repeat(40);
+const integrationHead = "2".repeat(40);
+const secondIntegrationHead = "5".repeat(40);
+const upstream = "3".repeat(40);
+const upstreamAdvanced = "6".repeat(40);
+const featureMergeBase = "7".repeat(40);
+const alternateFeatureHead = "4".repeat(40);
+const alternateFeatureMergeBase = "8".repeat(40);
+
+function integrationInput(overrides: Record<string, unknown> = {}) {
+  return input({
+    headOid: integrationHead,
+    mergeBaseOid: upstream,
+    reviewKind: "integration",
+    integration: {
+      firstParentOid: featureHead,
+      upstreamOid: upstream,
+      featureHeadOid: featureHead,
+      featureMergeBaseOid: featureMergeBase,
+    },
+    ...overrides,
+  });
+}
+
+function mergeAssessmentInput(overrides: Record<string, unknown> = {}) {
+  const parents: Record<string, string[]> = {
+    [integrationHead]: [featureHead, upstream],
+    [secondIntegrationHead]: [integrationHead, upstreamAdvanced],
+  };
+  return {
+    repository: "example/repo",
+    headOid: integrationHead,
+    mergeBaseOid: upstream,
+    baseRefOid: upstream,
+    linkedIssueNumbers: [42],
+    commitParents: (oid: string) => parents[oid],
+    isAncestor: (ancestor: string, descendant: string) =>
+      ancestor === descendant || (ancestor === upstream && descendant === upstreamAdvanced),
+    ...overrides,
+  };
+}
 
 function input(overrides: Record<string, unknown> = {}) {
   return {
@@ -128,5 +171,373 @@ describe("PR review evidence", () => {
         assessPrReviewEvidence(root, { repository: "example/repo", ...assessmentInput }).status,
       ).toBe("stale");
     }
+  });
+
+  test("round-trips schema v2 feature and integration records with exact integration commits", () => {
+    const root = tempDir();
+    const feature = writePrReviewEvidence(root, input({ reviewKind: "feature" }));
+    expect(feature.evidence.schemaVersion).toBe(2);
+    expect(feature.evidence.reviewKind).toBe("feature");
+
+    const integration = writePrReviewEvidence(root, integrationInput());
+    expect(integration.evidence).toMatchObject({
+      schemaVersion: 2,
+      reviewKind: "integration",
+      integration: {
+        firstParentOid: featureHead,
+        upstreamOid: upstream,
+        featureHeadOid: featureHead,
+        featureMergeBaseOid: featureMergeBase,
+      },
+    });
+    expect(parsePrReviewEvidence(integration.evidence).digest).toBe(integration.evidence.digest);
+    expect(() =>
+      parsePrReviewEvidence({
+        ...integration.evidence,
+        integration: {
+          ...integration.evidence.integration!,
+          firstParentOid: alternateFeatureHead,
+        },
+      }),
+    ).toThrow(/digest/);
+  });
+
+  test("rejects invalid review-kind schema combinations and malformed integration tuples", () => {
+    const root = tempDir();
+    expect(() => writePrReviewEvidence(root, integrationInput({ integration: undefined }))).toThrow(
+      /integration review evidence requires/,
+    );
+    expect(() =>
+      writePrReviewEvidence(
+        root,
+        input({
+          reviewKind: "feature",
+          integration: {
+            firstParentOid: featureHead,
+            upstreamOid: upstream,
+            featureHeadOid: featureHead,
+            featureMergeBaseOid: featureMergeBase,
+          },
+        }),
+      ),
+    ).toThrow(/must not include integration/);
+
+    const written = writePrReviewEvidence(root, input());
+    expect(() => parsePrReviewEvidence({ ...written.evidence, schemaVersion: 1 })).toThrow(
+      /schemaVersion 1 records cannot include reviewKind/,
+    );
+    const integration = writePrReviewEvidence(root, integrationInput());
+    expect(() =>
+      parsePrReviewEvidence({
+        ...integration.evidence,
+        integration: {
+          firstParentOid: "not-a-sha",
+          upstreamOid: upstream,
+          featureHeadOid: featureHead,
+          featureMergeBaseOid: featureMergeBase,
+        },
+      }),
+    ).toThrow(/integration review commit IDs/);
+  });
+
+  test("continues to interpret digest-valid schema v1 records as legacy feature reviews", () => {
+    const root = tempDir();
+    const legacyBase = {
+      schemaVersion: 1 as const,
+      type: "sfactory.pr-review-evidence" as const,
+      repository: "example/repo",
+      specIssue: 42,
+      mergeBaseOid: mergeBase,
+      headOid: head,
+      findingCounts: { standards: 0, spec: 0 },
+      skill: "factory-review",
+      packageVersion: "0.2.0",
+      reviewedAt: "2026-01-02T03:04:05.000Z",
+    };
+    const legacy = { ...legacyBase, digest: prReviewEvidenceDigest(legacyBase) };
+    mkdirSync(prReviewEvidenceDirectory(root), { recursive: true });
+    writeFileSync(
+      path.join(prReviewEvidenceDirectory(root), `${legacy.digest}.json`),
+      JSON.stringify(legacy),
+    );
+
+    const assessment = assessPrReviewEvidence(root, {
+      repository: "example/repo",
+      headOid: head,
+      mergeBaseOid: mergeBase,
+      linkedIssueNumbers: [42],
+    });
+    expect(assessment.status).toBe("fresh");
+    expect(assessment.feature.status).toBe("fresh");
+    expect(assessment.integration).toMatchObject({ required: false, status: "not-required" });
+    expect(assessment.evidence?.schemaVersion).toBe(1);
+  });
+
+  test("assesses fresh chained feature and integration evidence for an exact merge commit", () => {
+    const root = tempDir();
+    writePrReviewEvidence(root, input({ headOid: featureHead, mergeBaseOid: featureMergeBase }));
+    const integration = writePrReviewEvidence(root, integrationInput());
+
+    const assessment = assessPrReviewEvidence(root, mergeAssessmentInput());
+    expect(assessment.status).toBe("fresh");
+    expect(assessment.feature.status).toBe("fresh");
+    expect(assessment.integration).toMatchObject({
+      required: true,
+      status: "fresh",
+      evidencePath: integration.path,
+    });
+  });
+
+  test("a fresh exact feature re-review of the merge head supersedes integration evidence", () => {
+    const root = tempDir();
+    writePrReviewEvidence(
+      root,
+      input({
+        headOid: integrationHead,
+        mergeBaseOid: upstream,
+        reviewKind: "feature",
+      }),
+    );
+
+    const assessment = assessPrReviewEvidence(root, mergeAssessmentInput());
+    expect(assessment.status).toBe("fresh");
+    expect(assessment.feature.status).toBe("fresh");
+    expect(assessment.integration).toMatchObject({ required: false, status: "not-required" });
+  });
+
+  test("assesses repeated integration merges through the prior integration head", () => {
+    const root = tempDir();
+    writePrReviewEvidence(root, input({ headOid: featureHead, mergeBaseOid: featureMergeBase }));
+    writePrReviewEvidence(root, integrationInput());
+    writePrReviewEvidence(
+      root,
+      integrationInput({
+        headOid: secondIntegrationHead,
+        mergeBaseOid: upstreamAdvanced,
+        integration: {
+          firstParentOid: integrationHead,
+          upstreamOid: upstreamAdvanced,
+          featureHeadOid: featureHead,
+          featureMergeBaseOid: featureMergeBase,
+        },
+      }),
+    );
+
+    const assessment = assessPrReviewEvidence(
+      root,
+      mergeAssessmentInput({
+        headOid: secondIntegrationHead,
+        mergeBaseOid: upstreamAdvanced,
+        baseRefOid: upstreamAdvanced,
+      }),
+    );
+    expect(assessment.status).toBe("fresh");
+    expect(assessment.feature.status).toBe("fresh");
+    expect(assessment.integration.status).toBe("fresh");
+  });
+
+  test("distinguishes missing feature evidence from missing integration evidence", () => {
+    const integrationOnlyRoot = tempDir();
+    writePrReviewEvidence(integrationOnlyRoot, integrationInput());
+    const integrationOnly = assessPrReviewEvidence(integrationOnlyRoot, mergeAssessmentInput());
+    expect(integrationOnly.status).toBe("missing");
+    expect(integrationOnly.feature.status).toBe("missing");
+    expect(integrationOnly.integration.status).toBe("fresh");
+
+    const featureOnlyRoot = tempDir();
+    writePrReviewEvidence(
+      featureOnlyRoot,
+      input({ headOid: featureHead, mergeBaseOid: featureMergeBase }),
+    );
+    const featureOnly = assessPrReviewEvidence(featureOnlyRoot, mergeAssessmentInput());
+    expect(featureOnly.status).toBe("missing");
+    expect(featureOnly.feature.status).toBe("fresh");
+    expect(featureOnly.integration.status).toBe("missing");
+  });
+
+  test("integration evidence for one merge commit does not become fresh after head movement", () => {
+    const root = tempDir();
+    writePrReviewEvidence(root, input({ headOid: featureHead, mergeBaseOid: featureMergeBase }));
+    writePrReviewEvidence(root, integrationInput());
+
+    const moved = assessPrReviewEvidence(
+      root,
+      mergeAssessmentInput({
+        headOid: secondIntegrationHead,
+        mergeBaseOid: upstreamAdvanced,
+        baseRefOid: upstreamAdvanced,
+      }),
+    );
+    expect(moved.status).not.toBe("fresh");
+    expect(moved.integration.status).toBe("stale");
+
+    const wrongMergeBase = assessPrReviewEvidence(
+      root,
+      mergeAssessmentInput({ mergeBaseOid: upstreamAdvanced, baseRefOid: upstreamAdvanced }),
+    );
+    expect(wrongMergeBase.status).toBe("stale");
+    expect(wrongMergeBase.integration.status).toBe("stale");
+  });
+
+  test("repeated integration evidence cannot hide a missing intermediate integration review", () => {
+    const root = tempDir();
+    writePrReviewEvidence(root, input({ headOid: featureHead, mergeBaseOid: featureMergeBase }));
+    writePrReviewEvidence(
+      root,
+      integrationInput({
+        headOid: secondIntegrationHead,
+        mergeBaseOid: upstreamAdvanced,
+        integration: {
+          firstParentOid: integrationHead,
+          upstreamOid: upstreamAdvanced,
+          featureHeadOid: featureHead,
+          featureMergeBaseOid: featureMergeBase,
+        },
+      }),
+    );
+
+    const assessment = assessPrReviewEvidence(
+      root,
+      mergeAssessmentInput({
+        headOid: secondIntegrationHead,
+        mergeBaseOid: upstreamAdvanced,
+        baseRefOid: upstreamAdvanced,
+      }),
+    );
+    expect(assessment.status).toBe("missing");
+    expect(assessment.integration.status).toBe("fresh");
+    expect(assessment.feature.status).toBe("missing");
+    expect(assessment.feature.problems.join("\n")).toContain(
+      "does not reach pinned feature review",
+    );
+  });
+
+  test("repeated integration evidence is stale when chained records pin inconsistent feature tuples", () => {
+    const root = tempDir();
+    writePrReviewEvidence(root, input({ headOid: featureHead, mergeBaseOid: featureMergeBase }));
+    writePrReviewEvidence(
+      root,
+      integrationInput({
+        integration: {
+          firstParentOid: featureHead,
+          upstreamOid: upstream,
+          featureHeadOid: alternateFeatureHead,
+          featureMergeBaseOid: alternateFeatureMergeBase,
+        },
+      }),
+    );
+    writePrReviewEvidence(
+      root,
+      integrationInput({
+        headOid: secondIntegrationHead,
+        mergeBaseOid: upstreamAdvanced,
+        integration: {
+          firstParentOid: integrationHead,
+          upstreamOid: upstreamAdvanced,
+          featureHeadOid: featureHead,
+          featureMergeBaseOid: featureMergeBase,
+        },
+      }),
+    );
+
+    const assessment = assessPrReviewEvidence(
+      root,
+      mergeAssessmentInput({
+        headOid: secondIntegrationHead,
+        mergeBaseOid: upstreamAdvanced,
+        baseRefOid: upstreamAdvanced,
+      }),
+    );
+    expect(assessment.status).toBe("stale");
+    expect(assessment.integration.status).toBe("fresh");
+    expect(assessment.feature.status).toBe("stale");
+    expect(assessment.feature.problems.join("\n")).toContain("inconsistent feature review commits");
+  });
+
+  test("an integration chain is stale when an intermediate upstream is not in the current base", () => {
+    const root = tempDir();
+    writePrReviewEvidence(root, input({ headOid: featureHead, mergeBaseOid: featureMergeBase }));
+    writePrReviewEvidence(root, integrationInput());
+    writePrReviewEvidence(
+      root,
+      integrationInput({
+        headOid: secondIntegrationHead,
+        mergeBaseOid: upstreamAdvanced,
+        integration: {
+          firstParentOid: integrationHead,
+          upstreamOid: upstreamAdvanced,
+          featureHeadOid: featureHead,
+          featureMergeBaseOid: featureMergeBase,
+        },
+      }),
+    );
+
+    const assessment = assessPrReviewEvidence(
+      root,
+      mergeAssessmentInput({
+        headOid: secondIntegrationHead,
+        mergeBaseOid: upstreamAdvanced,
+        baseRefOid: upstreamAdvanced,
+        isAncestor: (ancestor: string, descendant: string) =>
+          ancestor === descendant ||
+          (ancestor === upstreamAdvanced && descendant === upstreamAdvanced),
+      }),
+    );
+    expect(assessment.status).toBe("stale");
+    expect(assessment.integration.status).toBe("fresh");
+    expect(assessment.feature.status).toBe("stale");
+    expect(assessment.feature.problems.join("\n")).toContain("not an ancestor");
+  });
+
+  test("integration evidence is stale when its merge-base is not the incorporated upstream commit", () => {
+    const root = tempDir();
+    writePrReviewEvidence(root, input({ headOid: featureHead, mergeBaseOid: featureMergeBase }));
+    writePrReviewEvidence(root, integrationInput({ mergeBaseOid: featureMergeBase }));
+
+    const assessment = assessPrReviewEvidence(
+      root,
+      mergeAssessmentInput({ mergeBaseOid: featureMergeBase }),
+    );
+    expect(assessment.status).toBe("stale");
+    expect(assessment.integration.status).toBe("stale");
+    expect(assessment.integration.problems.join("\n")).toContain(
+      "does not match incorporated upstream commit",
+    );
+  });
+
+  test("integration evidence is stale when its recorded parents do not match the merge commit", () => {
+    const root = tempDir();
+    writePrReviewEvidence(root, input({ headOid: featureHead, mergeBaseOid: featureMergeBase }));
+    writePrReviewEvidence(
+      root,
+      integrationInput({
+        integration: {
+          firstParentOid: alternateFeatureHead,
+          upstreamOid: upstream,
+          featureHeadOid: featureHead,
+          featureMergeBaseOid: featureMergeBase,
+        },
+      }),
+    );
+
+    const assessment = assessPrReviewEvidence(root, mergeAssessmentInput());
+    expect(assessment.status).toBe("stale");
+    expect(assessment.integration.status).toBe("stale");
+    expect(assessment.integration.problems.join("\n")).toContain("first parent");
+  });
+
+  test("integration chains require the pinned feature head and merge-base exactly", () => {
+    const root = tempDir();
+    writePrReviewEvidence(
+      root,
+      input({ headOid: featureHead, mergeBaseOid: alternateFeatureMergeBase }),
+    );
+    writePrReviewEvidence(root, integrationInput());
+
+    const assessment = assessPrReviewEvidence(root, mergeAssessmentInput());
+    expect(assessment.status).toBe("stale");
+    expect(assessment.feature.status).toBe("stale");
+    expect(assessment.feature.problems.join("\n")).toContain("pinned feature review merge-base");
+    expect(assessment.integration.status).toBe("fresh");
   });
 });

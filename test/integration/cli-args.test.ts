@@ -89,6 +89,72 @@ describe("CLI argument validation", () => {
     expect(badIssue.stderr).toContain("--issue");
   });
 
+  test("pr record-review validates integration review kind commit tuple flags", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const sha = "0123456789abcdef0123456789abcdef01234567";
+    const base = [
+      "pr",
+      "record-review",
+      "--issue",
+      "42",
+      "--head",
+      sha,
+      "--merge-base",
+      sha,
+      "--standards-findings",
+      "0",
+      "--spec-findings",
+      "0",
+    ];
+    for (const args of [
+      [...base, "--kind", "invalid"],
+      [...base, "--kind", "integration"],
+      [...base, "--kind", "integration", "--first-parent", sha],
+      [...base, "--kind", "integration", "--upstream", sha],
+      [...base, "--kind", "integration", "--first-parent", sha, "--upstream", sha],
+      [
+        ...base,
+        "--kind",
+        "integration",
+        "--first-parent",
+        sha,
+        "--upstream",
+        sha,
+        "--feature-head",
+        sha,
+      ],
+      [
+        ...base,
+        "--first-parent",
+        sha,
+        "--upstream",
+        sha,
+        "--feature-head",
+        sha,
+        "--feature-merge-base",
+        sha,
+      ],
+      [
+        ...base,
+        "--kind",
+        "integration",
+        "--first-parent",
+        sha,
+        "--upstream",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "--feature-head",
+        sha,
+        "--feature-merge-base",
+        sha,
+      ],
+    ]) {
+      const result = runCli(args, repo);
+      expect(result.status, args.join(" ")).toBe(1);
+      expect(result.stderr, args.join(" ")).toContain("[CLI_USAGE]");
+    }
+  });
+
   test("rejects irrelevant flags on pr subcommands instead of ignoring them", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
