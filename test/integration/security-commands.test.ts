@@ -1645,6 +1645,68 @@ describe("PR inspection operator output", () => {
     }
   });
 
+  test("pr inspect compact detail bounds file evidence while preserving decision data", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      worktree: {
+        prCheckout: "trusted-authors",
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    const prFiles = [
+      ...Array.from({ length: 30 }, (_, index) => ({ filename: `src/filler-${index}.ts` })),
+      { filename: ".github/workflows/late.yml" },
+    ];
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({ prFiles, changedFiles: 75 }),
+    });
+    try {
+      const compact = parseCliJson<{
+        detail: string;
+        files?: unknown;
+        fileCount: number;
+        observedFileCount: number;
+        filesIncomplete: boolean;
+        headRefOid: string;
+        baseRefOid: string;
+        relevantPaths: string[];
+        controlPlane: { pathCount: number; paths: string[]; requiresException: boolean };
+        approval: { approved: boolean; requiredExceptions: string[] };
+      }>(runCli(["pr", "inspect", "55", "--json", "--detail", "compact"], repo));
+      expect(compact.detail).toBe("compact");
+      expect(compact.files).toBeUndefined();
+      expect(compact.fileCount).toBe(75);
+      expect(compact.observedFileCount).toBe(31);
+      expect(compact.filesIncomplete).toBe(true);
+      expect(compact.headRefOid).toMatch(/^[0-9a-f]{40}$/);
+      expect(compact.baseRefOid).toMatch(/^[0-9a-f]{40}$/);
+      expect(compact.relevantPaths.length).toBeLessThanOrEqual(20);
+      expect(compact.relevantPaths).toContain(".github/workflows/late.yml");
+      expect(compact.controlPlane).toMatchObject({ pathCount: 1, requiresException: true });
+      expect(compact.approval).toMatchObject({
+        approved: false,
+        requiredExceptions: ["control-plane"],
+      });
+
+      const full = parseCliJson<{
+        detail: string;
+        files: Array<{ filename: string }>;
+      }>(runCli(["pr", "inspect", "55", "--json", "--detail", "full"], repo));
+      expect(full.detail).toBe("full");
+      expect(full.files).toHaveLength(31);
+
+      const defaultDetail = parseCliJson<{ detail: string; files: unknown[] }>(
+        runCli(["pr", "inspect", "55", "--json"], repo),
+      );
+      expect(defaultDetail.detail).toBe("full");
+      expect(defaultDetail.files).toHaveLength(31);
+    } finally {
+      restore();
+    }
+  });
+
   test("pr inspect warns when review evidence is missing, then reports fresh matching evidence", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);

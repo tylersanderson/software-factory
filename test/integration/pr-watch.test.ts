@@ -311,6 +311,78 @@ describe("sfactory pr watch integration", () => {
     }
   });
 
+  test("compact detail prioritizes failing checks and keeps full detail explicitly available", () => {
+    const jobs = [
+      ...Array.from({ length: 29 }, (_, index) => job(`success-${index}`, "completed", "success")),
+      job("failure-late", "completed", "failure"),
+    ];
+    const { repo, restore } = fixtureRepo([jobs], {
+      requiredRules: [
+        {
+          type: "required_status_checks",
+          parameters: {
+            required_status_checks: [{ context: "external-required", integration_id: 4242 }],
+          },
+        },
+      ],
+      requiredCheckRuns: [
+        {
+          name: "external-required",
+          status: "completed",
+          conclusion: "failure",
+          appId: 4242,
+          appSlug: "external-ci",
+        },
+      ],
+    });
+    try {
+      const result = runCli(["pr", "watch", "55", "--json", "--detail", "compact"], repo);
+      expect(result.status).toBe(1);
+      const compact = JSON.parse(result.stdout) as {
+        detail: string;
+        headSha: string;
+        checkCount: number;
+        checks: Array<{ name: string; conclusion: string }>;
+        omittedCheckCount: number;
+        checksIncomplete: boolean;
+        requiredChecksIncomplete: boolean;
+        requiredChecks: Array<Record<string, unknown>>;
+        requiredCheckCounts: {
+          byProvider: Record<string, number>;
+          providerInspectable: { inspectable: number; notInspectable: number };
+        };
+      };
+      expect(compact.detail).toBe("compact");
+      expect(compact.headSha).toBe(HEAD_SHA);
+      expect(compact.checkCount).toBe(30);
+      expect(compact.checks.length).toBeLessThanOrEqual(20);
+      expect(compact.checks[0]).toMatchObject({ name: "failure-late", conclusion: "failure" });
+      expect(compact.omittedCheckCount).toBe(30 - compact.checks.length);
+      expect(compact.checksIncomplete).toBe(false);
+      expect(compact.requiredChecksIncomplete).toBe(false);
+      expect(compact.requiredChecks).toEqual([
+        expect.objectContaining({
+          context: "external-required",
+          provider: "external",
+          providerInspectable: true,
+        }),
+      ]);
+      expect(compact.requiredCheckCounts.byProvider).toEqual({ external: 1 });
+      expect(compact.requiredCheckCounts.providerInspectable).toEqual({
+        inspectable: 1,
+        notInspectable: 0,
+      });
+
+      const fullResult = runCli(["pr", "watch", "55", "--json", "--detail", "full"], repo);
+      expect(fullResult.status).toBe(1);
+      const full = JSON.parse(fullResult.stdout) as { detail: string; checks: unknown[] };
+      expect(full.detail).toBe("full");
+      expect(full.checks).toHaveLength(30);
+    } finally {
+      restore();
+    }
+  });
+
   test("reports a failing required non-Actions check as indeterminate rather than Actions success", () => {
     const { repo, restore } = fixtureRepo(
       [[job("ubuntu-latest / Node 24", "completed", "success")]],

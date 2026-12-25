@@ -40,6 +40,7 @@ export interface PrInspection {
   merged: boolean;
   mergedAt?: string;
   cleanupGuidance?: PrCleanupGuidance;
+  changedFiles?: number;
   files: PrChangedFile[];
   filesIncomplete: boolean;
   trust: {
@@ -195,6 +196,7 @@ export function inspectPrMetadata(
     merged: metadata.merged,
     ...(metadata.mergedAt ? { mergedAt: metadata.mergedAt } : {}),
     ...(cleanupGuidance ? { cleanupGuidance } : {}),
+    ...(metadata.changedFiles !== undefined ? { changedFiles: metadata.changedFiles } : {}),
     files: metadata.files,
     filesIncomplete: metadata.filesIncomplete,
     trust: {

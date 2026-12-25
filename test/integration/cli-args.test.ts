@@ -155,6 +155,20 @@ describe("CLI argument validation", () => {
     }
   });
 
+  test("rejects unsupported PR machine-output detail levels before repository access", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    for (const args of [
+      ["pr", "inspect", "5", "--detail", "verbose"],
+      ["pr", "watch", "5", "--detail", "verbose"],
+    ]) {
+      const result = runCli(args, repo);
+      expect(result.status, args.join(" ")).toBe(1);
+      expect(result.stderr, args.join(" ")).toContain("[CLI_USAGE]");
+      expect(result.stderr, args.join(" ")).toContain("--detail must be full or compact");
+    }
+  });
+
   test("rejects irrelevant flags on pr subcommands instead of ignoring them", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
