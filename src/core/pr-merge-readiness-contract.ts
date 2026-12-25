@@ -10,6 +10,12 @@ export type PrMergeReadinessReasonCategory =
   | "review"
   | "risk";
 
+export interface PrMergeReadinessReasonContractEntry {
+  code: string;
+  impact: PrMergeReadinessImpact;
+  category: PrMergeReadinessReasonCategory;
+}
+
 export const PR_MERGE_READINESS_REASON_CONTRACT = [
   { code: "approval-head-base-mismatch", impact: "blocker", category: "approval" },
   { code: "approval-missing", impact: "blocker", category: "approval" },
@@ -56,7 +62,7 @@ export const PR_MERGE_READINESS_REASON_CONTRACT = [
   { code: "required-checks-uninspectable", impact: "indeterminate", category: "checks" },
   { code: "review-evidence-missing", impact: "indeterminate", category: "review" },
   { code: "review-evidence-stale", impact: "indeterminate", category: "review" },
-] as const;
+] as const satisfies readonly PrMergeReadinessReasonContractEntry[];
 
 export type PrMergeReadinessReasonCode =
   (typeof PR_MERGE_READINESS_REASON_CONTRACT)[number]["code"];

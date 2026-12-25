@@ -3,10 +3,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
-import type { PrInspection } from "../../src/core/pr-inspection.js";
+import { prMergeReadinessJsonEnvelope } from "../../src/cli/pr-merge-readiness-command.js";
 import {
   assessPrMergeReadiness,
-  prMergeReadinessJsonEnvelope,
   type PrMergeReadinessInput,
 } from "../../src/core/pr-merge-readiness.js";
 import {
@@ -14,15 +13,19 @@ import {
   type PrMergeReadinessReasonCode,
 } from "../../src/core/pr-merge-readiness-contract.js";
 import { PR_MERGE_READINESS_GUIDANCE } from "../../src/core/pr-merge-readiness-guidance.js";
-import type { PrWatchCheck, PrWatchSnapshot } from "../../src/core/pr-watch.js";
+import {
+  mergeReadinessCheck as check,
+  mergeReadinessInput as sharedInput,
+  mergeReadinessInspection as inspection,
+  mergeReadinessInReviewIssue as inReviewIssue,
+  mergeReadinessMissingReview as missingReview,
+} from "../helpers/pr-merge-readiness-fixture.js";
 
 const require = createRequire(import.meta.url);
 const Ajv2020 = require("ajv/dist/2020.js").default as new (
   options?: AjvOptions,
 ) => Ajv2020Instance;
 
-const headSha = "a".repeat(40);
-const baseSha = "b".repeat(40);
 const fixtureDirectory = path.resolve("test/fixtures/pr-merge-readiness");
 const schema = JSON.parse(
   readFileSync(path.resolve("assets/schema/pr-merge-readiness.schema.json"), "utf8"),
@@ -30,133 +33,8 @@ const schema = JSON.parse(
   properties?: { reasons?: { items?: { properties?: { code?: { enum?: string[] } } } } };
 };
 
-function inspection(overrides: {
-  merged?: boolean;
-  filesIncomplete?: boolean;
-  requiredExceptions?: Array<"untrusted" | "control-plane">;
-  approved?: boolean;
-  highRisk?: boolean;
-  review?: PrInspection["review"];
-}): PrInspection {
-  const requiredExceptions = overrides.requiredExceptions ?? [];
-  return {
-    number: 55,
-    title: "synthetic fixture pull request",
-    authorLogin: "fixture-author",
-    headRefName: "feat/issue-42-machine-contract",
-    headRefOid: headSha,
-    baseRefName: "main",
-    baseRefOid: baseSha,
-    merged: overrides.merged ?? false,
-    files: [{ filename: "src/example.ts" }],
-    filesIncomplete: overrides.filesIncomplete ?? false,
-    trust: {
-      checkoutPolicy: "trusted-authors",
-      authorTrusted: true,
-      listedAuthorTrusted: true,
-      requiresHostExecutionApproval: false,
-      requiresUntrustedException: requiredExceptions.includes("untrusted"),
-    },
-    controlPlane: {
-      paths: [],
-      categories: { "ci-and-agent": [], "build-and-dependency": [], "repo-config": [] },
-      requiresException: requiredExceptions.includes("control-plane"),
-    },
-    risk: {
-      highRisk: overrides.highRisk ?? false,
-      matches: overrides.highRisk ? [{ pattern: "src/**", paths: ["src/example.ts"] }] : [],
-      executionSensitive: [],
-      effectiveHighRisk: overrides.highRisk ?? false,
-    },
-    approval: {
-      requiredExceptions,
-      approved: overrides.approved ?? requiredExceptions.length === 0,
-      problems: [],
-    },
-    review: overrides.review ?? {
-      required: true,
-      status: "fresh",
-      warning: false,
-      feature: { status: "fresh", problems: [] },
-      integration: { required: false, status: "not-required", problems: [] },
-      problems: [],
-    },
-  };
-}
-
-function check(
-  conclusion: PrWatchCheck["conclusion"],
-  status: PrWatchCheck["status"] = "completed",
-): PrWatchCheck {
-  return {
-    name: "verify",
-    workflowName: "CI",
-    status,
-    conclusion,
-    runId: 1001,
-    jobId: 2002,
-  };
-}
-
-function inReviewIssue(): NonNullable<PrMergeReadinessInput["linkage"]["issue"]> {
-  return {
-    number: 42,
-    lifecycleLabels: ["factory:in-review"],
-    lifecycleState: "factory:in-review",
-    validLifecycleState: true,
-    readyEvent: { event: "labeled", label: "factory:ready", actorLogin: "human-operator" },
-    readySpecBinding: {
-      state: "matched",
-      algorithm: "sha256",
-      canonicalization: "sfactory-issue-spec-v1",
-      currentDigest: "0".repeat(64),
-    },
-    eventsIncomplete: false,
-    confirmation: { state: "stable" },
-  };
-}
-
-function input(
-  overrides: {
-    inspection?: PrInspection;
-    snapshot?: PrWatchSnapshot;
-    metadataConfirmation?: PrMergeReadinessInput["metadataConfirmation"];
-    issue?: NonNullable<PrMergeReadinessInput["linkage"]["issue"]>;
-  } = {},
-): PrMergeReadinessInput {
-  return {
-    inspection: overrides.inspection ?? inspection({}),
-    prState: "open",
-    metadataConfirmation: overrides.metadataConfirmation ?? { state: "stable" },
-    actions: {
-      available: true,
-      snapshot: overrides.snapshot ?? { checks: [check("success")], checksIncomplete: false },
-    },
-    isolation: {
-      required: true,
-      available: true,
-      provider: "docker",
-      state: "image-local",
-      detail: "configured isolation is available",
-    },
-    linkage: {
-      branchIssue: 42,
-      closingIssues: [42],
-      issue: overrides.issue ?? inReviewIssue(),
-    },
-    riskLabel: "risk:high",
-  };
-}
-
-function missingReview(): PrInspection["review"] {
-  return {
-    required: true,
-    status: "missing",
-    warning: true,
-    feature: { status: "missing", problems: [] },
-    integration: { required: false, status: "not-required", problems: [] },
-    problems: [],
-  };
+function input(overrides: Parameters<typeof sharedInput>[0] = {}): ReturnType<typeof sharedInput> {
+  return sharedInput({ ...overrides, issue: overrides.issue ?? inReviewIssue() });
 }
 
 const fixtureCases = {

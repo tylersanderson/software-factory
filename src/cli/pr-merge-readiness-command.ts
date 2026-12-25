@@ -6,11 +6,21 @@ import {
   mergeReadinessGuidance,
   PR_MERGE_READINESS_EVIDENCE_DOMAIN_NOTE,
 } from "../core/pr-merge-readiness-guidance.js";
+import { JSON_TYPE_PREFIX } from "../core/package-meta.js";
 import {
   loadPrMergeReadiness,
-  prMergeReadinessJsonEnvelope,
   type PrMergeReadinessAssessment,
 } from "../core/pr-merge-readiness.js";
+
+export function prMergeReadinessJsonEnvelope(assessment: PrMergeReadinessAssessment) {
+  const { number, ...rest } = assessment;
+  return {
+    schemaVersion: 1,
+    type: `${JSON_TYPE_PREFIX}.pr-merge-readiness`,
+    pr: number,
+    ...rest,
+  };
+}
 
 function printJson(payload: object): void {
   process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);

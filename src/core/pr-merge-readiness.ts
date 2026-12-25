@@ -34,7 +34,6 @@ import {
   type PrWatchSnapshot,
   type PrWatchStatus,
 } from "./pr-watch.js";
-import { JSON_TYPE_PREFIX } from "./package-meta.js";
 import { issueNumberFromBranch } from "./slug.js";
 
 export type PrMergeReadinessStatus = "blocked" | "ready" | "indeterminate";
@@ -621,16 +620,6 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
           : {}),
       },
     },
-  };
-}
-
-export function prMergeReadinessJsonEnvelope(assessment: PrMergeReadinessAssessment) {
-  const { number, ...rest } = assessment;
-  return {
-    schemaVersion: 1,
-    type: `${JSON_TYPE_PREFIX}.pr-merge-readiness`,
-    pr: number,
-    ...rest,
   };
 }
 
