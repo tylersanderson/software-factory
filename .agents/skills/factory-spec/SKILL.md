@@ -24,7 +24,7 @@ Use the issue number, rough idea, or design note supplied by the user. If none i
 
 ### 2. Inspect before specifying
 
-Read the project documents listed in the project operating contract, then inspect the actual code paths likely affected. Identify current behavior, constraints, test patterns, feature flags, data ownership boundaries, and integration points. Bound this inspection: start with the narrowest affected source and test paths, normally inspect at most 8 implementation/test files or 12,000 tokens of code, and continue only when a concrete dependency edge or unresolved acceptance risk requires more. Record the paths actually inspected for use as retrieval hints.
+Read the project documents listed as required upfront in the project operating contract, then inspect the actual code paths likely affected. Do not preload on-demand project documents merely because they are configured; compact cues are deterministic reminders, not authoritative substitutes. When a listed trigger occurs, read the full authoritative document before acting or reporting. Identify current behavior, constraints, test patterns, feature flags, data ownership boundaries, and integration points. Bound this inspection: start with the narrowest affected source and test paths, normally inspect at most 8 implementation/test files or 12,000 tokens of code, and continue only when a concrete dependency edge or unresolved acceptance risk requires more. Record the paths actually inspected for use as retrieval hints.
 
 Do not invent architecture. If the repository does not contain evidence for a requirement, mark it as an open question.
 

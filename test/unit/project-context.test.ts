@@ -75,6 +75,36 @@ describe("structured project context sections", () => {
     expect(linked).toEqual(vendored);
   });
 
+  test("project documentation section preserves required and on-demand retrieval separation", () => {
+    const sections = buildProjectContextSections(
+      validateConfig({
+        projectDocs: [
+          "AGENTS.md",
+          {
+            path: "docs/factory-improvement.md",
+            retrieval: "on-demand",
+            trigger: "a non-blocking factory improvement discovery is captured or reported",
+            cue: "Final factory reports include a `Factory improvement candidates` section.",
+          },
+        ],
+      }),
+    );
+    const section = sections["project-documentation"];
+
+    expect(section.lines).toEqual([
+      "- Read required-upfront documents when project documentation is required. Do not preload on-demand documents merely because they are configured. When an on-demand trigger occurs, read the full authoritative document before acting or reporting; compact cues are deterministic reminders, not substitutes for the document.",
+      "",
+      "### Required upfront",
+      "",
+      "- `AGENTS.md`",
+      "",
+      "### On-demand retrieval cues",
+      "",
+      "- `docs/factory-improvement.md` — Trigger: a non-blocking factory improvement discovery is captured or reported. Cue: Final factory reports include a `Factory improvement candidates` section.",
+    ]);
+    expect(section.markdown).toBe(section.lines.join("\n"));
+  });
+
   test("human markdown composes the same deterministic section content", () => {
     const config = validateConfig({ risk: { paths: ["src/core/*.ts"] } });
     const sections = buildProjectContextSections(config);

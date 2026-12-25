@@ -54,6 +54,31 @@ function section(
   return { id, title, lines, markdown: lines.join("\n"), ...extra };
 }
 
+function projectDocumentationLines(config: FactoryConfig): string[] {
+  if (config.projectDocs.length === 0) return ["- No project docs configured."];
+
+  const upfrontDocs = config.projectDocs.filter((document) => document.retrieval === "upfront");
+  const onDemandDocs = config.projectDocs.filter((document) => document.retrieval === "on-demand");
+  return [
+    "- Read required-upfront documents when project documentation is required. Do not preload on-demand documents merely because they are configured. When an on-demand trigger occurs, read the full authoritative document before acting or reporting; compact cues are deterministic reminders, not substitutes for the document.",
+    "",
+    "### Required upfront",
+    "",
+    ...(upfrontDocs.length === 0
+      ? ["- None configured."]
+      : upfrontDocs.map((document) => `- \`${document.path}\``)),
+    "",
+    "### On-demand retrieval cues",
+    "",
+    ...(onDemandDocs.length === 0
+      ? ["- None configured."]
+      : onDemandDocs.map(
+          (document) =>
+            `- \`${document.path}\` — Trigger: ${document.trigger}. Cue: ${document.cue}`,
+        )),
+  ];
+}
+
 export function buildProjectContextSections(
   config: FactoryConfig,
   cliPrefix = CLI_BIN_NAME,
@@ -151,10 +176,7 @@ export function buildProjectContextSections(
     config.verificationGuidance.length === 0
       ? ["- No project-specific guidance configured."]
       : config.verificationGuidance.map((item) => `- ${item}`);
-  const documentationLines =
-    config.projectDocs.length === 0
-      ? ["- No project docs configured."]
-      : config.projectDocs.map((item) => `- \`${item}\``);
+  const documentationLines = projectDocumentationLines(config);
   const highRiskLines =
     config.risk.paths.length === 0
       ? ["- None configured."]
