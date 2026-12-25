@@ -126,6 +126,7 @@ function syncManagedGeneratedFile(
   }
   const existingHash = hashContent(readFileSync(absolute));
   const oldHash = manifestFiles[rel];
+  recordStaleManifestContentHash(rel, oldHash, existingHash, desiredHash, result);
   if (!options.force && oldHash && oldHash !== existingHash && existingHash !== desiredHash) {
     addConflict(result, `${rel} was modified after installation; use --force to overwrite`);
     return;
@@ -205,6 +206,9 @@ function syncManagedDirectory(
     const rel = normalizeRelative(path.join(destinationRelative, existingFile.relativePath));
     const desiredFile = desired.find((entry) => entry.relativePath === existingFile.relativePath);
     const oldHash = manifestFiles[rel];
+    if (desiredFile) {
+      recordStaleManifestContentHash(rel, oldHash, existingFile.hash, desiredFile.hash, result);
+    }
     if (!desiredFile) {
       if (extraUnmanaged.has(existingFile.relativePath)) {
         // This file is generated outside the copied tree and is checked by
@@ -339,6 +343,19 @@ function removeManagedDirectory(
     rmSync(destination, { recursive: true, force: true });
     removeEmptyParents(projectRoot, path.dirname(destination));
   }
+}
+
+function recordStaleManifestContentHash(
+  relativePath: string,
+  recordedHash: string | undefined,
+  existingHash: string,
+  desiredHash: string,
+  result: SyncResult,
+): void {
+  if (!recordedHash || recordedHash === desiredHash || existingHash !== desiredHash) return;
+  const metadataPath = ".factory/manifest.json";
+  if (!result.changed.includes(metadataPath)) result.changed.push(metadataPath);
+  result.actions.push(`update managed manifest content hash for unchanged file ${relativePath}`);
 }
 
 function dedupe(values: string[]): string[] {

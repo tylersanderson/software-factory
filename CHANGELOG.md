@@ -46,6 +46,7 @@
 
 ### Fixed
 
+- sync validation now detects stale `.factory/manifest.json` content hashes when unchanged generated files already match current desired content. Check mode and doctor report the metadata drift, mutating sync refreshes the hashes, and correct generated files are neither rewritten nor misclassified as user-modified.
 - `npm run clean` now retries transient `EBUSY`, `ENOTEMPTY`, and `EPERM` removal races with bounded backoff before failing, making local builds resilient to metadata files created while `dist` is being removed without suppressing final filesystem errors.
 - CLI output streams now handle downstream `EPIPE` closure deliberately: successful commands such as `context --json` and `skill` printing no longer crash with an unhandled Node stack trace when the reader disappears, normal output bytes are unchanged, the command's otherwise applicable exit status is preserved deterministically, and non-`EPIPE` output errors still surface instead of being swallowed.
 - packaged `factory-review` skill frontmatter now quotes its colon-containing description so YAML-based host skill discovery can load `/factory-review`; frontmatter extraction understands quoted YAML scalars, regression coverage validates every packaged and generated skill copy rather than only `factory-run`, and vendored/linked installation tests cover the canonical skill set.
