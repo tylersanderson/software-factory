@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { CLI_BIN_NAME, PACKAGE_NAME, packageVersion } from "./package-meta.js";
+import { quoteWindowsBatchArgument } from "./windows-executable.js";
 
 export const FACTORY_PACKAGE_NAME = PACKAGE_NAME;
 export const FACTORY_PACKAGE_SCRIPT = "factory";
@@ -126,4 +127,82 @@ export function inferCliPrefix(projectRoot: string, packageJsonContent?: string)
   const sourceBin = parsed ? factorySourceBin(parsed) : undefined;
   if (sourceBin) return `node ${sourceBin}`;
   return exactVersionNpxPrefix();
+}
+
+export type OperatorRecoveryShell = "posix" | "powershell" | "cmd";
+
+const POSIX_SAFE_ARGUMENT = /^[A-Za-z0-9_@%+=:,./-]+$/;
+const WINDOWS_SAFE_ARGUMENT = /^[A-Za-z0-9_@+=:,./\\-]+$/;
+
+export function quoteOperatorShellArgument(
+  value: string,
+  shell: OperatorRecoveryShell,
+  force = false,
+): string {
+  if (shell === "posix") {
+    if (!force && value && POSIX_SAFE_ARGUMENT.test(value)) return value;
+    return `'${value.replaceAll("'", "'\\''")}'`;
+  }
+  if (shell === "powershell") {
+    if (!force && value && WINDOWS_SAFE_ARGUMENT.test(value)) return value;
+    return `'${value.replaceAll("'", "''")}'`;
+  }
+  if (!force && value && WINDOWS_SAFE_ARGUMENT.test(value)) return value;
+  return quoteWindowsBatchArgument(value);
+}
+
+function operatorInvocationText(
+  cliPrefix: string,
+  args: readonly string[],
+  shell: OperatorRecoveryShell,
+): string {
+  const renderedArgs = args
+    .map((arg, index) => quoteOperatorShellArgument(arg, shell, args[index - 1] === "--cwd"))
+    .join(" ");
+  return renderedArgs ? `${cliPrefix} ${renderedArgs}` : cliPrefix;
+}
+
+export function renderOperatorPrimaryCheckoutCommand(
+  primaryRoot: string,
+  cliPrefix: string,
+  args: readonly string[],
+  shell: OperatorRecoveryShell,
+): string {
+  const primary = quoteOperatorShellArgument(primaryRoot, shell, true);
+  const invocation = operatorInvocationText(cliPrefix, args, shell);
+  if (shell === "posix") return `cd ${primary} && ${invocation}`;
+  if (shell === "powershell") {
+    return `Set-Location -LiteralPath ${primary} -ErrorAction Stop; ${invocation}`;
+  }
+  return `cd /d ${primary} && ${invocation}`;
+}
+
+function operatorStepList(
+  primaryRoot: string,
+  cliPrefix: string,
+  commands: readonly (readonly string[])[],
+  shell: OperatorRecoveryShell,
+): string {
+  return commands
+    .map(
+      (args) => `\`${renderOperatorPrimaryCheckoutCommand(primaryRoot, cliPrefix, args, shell)}\``,
+    )
+    .join(" and then ");
+}
+
+export function formatPrimaryCheckoutCommandGuidance(
+  primaryRoot: string,
+  cliPrefix: string,
+  commands: readonly (readonly string[])[],
+  platform: NodeJS.Platform = process.platform,
+): string {
+  if (platform === "win32") {
+    const noun = commands.length === 1 ? "command" : "commands";
+    return [
+      `run the shell-appropriate ${noun} from the trusted primary checkout:`,
+      `- PowerShell: ${operatorStepList(primaryRoot, cliPrefix, commands, "powershell")}`,
+      `- Command Prompt (cmd): ${operatorStepList(primaryRoot, cliPrefix, commands, "cmd")}`,
+    ].join("\n");
+  }
+  return `run exactly ${operatorStepList(primaryRoot, cliPrefix, commands, "posix")} from the trusted primary checkout in a POSIX shell (bash, zsh, or sh)`;
 }

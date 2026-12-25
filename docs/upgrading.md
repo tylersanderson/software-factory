@@ -25,7 +25,7 @@ sfactory --cwd <issue-worktree> sync
 sfactory --cwd <issue-worktree> doctor
 ```
 
-Quote paths as required by the operator shell. Review any sync conflicts rather than forcing them; after sync succeeds, restart the ownership, continuity, conflict-state, and upstream inspection workflow from the beginning. The sync writes factory-managed files in the issue worktree and does not execute dependency installation, build, test, setup, or arbitrary repository-controlled code.
+The commands above are schematic. Hook and doctor recovery output renders exact copyable commands for the supported operator shell forms: a POSIX shell form (bash, zsh, or sh) on macOS/Linux, and separate PowerShell and Command Prompt (cmd) forms on Windows because the executing shell cannot be detected reliably. Use the rendered command for the shell you open rather than adapting quoting by hand. Review any sync conflicts rather than forcing them; after sync succeeds, restart the ownership, continuity, conflict-state, and upstream inspection workflow from the beginning. The sync writes factory-managed files in the issue worktree and does not execute dependency installation, build, test, setup, or arbitrary repository-controlled code.
 
 ## 0.3.0 compact issue-inspection output
 

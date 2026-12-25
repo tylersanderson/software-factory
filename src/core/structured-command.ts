@@ -1,8 +1,13 @@
 import path from "node:path";
 import type { CommandConfig } from "./config.js";
-import { FactoryError } from "./errors.js";
 import { runManagedProcess, type ManagedProcessResult } from "./setup-process.js";
-import { resolveWindowsExecutable } from "./windows-executable.js";
+import {
+  quoteWindowsBatchArgument,
+  quoteWindowsBatchCommand,
+  resolveWindowsExecutable,
+} from "./windows-executable.js";
+
+export { quoteWindowsBatchArgument, quoteWindowsBatchCommand } from "./windows-executable.js";
 
 export type StructuredCommand = Extract<CommandConfig, { executable: string }>;
 
@@ -15,49 +20,6 @@ function launchFailure(message: string): ManagedProcessResult {
     error: new Error(message),
     timedOut: false,
   };
-}
-
-function assertNoWindowsLineBreaks(value: string, field: string): void {
-  if (/[\r\n]/.test(value)) {
-    throw new FactoryError(
-      "INVALID_INPUT",
-      `${field} cannot contain line breaks when invoked through cmd.exe`,
-    );
-  }
-}
-
-function escapeWindowsPercent(value: string): string {
-  return value.replace(/%/g, "%%cd:~,%");
-}
-
-export function quoteWindowsBatchCommand(value: string): string {
-  assertNoWindowsLineBreaks(value, "structured executable");
-  if (value.includes('"') || /[.\s]+$/.test(value)) {
-    throw new FactoryError(
-      "INVALID_INPUT",
-      `structured executable is unsafe to invoke through cmd.exe: ${value}`,
-    );
-  }
-  return `"${escapeWindowsPercent(value)}"`;
-}
-
-export function quoteWindowsBatchArgument(value: string): string {
-  assertNoWindowsLineBreaks(value, "structured argument");
-  let quoted = '"';
-  let backslashes = 0;
-  for (const char of value) {
-    if (char === "\\") {
-      backslashes++;
-      continue;
-    }
-    if (char === '"') {
-      quoted += "\\".repeat(backslashes * 2) + '""';
-    } else {
-      quoted += "\\".repeat(backslashes) + char;
-    }
-    backslashes = 0;
-  }
-  return escapeWindowsPercent(`${quoted}${"\\".repeat(backslashes * 2)}"`);
 }
 
 function spawnWindowsBatchCommand(
