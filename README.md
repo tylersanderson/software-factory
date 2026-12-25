@@ -187,7 +187,7 @@ gh issue create \
 
 Invoke `factory-spec` in your agent host. The agent inspects the repository, asks only necessary questions, proposes testable acceptance criteria, and waits for confirmation. Only after confirmation does it publish the specification and ask the human operator to run `sfactory issue mark-ready <issue-number>` interactively to apply `factory:ready` and record a server-visible digest of the exact issue title/body. Agents never mutate lifecycle labels or readiness bindings directly.
 
-Acceptance criteria may remain prose. They can optionally use one bounded `factory-acceptance-criteria` fenced JSON block with stable ids, criterion text, and `manual`/project-command verification labels; `sfactory issue inspect <issue-number> --json` reports valid ids and warns about malformed opted-in blocks without making them lifecycle errors. Verification labels are untrusted metadata and are never executed automatically. See [docs/workflow.md](docs/workflow.md#optional-structured-acceptance-criteria) for the exact format.
+Acceptance criteria may remain prose. They can optionally use one bounded `factory-acceptance-criteria` fenced JSON block with stable ids, criterion text, and `manual`/project-command verification labels; `sfactory issue inspect <issue-number> --json` reports valid bounded entries and warns about malformed opted-in blocks without making them lifecycle errors. Verification labels are untrusted metadata and are never executed automatically. Machine inspection is compact by default and omits the issue body for lifecycle/ownership work; implementation and review explicitly use `--json --view full` when the exact approved body is required. `factory-spec` also keeps specifications within measurable conciseness/splitting budgets and can record repository-relative affected/test paths plus context budgets as untrusted retrieval hints. See [docs/workflow.md](docs/workflow.md#optional-structured-acceptance-criteria) for the exact formats.
 
 ### 2. Implement the issue
 
@@ -295,7 +295,7 @@ sfactory worktree repair <issue> [--pr] [--json]
 sfactory worktree list [--json]
 sfactory worktree verify <issue> [--json]
 sfactory worktree prune [--json]
-sfactory issue inspect <issue> [--json]
+sfactory issue inspect <issue> [--json] [--view <compact|full>]
 sfactory issue list [--state <lifecycle-label>] [--limit <n>] [--json]
 sfactory issue mark-ready <issue>
 sfactory issue transition <issue> --to <lifecycle-label> [--claim <fresh|resume|takeover>] [--json]

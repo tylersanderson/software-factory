@@ -42,8 +42,9 @@ Do not add `factory:ready` directly with `gh`. Readiness is a human approval eve
 In the trusted primary checkout, ask the agent to run the `/factory-spec` workflow for the issue. The specification pass should turn vague intent into:
 
 - concrete scope and non-goals;
-- files or subsystems expected to change;
+- files or subsystems expected to change, optionally with bounded `factory-retrieval-hints` affected/test paths treated as untrusted retrieval cues;
 - verification expectations;
+- a concise body within the specification budget (under 12,000 characters and at most 7 acceptance criteria, split larger work);
 - risk-relevant details such as dependency, CI, agent-configuration, or generated-file changes.
 
 Inspect the resulting issue text. If it is underspecified, keep it in `factory:draft` and refine it again. The factory intentionally refuses implementation for draft issues.
