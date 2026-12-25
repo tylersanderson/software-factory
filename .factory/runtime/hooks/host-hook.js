@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { evaluateExecCommand } from "../core/guard.js";
-import { classifyConfigRuntimeCompatibility, configPathFor, loadConfig, runtimeConfigCompatibilityMarker, } from "../core/config.js";
+import { classifyConfigRuntimeCompatibility, configPathFor, loadBaseConfig, loadConfig, runtimeConfigCompatibilityMarker, } from "../core/config.js";
 import { getCurrentBranch, getGitCommonDir, getPrimaryCheckoutRoot, getRepositoryRoot, isLinkedWorktree, } from "../core/git.js";
 import { isDirectExecution } from "./entrypoint.js";
 import { writeFully } from "./stream-output.js";
@@ -117,24 +117,32 @@ function primaryCheckoutCommand(primaryRoot, args) {
 function readJsonFile(filePath) {
     return JSON.parse(readFileSync(filePath, "utf8"));
 }
-function runtimeConfigCompatibility(error, configPath) {
+function runtimeConfigCompatibility(primaryRoot) {
     try {
-        const classification = classifyConfigRuntimeCompatibility(error, readJsonFile(configPath));
-        return classification.isCompatibility ? classification : undefined;
-    }
-    catch {
+        loadBaseConfig(primaryRoot);
         return undefined;
     }
+    catch (baseError) {
+        try {
+            const classification = classifyConfigRuntimeCompatibility(baseError, readJsonFile(configPathFor(primaryRoot)));
+            return classification.isCompatibility ? classification : undefined;
+        }
+        catch {
+            return undefined;
+        }
+    }
 }
-function isLikelyRuntimeConfigSkew(error, configPath) {
-    return runtimeConfigCompatibility(error, configPath) !== undefined;
+function isLikelyRuntimeConfigSkew(primaryRoot) {
+    return runtimeConfigCompatibility(primaryRoot) !== undefined;
 }
 function configLoadFailureGuidance(error, primaryRoot, workdir) {
     const detail = error instanceof Error ? error.message : String(error);
-    const configPath = configPathFor(primaryRoot);
-    const compatibility = runtimeConfigCompatibility(error, configPath);
+    const compatibility = runtimeConfigCompatibility(primaryRoot);
     if (!compatibility) {
-        return `${detail}. Repair .factory/config.json or run ${inferCliPrefix(primaryRoot)} doctor before executing shell commands.`;
+        const repairTarget = detail.includes("config.local.json")
+            ? ".factory/config.local.json"
+            : ".factory/config.json";
+        return `${detail}. Repair ${repairTarget} or run ${inferCliPrefix(primaryRoot)} doctor before executing shell commands.`;
     }
     const targetRoot = getRepositoryRoot(workdir) ?? workdir;
     const syncCommand = primaryCheckoutCommand(primaryRoot, `--cwd ${quotePosixShell(targetRoot)} sync`);
@@ -309,7 +317,7 @@ export async function runHostSessionStart(host, payload) {
         const delegated = await invokePrimaryRuntime(host, "session-start", payload, workdir, true);
         if (delegated.state === "handled")
             return delegated.code;
-        if (isLikelyRuntimeConfigSkew(failure.error, failure.configPath)) {
+        if (isLikelyRuntimeConfigSkew(failure.primaryRoot)) {
             const guidance = `${configLoadFailureGuidance(failure.error, failure.primaryRoot, workdir)}${delegatedFailureSuffix(delegated)}`;
             return emitSessionWarning(host, `Factory hook runtime warning: ${guidance}`);
         }

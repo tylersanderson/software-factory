@@ -35,6 +35,12 @@ export class FactoryError extends Error {
         this.code = code;
     }
 }
+/**
+ * Extracts stable factory error codes across separately loaded runtime copies.
+ * Structural matching is intentional here because vendored/primary runtimes can
+ * load distinct module instances; it is not a general authorization or trust
+ * signal and only recognizes codes from the fixed factory taxonomy.
+ */
 export function factoryErrorCode(error) {
     if (error instanceof FactoryError)
         return error.code;

@@ -25,6 +25,14 @@ function writeStaleProjectDocsRuntime(runtimeRoot: string): void {
   );
 }
 
+function writePreMarkerCompatibilityRuntime(runtimeRoot: string): void {
+  const hookPath = path.join(runtimeRoot, "hooks", "host-hook.js");
+  const current = readFileSync(hookPath, "utf8");
+  const marker = "compatibility skew (${marker}):";
+  expect(current).toContain(marker);
+  writeFileSync(hookPath, current.replace(marker, "compatibility skew:"));
+}
+
 describe("doctor security checks", () => {
   test("accepts a tracked non-secret template copied to an ignored destination", () => {
     const repo = createGitRepo();
@@ -114,11 +122,60 @@ describe("doctor security checks", () => {
   test("doctor distinguishes stale vendored runtime config skew and prints managed recovery guidance", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {
+      agents: {
+        targets: ["claude", "devin", "windsurf"],
+        hooks: true,
+        skills: true,
+        instructions: true,
+      },
+    });
+    const synced = syncProject(repo, { packageScripts: false });
+    expect(synced.conflicts).toEqual([]);
+    writeStaleProjectDocsRuntime(path.join(repo, ".factory", "runtime"));
+    writeFactoryConfig(repo, {
+      agents: {
+        targets: ["claude", "devin", "windsurf"],
+        hooks: true,
+        skills: true,
+        instructions: true,
+      },
+      runtimeCompatibility: { requiredFeatures: ["project-docs-object-form"] },
+      projectDocs: [
+        "AGENTS.md",
+        {
+          path: "docs/conditional.md",
+          retrieval: "on-demand",
+          trigger: "the documented condition occurs",
+          cue: "Compact deterministic cue.",
+        },
+      ],
+    });
+
+    const report = runDoctor(repo);
+    for (const target of ["claude", "devin", "windsurf"]) {
+      const guard = check(report, `agent hook probe: ${target}`);
+      expect(guard.ok).toBe(false);
+      expect(guard.detail).toContain("likely vendored runtime/config compatibility skew");
+      expect(guard.detail).toContain("sfactory-config-compatibility=legacy-project-docs-boundary");
+      expect(guard.detail).toContain("cd '");
+      expect(guard.detail).toContain("--cwd");
+      expect(guard.detail).toContain(" sync");
+      expect(guard.detail).toContain("do not hand-edit .factory/runtime");
+    }
+    const session = check(report, "agent hook session probe: claude");
+    expect(session.ok).toBe(false);
+    expect(session.detail).toContain("vendored runtime/config compatibility skew");
+  });
+
+  test("doctor recognizes legacy pre-marker compatibility guidance without parser-message matching", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
       agents: { targets: ["claude"], hooks: true, skills: true, instructions: true },
     });
     const synced = syncProject(repo, { packageScripts: false });
     expect(synced.conflicts).toEqual([]);
     writeStaleProjectDocsRuntime(path.join(repo, ".factory", "runtime"));
+    writePreMarkerCompatibilityRuntime(path.join(repo, ".factory", "runtime"));
     writeFactoryConfig(repo, {
       agents: { targets: ["claude"], hooks: true, skills: true, instructions: true },
       runtimeCompatibility: { requiredFeatures: ["project-docs-object-form"] },
@@ -137,26 +194,16 @@ describe("doctor security checks", () => {
     const guard = check(report, "agent hook probe: claude");
     expect(guard.ok).toBe(false);
     expect(guard.detail).toContain("likely vendored runtime/config compatibility skew");
-    expect(guard.detail).toContain("sfactory-config-compatibility=legacy-projectdocs-boundary");
-    expect(guard.detail).toContain("cd '");
-    expect(guard.detail).toContain("--cwd");
-    expect(guard.detail).toContain(" sync");
     expect(guard.detail).toContain("do not hand-edit .factory/runtime");
-    const session = check(report, "agent hook session probe: claude");
-    expect(session.ok).toBe(false);
-    expect(session.detail).toContain("vendored runtime/config compatibility skew");
   });
 
   test("doctor does not classify malformed projectDocs input as runtime compatibility skew", () => {
     const repo = createGitRepo();
-    writeFactoryConfig(repo, {
-      agents: { targets: ["claude"], hooks: true, skills: true, instructions: true },
-    });
+    writeFactoryConfig(repo);
     const synced = syncProject(repo, { packageScripts: false });
     expect(synced.conflicts).toEqual([]);
     writeStaleProjectDocsRuntime(path.join(repo, ".factory", "runtime"));
     writeFactoryConfig(repo, {
-      agents: { targets: ["claude"], hooks: true, skills: true, instructions: true },
       projectDocs: [
         {
           path: "docs/conditional.md",
@@ -167,7 +214,7 @@ describe("doctor security checks", () => {
     });
 
     const report = runDoctor(repo);
-    const guard = check(report, "agent hook probe: claude");
+    const guard = check(report, "agent hook probe: devin");
     expect(guard.ok).toBe(false);
     expect(guard.detail).not.toContain("likely vendored runtime/config compatibility skew");
     expect(guard.detail).not.toContain("do not hand-edit .factory/runtime");

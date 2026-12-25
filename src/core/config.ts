@@ -1054,11 +1054,15 @@ function hasOnlyLegacyProjectDocsCompatibilityBoundary(input: unknown): boolean 
 }
 
 /**
- * Classifies config-load failures using the machine-readable compatibility
- * declaration carried by the configuration itself rather than parser-message
- * substrings. This classification is copied with vendored runtimes, so newer
- * additive input can remain distinguishable from malformed configuration even
- * when the local parser no longer understands that input.
+ * Classifies committed-config load failures using the machine-readable
+ * compatibility declaration carried by the configuration itself rather than
+ * parser-message substrings. The error parameter is intentionally a
+ * presence-only failure signal: parser text is not trusted, and callers must
+ * ensure that the failure belongs to the committed base configuration rather
+ * than a local overlay or another configuration layer. This classification is
+ * copied with vendored runtimes, so newer additive input can remain
+ * distinguishable from malformed configuration even when the local parser no
+ * longer understands that input.
  */
 export function classifyConfigRuntimeCompatibility(
   error: unknown,
@@ -1091,7 +1095,7 @@ export function runtimeConfigCompatibilityMarker(
     classification.unsupportedFeatures.length > 0
       ? "unsupported-runtime-feature"
       : classification.legacyProjectDocsObjectForm
-        ? "legacy-projectdocs-boundary"
+        ? "legacy-project-docs-boundary"
         : "unknown";
   return `${RUNTIME_CONFIG_COMPATIBILITY_MARKER_PREFIX}${kind}`;
 }
@@ -1327,6 +1331,9 @@ export function validateConfig(input: unknown): FactoryConfig {
       `unsupported factory config schemaVersion ${JSON.stringify(input.schemaVersion)}; this package requires exactly schemaVersion: ${FACTORY_CONFIG_SCHEMA_VERSION}. Compare the config with the current reference documentation, update it manually, and set "schemaVersion": ${FACTORY_CONFIG_SCHEMA_VERSION}.`,
     );
   }
+  const runtimeCompatibility = validateRuntimeCompatibility(
+    sectionObject(input, "runtimeCompatibility"),
+  );
   for (const key of Object.keys(input)) {
     if (!ALLOWED_TOP_LEVEL.has(key))
       throw new FactoryError("CONFIG_INVALID", `unknown config field: ${key}`);
@@ -1413,9 +1420,7 @@ export function validateConfig(input: unknown): FactoryConfig {
     pathScopes: validatePathScopes(input),
     verificationGuidance,
     projectDocs: validateProjectDocs(input),
-    runtimeCompatibility: validateRuntimeCompatibility(
-      sectionObject(input, "runtimeCompatibility"),
-    ),
+    runtimeCompatibility,
     worktree: {
       copyFiles: validateCopyFiles(worktreeInput),
       setupCommands: validateSetupCommands(worktreeInput),

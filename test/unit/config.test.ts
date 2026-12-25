@@ -225,7 +225,10 @@ describe("config validation", () => {
   test("rejects unknown runtime compatibility features with a typed compatibility error", () => {
     let code;
     try {
-      validateConfig({ runtimeCompatibility: { requiredFeatures: ["future-additive-form"] } });
+      validateConfig({
+        runtimeCompatibility: { requiredFeatures: ["future-additive-form"] },
+        futureAdditiveConfiguration: { enabled: true },
+      });
     } catch (error) {
       code = factoryErrorCode(error);
     }

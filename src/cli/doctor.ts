@@ -593,23 +593,36 @@ function assessWorkflowReadiness(input: {
   };
 }
 
-function fallbackHookProbeConfig(
-  cwd: string,
-): Pick<FactoryConfig, "agents" | "installMode"> | undefined {
+interface HookProbeConfig {
+  targets: FactoryConfig["agents"]["targets"];
+  hooks: boolean;
+  installMode: FactoryConfig["installMode"];
+}
+
+function fallbackHookProbeConfig(cwd: string): HookProbeConfig | undefined {
   try {
     const parsed = JSON.parse(readFileSync(configPathFor(cwd), "utf8")) as unknown;
-    if (!isRecord(parsed) || !isRecord(parsed.agents) || parsed.agents.hooks !== true) {
-      return undefined;
-    }
-    const rawTargets = parsed.agents.targets;
+    if (!isRecord(parsed)) return undefined;
+    if (parsed.agents !== undefined && !isRecord(parsed.agents)) return undefined;
+    const agents = isRecord(parsed.agents) ? parsed.agents : {};
+    if (agents.hooks !== undefined && agents.hooks !== true) return undefined;
+    const rawTargets = agents.targets ?? ["devin"];
     if (!Array.isArray(rawTargets)) return undefined;
     const targets = rawTargets.filter(
       (target): target is FactoryConfig["agents"]["targets"][number] =>
         typeof target === "string" && Object.hasOwn(AGENT_ADAPTERS, target),
     );
     if (targets.length === 0) return undefined;
+    if (
+      parsed.installMode !== undefined &&
+      parsed.installMode !== "linked" &&
+      parsed.installMode !== "vendored"
+    ) {
+      return undefined;
+    }
     return {
-      agents: { targets, hooks: true, skills: false, instructions: false },
+      targets,
+      hooks: true,
       installMode: parsed.installMode === "linked" ? "linked" : "vendored",
     };
   } catch {
@@ -1122,11 +1135,16 @@ export function runDoctor(
     }
     const provenance = inspectManagedInstallProvenance(cwd, contentDrift, cliPrefix);
     if (provenance) add("managed install provenance", provenance.ok, provenance.detail);
-    const hookProbeConfig = projectConfig ?? fallbackHookProbeConfig(cwd);
+    const hookProbeConfig = projectConfig
+      ? {
+          targets: projectConfig.agents.targets,
+          hooks: projectConfig.agents.hooks,
+          installMode: projectConfig.installMode,
+        }
+      : fallbackHookProbeConfig(cwd);
     const hookTargets =
-      hookProbeConfig?.agents.targets.filter((target) => AGENT_ADAPTERS[target].supportsHooks) ??
-      [];
-    const hooksConfigured = hookProbeConfig?.agents.hooks === true && hookTargets.length > 0;
+      hookProbeConfig?.targets.filter((target) => AGENT_ADAPTERS[target].supportsHooks) ?? [];
+    const hooksConfigured = hookProbeConfig?.hooks === true && hookTargets.length > 0;
     if (projectConfig && !hooksConfigured && !hookNodeCheck.ok) {
       hookNodeCheck.ok = true;
       hookNodeCheck.level = "info";

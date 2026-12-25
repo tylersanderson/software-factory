@@ -139,7 +139,7 @@ describe("host hook adapters", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('"permissionDecision":"deny"');
     expect(result.stdout).toContain("likely vendored runtime/config compatibility skew");
-    expect(result.stdout).toContain("sfactory-config-compatibility=legacy-projectdocs-boundary");
+    expect(result.stdout).toContain("sfactory-config-compatibility=legacy-project-docs-boundary");
     expect(result.stdout).toContain("--cwd");
     expect(result.stdout).toContain(" sync");
     expect(result.stdout).toContain("do not hand-edit .factory/runtime");
@@ -152,6 +152,7 @@ describe("host hook adapters", () => {
     expectCliSuccess(runCli(["sync"], repo));
     writeFactoryConfig(repo, {
       runtimeCompatibility: { requiredFeatures: ["future-additive-form"] },
+      futureAdditiveConfiguration: { enabled: true },
     });
     const runtimeConfigPath = path.join(repo, ".factory", "runtime", "core", "config.js");
     const runtimeConfig = readFileSync(runtimeConfigPath, "utf8");
@@ -210,6 +211,28 @@ describe("host hook adapters", () => {
     expect(result.stdout).toContain('"permissionDecision":"deny"');
     expect(result.stdout).toContain("Repair .factory/config.json");
     expect(result.stdout).not.toContain("compatibility skew");
+  });
+
+  test("local overlay failures are not misclassified as committed-config runtime skew", () => {
+    const repo = createGitRepo();
+    writeObjectFormProjectDocsConfig(repo);
+    writeFileSync(
+      path.join(repo, ".factory", "config.local.json"),
+      JSON.stringify({ schemaVersion: 2 }),
+    );
+
+    const result = runHostHook("claude", "guard", {
+      cwd: repo,
+      tool_input: { command: "git status --short" },
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('"permissionDecision":"deny"');
+    expect(result.stdout).toContain("config.local.json");
+    expect(result.stdout).toContain("Repair .factory/config.local.json");
+    expect(result.stdout).not.toContain("compatibility skew");
+    expect(result.stdout).not.toContain("sfactory-config-compatibility=");
+    expect(result.stdout).not.toContain("do not hand-edit .factory/runtime");
   });
 
   test("a vendored linked-worktree hook delegates to the trusted primary runtime", () => {
