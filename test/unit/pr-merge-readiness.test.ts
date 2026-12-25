@@ -144,6 +144,7 @@ function inReviewIssue(): NonNullable<PrMergeReadinessInput["linkage"]["issue"]>
       currentDigest: "0".repeat(64),
     },
     eventsIncomplete: false,
+    confirmation: { state: "stable" },
   };
 }
 
@@ -431,6 +432,30 @@ describe("merge-readiness assessment", () => {
     }
   });
 
+  test("forces indeterminate when mutable linked-issue evidence changes or cannot be confirmed", () => {
+    for (const confirmation of [
+      { state: "changed" },
+      { state: "unconfirmed", detail: "confirmation API unavailable" },
+    ] as const) {
+      const result = assessPrMergeReadiness(
+        input({
+          issue: { ...inReviewIssue(), confirmation },
+        }),
+      );
+      expect(result.status).toBe("indeterminate");
+      expect(result.reasons).toContainEqual(
+        expect.objectContaining({
+          code:
+            confirmation.state === "changed"
+              ? "issue-evidence-generation-changed"
+              : "issue-evidence-generation-unconfirmed",
+          impact: "indeterminate",
+        }),
+      );
+      expect(result.evidence.lifecycle.issueEvidenceConfirmation).toBe(confirmation.state);
+    }
+  });
+
   test("redacts secret-like external error detail in machine-readable reasons and evidence", () => {
     const secret = "Bearer abcdefghijklmnop";
     const result = assessPrMergeReadiness(
@@ -664,6 +689,8 @@ const expectedReasonCodes = [
   "issue-link-conflict",
   "issue-link-ambiguous",
   "issue-metadata-unavailable",
+  "issue-evidence-generation-changed",
+  "issue-evidence-generation-unconfirmed",
   "issue-events-incomplete",
   "issue-lifecycle-invalid",
   "issue-not-in-review",
