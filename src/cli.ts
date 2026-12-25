@@ -190,12 +190,18 @@ Print the deterministic factory port for an issue or PR number.`,
 Print the effective resolved configuration, including default expansion, active
 agent integration targets, CLI invocation prefix, and any gitignored local
 override keys from .factory/config.local.json.`,
-  context: `sfactory context [--json]
+  context: `sfactory context [--json] [--section <section-id>]
 
 Print the project operating contract rendered live from .factory/config.json:
 CLI invocation prefix, verification gate, GitHub repository selector, security
 posture, high-risk paths, and workflow invocations. In linked install mode this
-is the canonical always-up-to-date replacement for .factory/context.md.`,
+is the canonical always-up-to-date replacement for .factory/context.md.
+
+--section retrieves one deterministic section (core-rules, commands,
+security-posture, agent-targets, verification-guidance, project-documentation,
+high-risk-paths, labels, maintenance, or review). With --json, full output also
+exposes a structured sections object; selective output uses the
+sfactory.context-section envelope.`,
   skill: `sfactory skill <name>
   sfactory skill list [--json]
 
@@ -311,6 +317,7 @@ const cliOptions = {
   "timeout-seconds": { type: "string" },
   "interval-seconds": { type: "string" },
   workflow: { type: "string" },
+  section: { type: "string" },
 } as const;
 
 type CliValues = Record<string, string | boolean | undefined>;
@@ -1250,8 +1257,12 @@ async function main(): Promise<void> {
 
   if (command === "context") {
     assertNoUnexpectedPositionals("context", [subcommand, ...rest]);
-    assertAllowedFlags(values, "context", ["json"]);
-    printContextCommand(primaryCheckoutRoot(projectCwd), bool(values, "json"));
+    assertAllowedFlags(values, "context", ["json", "section"]);
+    printContextCommand(
+      primaryCheckoutRoot(projectCwd),
+      bool(values, "json"),
+      stringFlag(values, "section"),
+    );
     return;
   }
 
@@ -1277,6 +1288,7 @@ const VALUE_OPTIONS = new Set([
   "limit",
   "timeout-seconds",
   "interval-seconds",
+  "section",
 ]);
 
 function positionalInvocationTokens(argv: string[]): string[] {

@@ -10,13 +10,20 @@ import { loadConfig } from "../core/config.js";
 import { FactoryError } from "../core/errors.js";
 import { githubRepoArgs } from "../core/github.js";
 import { JSON_TYPE_PREFIX, packageRoot } from "../core/package-meta.js";
-import { renderProjectContext } from "../sync/context.js";
+import {
+  buildProjectContextSections,
+  isProjectContextSectionId,
+  PROJECT_CONTEXT_SECTION_IDS,
+  renderProjectContext,
+  type ProjectContextSections,
+} from "../sync/context.js";
 
 export interface ContextCommandData {
   installMode: "linked" | "vendored";
   cliPrefix: string;
   githubRepo: string | null;
   markdown: string;
+  sections: ProjectContextSections;
 }
 
 export function buildContextCommandData(projectCwd: string): ContextCommandData {
@@ -24,20 +31,48 @@ export function buildContextCommandData(projectCwd: string): ContextCommandData 
   const cliPrefix = inferCliPrefix(projectCwd);
   const githubRepo = githubRepoArgs(projectCwd, config.provider.remote)[1] ?? null;
   const markdown = renderProjectContext(config, cliPrefix, githubRepo ?? undefined);
+  const sections = buildProjectContextSections(config, cliPrefix, githubRepo ?? undefined);
   return {
     installMode: config.installMode ?? "vendored",
     cliPrefix,
     githubRepo,
     markdown,
+    sections,
   };
 }
 
-export function printContextCommand(projectCwd: string, json: boolean): void {
-  const data = buildContextCommandData(projectCwd);
-  if (json) {
-    process.stdout.write(
-      `${JSON.stringify({ schemaVersion: 1, type: `${JSON_TYPE_PREFIX}.context`, ...data }, null, 2)}\n`,
+export function printContextCommand(projectCwd: string, json: boolean, sectionId?: string): void {
+  if (sectionId !== undefined && !isProjectContextSectionId(sectionId)) {
+    throw new FactoryError(
+      "INVALID_INPUT",
+      `unknown context section: ${sectionId}; available sections: ${PROJECT_CONTEXT_SECTION_IDS.join(", ")}`,
     );
+  }
+  const data = buildContextCommandData(projectCwd);
+  const selected = sectionId === undefined ? undefined : data.sections[sectionId];
+  if (json) {
+    if (selected) {
+      process.stdout.write(
+        `${JSON.stringify(
+          {
+            schemaVersion: 1,
+            type: `${JSON_TYPE_PREFIX}.context-section`,
+            installMode: data.installMode,
+            cliPrefix: data.cliPrefix,
+            githubRepo: data.githubRepo,
+            section: selected,
+          },
+          null,
+          2,
+        )}\n`,
+      );
+    } else {
+      process.stdout.write(
+        `${JSON.stringify({ schemaVersion: 1, type: `${JSON_TYPE_PREFIX}.context`, ...data }, null, 2)}\n`,
+      );
+    }
+  } else if (selected) {
+    process.stdout.write(`## ${selected.title}\n\n${selected.markdown}\n`);
   } else {
     process.stdout.write(data.markdown);
   }

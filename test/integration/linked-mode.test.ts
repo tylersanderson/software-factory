@@ -10,6 +10,7 @@ import {
 } from "../helpers/managed-fixture.js";
 import { executeGeneratedGuard, guardPayload, type HookTarget } from "../helpers/host-hooks.js";
 import { spawnSync } from "node:child_process";
+import { digestContextStringList } from "../../src/core/project-context.js";
 
 afterEach(() => cleanupTempDirs());
 
@@ -287,6 +288,36 @@ describe("linked-mode dynamic session context", () => {
     expect(context).not.toContain("context.md is missing");
   });
 
+  test("session-start compactly references exact high-risk retrieval instead of expanding patterns", () => {
+    const riskPaths = ["src/core/*.ts", ".factory/", "assets/skills/"];
+    const repo = createGitRepo();
+    installManagedProject(repo, {
+      installMode: "linked",
+      risk: { label: "risk:high", paths: riskPaths },
+      agents: { targets: ["devin"], hooks: true, skills: true, instructions: true },
+    });
+    linkLocalSfactoryPackage(repo);
+    const probe = spawnSync(
+      process.execPath,
+      [path.join(repo, ".factory", "hook.mjs"), "devin", "session-start"],
+      {
+        cwd: repo,
+        input: JSON.stringify(guardPayload("devin", repo, "git status")),
+        encoding: "utf8",
+      },
+    );
+    expect(probe.status).toBe(0);
+    const parsed = JSON.parse(probe.stdout.trim());
+    const context = parsed.hookSpecificOutput?.additionalContext ?? parsed.additionalContext;
+    expect(context).toContain("High-risk paths: 3 configured");
+    expect(context).toContain(digestContextStringList(riskPaths));
+    expect(context).toContain("context --section high-risk-paths --json");
+    expect(context).toContain("before editing or opening a PR");
+    for (const riskPath of riskPaths) {
+      expect(context).not.toContain(`\`${riskPath}\``);
+    }
+  });
+
   test("vendored session-start warns when context.md is missing but linked does not", () => {
     const repo = createGitRepo();
     installManagedProject(repo, {
@@ -309,6 +340,9 @@ describe("linked-mode dynamic session context", () => {
     const vendoredContext =
       vendoredParsed.hookSpecificOutput?.additionalContext ?? vendoredParsed.additionalContext;
     expect(vendoredContext).toContain("context.md is missing");
+    expect(vendoredContext).toContain("High-risk paths: 0 configured");
+    expect(vendoredContext).toContain("context --section high-risk-paths --json");
+    expect(vendoredContext).toContain("before editing or opening a PR");
   });
 });
 
