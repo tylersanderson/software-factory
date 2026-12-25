@@ -17,6 +17,10 @@ import type {
   FakeGitHubDispatcherCheckRun,
   FakeGitHubDispatcherCollectionInput,
   FakeGitHubDispatcherCommitStatus,
+  FakeGitHubDispatcherConfig,
+  FakeGitHubDispatcherEndpointOverride,
+  FakeGitHubDispatcherIssueComment,
+  FakeGitHubDispatcherMutation,
   FakeGitHubDispatcherIssue,
   FakeGitHubDispatcherPull,
   FakeGitHubDispatcherState,
@@ -113,12 +117,7 @@ export interface FakeGitHubCommitStatusInput {
   url?: string;
 }
 
-export interface FakeGitHubIssueComment {
-  id: number;
-  body: string;
-  created_at: string;
-  user?: { login: string };
-}
+export type FakeGitHubIssueComment = FakeGitHubDispatcherIssueComment;
 
 export interface FakeGitHubIssueInput {
   number: number;
@@ -129,17 +128,10 @@ export interface FakeGitHubIssueInput {
   comments?: FakeGitHubIssueComment[];
   includeReadyBinding?: boolean;
   injectCommentOnPost?: FakeGitHubIssueComment;
-  metadataReadMutation?: { read: number; title?: string; body?: string };
+  metadataReadMutation?: FakeGitHubDispatcherMutation;
 }
 
-export interface FakeGitHubEndpointOverride {
-  endpoint: string;
-  method?: string;
-  response?: unknown;
-  stdout?: string;
-  stderr?: string;
-  exitCode?: number;
-}
+export type FakeGitHubEndpointOverride = FakeGitHubDispatcherEndpointOverride;
 
 export interface FakeGitHubApiOptions {
   repository?: string;
@@ -444,7 +436,7 @@ export function fakeGitHubApi(options: FakeGitHubApiOptions = {}): string {
   const repository = options.repository ?? "example/repo";
   const statePath = options.statePath ?? ".fake-github-api-state.json";
   const initialState = normalizeState(options);
-  const dispatcherConfig = {
+  const dispatcherConfig: FakeGitHubDispatcherConfig = {
     repository,
     statePath,
     initialState,
