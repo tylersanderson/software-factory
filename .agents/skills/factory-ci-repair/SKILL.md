@@ -9,6 +9,8 @@ Repair one factory-owned PR's failing GitHub Actions checks within the configure
 
 This workflow is scoped to failing hosted CI. If the PR is conflicting with the configured base branch, use `factory-conflict-repair` instead; do not perform merge-conflict resolution here.
 
+Separate repair resolution from hosted-CI evidence completeness. Repair resolution means an actionable defect was fixed and canonically verified locally; hosted-CI evidence completeness means `sfactory pr watch` proves the exact PR head green, including required-check evidence. A resolved repair with externally blocked hosted CI is not green CI, not successful verification evidence, and not merge readiness.
+
 ## Safety and trust
 
 - First read the trusted primary-checkout operating contract (SessionStart context when present, the `context` CLI command output, or `.factory/context.md` in the trusted primary checkout). If none is available or it is stale, stop and ask the user to run `sfactory sync` or `sfactory doctor`.
@@ -60,6 +62,8 @@ Classify the failure before editing:
 
 Only the first four categories are normally candidates for automated repair. Workflow syntax/configuration may be repaired only when it is clearly within the factory-owned change and does not alter security controls. Infrastructure, permission, network, runner-image, cancellation, missing-log, and indeterminate failures are non-actionable: report or escalate them rather than repeatedly patching around them.
 
+Classify external blockage only from evidence, such as zero executed steps, absent runner assignment, platform cancellation, permission errors, or network/provider evidence. Zero executed steps, absent runner assignment, and platform cancellation together are evidence of external blockage, but the combination is not proof by itself in all contexts. Before relying on external classification for non-escalation, corroborate it with context such as the same zero-step failure on the configured base branch, provider incident/capacity evidence, or explicit elimination of PR-controlled runner-label, matrix/filtering, concurrency, or permissions causes. If that context is absent or ambiguous, treat evidence as ambiguous rather than externally blocked. Never infer external blockage merely from a job name or a bare cancellation conclusion.
+
 ### 2. Repair in the owning issue worktree
 
 Use the proven issue worktree as a working directory from the current trusted session; do not open it as a new agent project root. Do not use an untrusted PR worktree for implementation.
@@ -73,18 +77,24 @@ For each repair cycle:
 5. inspect the diff and commit with a concise message;
 6. re-check current PR head metadata and local HEAD as described in the eligibility section;
 7. push only the factory issue branch with an explicit same-name refspec such as `git push <provider-remote> <branch>:<branch>`, never the configured base branch and never with force;
-8. run `sfactory pr watch <pr-number> --json` for the replacement head SHA and inspect any new failure evidence. The watch already allows up to 30 seconds for initially absent Actions runs to appear, bounded by the overall timeout. Treat `status: "missing"` as no CI evidence rather than success. Continue only on overall `conclusion: "success"`; external, unknown, missing, incomplete, or indeterminate required-check evidence is not green CI and is not an Actions repair success.
+8. run `sfactory pr watch <pr-number> --json` for the replacement head SHA and inspect any new failure evidence. The watch already allows up to 30 seconds for initially absent Actions runs to appear, bounded by the overall timeout. Treat `status: "missing"` as no CI evidence rather than success. Continue automated repair success only on overall `conclusion: "success"`; externally blocked or missing required checks remain non-successful verification evidence, and external, unknown, missing, incomplete, or indeterminate required-check evidence is not green CI and is not an Actions repair success.
 
-Use at most the configured `maxRepairCycles` repair cycles. A repair cycle is one fix/push/watch iteration, not every individual test run. If the same infrastructure or permission failure repeats, do not consume the budget merely retrying identical work; escalate with evidence.
+Use at most the configured `maxRepairCycles` repair cycles. A repair cycle is one fix/push/watch iteration, not every individual test run. If the same infrastructure or permission failure repeats, do not consume the budget merely retrying identical work; stop repair attempts and report the repeated evidence instead of patching around it.
 
-### 3. Escalate or report
+### 3. Report, complete, or escalate
 
-If the failure is not safely actionable, ownership cannot be proven, the repair budget is exhausted, or verification remains failing, transition the source issue with `sfactory issue transition <issue-number> --to factory:needs-human` and report:
+Transition the source issue with `sfactory issue transition <issue-number> --to factory:needs-human` when ownership cannot be proven, specification approval is missing or stale, the repair budget is exhausted, an actionable failure remains unfixed, canonical local verification remains failing, evidence is ambiguous, or a human must change project policy or permissions. Report:
 
 - the failing check names, run IDs, job IDs, and URLs;
-- the failure classification;
+- the failure classification and classification evidence;
 - the root-cause hypothesis;
 - repair attempts and verification commands run;
 - any remaining uncertainty.
 
-If repair succeeds and the source issue is still `factory:in-progress` because the original implementation session was interrupted, transition it with `sfactory issue transition <issue-number> --to factory:in-review`; if it is already `factory:in-review`, leave lifecycle state unchanged. Report the PR URL, the final successful `sfactory pr watch` evidence, verification commands run, files changed, and residual risks. Never merge the PR.
+If the original failure itself is non-actionable infrastructure or cancellation and no code repair is appropriate, report that outcome without consuming repair budget or changing lifecycle solely because the provider is unavailable. Do not push empty or no-op commits merely to retrigger CI.
+
+If an actionable failure was repaired, canonical local verification passed, and the only remaining red evidence is externally classified infrastructure or cancellation, do not transition the source issue to `factory:needs-human` solely for that external condition. Repair resolution is complete, but hosted-CI evidence completeness is blocked. If the source issue is still `factory:in-progress` because the original implementation session was interrupted and the implementation is otherwise ready for review, transition it with `sfactory issue transition <issue-number> --to factory:in-review`; if it is already `factory:in-review`, leave lifecycle state unchanged. Never represent this state as successful CI or merge readiness.
+
+Every externally blocked final report must state plainly that CI is not green and that the PR is not merge-ready on current evidence. Include the affected check names, run IDs, job IDs, URLs, classification evidence, verification commands run, and operator-facing recovery guidance. Guidance may tell the operator to wait for provider capacity, inspect provider status, or personally decide whether to rerun the workflow after service recovery; the agent does not perform those mutations.
+
+If repair succeeds and the final `sfactory pr watch` result is overall `conclusion: "success"`, use the same interrupted-`factory:in-progress` lifecycle rule above and report the PR URL, the final successful watch evidence, verification commands run, files changed, and residual risks. Never merge the PR.
