@@ -39,6 +39,8 @@ describe("programmatic root export contract", () => {
     for (const name of [
       "SecurityConfig",
       "IsolationConfig",
+      "ProjectDocumentConfig",
+      "ProjectDocumentRetrieval",
       "PrInspection",
       "PrCleanupGuidance",
       "VerificationExecution",

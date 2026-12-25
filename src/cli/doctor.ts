@@ -715,9 +715,9 @@ export function runDoctor(
                 "; ",
               )}; selection uses the longest matching prefix for each changed file, runs each matched scope once in sorted prefix order, and falls back to the root command only when no scope matches`,
       );
-      const missingProjectDocs = config.projectDocs.filter(
-        (document) => !existsSync(path.join(cwd, document)),
-      );
+      const missingProjectDocs = config.projectDocs
+        .map((document) => document.path)
+        .filter((document) => !existsSync(path.join(cwd, document)));
       add(
         "project documentation",
         missingProjectDocs.length === 0,

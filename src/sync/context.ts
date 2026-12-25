@@ -106,8 +106,32 @@ export function renderProjectContext(
     lines.push("- No project-specific guidance configured.");
   else lines.push(...config.verificationGuidance.map((item) => `- ${item}`));
   lines.push("", "## Project documentation", "");
-  if (config.projectDocs.length === 0) lines.push("- No project docs configured.");
-  else lines.push(...config.projectDocs.map((item) => `- \`${item}\``));
+  if (config.projectDocs.length === 0) {
+    lines.push("- No project docs configured.");
+  } else {
+    const upfrontDocs = config.projectDocs.filter((document) => document.retrieval === "upfront");
+    const onDemandDocs = config.projectDocs.filter(
+      (document) => document.retrieval === "on-demand",
+    );
+    lines.push(
+      "- Read required-upfront documents when project documentation is required. Do not preload on-demand documents merely because they are configured. When an on-demand trigger occurs, read the full authoritative document before acting or reporting; compact cues are deterministic reminders, not substitutes for the document.",
+      "",
+      "### Required upfront",
+      "",
+    );
+    if (upfrontDocs.length === 0) lines.push("- None configured.");
+    else lines.push(...upfrontDocs.map((document) => `- \`${document.path}\``));
+    lines.push("", "### On-demand retrieval cues", "");
+    if (onDemandDocs.length === 0) lines.push("- None configured.");
+    else {
+      lines.push(
+        ...onDemandDocs.map(
+          (document) =>
+            `- \`${document.path}\` — Trigger: ${document.trigger}. Cue: ${document.cue}`,
+        ),
+      );
+    }
+  }
   lines.push("", "## High-risk paths", "");
   if (config.risk.paths.length === 0) lines.push("- None configured.");
   else lines.push(...config.risk.paths.map((item) => `- \`${item}\``));

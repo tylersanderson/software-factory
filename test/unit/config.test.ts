@@ -159,6 +159,61 @@ describe("config validation", () => {
     expect(config.worktree.setupCommands[0]?.args).toEqual(["ci"]);
   });
 
+  test("normalizes plain-string and conditional project documents", () => {
+    const config = validateConfig({
+      projectDocs: [
+        "AGENTS.md",
+        {
+          path: "docs/factory-improvement.md",
+          retrieval: "on-demand",
+          trigger: "a non-blocking factory improvement discovery is captured or reported",
+          cue: "Final factory reports include a `Factory improvement candidates` section, using `None` when no substantial candidates were found; read the full document before reporting any candidate.",
+        },
+      ],
+    });
+
+    expect(config.projectDocs).toEqual([
+      { path: "AGENTS.md", retrieval: "upfront" },
+      {
+        path: "docs/factory-improvement.md",
+        retrieval: "on-demand",
+        trigger: "a non-blocking factory improvement discovery is captured or reported",
+        cue: "Final factory reports include a `Factory improvement candidates` section, using `None` when no substantial candidates were found; read the full document before reporting any candidate.",
+      },
+    ]);
+    expect(() => validateConfig(config)).not.toThrow();
+  });
+
+  test("rejects invalid conditional project document shapes", () => {
+    const validConditional = {
+      path: "docs/conditional.md",
+      retrieval: "on-demand",
+      trigger: "the documented condition occurs",
+      cue: "Compact deterministic cue.",
+    };
+    for (const projectDocs of [
+      [42],
+      [{ path: "docs/conditional.md" }],
+      [{ ...validConditional, retrieval: "sometimes" }],
+      [{ ...validConditional, trigger: undefined }],
+      [{ ...validConditional, cue: undefined }],
+      [{ ...validConditional, trigger: " " }],
+      [{ ...validConditional, cue: " " }],
+      [{ ...validConditional, trigger: "line\nbreak" }],
+      [{ ...validConditional, cue: "line\nbreak" }],
+      [{ ...validConditional, trigger: `${"x".repeat(501)}` }],
+      [{ ...validConditional, cue: `${"x".repeat(501)}` }],
+      [{ path: "docs/required.md", retrieval: "upfront", trigger: "never" }],
+      [{ path: "docs/required.md", retrieval: "upfront", cue: "not needed" }],
+      [{ ...validConditional, unknown: true }],
+      [{ ...validConditional, path: "../outside.md" }],
+    ]) {
+      expect(() => validateConfig({ projectDocs }), JSON.stringify(projectDocs)).toThrow(
+        /projectDocs/,
+      );
+    }
+  });
+
   test("accepts valid path scopes, normalizes prefixes, and permits intentional overlap", () => {
     const config = validateConfig({
       pathScopes: {

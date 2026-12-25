@@ -24,7 +24,7 @@ Use the issue number, rough idea, or design note supplied by the user. If none i
 
 ### 2. Inspect before specifying
 
-Read the project documents listed in the project operating contract, then inspect the actual code paths likely affected. Identify current behavior, constraints, test patterns, feature flags, data ownership boundaries, and integration points.
+Read the project documents listed as required upfront in the project operating contract, then inspect the actual code paths likely affected. Do not preload on-demand project documents merely because they are configured; compact cues are deterministic reminders, not authoritative substitutes. When a listed trigger occurs, read the full authoritative document before acting or reporting. Identify current behavior, constraints, test patterns, feature flags, data ownership boundaries, and integration points.
 
 Do not invent architecture. If the repository does not contain evidence for a requirement, mark it as an open question.
 

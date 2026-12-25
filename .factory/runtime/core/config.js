@@ -62,7 +62,7 @@ export const DEFAULT_CONFIG = {
     },
     pathScopes: {},
     verificationGuidance: [],
-    projectDocs: ["AGENTS.md"],
+    projectDocs: [{ path: "AGENTS.md", retrieval: "upfront" }],
     worktree: {
         copyFiles: [],
         setupCommands: [],
@@ -501,14 +501,52 @@ function validateBaseBranch(input) {
     }
     return baseBranch;
 }
-function validateProjectDocs(input) {
-    const projectDocs = input.projectDocs === undefined
-        ? DEFAULT_CONFIG.projectDocs
-        : readStringArray(input.projectDocs, "projectDocs");
-    for (const [index, doc] of projectDocs.entries()) {
-        validateRelativePath(doc, `projectDocs[${index}]`);
+const PROJECT_DOCUMENT_PROMPT_FIELD_MAX_LENGTH = 500;
+function validateProjectDocumentPromptField(value, field) {
+    if (typeof value !== "string") {
+        throw new FactoryError("CONFIG_INVALID", `${field} must be a string`);
     }
-    return projectDocs;
+    if (!value.trim()) {
+        throw new FactoryError("CONFIG_INVALID", `${field} must not be empty`);
+    }
+    if (Array.from(value).length > PROJECT_DOCUMENT_PROMPT_FIELD_MAX_LENGTH) {
+        throw new FactoryError("CONFIG_INVALID", `${field} must be at most ${PROJECT_DOCUMENT_PROMPT_FIELD_MAX_LENGTH} characters`);
+    }
+    validatePromptString(value, field);
+    return value;
+}
+function validateProjectDocs(input) {
+    const projectDocs = input.projectDocs === undefined ? DEFAULT_CONFIG.projectDocs : input.projectDocs;
+    if (!Array.isArray(projectDocs)) {
+        throw new FactoryError("CONFIG_INVALID", "projectDocs must be an array of strings or project document objects");
+    }
+    return projectDocs.map((entry, index) => {
+        const field = `projectDocs[${index}]`;
+        if (typeof entry === "string") {
+            validateRelativePath(entry, field);
+            return { path: entry, retrieval: "upfront" };
+        }
+        if (!isRecord(entry) || typeof entry.path !== "string") {
+            throw new FactoryError("CONFIG_INVALID", `${field} must be a string or an object with a string path`);
+        }
+        assertAllowedKeys(entry, ["path", "retrieval", "trigger", "cue"], field);
+        validateRelativePath(entry.path, `${field}.path`);
+        if (entry.retrieval === "upfront") {
+            if (entry.trigger !== undefined || entry.cue !== undefined) {
+                throw new FactoryError("CONFIG_INVALID", `${field} must not define trigger or cue when retrieval is upfront`);
+            }
+            return { path: entry.path, retrieval: "upfront" };
+        }
+        if (entry.retrieval !== "on-demand") {
+            throw new FactoryError("CONFIG_INVALID", `${field}.retrieval must be either "upfront" or "on-demand"`);
+        }
+        return {
+            path: entry.path,
+            retrieval: "on-demand",
+            trigger: validateProjectDocumentPromptField(entry.trigger, `${field}.trigger`),
+            cue: validateProjectDocumentPromptField(entry.cue, `${field}.cue`),
+        };
+    });
 }
 function validateMaxRepairCycles(input) {
     const maxRepairCycles = input.maxRepairCycles ?? DEFAULT_CONFIG.maxRepairCycles;

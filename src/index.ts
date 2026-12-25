@@ -15,6 +15,8 @@ export type {
   LayoutConfig,
   PathScopeConfig,
   PortsConfig,
+  ProjectDocumentConfig,
+  ProjectDocumentRetrieval,
   ProviderConfig,
   ScopedVerifyCommandConfig,
   SecurityConfig,

@@ -143,6 +143,15 @@ describe("published JSON schema contract", () => {
           verifyCommand: { shellCommand: "make -C packages/api verify" },
         },
       },
+      projectDocs: [
+        "AGENTS.md",
+        {
+          path: "docs/conditional.md",
+          retrieval: "on-demand",
+          trigger: "the documented condition occurs",
+          cue: "Compact deterministic cue.",
+        },
+      ],
       verify: { timeoutSeconds: 900, passEnv: ["CI"] },
       maxRepairCycles: 3,
     };
@@ -414,6 +423,74 @@ describe("published JSON schema contract", () => {
       { projectDocs: ["docs/x.md"] },
       { projectDocs: ["../outside.md"] },
       { projectDocs: [] },
+      {
+        projectDocs: [
+          {
+            path: "docs/conditional.md",
+            retrieval: "on-demand",
+            trigger: "the documented condition occurs",
+            cue: "Compact deterministic cue.",
+          },
+        ],
+      },
+      { projectDocs: [{ path: "docs/required.md", retrieval: "upfront" }] },
+      { projectDocs: [{ path: "docs/conditional.md" }] },
+      { projectDocs: [{ path: "docs/conditional.md", retrieval: "sometimes" }] },
+      {
+        projectDocs: [
+          { path: "docs/conditional.md", retrieval: "on-demand", trigger: "condition" },
+        ],
+      },
+      {
+        projectDocs: [
+          {
+            path: "docs/conditional.md",
+            retrieval: "on-demand",
+            trigger: " ",
+            cue: "cue",
+          },
+        ],
+      },
+      {
+        projectDocs: [
+          {
+            path: "docs/conditional.md",
+            retrieval: "on-demand",
+            trigger: "line\nbreak",
+            cue: "cue",
+          },
+        ],
+      },
+      {
+        projectDocs: [
+          {
+            path: "docs/conditional.md",
+            retrieval: "on-demand",
+            trigger: "condition",
+            cue: "x".repeat(501),
+          },
+        ],
+      },
+      {
+        projectDocs: [{ path: "docs/conditional.md", retrieval: "on-demand", cue: "cue" }],
+      },
+      {
+        projectDocs: [
+          { path: "docs/required.md", retrieval: "upfront", trigger: "never", cue: "cue" },
+        ],
+      },
+      {
+        projectDocs: [
+          {
+            path: "docs/conditional.md",
+            retrieval: "on-demand",
+            trigger: "condition",
+            cue: "cue",
+            unknown: true,
+          },
+        ],
+      },
+      { projectDocs: [42] },
       { unknownTopLevel: true },
       { agents: { unknownNested: true } },
       { worktree: { unknownNested: true } },

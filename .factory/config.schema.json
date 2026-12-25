@@ -120,6 +120,57 @@
         }
       ],
       "unevaluatedProperties": false
+    },
+    "projectDocument": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/relativePath"
+        },
+        {
+          "type": "object",
+          "required": ["path", "retrieval"],
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/relativePath"
+            },
+            "retrieval": {
+              "const": "upfront"
+            },
+            "trigger": false,
+            "cue": false
+          },
+          "additionalProperties": false,
+          "description": "Required-upfront project document. Plain-string projectDocs entries are equivalent to this form."
+        },
+        {
+          "type": "object",
+          "required": ["path", "retrieval", "trigger", "cue"],
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/relativePath"
+            },
+            "retrieval": {
+              "const": "on-demand"
+            },
+            "trigger": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^[^\\u0000-\\u001F\\u007F]*\\S[^\\u0000-\\u001F\\u007F]*$",
+              "description": "Compact deterministic condition that tells agents when to read the full authoritative document."
+            },
+            "cue": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "pattern": "^[^\\u0000-\\u001F\\u007F]*\\S[^\\u0000-\\u001F\\u007F]*$",
+              "description": "Compact deterministic behavioral reminder rendered into the operating contract; it is not a summary substitute for the document."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Conditionally retrieved project document. The full document is read only when the deterministic trigger occurs."
+        }
+      ]
     }
   },
   "properties": {
@@ -372,8 +423,9 @@
     "projectDocs": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/relativePath"
-      }
+        "$ref": "#/$defs/projectDocument"
+      },
+      "description": "Project documents exposed in the operating contract. Plain strings are required-upfront documents for backwards compatibility; object entries can distinguish required-upfront retrieval from deterministic on-demand trigger/cue retrieval."
     },
     "worktree": {
       "type": "object",
