@@ -92,6 +92,34 @@ describe("workflow asset safety contracts", () => {
     ]);
   });
 
+  test("factory-ci-repair defines branch-head rollover across repair cycles", () => {
+    const skill = asset("skills", "factory-ci-repair", "SKILL.md");
+    expectSafetyClauses(skill, [
+      "initial continuity head",
+      "current remote base",
+      "before the first repair edit",
+      "before the first push, the server-side head must still equal the initial continuity head",
+      "after each successful factory-branch push, the pushed head becomes the current remote base",
+      "before each subsequent push, the server-side head must equal the current remote base",
+      "ancestor of the new local repair head",
+      "external advancement, rewrite, missing ancestry, branch mismatch, or ownership ambiguity stops the repair",
+      "do not rebase, overwrite, or force-push",
+      "upstream synchronization or merge pushes do not count toward the ci repair budget",
+      "successful synchronization pushes still roll over the current remote base",
+      "explicit same-name refspec",
+      "never with force",
+    ]);
+    expect(normalized(skill)).not.toContain(
+      "before every push, re-run sfactory pr inspect <pr-number> --json and confirm that the server-side head sha still equals that recorded pre-repair sha",
+    );
+  });
+
+  test("factory-ci-repair generated host copy is synchronized with the canonical skill", () => {
+    expect(readFileSync(path.resolve(".agents/skills/factory-ci-repair/SKILL.md"), "utf8")).toBe(
+      asset("skills", "factory-ci-repair", "SKILL.md"),
+    );
+  });
+
   test("factory-conflict-repair retains ownership, semantic-review, continuity, and push prohibitions", () => {
     expectSafetyClauses(asset("skills", "factory-conflict-repair", "SKILL.md"), [
       "exactly one matching registered issue worktree",
