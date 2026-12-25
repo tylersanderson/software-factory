@@ -144,8 +144,5 @@ export function assertVerificationPassed(execution: VerificationExecution, conte
     : execution.status === null
       ? `terminated by signal ${execution.signal ?? "unknown"}`
       : `exited ${execution.status}`;
-  throw new FactoryError(
-    "VERIFICATION_FAILED",
-    `${context} ${outcome}: ${execution.command}\n${execution.stderrTail || execution.stdoutTail}`,
-  );
+  throw new FactoryError("VERIFICATION_FAILED", `${context} ${outcome}: ${execution.command}`);
 }
