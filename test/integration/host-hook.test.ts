@@ -376,6 +376,44 @@ describe("host hook adapters", () => {
     expect(result.stdout).not.toContain("Factory hook runtime warning");
   });
 
+  test("session-start warns when delegated primary runtime throws", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expectCliSuccess(runCli(["sync"], repo));
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "-qm", "install factory runtime"]);
+    const linked = path.join(path.dirname(repo), "repo-linked-wt");
+    git(repo, ["worktree", "add", "--detach", linked, "HEAD"]);
+    const linkedConfigPath = path.join(linked, ".factory", "runtime", "core", "config.js");
+    const linkedConfig = readFileSync(linkedConfigPath, "utf8");
+    const validateMarker = "export function validateConfig(input) {";
+    writeFileSync(
+      linkedConfigPath,
+      linkedConfig.replace(
+        validateMarker,
+        `${validateMarker}\n        throw new Error("future config form");`,
+      ),
+    );
+    writeFileSync(
+      path.join(repo, ".factory", "runtime", "hooks", "host-hook.js"),
+      'export async function runHostGuard() { return 0; }\nexport async function runHostSessionStart() { throw new Error("primary session boom"); }\n',
+    );
+
+    const result = runHostHook(
+      "claude",
+      "session-start",
+      { cwd: linked },
+      {},
+      path.join(linked, ".factory", "runtime", "hooks", "host-hook.js"),
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("additionalContext");
+    expect(result.stdout).toContain("Factory hook runtime warning");
+    expect(result.stdout).toContain("failed during session-start evaluation");
+    expect(result.stdout).toContain("primary session boom");
+  });
+
   test("factory-managed sync restores a stale vendored worktree runtime without branch mutation", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);

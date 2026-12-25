@@ -362,6 +362,9 @@ export async function runHostSessionStart(host: HookHost, payload: HookPayload):
       const guidance = `${configLoadFailureGuidance(failure.error, failure.primaryRoot, workdir)}${delegatedFailureSuffix(delegated)}`;
       return emitSessionWarning(host, `Factory hook runtime warning: ${guidance}`);
     }
+    if (delegated.state === "failed") {
+      return emitSessionWarning(host, `Factory hook runtime warning: ${delegated.reason}`);
+    }
   }
   const context = buildSessionStartContext(workdir);
   if (!context) return 0;
