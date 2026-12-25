@@ -288,15 +288,18 @@ export function inspectPrCli(
   cwd: string,
   input: string,
   json: boolean,
-  detail: PrMachineDetail = "full",
+  detail?: PrMachineDetail,
 ): void {
+  if (!json && detail !== undefined) {
+    throw new FactoryError("CLI_USAGE", "--detail requires --json");
+  }
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
   const inspection = inspectPr(primaryRoot, parsePositiveInteger(input, "PR number"), config);
   if (json) {
     printJson({
       type: `${JSON_TYPE_PREFIX}.pr-inspection`,
-      ...(detail === "compact"
+      ...((detail ?? "full") === "compact"
         ? compactPrInspection(inspection)
         : { detail: "full" as const, ...inspection }),
     });

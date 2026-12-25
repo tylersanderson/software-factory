@@ -1,4 +1,5 @@
 import { loadConfig } from "../core/config.js";
+import { FactoryError } from "../core/errors.js";
 import { getPrimaryCheckoutRoot } from "../core/git.js";
 import { JSON_TYPE_PREFIX } from "../core/package-meta.js";
 import { parsePositiveInteger } from "../core/number.js";
@@ -75,6 +76,9 @@ export async function watchPrCli(
   },
 ): Promise<void> {
   const prNumber = parsePositiveInteger(input, "PR number");
+  if (!options.json && options.detail !== undefined) {
+    throw new FactoryError("CLI_USAGE", "--detail requires --json");
+  }
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
   const timing = validatePrWatchTiming({

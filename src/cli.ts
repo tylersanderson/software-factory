@@ -1053,7 +1053,9 @@ async function main(): Promise<void> {
         cwd,
         rest[0],
         bool(values, "json"),
-        parsePrMachineDetail(stringFlag(values, "detail")),
+        stringFlag(values, "detail") === undefined
+          ? undefined
+          : parsePrMachineDetail(stringFlag(values, "detail")),
       );
       return;
     }
@@ -1091,7 +1093,9 @@ async function main(): Promise<void> {
       assertNoUnexpectedPositionals("pr", rest.slice(1));
       await watchPrCli(cwd, rest[0], {
         json: bool(values, "json"),
-        detail: parsePrMachineDetail(stringFlag(values, "detail")),
+        ...(stringFlag(values, "detail") === undefined
+          ? {}
+          : { detail: parsePrMachineDetail(stringFlag(values, "detail")) }),
         ...(stringFlag(values, "timeout-seconds") !== undefined
           ? { timeoutSeconds: stringFlag(values, "timeout-seconds") }
           : {}),
@@ -1285,6 +1289,7 @@ const VALUE_OPTIONS = new Set([
   "limit",
   "timeout-seconds",
   "interval-seconds",
+  "detail",
 ]);
 
 function positionalInvocationTokens(argv: string[]): string[] {
