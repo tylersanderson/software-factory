@@ -9,7 +9,7 @@ export interface PrMergeReadinessGuidance {
 }
 
 export const PR_MERGE_READINESS_EVIDENCE_DOMAIN_NOTE =
-  "GitHub mergeability/check status and factory-visible readiness are separate; neither replaces human review.";
+  "GitHub mergeability/check status and factory-visible readiness are separate; neither replaces human review. This is a bounded point-in-time evidence report, not an atomic cross-system snapshot.";
 
 export const PR_MERGE_READINESS_GUIDANCE = {
   "pr-not-open": {
@@ -164,6 +164,19 @@ export const PR_MERGE_READINESS_GUIDANCE = {
     summary: "Linked issue metadata could not be read.",
     nextAction:
       "Investigate the metadata read failure and rerun the read-only command; unavailable lifecycle evidence must not be treated as valid or invalid proof.",
+  },
+  "issue-evidence-generation-changed": {
+    kind: "incomplete-evidence",
+    summary: "Best-effort mutable linked-issue evidence changed while it was being collected.",
+    nextAction:
+      "Rerun the read-only command after the linked issue is stable; do not treat mixed lifecycle, event, comment, or binding evidence as current proof.",
+  },
+  "issue-evidence-generation-unconfirmed": {
+    kind: "incomplete-evidence",
+    summary:
+      "The mutable linked-issue evidence generation could not be confirmed after collection.",
+    nextAction:
+      "Investigate the issue metadata read or missing generation metadata and rerun the read-only command; unconfirmed lifecycle evidence must not be treated as current proof.",
   },
   "issue-events-incomplete": {
     kind: "incomplete-evidence",

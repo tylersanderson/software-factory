@@ -10,6 +10,7 @@ import {
   fetchIssueLabelEvents,
   fetchIssueMetadata,
   inspectIssueLifecycle,
+  type IssueMetadata,
   type LabelEvent,
   type LifecycleLabel,
 } from "./lifecycle.js";
@@ -58,6 +59,8 @@ export type PrMergeReadinessReasonCode =
   | "issue-link-conflict"
   | "issue-link-ambiguous"
   | "issue-metadata-unavailable"
+  | "issue-evidence-generation-changed"
+  | "issue-evidence-generation-unconfirmed"
   | "issue-events-incomplete"
   | "issue-lifecycle-invalid"
   | "issue-not-in-review"
@@ -73,6 +76,9 @@ export interface PrMergeReadinessReason {
   guidance: PrMergeReadinessGuidance;
 }
 
+export type PrMergeReadinessIssueEvidenceConfirmation =
+  { state: "stable" } | { state: "changed" } | { state: "unconfirmed"; detail: string };
+
 export interface PrMergeReadinessIssueEvidence {
   number: number;
   lifecycleLabels: LifecycleLabel[];
@@ -81,6 +87,7 @@ export interface PrMergeReadinessIssueEvidence {
   readyEvent?: LabelEvent;
   readySpecBinding?: IssueReadyBindingStatus;
   eventsIncomplete: boolean;
+  confirmation: PrMergeReadinessIssueEvidenceConfirmation;
 }
 
 export interface PrMergeReadinessInput {
@@ -157,6 +164,7 @@ export interface PrMergeReadinessAssessment {
       issue?: number;
       lifecycleState?: LifecycleLabel;
       readySpecBindingState?: IssueReadyBindingStatus["state"];
+      issueEvidenceConfirmation?: PrMergeReadinessIssueEvidenceConfirmation["state"];
     };
   };
 }
@@ -391,6 +399,23 @@ function assessLifecycleLinkage(linkage: PrMergeReadinessInput["linkage"]): Life
 
   if (linkedIssue !== undefined && linkage.issue?.number === linkedIssue) {
     const issue = linkage.issue;
+    if (issue.confirmation.state === "changed") {
+      reasons.push(
+        reason(
+          "issue-evidence-generation-changed",
+          "indeterminate",
+          `linked issue #${linkedIssue} mutable evidence changed while it was being collected; rerun the command instead of trusting mixed lifecycle evidence`,
+        ),
+      );
+    } else if (issue.confirmation.state === "unconfirmed") {
+      reasons.push(
+        reason(
+          "issue-evidence-generation-unconfirmed",
+          "indeterminate",
+          `linked issue #${linkedIssue} mutable evidence generation could not be confirmed after collection: ${issue.confirmation.detail}`,
+        ),
+      );
+    }
     if (!issue.validLifecycleState) {
       reasons.push(
         reason(
@@ -656,6 +681,9 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
         input.linkage.issue.readySpecBinding
           ? { readySpecBindingState: input.linkage.issue.readySpecBinding.state }
           : {}),
+        ...(linkedIssue !== undefined && input.linkage.issue?.number === linkedIssue
+          ? { issueEvidenceConfirmation: input.linkage.issue.confirmation.state }
+          : {}),
       },
     },
   };
@@ -688,14 +716,51 @@ function samePinnedPrMetadata(
   );
 }
 
+function sameIssueEvidenceGeneration(initial: IssueMetadata, confirmation: IssueMetadata): boolean {
+  const initialLabels = [...initial.labels].sort();
+  const confirmationLabels = [...confirmation.labels].sort();
+  return (
+    initial.title === confirmation.title &&
+    (initial.body ?? "") === (confirmation.body ?? "") &&
+    initial.updatedAt !== undefined &&
+    confirmation.updatedAt !== undefined &&
+    initial.updatedAt === confirmation.updatedAt &&
+    initialLabels.length === confirmationLabels.length &&
+    initialLabels.every((label, index) => label === confirmationLabels[index])
+  );
+}
+
+function confirmIssueEvidenceGeneration(
+  primaryRoot: string,
+  issueNumber: number,
+  remote: string,
+  initial: IssueMetadata,
+): PrMergeReadinessIssueEvidenceConfirmation {
+  try {
+    const confirmation = fetchIssueMetadata(primaryRoot, issueNumber, remote);
+    if (!initial.updatedAt || !confirmation.updatedAt) {
+      return {
+        state: "unconfirmed",
+        detail: "the issue metadata response does not expose a usable updatedAt generation",
+      };
+    }
+    return sameIssueEvidenceGeneration(initial, confirmation)
+      ? { state: "stable" }
+      : { state: "changed" };
+  } catch (error) {
+    return { state: "unconfirmed", detail: errorDetail(error) };
+  }
+}
+
 function errorDetail(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 /**
- * Loads the current read-only evidence snapshot for merge readiness. This
+ * Loads the current read-only evidence report for merge readiness. This
  * deliberately samples Actions once instead of waiting like `pr watch`; the
- * output remains pinned to the PR head SHA read at the start.
+ * output remains pinned to the PR head SHA read at the start and is not an
+ * atomic cross-system snapshot.
  */
 export function loadPrMergeReadiness(
   primaryRoot: string,
@@ -743,6 +808,12 @@ export function loadPrMergeReadiness(
         comments.comments,
         comments.incomplete,
       );
+      const confirmation = confirmIssueEvidenceGeneration(
+        primaryRoot,
+        candidate,
+        config.provider.remote,
+        issueMetadata,
+      );
       linkage.issue = {
         number: candidate,
         lifecycleLabels: issueInspection.lifecycleLabels,
@@ -755,6 +826,7 @@ export function loadPrMergeReadiness(
           ? { readySpecBinding: issueInspection.readySpecBinding }
           : {}),
         eventsIncomplete: events.incomplete,
+        confirmation,
       };
     } catch (error) {
       linkage.loadError = errorDetail(error);
