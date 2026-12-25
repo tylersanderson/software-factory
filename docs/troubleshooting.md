@@ -207,7 +207,7 @@ sfactory --cwd <issue-worktree> sync
 sfactory --cwd <issue-worktree> doctor
 ```
 
-Quote paths as required by the operator shell. The sync command writes factory-managed files in the target worktree but does not execute dependency installation, build, test, setup, or arbitrary repository-controlled code. If sync reports conflicts or config validation still fails, stop and inspect the reported files; use `--force` only after a human determines that the managed-file conflicts should be overwritten. After successful recovery, restart the interrupted workflow's ownership, continuity, conflict-state, and upstream inspection from the beginning.
+The commands above are schematic. Hook and doctor recovery output renders exact copyable commands for the supported operator shell forms: a POSIX shell form (bash, zsh, or sh) on macOS/Linux, and separate PowerShell and Command Prompt (cmd) forms on Windows because the executing shell cannot be detected reliably. Use the rendered command for the shell you open rather than adapting quoting by hand. The sync command writes factory-managed files in the target worktree but does not execute dependency installation, build, test, setup, or arbitrary repository-controlled code. If sync reports conflicts or config validation still fails, stop and inspect the reported files; use `--force` only after a human determines that the managed-file conflicts should be overwritten. After successful recovery, restart the interrupted workflow's ownership, continuity, conflict-state, and upstream inspection from the beginning.
 
 ### Generated host hook runtime does not resolve
 

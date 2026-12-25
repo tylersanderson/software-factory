@@ -157,7 +157,13 @@ describe("doctor security checks", () => {
       expect(guard.ok).toBe(false);
       expect(guard.detail).toContain("likely vendored runtime/config compatibility skew");
       expect(guard.detail).toContain("sfactory-config-compatibility=legacy-project-docs-boundary");
-      expect(guard.detail).toContain("cd '");
+      if (process.platform === "win32") {
+        expect(guard.detail).toContain("PowerShell");
+        expect(guard.detail).toContain("Command Prompt (cmd)");
+      } else {
+        expect(guard.detail).toContain("POSIX shell (bash, zsh, or sh)");
+        expect(guard.detail).toContain("cd '");
+      }
       expect(guard.detail).toContain("--cwd");
       expect(guard.detail).toContain(" sync");
       expect(guard.detail).toContain("do not hand-edit .factory/runtime");
@@ -194,6 +200,15 @@ describe("doctor security checks", () => {
     const guard = check(report, "agent hook probe: claude");
     expect(guard.ok).toBe(false);
     expect(guard.detail).toContain("likely vendored runtime/config compatibility skew");
+    if (process.platform === "win32") {
+      expect(guard.detail).toContain("PowerShell");
+      expect(guard.detail).toContain("Command Prompt (cmd)");
+    } else {
+      expect(guard.detail).toContain("POSIX shell (bash, zsh, or sh)");
+      expect(guard.detail).toContain("cd '");
+    }
+    expect(guard.detail).toContain("--cwd");
+    expect(guard.detail).toContain(" sync");
     expect(guard.detail).toContain("do not hand-edit .factory/runtime");
   });
 

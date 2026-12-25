@@ -22,7 +22,7 @@ import { isDirectExecution } from "./entrypoint.js";
 import { writeFully } from "./stream-output.js";
 import { normalizeHostPathInput } from "../core/platform-path.js";
 import { isFactoryPrWorktreePath } from "../core/worktree-paths.js";
-import { inferCliPrefix } from "../core/cli-invocation.js";
+import { formatPrimaryCheckoutCommandGuidance, inferCliPrefix } from "../core/cli-invocation.js";
 import { buildSessionStartContext } from "./session-start.js";
 import {
   HOST_HOOK_CODECS,
@@ -137,14 +137,6 @@ function sharesRepositoryWithEntrypoint(currentEntrypoint: string, workdir: stri
   }
 }
 
-function quotePosixShell(value: string): string {
-  return `'${value.replaceAll("'", "'\\''")}'`;
-}
-
-function primaryCheckoutCommand(primaryRoot: string, args: string): string {
-  return `cd ${quotePosixShell(primaryRoot)} && ${inferCliPrefix(primaryRoot)} ${args}`;
-}
-
 function readJsonFile(filePath: string): unknown {
   return JSON.parse(readFileSync(filePath, "utf8")) as unknown;
 }
@@ -191,13 +183,13 @@ function configLoadFailureGuidance(error: unknown, primaryRoot: string, workdir:
     return `${detail}. Repair ${repairTarget} or run ${inferCliPrefix(primaryRoot)} doctor before executing shell commands.`;
   }
   const targetRoot = getRepositoryRoot(workdir) ?? workdir;
-  const syncCommand = primaryCheckoutCommand(
+  const recoveryGuidance = formatPrimaryCheckoutCommandGuidance(
     primaryRoot,
-    `--cwd ${quotePosixShell(targetRoot)} sync`,
-  );
-  const doctorCommand = primaryCheckoutCommand(
-    primaryRoot,
-    `--cwd ${quotePosixShell(targetRoot)} doctor`,
+    inferCliPrefix(primaryRoot),
+    [
+      ["--cwd", targetRoot, "sync"],
+      ["--cwd", targetRoot, "doctor"],
+    ],
   );
   const marker = runtimeConfigCompatibilityMarker(compatibility);
   const unsupported = compatibility.unsupportedFeatures;
@@ -205,7 +197,7 @@ function configLoadFailureGuidance(error: unknown, primaryRoot: string, workdir:
     unsupported.length > 0
       ? `the configuration declares hook runtime compatibility feature(s) this vendored runtime does not support [CONFIG_RUNTIME_COMPATIBILITY_UNSUPPORTED]: ${unsupported.join(", ")}`
       : "the hook runtime cannot parse a newer valid projectDocs form";
-  return `${detail}. This is likely vendored runtime/config compatibility skew (${marker}): ${cause}. Ask the human operator to run exactly \`${syncCommand}\` and then \`${doctorCommand}\` from the trusted primary checkout. The sync command uses factory-managed file synchronization only; do not hand-edit .factory/runtime, disable hooks, or start a merge merely to inspect.`;
+  return `${detail}. This is likely vendored runtime/config compatibility skew (${marker}): ${cause}. Ask the human operator to ${recoveryGuidance}. The sync command uses factory-managed file synchronization only; do not hand-edit .factory/runtime, disable hooks, or start a merge merely to inspect.`;
 }
 
 interface HostHookRuntimeModule {
@@ -226,6 +218,10 @@ type PrimaryRuntimeInvocation =
   | { state: "not-applicable" }
   | { state: "failed"; reason: string }
   | { state: "handled"; code: number };
+
+function trustedPrimarySyncGuidance(primaryRoot: string): string {
+  return formatPrimaryCheckoutCommandGuidance(primaryRoot, inferCliPrefix(primaryRoot), [["sync"]]);
+}
 
 async function invokePrimaryRuntime(
   host: HookHost,
@@ -255,7 +251,7 @@ async function invokePrimaryRuntime(
   if (!existsSync(primaryEntrypoint)) {
     return {
       state: "failed",
-      reason: `trusted primary vendored hook runtime is missing at ${primaryEntrypoint}. Ask the human operator to run exactly \`${primaryCheckoutCommand(primaryRoot, "sync")}\` in the trusted primary checkout, then retry.`,
+      reason: `trusted primary vendored hook runtime is missing at ${primaryEntrypoint}. Ask the human operator to ${trustedPrimarySyncGuidance(primaryRoot)}, then retry.`,
     };
   }
   let runtime: unknown;
@@ -264,13 +260,13 @@ async function invokePrimaryRuntime(
   } catch (error) {
     return {
       state: "failed",
-      reason: `unable to load trusted primary vendored hook runtime at ${primaryEntrypoint}: ${error instanceof Error ? error.message : String(error)}. Ask the human operator to run exactly \`${primaryCheckoutCommand(primaryRoot, "sync")}\` in the trusted primary checkout, then retry.`,
+      reason: `unable to load trusted primary vendored hook runtime at ${primaryEntrypoint}: ${error instanceof Error ? error.message : String(error)}. Ask the human operator to ${trustedPrimarySyncGuidance(primaryRoot)}, then retry.`,
     };
   }
   if (!isHostHookRuntimeModule(runtime)) {
     return {
       state: "failed",
-      reason: `trusted primary vendored hook runtime at ${primaryEntrypoint} does not expose the expected hook interface. Ask the human operator to run exactly \`${primaryCheckoutCommand(primaryRoot, "sync")}\` in the trusted primary checkout, then retry.`,
+      reason: `trusted primary vendored hook runtime at ${primaryEntrypoint} does not expose the expected hook interface. Ask the human operator to ${trustedPrimarySyncGuidance(primaryRoot)}, then retry.`,
     };
   }
   try {
@@ -282,7 +278,7 @@ async function invokePrimaryRuntime(
   } catch (error) {
     return {
       state: "failed",
-      reason: `trusted primary vendored hook runtime at ${primaryEntrypoint} failed during ${kind} evaluation: ${error instanceof Error ? error.message : String(error)}. Ask the human operator to run exactly \`${primaryCheckoutCommand(primaryRoot, "sync")}\` in the trusted primary checkout, then retry.`,
+      reason: `trusted primary vendored hook runtime at ${primaryEntrypoint} failed during ${kind} evaluation: ${error instanceof Error ? error.message : String(error)}. Ask the human operator to ${trustedPrimarySyncGuidance(primaryRoot)}, then retry.`,
     };
   }
 }
