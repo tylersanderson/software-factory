@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { DEFAULT_CONFIG } from "./config.js";
+import { baseContextRules } from "./project-context.js";
 export function buildSessionContext(input) {
     const config = input.config ?? DEFAULT_CONFIG;
     const notes = [];
@@ -25,6 +26,7 @@ export function buildSessionContext(input) {
             notes.push(`Active branch: ${input.branch}.`);
         }
     }
+    notes.push(...baseContextRules(config));
     for (const file of input.missingFiles ?? []) {
         const copyRule = config.worktree.copyFiles.find((entry) => entry.to === file);
         notes.push(copyRule

@@ -62,6 +62,7 @@ const EXPECTED_RISK_PATHS = [
   "src/core/pr-review-evidence.ts",
   "src/core/oid.ts",
   "src/core/session-context.ts",
+  "src/core/project-context.ts",
   "src/core/process-env.ts",
   "src/core/setup-process.ts",
   "src/core/setup-process-runner.ts",

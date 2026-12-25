@@ -275,6 +275,43 @@ describe("strict issue lifecycle integration", () => {
     }
   });
 
+  test("issue inspect JSON is compact by default and the full view explicitly includes the exact body", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const body = "## Specification\n\nThe exact approved body.\n\n- whitespace and details matter";
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:ready"],
+        issueEvents: [readyEvent()],
+        issueBody: body,
+      }),
+    });
+    try {
+      const compact = parseCliJson<{
+        view: string;
+        issue: { body?: string };
+        readySpecBinding?: { state: string };
+      }>(runCli(["issue", "inspect", "42", "--json"], repo));
+      expect(compact.view).toBe("compact");
+      expect(compact.issue.body).toBeUndefined();
+      expect(compact.readySpecBinding?.state).toBe("matched");
+
+      const explicitCompact = parseCliJson<{ view: string; issue: { body?: string } }>(
+        runCli(["issue", "inspect", "42", "--json", "--view", "compact"], repo),
+      );
+      expect(explicitCompact.view).toBe("compact");
+      expect(explicitCompact.issue.body).toBeUndefined();
+
+      const full = parseCliJson<{ view: string; issue: { body?: string } }>(
+        runCli(["issue", "inspect", "42", "--json", "--view", "full"], repo),
+      );
+      expect(full.view).toBe("full");
+      expect(full.issue.body).toBe(body);
+    } finally {
+      restore();
+    }
+  });
+
   test("issue inspect reports valid acceptance criteria ids in JSON without changing eligibility", () => {
     const repo = createGitRepo();
     secureConfig(repo);
@@ -293,7 +330,17 @@ describe("strict issue lifecycle integration", () => {
         acceptanceCriteria?: { state: string; ids?: string[]; warnings?: string[] };
       }>(runCli(["issue", "inspect", "42", "--json"], repo));
       expect(inspection.implementationAllowed).toBe(true);
-      expect(inspection.acceptanceCriteria).toEqual({ state: "valid", ids: ["ac-parser"] });
+      expect(inspection.acceptanceCriteria).toEqual({
+        state: "valid",
+        ids: ["ac-parser"],
+        entries: [
+          {
+            id: "ac-parser",
+            criterion: "The parser accepts valid blocks.",
+            verification: "test:unit",
+          },
+        ],
+      });
       const human = runCli(["issue", "inspect", "42"], repo);
       expectCliSuccess(human);
       expect(human.stdout).toContain("Acceptance criteria: ac-parser");

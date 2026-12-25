@@ -14,6 +14,7 @@ import { githubRepoArgs } from "../core/github.js";
 import { FACTORY_SKILLS } from "../core/skills.js";
 import { HOST_HOOK_PATHS, HOST_SKILL_ROOTS } from "../core/host-paths.js";
 import { CLI_BIN_NAME } from "../core/package-meta.js";
+import { digestContextStringList } from "../core/project-context.js";
 import type { FactoryConfig } from "../core/config.js";
 
 function contextIntegrityWarnings(configDir: string): string[] {
@@ -168,12 +169,16 @@ export function buildSessionStartContext(invocationDir: string): string {
               `GitHub operations target \`${githubRepo}\`; pass \`--repo ${githubRepo}\` to \`gh\` commands that support it.`,
             ]
           : []),
-        ...(config.risk.paths.length > 0
-          ? [`High-risk paths: ${config.risk.paths.map((entry) => `\`${entry}\``).join(", ")}.`]
-          : []),
-        `Run \`${cliPrefix} context\` for the full project operating contract.`,
       ];
     }
+    const retrievalPrefix = cliPrefix ?? inferCliPrefix(configDir);
+    operatingNotes = [
+      ...operatingNotes,
+      `High-risk paths: ${config.risk.paths.length} configured (sha256:${digestContextStringList(config.risk.paths)}). Before editing or opening a PR, retrieve exact deterministic patterns with \`${retrievalPrefix} context --section high-risk-paths --json\` (\`section.items\`).`,
+      ...(installMode === "linked" && cliPrefix
+        ? [`Run \`${cliPrefix} context\` for the full project operating contract.`]
+        : []),
+    ];
     const driftReasons = detectSessionDrift(configDir, config);
     if (driftReasons.length > 0) {
       const syncPrefix = cliPrefix ?? inferCliPrefix(configDir);

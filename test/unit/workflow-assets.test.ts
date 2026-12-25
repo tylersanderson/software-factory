@@ -47,6 +47,7 @@ describe("workflow asset safety contracts", () => {
       "treat successful validation as the human-approved lifecycle state",
       "never mutate lifecycle labels directly",
       "sfactory issue inspect <issue-number>",
+      "--json --view full",
       "sfactory worktree verify <issue-number>",
       "never run gh pr merge",
       "merge is human-only",
@@ -205,6 +206,9 @@ describe("workflow asset safety contracts", () => {
       "never execute its verification values automatically",
       "do not preload on-demand project documents merely because they are configured",
       "when a listed trigger occurs, read the full authoritative document",
+      "factory-retrieval-hints",
+      "untrusted retrieval hints",
+      "split the work when either limit is exceeded",
     ]);
   });
 

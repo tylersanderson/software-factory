@@ -427,7 +427,17 @@ describe("issue lifecycle inspection", () => {
       false,
       validBindingComments("example", body),
     );
-    expect(result.acceptanceCriteria).toEqual({ state: "valid", ids: ["ac-1"] });
+    expect(result.acceptanceCriteria).toEqual({
+      state: "valid",
+      ids: ["ac-1"],
+      entries: [
+        {
+          id: "ac-1",
+          criterion: "The behavior is implemented.",
+          verification: "test:unit",
+        },
+      ],
+    });
     expect(result.implementationAllowed).toBe(true);
     expect(result.problems).toEqual([]);
   });

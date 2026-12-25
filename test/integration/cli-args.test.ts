@@ -59,6 +59,18 @@ describe("CLI argument validation", () => {
     }
   });
 
+  test("issue inspect validates the machine-output view value", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const result = runCli(["issue", "inspect", "5", "--json", "--view", "everything"], repo);
+    expect(result.status).toBe(1);
+    const payload = JSON.parse(result.stderr) as { code?: string; message?: string };
+    expect(payload.code).toBe("CLI_USAGE");
+    expect(payload.message).toContain("--view");
+    expect(payload.message).toContain("compact");
+    expect(payload.message).toContain("full");
+  });
+
   test("pr record-review validates flag values before repository environment lookup", () => {
     const repo = createGitRepo();
     const sha = "0123456789abcdef0123456789abcdef01234567";

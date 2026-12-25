@@ -24,10 +24,22 @@ More prose.
 `;
 
 describe("acceptance criteria block parsing", () => {
-  test("accepts a valid fenced block and reports stable ids", () => {
+  test("accepts a valid fenced block and reports stable ids plus bounded entries", () => {
     expect(parseAcceptanceCriteriaBlock(validBody)).toEqual({
       state: "valid",
       ids: ["parser-valid", "manual-review"],
+      entries: [
+        {
+          id: "parser-valid",
+          criterion: "A valid structured block is accepted.",
+          verification: "test:unit",
+        },
+        {
+          id: "manual-review",
+          criterion: "A human reviews the rendered documentation.",
+          verification: "manual",
+        },
+      ],
     });
   });
 
@@ -149,7 +161,7 @@ describe("acceptance criteria block parsing", () => {
 
   test("treats raw HTML as ordinary source context rather than rendered Markdown context", () => {
     const result = parseAcceptanceCriteriaBlock(`<pre>\n${validBody}\n</pre>`);
-    expect(result).toEqual({ state: "valid", ids: ["parser-valid", "manual-review"] });
+    expect(result).toMatchObject({ state: "valid", ids: ["parser-valid", "manual-review"] });
   });
 
   test("rejects multiple structured blocks as ambiguous", () => {

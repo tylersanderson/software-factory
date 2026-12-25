@@ -11,9 +11,15 @@ const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const COMMAND_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/;
 const ALLOWED_ENTRY_KEYS = new Set(["id", "criterion", "verification"]);
 
+export interface AcceptanceCriterionEntry {
+  id: string;
+  criterion: string;
+  verification: string;
+}
+
 export type AcceptanceCriteriaInspection =
   | { state: "absent" }
-  | { state: "valid"; ids: string[] }
+  | { state: "valid"; ids: string[]; entries: AcceptanceCriterionEntry[] }
   | { state: "invalid"; warnings: string[] };
 
 interface FenceMarker {
@@ -108,19 +114,32 @@ function extractFencedBlocks(body: string): { blocks: string[]; incomplete: bool
   return { blocks, incomplete: collectingFence !== undefined };
 }
 
-function validateEntries(value: unknown): { ids: string[]; warnings: string[] } {
+function validateEntries(value: unknown): {
+  ids: string[];
+  entries: AcceptanceCriterionEntry[];
+  warnings: string[];
+} {
   const warnings: string[] = [];
   if (!Array.isArray(value)) {
-    return { ids: [], warnings: ["acceptance-criteria block content must be a JSON array"] };
+    return {
+      ids: [],
+      entries: [],
+      warnings: ["acceptance-criteria block content must be a JSON array"],
+    };
   }
   if (value.length === 0) {
-    return { ids: [], warnings: ["acceptance-criteria block must contain at least one entry"] };
+    return {
+      ids: [],
+      entries: [],
+      warnings: ["acceptance-criteria block must contain at least one entry"],
+    };
   }
   if (value.length > MAX_ENTRIES) {
     warnings.push(`acceptance-criteria block contains more than ${MAX_ENTRIES} entries`);
   }
 
   const ids: string[] = [];
+  const entries: AcceptanceCriterionEntry[] = [];
   const seen = new Set<string>();
   for (const [index, entry] of value.slice(0, MAX_ENTRIES).entries()) {
     const position = index + 1;
@@ -168,8 +187,15 @@ function validateEntries(value: unknown): { ids: string[]; warnings: string[] } 
         `acceptance-criteria entry ${position} verification must be manual or a single project command name without whitespace or shell syntax`,
       );
     }
+    if (
+      typeof id === "string" &&
+      typeof criterion === "string" &&
+      typeof verification === "string"
+    ) {
+      entries.push({ id, criterion, verification });
+    }
   }
-  return { ids, warnings };
+  return { ids, entries, warnings };
 }
 
 export function parseAcceptanceCriteriaBlock(body?: string): AcceptanceCriteriaInspection {
@@ -211,5 +237,5 @@ export function parseAcceptanceCriteriaBlock(body?: string): AcceptanceCriteriaI
   if (validated.warnings.length > 0) {
     return { state: "invalid", warnings: validated.warnings };
   }
-  return { state: "valid", ids: validated.ids };
+  return { state: "valid", ids: validated.ids, entries: validated.entries };
 }
