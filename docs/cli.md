@@ -2,6 +2,8 @@
 
 `sfactory` is a Node CLI. It writes human output to stdout, fatal diagnostics to stderr, and uses a nonzero exit status for failure. `--json` is available where shown below. Successful JSON payloads include `schemaVersion: 1` and a stable `type` discriminator. When `--json` is active, fatal errors are written to stderr as a `sfactory.error` JSON envelope rather than mixed into stdout.
 
+If a downstream stdout or stderr pipe closes early, the resulting `EPIPE` is treated as benign downstream closure rather than a command failure: it does not print an unhandled Node exception or change the exit status the command would otherwise have used. Successful commands therefore still exit zero, while commands that fail for independent reasons keep their nonzero result. Other output-stream errors are not swallowed.
+
 Global options:
 
 - `--cwd <path>` — operate on another checkout; commands normalize to the git repository root when possible.
@@ -52,7 +54,7 @@ Failures — including blockers in a selected workflow — make the exit status 
 
 ### `sfactory sync [--check] [--dry-run] [--force] [--package-scripts] [--fix-schema] [--json]`
 
-Reconciles managed files with `.factory/config.json` and the installed package version.
+Reconciles managed files with `.factory/config.json` and the installed package version. Validation also detects stale managed-manifest content hashes when the corresponding generated files are unchanged and already correct; a mutating sync refreshes `.factory/manifest.json` without treating those correct files as user-modified or rewriting them.
 
 - `--check` reports drift without repair and exits nonzero if changes are needed; when combined with `--fix-schema`, a needed `$schema` correction also counts as pending drift.
 - `--dry-run` prints planned actions without writing.

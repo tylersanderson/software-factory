@@ -26,6 +26,12 @@ sfactory init --yes --agents none --verify-command "make verify"
 
 Use `--no-agent-hooks`, `--no-agent-skills`, or `--no-agent-instructions` to disable one layer. Commit the generated files intentionally; they are part of the reviewable project contract.
 
+## Vendored skill layout
+
+Multi-root vendored installations use a canonical-plus-reference layout. `.agents/skills` is the canonical full copy when active; otherwise sync chooses the first active root in the deterministic priority `.claude/skills`, `.windsurf/skills`, `.gemini/skills`. Other host skill roots receive thin `SKILL.md` references that preserve discovery frontmatter, inline the base safety invariants, direct the invoking agent to read the canonical file before acting, and fail closed to operator repair when that file is unavailable. Generated Windsurf workflows and Gemini commands reference the same canonical file rather than embedding another copy.
+
+A single-root vendored installation keeps the complete skill directly in that root. Even in multi-root installations the complete authoritative prompt remains inside the repository; no Node dependency or package invocation is introduced. Claude and Gemini skills are progressive-disclosure surfaces, and the generated Windsurf/Gemini invocation wrappers explicitly direct the agent to read the local canonical file. No current host integration is known to require a duplicate self-contained skill body. Claude, Windsurf, and Gemini behavior remains beta and must be smoke-tested in the actual host/version; if live validation demonstrates that a host/version cannot follow these references reliably, treat that as a host-support constraint rather than weakening the workflow instructions.
+
 ## Generated hook shell and cwd contract
 
 Devin, Gemini, Cursor, and Windsurf shell-string hooks use the relative command form:

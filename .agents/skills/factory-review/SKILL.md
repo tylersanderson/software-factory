@@ -1,6 +1,6 @@
 ---
 name: factory-review
-description: Review changes since a fixed point on two independent axes: Standards compliance and Spec compliance. Use before opening a Software Factory PR or when asked to review a branch or worktree.
+description: "Review changes since a fixed point on two independent axes: Standards compliance and Spec compliance. Use before opening a Software Factory PR or when asked to review a branch or worktree."
 ---
 
 # factory-review

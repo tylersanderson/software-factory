@@ -17,6 +17,7 @@ import {
   installManagedProject,
   readManagedManifest,
   setManifestVersion,
+  writeManagedManifest,
   linkLocalSfactoryPackage,
 } from "../helpers/managed-fixture.js";
 
@@ -400,6 +401,23 @@ exit 0
     expect(provenance.detail).toContain("0.0.0");
     expect(provenance.detail).toContain(packageVersion());
     expect(provenance.detail).toContain("match the current package content");
+  });
+
+  test("a stale manifest hash for an unchanged managed file is validation drift", () => {
+    const repo = createGitRepo("repo-stale-manifest-hash");
+    installManagedProject(repo);
+    const managedPath = ".agents/skills/factory-run/SKILL.md";
+    const originalContent = readFileSync(path.join(repo, managedPath), "utf8");
+    const manifest = readManagedManifest(repo);
+    manifest.files[managedPath] = "0".repeat(64);
+    writeManagedManifest(repo, manifest);
+
+    const report = runDoctor(repo);
+    const managedFiles = check(report, "managed files");
+    expect(managedFiles.ok).toBe(false);
+    expect(managedFiles.required).toBe(true);
+    expect(managedFiles.detail).toContain("1 file(s) stale or missing");
+    expect(readFileSync(path.join(repo, managedPath), "utf8")).toBe(originalContent);
   });
 
   test("managed install provenance fails when content drifted after a version change", () => {

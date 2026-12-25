@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
+import { parseSkillFrontmatter } from "../../src/agents/adapters.js";
+import { FACTORY_SKILLS } from "../../src/core/skills.js";
 import { syncProject } from "../../src/sync/sync-project.js";
 import { cleanupTempDirs, createGitRepo, writeFactoryConfig } from "../helpers/git-fixture.js";
 import {
@@ -36,13 +38,25 @@ describe("linked install mode", () => {
     );
     expect(existsSync(path.join(repo, ".factory", "context.md"))).toBe(true);
     expect(existsSync(path.join(repo, ".factory", "config.schema.json"))).toBe(false);
-    const skillStub = readFileSync(
-      path.join(repo, ".agents", "skills", "factory-run", "SKILL.md"),
-      "utf8",
-    );
-    expect(skillStub).toMatch(/^---\nname: factory-run\ndescription: /);
-    expect(skillStub).toContain("skill factory-run");
-    expect(skillStub).toContain("never merge PRs");
+    for (const skillRoot of [
+      ".agents/skills",
+      ".claude/skills",
+      ".windsurf/skills",
+      ".gemini/skills",
+    ]) {
+      for (const skill of FACTORY_SKILLS) {
+        const skillPath = path.join(repo, skillRoot, skill, "SKILL.md");
+        expect(existsSync(skillPath), `${skillRoot}/${skill}`).toBe(true);
+        const content = readFileSync(skillPath, "utf8");
+        const frontmatter = parseSkillFrontmatter(content);
+        expect(frontmatter, `${skillRoot}/${skill}`).toMatchObject({
+          name: skill,
+        });
+        expect(frontmatter?.description.length, `${skillRoot}/${skill}`).toBeGreaterThan(20);
+        expect(content, `${skillRoot}/${skill}`).toContain(`skill ${skill}`);
+        expect(content, `${skillRoot}/${skill}`).toContain("never merge PRs");
+      }
+    }
     const shim = readFileSync(path.join(repo, ".factory", "hook.mjs"), "utf8");
     expect(shim).toContain('await import("sfactory/hook")');
     for (const target of hookTargets) {

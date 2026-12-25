@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { packageVersion } from "../../src/core/package-meta.js";
 import { syncProject } from "../../src/sync/sync-project.js";
+import { hashContent } from "../../src/sync/write-files.js";
 import { cleanupTempDirs, createGitRepo, writeFactoryConfig } from "../helpers/git-fixture.js";
 import {
   injectManagedFile,
@@ -148,6 +149,58 @@ describe("managed installation upgrade and stale-tree behavior", () => {
     expect(check.conflicts).toEqual([]);
     expect(check.changed).not.toContain(".factory/manifest.json");
     expect(check.actions.some((action) => action.includes("managed install metadata"))).toBe(false);
+  });
+
+  test.each([".agents/skills/factory-run/SKILL.md", ".factory/.gitignore"])(
+    "check reports and sync repairs a stale manifest hash without touching unchanged file %s",
+    (managedPath) => {
+      const repo = createGitRepo();
+      installManagedProject(repo);
+      const absolute = path.join(repo, managedPath);
+      const originalContent = readFileSync(absolute, "utf8");
+      const manifest = readManagedManifest(repo);
+      manifest.files[managedPath] = "0".repeat(64);
+      writeManagedManifest(repo, manifest);
+
+      const check = syncProject(repo, { check: true });
+      expect(check.conflicts).toEqual([]);
+      expect(check.changed).toContain(".factory/manifest.json");
+      expect(check.changed).not.toContain(managedPath);
+      expect(readFileSync(absolute, "utf8")).toBe(originalContent);
+      expect(readManagedManifest(repo).files[managedPath]).toBe("0".repeat(64));
+
+      const repaired = syncProject(repo);
+      expect(repaired.conflicts).toEqual([]);
+      expect(repaired.changed).toContain(".factory/manifest.json");
+      expect(repaired.changed).not.toContain(managedPath);
+      expect(readFileSync(absolute, "utf8")).toBe(originalContent);
+      expect(readManagedManifest(repo).files[managedPath]).toBe(hashContent(originalContent));
+
+      const cleanCheck = syncProject(repo, { check: true });
+      expect(cleanCheck.conflicts).toEqual([]);
+      expect(cleanCheck.changed).toEqual([]);
+    },
+  );
+
+  test("ordinary managed content updates are not reported as unchanged-file manifest repair", () => {
+    const repo = createGitRepo();
+    installManagedProject(repo);
+    const managedPath = ".agents/skills/factory-run/SKILL.md";
+    const absolute = path.join(repo, managedPath);
+    writeFileSync(absolute, "old managed content\n");
+    const manifest = readManagedManifest(repo);
+    manifest.files[managedPath] = hashContent("old managed content\n");
+    writeManagedManifest(repo, manifest);
+
+    const check = syncProject(repo, { check: true });
+    expect(check.conflicts).toEqual([]);
+    expect(check.changed).toContain(managedPath);
+    expect(check.actions.some((action) => action.includes("unchanged file"))).toBe(false);
+
+    const repaired = syncProject(repo);
+    expect(repaired.conflicts).toEqual([]);
+    expect(repaired.changed).toContain(managedPath);
+    expect(repaired.actions.some((action) => action.includes("unchanged file"))).toBe(false);
   });
 
   test("wrong package identity and malformed manifest versions fail closed", () => {

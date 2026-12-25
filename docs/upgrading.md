@@ -57,7 +57,7 @@ Projects without `installMode` (the vendored default for non-Node projects, glob
    npm install --save-dev --save-exact sfactory@<new-version>
    ```
 
-3. Check drift before writing. A version-only manifest difference is not drift: if no managed file content changed, `sync --check` and `doctor` pass without any sync:
+3. Check drift before writing. A version-only manifest difference is not drift: if no managed file content changed, `sync --check` and `doctor` pass without any sync. Stale per-file content hashes are still drift even when the generated files themselves are already correct; sync refreshes `.factory/manifest.json` without rewriting those unchanged files:
 
    ```bash
    sfactory doctor

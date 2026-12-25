@@ -4,7 +4,7 @@
   "schemaVersion": 1,
   "files": {
     ".factory/.gitignore": "5a9ad40635fbb597ef2ca40cf317cb3df6660aa7ddcdc6b13bbfa2da0480bb4a",
-    ".factory/config.schema.json": "ac00c18092a162024eabc1f39e5b48a805a05945d8645c322285d6d505776682",
+    ".factory/config.schema.json": "e8e89b894b681911a9788024702b724af937b4c4eb2df5fb11b5e5cf2c88b095",
     ".factory/config.local.schema.json": "28dbc08d05734b27b5c6ac3d91973457fea4d87df8118a8cd3bba3910ecdc6cc",
     ".factory/runtime/agents/hook-codecs.js": "111f315f7cc8e10d60231a4dd6138b1610e84a13e8b5f3f899ecceb17ba72293",
     ".factory/runtime/core/cli-invocation.js": "b18dfd5205a0e5083cf6b4f901dcc6767d5a1e6f4f27368f8204f1104b5fd75d",
@@ -33,7 +33,7 @@
     ".agents/skills/factory-triage/SKILL.md": "f5f121d345911baeadff8d254b1cda2b5d0456894cbdcdc0494b4ac53d346b6d",
     ".agents/skills/factory-ci-repair/SKILL.md": "8982d72c38afb2ef8ec5ef9804625cf94e0c8be441f1797125f7882a8c17468c",
     ".agents/skills/factory-conflict-repair/SKILL.md": "e63ccb4303270372c3f9a87ff4e2f9fb4a4c4ae128e933537d28d609ad941175",
-    ".agents/skills/factory-review/SKILL.md": "761d55abbb24e60e8cc9022359676af62ea22f16ae98e55753ba4419177a9254",
+    ".agents/skills/factory-review/SKILL.md": "eb8431c12b79b8196600ba8e75fa5b0c65cbe499759540cffd5c79252fbbe287",
     ".factory/context.md": "f0126b314aa2360dc83bf03c60afafd7144bae12e4f759381297e69526ecbf77",
     ".factory/runtime/package.json": "bb3849156a0915289f15cf801d91878f3f76bcfa69f29d2a3296029d2f9ee58f"
   },
