@@ -14,10 +14,7 @@ import { githubRepoArgs } from "../core/github.js";
 import { FACTORY_SKILLS } from "../core/skills.js";
 import { HOST_HOOK_PATHS, HOST_SKILL_ROOTS } from "../core/host-paths.js";
 import { CLI_BIN_NAME } from "../core/package-meta.js";
-import {
-  CONTEXT_STRING_LIST_DIGEST_CANONICALIZATION,
-  digestContextStringList,
-} from "../core/project-context.js";
+import { digestContextStringList } from "../core/project-context.js";
 import type { FactoryConfig } from "../core/config.js";
 
 function contextIntegrityWarnings(configDir: string): string[] {
@@ -177,7 +174,7 @@ export function buildSessionStartContext(invocationDir: string): string {
     const retrievalPrefix = cliPrefix ?? inferCliPrefix(configDir);
     operatingNotes = [
       ...operatingNotes,
-      `High-risk paths: ${config.risk.paths.length} configured (sha256:${digestContextStringList(config.risk.paths)}; canonicalization ${CONTEXT_STRING_LIST_DIGEST_CANONICALIZATION}). Check exact deterministic patterns before editing or opening a PR with \`${retrievalPrefix} context --section high-risk-paths --json\` (\`section.items\`); this compact reference intentionally omits the expanded list.`,
+      `High-risk paths: ${config.risk.paths.length} configured (sha256:${digestContextStringList(config.risk.paths)}). Before editing or opening a PR, retrieve exact deterministic patterns with \`${retrievalPrefix} context --section high-risk-paths --json\` (\`section.items\`).`,
       ...(installMode === "linked" && cliPrefix
         ? [`Run \`${cliPrefix} context\` for the full project operating contract.`]
         : []),

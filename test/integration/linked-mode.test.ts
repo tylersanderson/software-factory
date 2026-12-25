@@ -312,7 +312,7 @@ describe("linked-mode dynamic session context", () => {
     expect(context).toContain("High-risk paths: 3 configured");
     expect(context).toContain(digestContextStringList(riskPaths));
     expect(context).toContain("context --section high-risk-paths --json");
-    expect(context).toContain("before editing or opening a PR");
+    expect(context).toContain("Before editing or opening a PR");
     for (const riskPath of riskPaths) {
       expect(context).not.toContain(`\`${riskPath}\``);
     }
@@ -342,7 +342,7 @@ describe("linked-mode dynamic session context", () => {
     expect(vendoredContext).toContain("context.md is missing");
     expect(vendoredContext).toContain("High-risk paths: 0 configured");
     expect(vendoredContext).toContain("context --section high-risk-paths --json");
-    expect(vendoredContext).toContain("before editing or opening a PR");
+    expect(vendoredContext).toContain("Before editing or opening a PR");
   });
 });
 

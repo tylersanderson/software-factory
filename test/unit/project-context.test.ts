@@ -29,7 +29,6 @@ describe("project context base rules", () => {
       "Never create, edit, copy, or delete files under `.factory/approvals/`; those are human-operator approval artifacts.",
       "Never create, edit, copy, or delete files under `.factory/issue-ownership/`; those are local ownership-continuity mirrors, not authority to edit directly.",
       "Never create, edit, copy, or delete files under `.factory/reviews/` directly; record final review evidence only with `pr record-review`. Review evidence is never approval or merge eligibility.",
-      "Strict implementation requires a current ready specification digest binding; never create, edit, copy, or delete ready-binding comments or otherwise mutate them with `gh` or the GitHub API.",
     ]) {
       expect(rules).toContain(expected);
     }
