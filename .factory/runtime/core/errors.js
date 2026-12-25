@@ -1,6 +1,7 @@
 export const FACTORY_ERROR_CODES = [
     "CONFIG_INVALID",
     "CONFIG_SCHEMA_VERSION_UNSUPPORTED",
+    "CONFIG_RUNTIME_COMPATIBILITY_UNSUPPORTED",
     "MANIFEST_CORRUPT",
     "JOURNAL_CORRUPT",
     "SYNC_CONFLICT",
@@ -35,5 +36,12 @@ export class FactoryError extends Error {
     }
 }
 export function factoryErrorCode(error) {
-    return error instanceof FactoryError ? error.code : undefined;
+    if (error instanceof FactoryError)
+        return error.code;
+    if (typeof error !== "object" || error === null)
+        return undefined;
+    const code = error.code;
+    return typeof code === "string" && FACTORY_ERROR_CODES.includes(code)
+        ? code
+        : undefined;
 }

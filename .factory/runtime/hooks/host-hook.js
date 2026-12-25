@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { evaluateExecCommand } from "../core/guard.js";
-import { configPathFor, hasValidObjectFormProjectDocs, loadConfig } from "../core/config.js";
+import { classifyConfigRuntimeCompatibility, configPathFor, loadConfig, runtimeConfigCompatibilityMarker, } from "../core/config.js";
 import { getCurrentBranch, getGitCommonDir, getPrimaryCheckoutRoot, getRepositoryRoot, isLinkedWorktree, } from "../core/git.js";
 import { isDirectExecution } from "./entrypoint.js";
 import { writeFully } from "./stream-output.js";
@@ -117,27 +117,34 @@ function primaryCheckoutCommand(primaryRoot, args) {
 function readJsonFile(filePath) {
     return JSON.parse(readFileSync(filePath, "utf8"));
 }
-function isLikelyRuntimeConfigSkew(error, configPath) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (!message.includes("projectDocs must be an array of strings"))
-        return false;
+function runtimeConfigCompatibility(error, configPath) {
     try {
-        return hasValidObjectFormProjectDocs(readJsonFile(configPath));
+        const classification = classifyConfigRuntimeCompatibility(error, readJsonFile(configPath));
+        return classification.isCompatibility ? classification : undefined;
     }
     catch {
-        return false;
+        return undefined;
     }
+}
+function isLikelyRuntimeConfigSkew(error, configPath) {
+    return runtimeConfigCompatibility(error, configPath) !== undefined;
 }
 function configLoadFailureGuidance(error, primaryRoot, workdir) {
     const detail = error instanceof Error ? error.message : String(error);
     const configPath = configPathFor(primaryRoot);
-    if (!isLikelyRuntimeConfigSkew(error, configPath)) {
+    const compatibility = runtimeConfigCompatibility(error, configPath);
+    if (!compatibility) {
         return `${detail}. Repair .factory/config.json or run ${inferCliPrefix(primaryRoot)} doctor before executing shell commands.`;
     }
     const targetRoot = getRepositoryRoot(workdir) ?? workdir;
     const syncCommand = primaryCheckoutCommand(primaryRoot, `--cwd ${quotePosixShell(targetRoot)} sync`);
     const doctorCommand = primaryCheckoutCommand(primaryRoot, `--cwd ${quotePosixShell(targetRoot)} doctor`);
-    return `${detail}. This is likely vendored runtime/config compatibility skew: the hook runtime cannot parse a newer valid projectDocs form. Ask the human operator to run exactly \`${syncCommand}\` and then \`${doctorCommand}\` from the trusted primary checkout. The sync command uses factory-managed file synchronization only; do not hand-edit .factory/runtime, disable hooks, or start a merge merely to inspect.`;
+    const marker = runtimeConfigCompatibilityMarker(compatibility);
+    const unsupported = compatibility.unsupportedFeatures;
+    const cause = unsupported.length > 0
+        ? `the configuration declares hook runtime compatibility feature(s) this vendored runtime does not support [CONFIG_RUNTIME_COMPATIBILITY_UNSUPPORTED]: ${unsupported.join(", ")}`
+        : "the hook runtime cannot parse a newer valid projectDocs form";
+    return `${detail}. This is likely vendored runtime/config compatibility skew (${marker}): ${cause}. Ask the human operator to run exactly \`${syncCommand}\` and then \`${doctorCommand}\` from the trusted primary checkout. The sync command uses factory-managed file synchronization only; do not hand-edit .factory/runtime, disable hooks, or start a merge merely to inspect.`;
 }
 function isHostHookRuntimeModule(value) {
     if (typeof value !== "object" || value === null)

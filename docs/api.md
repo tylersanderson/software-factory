@@ -24,7 +24,7 @@ Exports:
 - `loadConfigWithProvenance(projectRoot)` — return `ConfigResolution` with effective config, committed explicit keys, local override path, and overridden local keys;
 - `validateLocalConfigOverride(input)` — validate the narrow machine-local overlay shape;
 - schema and lifecycle constants `FACTORY_CONFIG_SCHEMA_VERSION`, `FACTORY_CONFIG_SCHEMA_REF`, `FACTORY_CONFIG_LINKED_SCHEMA_REF`, `FACTORY_LOCAL_CONFIG_PATH`, `FACTORY_LOCAL_CONFIG_SCHEMA_REF`, `FACTORY_LOCAL_CONFIG_LINKED_SCHEMA_REF`, and `FACTORY_LIFECYCLE_LABELS` (with type `FactoryLifecycleLabel`);
-- configuration types including `FactoryConfig`, `AgentsConfig`, `ProviderConfig`, `LayoutConfig`, `PortsConfig`, `SecurityConfig`, `IsolationConfig`, `VerifyConfig`, `CopyFileConfig`, `SetupCommandConfig`, `CommandConfig`, `ScopedVerifyCommandConfig`, `PathScopeConfig`, `ProjectDocumentConfig`, `ProjectDocumentRetrieval`, `LocalConfigOverride`, `ConfigResolution`, and `AgentTarget`.
+- configuration types including `FactoryConfig`, `AgentsConfig`, `ProviderConfig`, `LayoutConfig`, `PortsConfig`, `SecurityConfig`, `IsolationConfig`, `VerifyConfig`, `CopyFileConfig`, `SetupCommandConfig`, `CommandConfig`, `ScopedVerifyCommandConfig`, `PathScopeConfig`, `ProjectDocumentConfig`, `ProjectDocumentRetrieval`, `RuntimeCompatibilityConfig`, `FactoryRuntimeCompatibilityFeature`, `LocalConfigOverride`, `ConfigResolution`, and `AgentTarget`.
 
 Example:
 

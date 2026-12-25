@@ -593,6 +593,30 @@ function assessWorkflowReadiness(input: {
   };
 }
 
+function fallbackHookProbeConfig(
+  cwd: string,
+): Pick<FactoryConfig, "agents" | "installMode"> | undefined {
+  try {
+    const parsed = JSON.parse(readFileSync(configPathFor(cwd), "utf8")) as unknown;
+    if (!isRecord(parsed) || !isRecord(parsed.agents) || parsed.agents.hooks !== true) {
+      return undefined;
+    }
+    const rawTargets = parsed.agents.targets;
+    if (!Array.isArray(rawTargets)) return undefined;
+    const targets = rawTargets.filter(
+      (target): target is FactoryConfig["agents"]["targets"][number] =>
+        typeof target === "string" && Object.hasOwn(AGENT_ADAPTERS, target),
+    );
+    if (targets.length === 0) return undefined;
+    return {
+      agents: { targets, hooks: true, skills: false, instructions: false },
+      installMode: parsed.installMode === "linked" ? "linked" : "vendored",
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 export function runDoctor(
   cwd: string,
   environment: DoctorEnvironment = {},
@@ -1098,9 +1122,11 @@ export function runDoctor(
     }
     const provenance = inspectManagedInstallProvenance(cwd, contentDrift, cliPrefix);
     if (provenance) add("managed install provenance", provenance.ok, provenance.detail);
+    const hookProbeConfig = projectConfig ?? fallbackHookProbeConfig(cwd);
     const hookTargets =
-      projectConfig?.agents.targets.filter((target) => AGENT_ADAPTERS[target].supportsHooks) ?? [];
-    const hooksConfigured = projectConfig?.agents.hooks === true && hookTargets.length > 0;
+      hookProbeConfig?.agents.targets.filter((target) => AGENT_ADAPTERS[target].supportsHooks) ??
+      [];
+    const hooksConfigured = hookProbeConfig?.agents.hooks === true && hookTargets.length > 0;
     if (projectConfig && !hooksConfigured && !hookNodeCheck.ok) {
       hookNodeCheck.ok = true;
       hookNodeCheck.level = "info";
@@ -1109,7 +1135,7 @@ export function runDoctor(
     if (hooksConfigured) {
       hookNodeCheck.required = true;
       if (!hookNodeCheck.ok) hookNodeCheck.level = "fail";
-      const installMode = projectConfig?.installMode ?? "vendored";
+      const installMode = hookProbeConfig?.installMode ?? "vendored";
       const marker = expectedHookMarker(installMode);
       for (const target of hookTargets) {
         const adapter = AGENT_ADAPTERS[target];

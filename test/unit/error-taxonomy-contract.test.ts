@@ -44,4 +44,10 @@ describe("error taxonomy contract", () => {
       expect(factoryErrorCode(error)).toBe(code);
     }
   });
+
+  test("factoryErrorCode recognizes structured codes across runtime copy boundaries", () => {
+    expect(factoryErrorCode({ code: "CONFIG_INVALID" })).toBe("CONFIG_INVALID");
+    expect(factoryErrorCode({ code: "NOT_A_FACTORY_CODE" })).toBeUndefined();
+    expect(factoryErrorCode({ code: 42 })).toBeUndefined();
+  });
 });

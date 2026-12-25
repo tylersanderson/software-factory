@@ -121,6 +121,7 @@ describe("doctor security checks", () => {
     writeStaleProjectDocsRuntime(path.join(repo, ".factory", "runtime"));
     writeFactoryConfig(repo, {
       agents: { targets: ["claude"], hooks: true, skills: true, instructions: true },
+      runtimeCompatibility: { requiredFeatures: ["project-docs-object-form"] },
       projectDocs: [
         "AGENTS.md",
         {
@@ -136,6 +137,7 @@ describe("doctor security checks", () => {
     const guard = check(report, "agent hook probe: claude");
     expect(guard.ok).toBe(false);
     expect(guard.detail).toContain("likely vendored runtime/config compatibility skew");
+    expect(guard.detail).toContain("sfactory-config-compatibility=legacy-projectdocs-boundary");
     expect(guard.detail).toContain("cd '");
     expect(guard.detail).toContain("--cwd");
     expect(guard.detail).toContain(" sync");
@@ -143,6 +145,32 @@ describe("doctor security checks", () => {
     const session = check(report, "agent hook session probe: claude");
     expect(session.ok).toBe(false);
     expect(session.detail).toContain("vendored runtime/config compatibility skew");
+  });
+
+  test("doctor does not classify malformed projectDocs input as runtime compatibility skew", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, {
+      agents: { targets: ["claude"], hooks: true, skills: true, instructions: true },
+    });
+    const synced = syncProject(repo, { packageScripts: false });
+    expect(synced.conflicts).toEqual([]);
+    writeStaleProjectDocsRuntime(path.join(repo, ".factory", "runtime"));
+    writeFactoryConfig(repo, {
+      agents: { targets: ["claude"], hooks: true, skills: true, instructions: true },
+      projectDocs: [
+        {
+          path: "docs/conditional.md",
+          retrieval: "on-demand",
+          trigger: "the documented condition occurs",
+        },
+      ],
+    });
+
+    const report = runDoctor(repo);
+    const guard = check(report, "agent hook probe: claude");
+    expect(guard.ok).toBe(false);
+    expect(guard.detail).not.toContain("likely vendored runtime/config compatibility skew");
+    expect(guard.detail).not.toContain("do not hand-edit .factory/runtime");
   });
 
   test("reports injected Windows UNC and long-path advisories without failing doctor", () => {

@@ -17,6 +17,8 @@ export type {
   PortsConfig,
   ProjectDocumentConfig,
   ProjectDocumentRetrieval,
+  RuntimeCompatibilityConfig,
+  FactoryRuntimeCompatibilityFeature,
   ProviderConfig,
   ScopedVerifyCommandConfig,
   SecurityConfig,

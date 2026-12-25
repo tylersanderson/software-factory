@@ -181,6 +181,22 @@
       "const": 1,
       "description": "Factory config schema version. Must be exactly 1 for this release. This is not forward compatibility for older vendored hook runtimes: additive input forms within a schema version must remain parseable by supported runtimes unless an explicit runtime compatibility boundary is documented."
     },
+    "runtimeCompatibility": {
+      "type": "object",
+      "properties": {
+        "requiredFeatures": {
+          "type": "array",
+          "items": {
+            "enum": ["project-docs-object-form"]
+          },
+          "uniqueItems": true,
+          "default": [],
+          "description": "Machine-readable additive configuration input features required by hook runtimes. Unknown feature identifiers fail closed as compatibility-unsupported input rather than being interpreted as malformed project configuration."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Machine-readable vendored hook runtime compatibility declarations. This machine-readable metadata is classification and migration evidence only; it does not weaken validation or make unsupported input parse."
+    },
     "installMode": {
       "enum": ["linked", "vendored"],
       "default": "vendored",
