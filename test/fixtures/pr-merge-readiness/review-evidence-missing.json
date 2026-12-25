@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "type": "sfactory.pr-merge-readiness",
+  "pr": 55,
+  "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "baseSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "status": "indeterminate",
+  "evidenceDomainNote": "GitHub mergeability/check status and factory-visible readiness are separate; neither replaces human review. This is a bounded point-in-time evidence report, not an atomic cross-system snapshot.",
+  "reasons": [
+    {
+      "code": "review-evidence-missing",
+      "impact": "indeterminate",
+      "message": "required independent-review evidence is missing for the exact PR head and merge-base (feature review missing; integration review not required)",
+      "guidance": {
+        "kind": "incomplete-evidence",
+        "summary": "Required independent-review workflow evidence is absent for the exact head and merge-base.",
+        "nextAction": "Run the independent factory-review workflow for the current fixed point, address actionable findings, and record the final outcome with the documented `pr record-review` command; self-written evidence is not independent approval."
+      }
+    }
+  ],
+  "evidence": {
+    "approval": {
+      "requiredExceptions": [],
+      "approved": true,
+      "headBaseMismatch": false
+    },
+    "checks": {
+      "available": true,
+      "status": "completed",
+      "conclusion": "success",
+      "total": 1,
+      "incomplete": false,
+      "requiredTotal": 0,
+      "requiredIncomplete": false
+    },
+    "review": {
+      "required": true,
+      "status": "missing",
+      "warning": true,
+      "featureStatus": "missing",
+      "integrationRequired": false,
+      "integrationStatus": "not-required"
+    },
+    "isolation": {
+      "required": true,
+      "available": true,
+      "provider": "docker",
+      "detail": "configured isolation is available",
+      "state": "image-local"
+    },
+    "risk": {
+      "label": "risk:high",
+      "relevant": false,
+      "configuredMatches": 0,
+      "executionSensitiveMatches": 0
+    },
+    "lifecycle": {
+      "visible": true,
+      "branchIssue": 42,
+      "closingIssues": [42],
+      "issue": 42,
+      "lifecycleState": "factory:in-review",
+      "readySpecBindingState": "matched",
+      "issueEvidenceConfirmation": "stable"
+    }
+  }
+}

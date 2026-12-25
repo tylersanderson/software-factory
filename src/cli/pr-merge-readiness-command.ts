@@ -12,8 +12,18 @@ import {
   type PrMergeReadinessAssessment,
 } from "../core/pr-merge-readiness.js";
 
+export function prMergeReadinessJsonEnvelope(assessment: PrMergeReadinessAssessment) {
+  const { number, ...rest } = assessment;
+  return {
+    schemaVersion: 1,
+    type: `${JSON_TYPE_PREFIX}.pr-merge-readiness`,
+    pr: number,
+    ...rest,
+  };
+}
+
 function printJson(payload: object): void {
-  process.stdout.write(`${JSON.stringify({ schemaVersion: 1, ...payload }, null, 2)}\n`);
+  process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
 }
 
 export function formatPrMergeReadinessHuman(assessment: PrMergeReadinessAssessment): string {
@@ -55,12 +65,7 @@ export function mergeReadinessPrCli(cwd: string, input: string, json: boolean): 
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
   const assessment = loadPrMergeReadiness(primaryRoot, prNumber, config);
-  const { number, ...rest } = assessment;
-  const payload = {
-    type: `${JSON_TYPE_PREFIX}.pr-merge-readiness`,
-    pr: number,
-    ...rest,
-  };
+  const payload = prMergeReadinessJsonEnvelope(assessment);
   if (json) printJson(payload);
   else printHuman(assessment);
   if (assessment.status !== "ready") process.exitCode = 1;

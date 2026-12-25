@@ -98,6 +98,7 @@ try {
     "assets/skills/factory-run/SKILL.md",
     "assets/schema/factory-config.schema.json",
     "assets/schema/factory-config.local.schema.json",
+    "assets/schema/pr-merge-readiness.schema.json",
     "dist/hooks/host-hook.js",
     "dist/core/setup-process-runner.js",
   ]) {

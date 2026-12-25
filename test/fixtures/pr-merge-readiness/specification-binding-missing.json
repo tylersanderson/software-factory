@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "type": "sfactory.pr-merge-readiness",
+  "pr": 55,
+  "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "baseSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "status": "blocked",
+  "evidenceDomainNote": "GitHub mergeability/check status and factory-visible readiness are separate; neither replaces human review. This is a bounded point-in-time evidence report, not an atomic cross-system snapshot.",
+  "reasons": [
+    {
+      "code": "issue-ready-binding-missing",
+      "impact": "blocker",
+      "message": "linked issue #42 has no current specification digest binding for its ready approval",
+      "guidance": {
+        "kind": "human-decision",
+        "summary": "The linked issue has no current specification digest binding for its ready approval.",
+        "nextAction": "A human operator must review the current title and body, then personally rerun the repository-prefixed `sfactory issue mark-ready <issue-number>` command; for an in-review legacy PR this renewal preserves the review state and is not merge authorization."
+      }
+    }
+  ],
+  "evidence": {
+    "approval": {
+      "requiredExceptions": [],
+      "approved": true,
+      "headBaseMismatch": false
+    },
+    "checks": {
+      "available": true,
+      "status": "completed",
+      "conclusion": "success",
+      "total": 1,
+      "incomplete": false,
+      "requiredTotal": 0,
+      "requiredIncomplete": false
+    },
+    "review": {
+      "required": true,
+      "status": "fresh",
+      "warning": false,
+      "featureStatus": "fresh",
+      "integrationRequired": false,
+      "integrationStatus": "not-required"
+    },
+    "isolation": {
+      "required": true,
+      "available": true,
+      "provider": "docker",
+      "detail": "configured isolation is available",
+      "state": "image-local"
+    },
+    "risk": {
+      "label": "risk:high",
+      "relevant": false,
+      "configuredMatches": 0,
+      "executionSensitiveMatches": 0
+    },
+    "lifecycle": {
+      "visible": true,
+      "branchIssue": 42,
+      "closingIssues": [42],
+      "issue": 42,
+      "lifecycleState": "factory:in-review",
+      "readySpecBindingState": "missing",
+      "issueEvidenceConfirmation": "stable"
+    }
+  }
+}

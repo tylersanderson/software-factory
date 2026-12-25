@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "type": "sfactory.pr-merge-readiness",
+  "pr": 55,
+  "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "baseSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "status": "indeterminate",
+  "evidenceDomainNote": "GitHub mergeability/check status and factory-visible readiness are separate; neither replaces human review. This is a bounded point-in-time evidence report, not an atomic cross-system snapshot.",
+  "reasons": [
+    {
+      "code": "checks-missing",
+      "impact": "indeterminate",
+      "message": "no GitHub Actions checks are visible for the exact PR head SHA",
+      "guidance": {
+        "kind": "incomplete-evidence",
+        "summary": "No GitHub Actions checks are visible for the exact pull-request head.",
+        "nextAction": "Wait for checks to appear or diagnose why none ran, then rerun the read-only command; missing checks are not successful verification evidence."
+      }
+    }
+  ],
+  "evidence": {
+    "approval": {
+      "requiredExceptions": [],
+      "approved": true,
+      "headBaseMismatch": false
+    },
+    "checks": {
+      "available": true,
+      "status": "missing",
+      "conclusion": "indeterminate",
+      "total": 0,
+      "incomplete": false,
+      "requiredTotal": 0,
+      "requiredIncomplete": false
+    },
+    "review": {
+      "required": true,
+      "status": "fresh",
+      "warning": false,
+      "featureStatus": "fresh",
+      "integrationRequired": false,
+      "integrationStatus": "not-required"
+    },
+    "isolation": {
+      "required": true,
+      "available": true,
+      "provider": "docker",
+      "detail": "configured isolation is available",
+      "state": "image-local"
+    },
+    "risk": {
+      "label": "risk:high",
+      "relevant": false,
+      "configuredMatches": 0,
+      "executionSensitiveMatches": 0
+    },
+    "lifecycle": {
+      "visible": true,
+      "branchIssue": 42,
+      "closingIssues": [42],
+      "issue": 42,
+      "lifecycleState": "factory:in-review",
+      "readySpecBindingState": "matched",
+      "issueEvidenceConfirmation": "stable"
+    }
+  }
+}
