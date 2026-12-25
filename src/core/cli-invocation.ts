@@ -172,7 +172,7 @@ export function renderOperatorPrimaryCheckoutCommand(
   const invocation = operatorInvocationText(cliPrefix, args, shell);
   if (shell === "posix") return `cd ${primary} && ${invocation}`;
   if (shell === "powershell") {
-    return `Set-Location -LiteralPath ${primary} -ErrorAction Stop; ${invocation}`;
+    return `try { Set-Location -LiteralPath ${primary} -ErrorAction Stop; ${invocation} } catch { throw }`;
   }
   return `cd /d ${primary} && ${invocation}`;
 }

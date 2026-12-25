@@ -162,7 +162,7 @@ describe("operator recovery command rendering", () => {
         "powershell",
       ),
     ).toBe(
-      "Set-Location -LiteralPath 'C:\\src\\operator''s primary' -ErrorAction Stop; node dist/cli.js --cwd 'C:\\work tree\\child' doctor",
+      "try { Set-Location -LiteralPath 'C:\\src\\operator''s primary' -ErrorAction Stop; node dist/cli.js --cwd 'C:\\work tree\\child' doctor } catch { throw }",
     );
   });
 
@@ -218,7 +218,7 @@ describe("operator recovery command rendering", () => {
 
     expect(guidance).toBe(
       "run the shell-appropriate command from the trusted primary checkout:\n" +
-        "- PowerShell: `Set-Location -LiteralPath 'C:\\src\\primary checkout' -ErrorAction Stop; node dist/cli.js sync`\n" +
+        "- PowerShell: `try { Set-Location -LiteralPath 'C:\\src\\primary checkout' -ErrorAction Stop; node dist/cli.js sync } catch { throw }`\n" +
         '- Command Prompt (cmd): `cd /d "C:\\src\\primary checkout" && node dist/cli.js sync`',
     );
   });
