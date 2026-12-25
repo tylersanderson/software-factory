@@ -291,11 +291,13 @@ export function inspectPrCli(cwd: string, input: string, json: boolean): void {
 }
 
 function humanVerificationEvidence(execution: VerificationExecution, indent: string): string {
-  if (execution.stderrTail) return `${indent}stderr tail:\n${execution.stderrTail}\n`;
-  if (!execution.passed && execution.stdoutTail) {
-    return `${indent}stdout tail:\n${execution.stdoutTail}\n`;
+  if (execution.passed) {
+    return execution.stderrTail ? `${indent}stderr tail:\n${execution.stderrTail}\n` : "";
   }
-  return "";
+  return (
+    (execution.stdoutTail ? `${indent}stdout tail:\n${execution.stdoutTail}\n` : "") +
+    (execution.stderrTail ? `${indent}stderr tail:\n${execution.stderrTail}\n` : "")
+  );
 }
 
 function printVerification(
@@ -432,28 +434,29 @@ export function verifyPrCli(
         kind: "single",
         execution: runVerificationCommand(config, active.path, verificationCommand, mode),
       };
-  if (!worktreeGitFileMatches(active.path, gitFileBefore)) {
-    throw new FactoryError(
-      "VERIFICATION_FAILED",
-      `PR #${prNumber} verification command altered the worktree .git metadata file in ${active.path}; the worktree is unsafe and its git evidence can no longer be trusted. Clean it with '${inferCliPrefix(primaryRoot)} worktree clean --pr ${prNumber}' and report the behavior rather than reusing it.`,
-    );
-  }
+  const gitFileIntact = worktreeGitFileMatches(active.path, gitFileBefore);
   // If the post-execution status itself cannot be read, the repository
   // metadata was corrupted in a way the intact gitfile does not capture;
   // either outcome is a mutation failure rather than a usable worktree.
   let statusAfter: string | undefined;
-  try {
-    statusAfter = worktreeStatusSnapshot(active.path);
-  } catch {
-    statusAfter = undefined;
+  let headAfter: string | undefined;
+  if (gitFileIntact) {
+    try {
+      statusAfter = worktreeStatusSnapshot(active.path);
+    } catch {
+      statusAfter = undefined;
+    }
+    const headAfterResult = runCommand("git", ["rev-parse", "HEAD"], active.path, {
+      allowFailure: true,
+    });
+    headAfter = headAfterResult.ok ? headAfterResult.stdout.trim() : undefined;
   }
-  const workingTreeClean = statusAfter !== undefined && statusBefore === statusAfter;
-  const headAfterResult = runCommand("git", ["rev-parse", "HEAD"], active.path, {
-    allowFailure: true,
-  });
-  const headAfter = headAfterResult.ok ? headAfterResult.stdout.trim() : undefined;
+  const workingTreeClean =
+    gitFileIntact && statusAfter !== undefined && statusBefore === statusAfter;
   const stableHead =
-    headAfter !== undefined && headAfter.toLowerCase() === headBefore.toLowerCase();
+    gitFileIntact &&
+    headAfter !== undefined &&
+    headAfter.toLowerCase() === headBefore.toLowerCase();
   const outputType = command
     ? `${JSON_TYPE_PREFIX}.pr-command-result`
     : `${JSON_TYPE_PREFIX}.pr-verification`;
@@ -473,6 +476,12 @@ export function verifyPrCli(
     printPathScopedVerification(outputType, verification.pathScoped, prEvidence, json);
   } else {
     printVerification(outputType, verification.execution, prEvidence, json);
+  }
+  if (!gitFileIntact) {
+    throw new FactoryError(
+      "VERIFICATION_FAILED",
+      `PR #${prNumber} verification command altered the worktree .git metadata file in ${active.path}; the worktree is unsafe and its git evidence can no longer be trusted. Clean it with '${inferCliPrefix(primaryRoot)} worktree clean --pr ${prNumber}' and report the behavior rather than reusing it.`,
+    );
   }
   if (!workingTreeClean) {
     const delta =
