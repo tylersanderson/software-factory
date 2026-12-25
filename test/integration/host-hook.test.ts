@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
 import { injectManagedFile } from "../helpers/managed-fixture.js";
 import { expectCliSuccess, runCli } from "../helpers/cli.js";
+import { PROCESS_HEAVY_WINDOWS_TIMEOUT_MS } from "../helpers/test-timeouts.js";
 
 afterEach(() => cleanupTempDirs());
 
@@ -414,44 +415,48 @@ describe("host hook adapters", () => {
     expect(result.stdout).toContain("primary session boom");
   });
 
-  test("factory-managed sync restores a stale vendored worktree runtime without branch mutation", () => {
-    const repo = createGitRepo();
-    writeFactoryConfig(repo);
-    expectCliSuccess(runCli(["sync"], repo));
-    const runtimeConfigPath = path.join(repo, ".factory", "runtime", "core", "config.js");
-    const currentRuntimeConfig = readFileSync(runtimeConfigPath, "utf8");
-    const marker = "projectDocs: validateProjectDocs(input),";
-    expect(currentRuntimeConfig).toContain(marker);
-    const staleRuntimeConfig = currentRuntimeConfig.replace(
-      marker,
-      'projectDocs: readStringArray(input.projectDocs, "projectDocs"),',
-    );
-    injectManagedFile(repo, ".factory/runtime/core/config.js", staleRuntimeConfig);
-    git(repo, ["add", "."]);
-    git(repo, ["commit", "-qm", "commit stale vendored runtime"]);
-    const linked = path.join(path.dirname(repo), "repo-linked-wt");
-    git(repo, ["worktree", "add", "--detach", linked, "HEAD"]);
-    injectManagedFile(repo, ".factory/runtime/core/config.js", currentRuntimeConfig);
-    writeObjectFormProjectDocsConfig(repo);
-    const headBeforeSync = git(linked, ["rev-parse", "HEAD"]).trim();
+  test(
+    "factory-managed sync restores a stale vendored worktree runtime without branch mutation",
+    { timeout: PROCESS_HEAVY_WINDOWS_TIMEOUT_MS },
+    () => {
+      const repo = createGitRepo();
+      writeFactoryConfig(repo);
+      expectCliSuccess(runCli(["sync"], repo));
+      const runtimeConfigPath = path.join(repo, ".factory", "runtime", "core", "config.js");
+      const currentRuntimeConfig = readFileSync(runtimeConfigPath, "utf8");
+      const marker = "projectDocs: validateProjectDocs(input),";
+      expect(currentRuntimeConfig).toContain(marker);
+      const staleRuntimeConfig = currentRuntimeConfig.replace(
+        marker,
+        'projectDocs: readStringArray(input.projectDocs, "projectDocs"),',
+      );
+      injectManagedFile(repo, ".factory/runtime/core/config.js", staleRuntimeConfig);
+      git(repo, ["add", "."]);
+      git(repo, ["commit", "-qm", "commit stale vendored runtime"]);
+      const linked = path.join(path.dirname(repo), "repo-linked-wt");
+      git(repo, ["worktree", "add", "--detach", linked, "HEAD"]);
+      injectManagedFile(repo, ".factory/runtime/core/config.js", currentRuntimeConfig);
+      writeObjectFormProjectDocsConfig(repo);
+      const headBeforeSync = git(linked, ["rev-parse", "HEAD"]).trim();
 
-    expectCliSuccess(runCli(["--cwd", linked, "sync"], repo));
+      expectCliSuccess(runCli(["--cwd", linked, "sync"], repo));
 
-    expect(
-      readFileSync(path.join(linked, ".factory", "runtime", "core", "config.js"), "utf8"),
-    ).toContain(marker);
-    expect(git(linked, ["branch", "--show-current"])).toBe("");
-    expect(git(linked, ["rev-parse", "HEAD"]).trim()).toBe(headBeforeSync);
-    const result = runHostHook(
-      "claude",
-      "guard",
-      { cwd: linked, tool_input: { command: "git status --short" } },
-      {},
-      path.join(linked, ".factory", "runtime", "hooks", "host-hook.js"),
-    );
-    expect(result.status).toBe(0);
-    expect(result.stdout).toBe("");
-  });
+      expect(
+        readFileSync(path.join(linked, ".factory", "runtime", "core", "config.js"), "utf8"),
+      ).toContain(marker);
+      expect(git(linked, ["branch", "--show-current"])).toBe("");
+      expect(git(linked, ["rev-parse", "HEAD"]).trim()).toBe(headBeforeSync);
+      const result = runHostHook(
+        "claude",
+        "guard",
+        { cwd: linked, tool_input: { command: "git status --short" } },
+        {},
+        path.join(linked, ".factory", "runtime", "hooks", "host-hook.js"),
+      );
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe("");
+    },
+  );
 
   test("a vendored linked-worktree hook fails closed when the trusted primary runtime is unusable", () => {
     const repo = createGitRepo();

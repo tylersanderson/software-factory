@@ -15,6 +15,7 @@ import {
   runCli,
   runInteractiveCli,
 } from "../helpers/cli.js";
+import { PROCESS_HEAVY_WINDOWS_TIMEOUT_MS } from "../helpers/test-timeouts.js";
 import { fakeGhPrHandler } from "../helpers/fake-gh-scripts.js";
 import {
   fakeGitHubApi as fakeSharedGitHubApi,
@@ -786,15 +787,39 @@ describe("issue ownership and handoff integration", () => {
     }
   });
 
-  test("interrupted takeover preserves dirty worktree content instead of discarding or rewriting it", () => {
-    const repo = createGitRepo();
-    secureConfig(repo);
-    const restore = installFakeGh(repo, {
-      api: fakeGithubIssueApi({ issueLabels: ["factory:ready"], issueComments: [] }),
-    });
-    try {
-      expectCliSuccess(
-        runCli(
+  test(
+    "interrupted takeover preserves dirty worktree content instead of discarding or rewriting it",
+    { timeout: PROCESS_HEAVY_WINDOWS_TIMEOUT_MS },
+    () => {
+      const repo = createGitRepo();
+      secureConfig(repo);
+      const restore = installFakeGh(repo, {
+        api: fakeGithubIssueApi({ issueLabels: ["factory:ready"], issueComments: [] }),
+      });
+      try {
+        expectCliSuccess(
+          runCli(
+            [
+              "issue",
+              "transition",
+              "42",
+              "--to",
+              "factory:in-progress",
+              "--claim",
+              "fresh",
+              "--json",
+            ],
+            repo,
+          ),
+        );
+        const created = parseCliJson<{ path: string }>(
+          runCli(["worktree", "create", "42", "--json"], repo),
+        );
+        const dirtyFile = path.join(created.path, "interrupted-work.txt");
+        writeFileSync(dirtyFile, "preserve me\n");
+
+        rmSync(path.join(repo, ".factory", "issue-ownership", "42.json"), { force: true });
+        const resume = runCli(
           [
             "issue",
             "transition",
@@ -802,54 +827,43 @@ describe("issue ownership and handoff integration", () => {
             "--to",
             "factory:in-progress",
             "--claim",
-            "fresh",
+            "resume",
             "--json",
           ],
           repo,
-        ),
-      );
-      const created = parseCliJson<{ path: string }>(
-        runCli(["worktree", "create", "42", "--json"], repo),
-      );
-      const dirtyFile = path.join(created.path, "interrupted-work.txt");
-      writeFileSync(dirtyFile, "preserve me\n");
+        );
+        expectCliJsonFailure(resume, "ISSUE_OWNERSHIP_REFUSED");
+        expect(resume.stderr).toContain("--claim takeover");
 
-      rmSync(path.join(repo, ".factory", "issue-ownership", "42.json"), { force: true });
-      const resume = runCli(
-        ["issue", "transition", "42", "--to", "factory:in-progress", "--claim", "resume", "--json"],
-        repo,
-      );
-      expectCliJsonFailure(resume, "ISSUE_OWNERSHIP_REFUSED");
-      expect(resume.stderr).toContain("--claim takeover");
+        const reuseBeforeTakeover = runCli(["worktree", "create", "42", "--json"], repo);
+        expectCliJsonFailure(reuseBeforeTakeover, "ISSUE_OWNERSHIP_REFUSED");
 
-      const reuseBeforeTakeover = runCli(["worktree", "create", "42", "--json"], repo);
-      expectCliJsonFailure(reuseBeforeTakeover, "ISSUE_OWNERSHIP_REFUSED");
-
-      expectCliSuccess(
-        runCli(
-          [
-            "issue",
-            "transition",
-            "42",
-            "--to",
-            "factory:in-progress",
-            "--claim",
-            "takeover",
-            "--json",
-          ],
-          repo,
-        ),
-      );
-      expect(readFileSync(dirtyFile, "utf8")).toBe("preserve me\n");
-      const reused = parseCliJson<{ status: string; path: string }>(
-        runCli(["worktree", "create", "42", "--json"], repo),
-      );
-      expect(reused).toMatchObject({ status: "reused", path: created.path });
-      expect(readFileSync(dirtyFile, "utf8")).toBe("preserve me\n");
-    } finally {
-      restore();
-    }
-  });
+        expectCliSuccess(
+          runCli(
+            [
+              "issue",
+              "transition",
+              "42",
+              "--to",
+              "factory:in-progress",
+              "--claim",
+              "takeover",
+              "--json",
+            ],
+            repo,
+          ),
+        );
+        expect(readFileSync(dirtyFile, "utf8")).toBe("preserve me\n");
+        const reused = parseCliJson<{ status: string; path: string }>(
+          runCli(["worktree", "create", "42", "--json"], repo),
+        );
+        expect(reused).toMatchObject({ status: "reused", path: created.path });
+        expect(readFileSync(dirtyFile, "utf8")).toBe("preserve me\n");
+      } finally {
+        restore();
+      }
+    },
+  );
 
   test("a conflicting concurrent ownership comment wins visibility and stops the claim", () => {
     const repo = createGitRepo();
@@ -1560,43 +1574,47 @@ fs.writeFileSync(path.join(process.argv[2], "node_modules", "dep", "index.js"), 
     }
   });
 
-  test("host-mode pr verify requires untrusted approval for any-author checkout", () => {
-    const repo = createGitRepo();
-    writeFactoryConfig(repo, {
-      verifyCommand: "node --version",
-      security: {
-        lifecycleMode: "strict",
-        prExecutionMode: "host",
-        strictCommandPolicy: true,
-      },
-      worktree: {
-        prCheckout: "any-author",
-        prSetup: "never",
-        trustedPrAuthors: [],
-      },
-    });
-    const restore = installFakeGh(repo, {
-      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
-      api: fakeGithubApi({ prFiles: [] }),
-    });
-    try {
-      const inspection = runCli(["pr", "inspect", "55"], repo);
-      expectCliSuccess(inspection);
-      expect(inspection.stdout).toContain("Trusted author (checkout policy): yes");
-      expect(inspection.stdout).toContain(
-        "Host execution approval required: yes (author is not explicitly trusted)",
-      );
-      const refused = runCli(["pr", "verify", "55", "--json"], repo);
-      expect(refused.status).toBe(1);
-      expect(refused.stderr).toContain("PR_APPROVAL_REQUIRED");
-      expect(refused.stderr).toContain("untrusted author");
-      approveCurrentHead(repo, ["untrusted"]);
-      const approved = runCli(["pr", "verify", "55", "--json"], repo);
-      expectCliSuccess(approved);
-    } finally {
-      restore();
-    }
-  });
+  test(
+    "host-mode pr verify requires untrusted approval for any-author checkout",
+    { timeout: PROCESS_HEAVY_WINDOWS_TIMEOUT_MS },
+    () => {
+      const repo = createGitRepo();
+      writeFactoryConfig(repo, {
+        verifyCommand: "node --version",
+        security: {
+          lifecycleMode: "strict",
+          prExecutionMode: "host",
+          strictCommandPolicy: true,
+        },
+        worktree: {
+          prCheckout: "any-author",
+          prSetup: "never",
+          trustedPrAuthors: [],
+        },
+      });
+      const restore = installFakeGh(repo, {
+        pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+        api: fakeGithubApi({ prFiles: [] }),
+      });
+      try {
+        const inspection = runCli(["pr", "inspect", "55"], repo);
+        expectCliSuccess(inspection);
+        expect(inspection.stdout).toContain("Trusted author (checkout policy): yes");
+        expect(inspection.stdout).toContain(
+          "Host execution approval required: yes (author is not explicitly trusted)",
+        );
+        const refused = runCli(["pr", "verify", "55", "--json"], repo);
+        expect(refused.status).toBe(1);
+        expect(refused.stderr).toContain("PR_APPROVAL_REQUIRED");
+        expect(refused.stderr).toContain("untrusted author");
+        approveCurrentHead(repo, ["untrusted"]);
+        const approved = runCli(["pr", "verify", "55", "--json"], repo);
+        expectCliSuccess(approved);
+      } finally {
+        restore();
+      }
+    },
+  );
 
   test("pr apply-risk-label recomputes server-side files and mutates only risk labels", () => {
     const repo = createGitRepo();

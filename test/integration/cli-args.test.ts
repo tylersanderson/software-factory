@@ -3,6 +3,7 @@ import path from "node:path";
 import { validateConfig as validateConfigRaw } from "../../src/core/config.js";
 import { packageVersion } from "../../src/core/package-meta.js";
 import { runCli } from "../helpers/cli.js";
+import { PROCESS_HEAVY_WINDOWS_TIMEOUT_MS } from "../helpers/test-timeouts.js";
 import { afterEach, describe, expect, test } from "vitest";
 import { cleanupTempDirs, createGitRepo, writeFactoryConfig } from "../helpers/git-fixture.js";
 
@@ -420,7 +421,7 @@ describe("init behavior", () => {
     );
   }
 
-  test("does not fall back to npm test when no verify script exists", { timeout: 30000 }, () => {
+  test("does not fall back to npm test when no verify script exists", () => {
     const repo = createGitRepo();
     writeFileSync(
       path.join(repo, "package.json"),
@@ -524,7 +525,10 @@ describe("init behavior", () => {
   test("forced init backs up an existing config before replacement", () => {
     const repo = createGitRepo();
     expect(
-      runCli(["init", ...noninteractiveFlags, "--verify-command", "npm run verify"], repo).status,
+      runCli(
+        ["init", ...noninteractiveFlags, "--no-agent-hooks", "--verify-command", "npm run verify"],
+        repo,
+      ).status,
     ).toBe(0);
     const configPath = path.join(repo, ".factory", "config.json");
     writeFileSync(
@@ -532,7 +536,14 @@ describe("init behavior", () => {
       `${JSON.stringify({ schemaVersion: 1, baseBranch: "main", verifyCommand: "custom verify" }, null, 2)}\n`,
     );
     const result = runCli(
-      ["init", ...noninteractiveFlags, "--force", "--verify-command", "npm run verify"],
+      [
+        "init",
+        ...noninteractiveFlags,
+        "--no-agent-hooks",
+        "--force",
+        "--verify-command",
+        "npm run verify",
+      ],
       repo,
     );
     expect(result.status).toBe(0);
@@ -620,6 +631,7 @@ describe("init behavior", () => {
       [
         "init",
         "--advanced",
+        "--no-agent-hooks",
         "--verify-command",
         "npm run verify",
         "--no-install-git-hooks",
@@ -696,36 +708,40 @@ describe("init behavior", () => {
     expect(result.stdout).toContain("No files or git configuration were changed");
     expect(result.stdout).not.toContain("Initialized sfactory config");
     expect(existsSync(path.join(repo, ".factory", "config.json"))).toBe(false);
-  }, 15_000);
+  });
 });
 
 describe("repo-root normalization", () => {
-  test("init and doctor operate on the repository root when run from a subdirectory", () => {
-    const repo = createGitRepo();
-    const nested = path.join(repo, "src", "deep");
-    mkdirSync(nested, { recursive: true });
-    const init = runCli(
-      [
-        "init",
-        "--yes",
-        "--verify-command",
-        "npm run verify",
-        "--no-install-git-hooks",
-        "--no-templates",
-        "--skip-package-scripts",
-      ],
-      nested,
-    );
-    expect(init.status).toBe(0);
-    expect(existsSync(path.join(repo, ".factory/config.json"))).toBe(true);
-    expect(existsSync(path.join(repo, ".factory", "operation-journal.json"))).toBe(false);
-    expect(existsSync(path.join(repo, ".factory/runtime/hooks/host-hook.js"))).toBe(true);
-    expect(existsSync(path.join(nested, ".factory/config.json"))).toBe(false);
+  test(
+    "init and doctor operate on the repository root when run from a subdirectory",
+    { timeout: PROCESS_HEAVY_WINDOWS_TIMEOUT_MS },
+    () => {
+      const repo = createGitRepo();
+      const nested = path.join(repo, "src", "deep");
+      mkdirSync(nested, { recursive: true });
+      const init = runCli(
+        [
+          "init",
+          "--yes",
+          "--verify-command",
+          "npm run verify",
+          "--no-install-git-hooks",
+          "--no-templates",
+          "--skip-package-scripts",
+        ],
+        nested,
+      );
+      expect(init.status).toBe(0);
+      expect(existsSync(path.join(repo, ".factory/config.json"))).toBe(true);
+      expect(existsSync(path.join(repo, ".factory", "operation-journal.json"))).toBe(false);
+      expect(existsSync(path.join(repo, ".factory/runtime/hooks/host-hook.js"))).toBe(true);
+      expect(existsSync(path.join(nested, ".factory/config.json"))).toBe(false);
 
-    const doctor = runCli(["doctor", "--json"], nested);
-    expect(doctor.status).toBe(0);
-    expect((JSON.parse(doctor.stdout) as { ok: boolean }).ok).toBe(true);
-  });
+      const doctor = runCli(["doctor", "--json"], nested);
+      expect(doctor.status).toBe(0);
+      expect((JSON.parse(doctor.stdout) as { ok: boolean }).ok).toBe(true);
+    },
+  );
 
   test("init outside a git repository still fails", () => {
     const dir = path.dirname(createGitRepo());

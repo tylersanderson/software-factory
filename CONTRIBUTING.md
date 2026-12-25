@@ -90,6 +90,7 @@ Write tests before or alongside behavior changes. Tests must remain offline and 
 - use fake `gh` executables rather than live GitHub;
 - avoid wall-clock, network, host-agent, and machine-specific dependencies;
 - cover cross-platform behavior where path, shell, or process semantics differ;
+- follow the integration-test timeout policy in [docs/testing-timeouts.md](docs/testing-timeouts.md) when tests spawn CLI, hook, or other repeated subprocesses;
 - update contract tests when intentional public contracts change.
 
 Useful test areas:
