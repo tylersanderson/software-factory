@@ -54,7 +54,7 @@ Failures — including blockers in a selected workflow — make the exit status 
 
 ### `sfactory sync [--check] [--dry-run] [--force] [--package-scripts] [--fix-schema] [--json]`
 
-Reconciles managed files with `.factory/config.json` and the installed package version.
+Reconciles managed files with `.factory/config.json` and the installed package version. Validation also detects stale managed-manifest content hashes when the corresponding generated files are unchanged and already correct; a mutating sync refreshes `.factory/manifest.json` without treating those correct files as user-modified or rewriting them.
 
 - `--check` reports drift without repair and exits nonzero if changes are needed; when combined with `--fix-schema`, a needed `$schema` correction also counts as pending drift.
 - `--dry-run` prints planned actions without writing.

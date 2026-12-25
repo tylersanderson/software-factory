@@ -419,7 +419,7 @@ sfactory sync          # update managed files after review; verifies hook wiring
 sfactory sync --force  # overwrite user-modified managed files intentionally
 ```
 
-Version-only manifest differences are not drift: a package upgrade whose managed content is unchanged passes `sync --check` and `doctor` without any sync.
+Version-only manifest differences are not drift: a package upgrade whose managed content is unchanged passes `sync --check` and `doctor` without any sync. A stale recorded content hash is different: when an unchanged generated file already matches the current desired content but `.factory/manifest.json` records another hash, `sync --check` and `doctor` report the manifest as drift, and mutating `sfactory sync` refreshes only that metadata without rewriting the correct generated file.
 
 To disable host integration while keeping the core CLI and config, edit `.factory/config.json` so `agents.targets` is empty (or rerun init with `--agents none` and `--force` after reviewing the overwrite), then run `sfactory sync`.
 
