@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
+import { parseSkillFrontmatter } from "../../src/agents/adapters.js";
 import { packageVersion } from "../../src/core/package-meta.js";
 import { FACTORY_SKILLS } from "../../src/core/skills.js";
 import { syncProject, syncProjectWithInternalOptions } from "../../src/sync/sync-project.js";
@@ -123,20 +124,21 @@ describe("syncProject", () => {
       );
     }
     expect(existsSync(path.join(repo, ".devin/hooks.v1.json"))).toBe(false);
-    expect(existsSync(path.join(repo, ".claude/skills/factory-run/SKILL.md"))).toBe(true);
-    expect(existsSync(path.join(repo, ".agents/skills/factory-run/SKILL.md"))).toBe(true);
-    expect(existsSync(path.join(repo, ".windsurf/skills/factory-run/SKILL.md"))).toBe(true);
-    expect(existsSync(path.join(repo, ".gemini/skills/factory-run/SKILL.md"))).toBe(true);
     for (const skillRoot of [
       ".claude/skills",
       ".agents/skills",
       ".windsurf/skills",
       ".gemini/skills",
     ]) {
-      expect(
-        existsSync(path.join(repo, skillRoot, "factory-conflict-repair", "SKILL.md")),
-        skillRoot,
-      ).toBe(true);
+      for (const skill of FACTORY_SKILLS) {
+        const skillPath = path.join(repo, skillRoot, skill, "SKILL.md");
+        expect(existsSync(skillPath), `${skillRoot}/${skill}`).toBe(true);
+        const frontmatter = parseSkillFrontmatter(readFileSync(skillPath, "utf8"));
+        expect(frontmatter, `${skillRoot}/${skill}`).toMatchObject({
+          name: skill,
+        });
+        expect(frontmatter?.description.length, `${skillRoot}/${skill}`).toBeGreaterThan(20);
+      }
     }
     expect(existsSync(path.join(repo, ".windsurf/workflows/factory-conflict-repair.md"))).toBe(
       true,
