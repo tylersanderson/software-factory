@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "type": "sfactory.pr-merge-readiness",
+  "pr": 55,
+  "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "baseSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "status": "blocked",
+  "evidenceDomainNote": "GitHub mergeability/check status and factory-visible readiness are separate; neither replaces human review. This is a bounded point-in-time evidence report, not an atomic cross-system snapshot.",
+  "reasons": [
+    {
+      "code": "approval-missing",
+      "impact": "blocker",
+      "message": "missing local approval for required exception(s): control-plane",
+      "guidance": {
+        "kind": "human-decision",
+        "summary": "The pull request requires a local exception approval that no human operator has recorded for the exact commits.",
+        "nextAction": "A human operator must review the exact diff and required exception, then may use the repository-prefixed equivalent of `sfactory pr approve <pr-number>` only if they accept the risk; approval is not merge authorization."
+      }
+    }
+  ],
+  "evidence": {
+    "approval": {
+      "requiredExceptions": ["control-plane"],
+      "approved": false,
+      "headBaseMismatch": false
+    },
+    "checks": {
+      "available": true,
+      "status": "completed",
+      "conclusion": "success",
+      "total": 1,
+      "incomplete": false,
+      "requiredTotal": 0,
+      "requiredIncomplete": false
+    },
+    "review": {
+      "required": true,
+      "status": "fresh",
+      "warning": false,
+      "featureStatus": "fresh",
+      "integrationRequired": false,
+      "integrationStatus": "not-required"
+    },
+    "isolation": {
+      "required": true,
+      "available": true,
+      "provider": "docker",
+      "detail": "configured isolation is available",
+      "state": "image-local"
+    },
+    "risk": {
+      "label": "risk:high",
+      "relevant": false,
+      "configuredMatches": 0,
+      "executionSensitiveMatches": 0
+    },
+    "lifecycle": {
+      "visible": true,
+      "branchIssue": 42,
+      "closingIssues": [42],
+      "issue": 42,
+      "lifecycleState": "factory:in-review",
+      "readySpecBindingState": "matched",
+      "issueEvidenceConfirmation": "stable"
+    }
+  }
+}

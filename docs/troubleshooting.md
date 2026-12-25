@@ -174,7 +174,7 @@ Dynamic PR execution was requested while `isolation.provider` is `none`, incompl
 
 ### `VERIFICATION_FAILED`
 
-The configured command ran but exited nonzero, timed out, or terminated abnormally. Read the bounded stdout/stderr tails in the human or JSON output. For PR verification, confirm evidence came from the intended isolated runner (`mode`, `runner`, command, cwd). Fix the root cause; do not weaken tests or switch to host execution merely to obtain a pass.
+The configured command ran but exited nonzero, timed out, or terminated abnormally. Read the bounded stdout/stderr tails in the human or JSON verification report; the fatal error intentionally does not repeat them. For PR verification, confirm evidence came from the intended isolated runner (`mode`, `runner`, command, cwd). Fix the root cause; do not weaken tests or switch to host execution merely to obtain a pass.
 
 ## Agent hosts
 

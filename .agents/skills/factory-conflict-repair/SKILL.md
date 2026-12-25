@@ -115,7 +115,7 @@ If the server-side head changed, the branch was rewritten, the ancestry check fa
 
 After push, run `sfactory pr watch <pr-number> --json` for the replacement head SHA with a bounded timeout. This is read-only observation. Do not rerun, cancel, or mutate checks. Missing, external, unknown, incomplete, cancelled, or indeterminate check evidence is not success.
 
-If Actions checks fail after the conflict repair, switch to the scoped `factory-ci-repair` workflow rather than expanding this workflow into a general CI-repair loop. If the failure is non-actionable, ownership or continuity becomes uncertain, verification remains red, or the repair budget is exhausted, transition the source issue with `sfactory issue transition <issue-number> --to factory:needs-human` and report the evidence.
+If Actions checks fail after the conflict repair, switch to the scoped `factory-ci-repair` workflow rather than expanding this workflow into a general CI-repair loop. That workflow owns CI failure classification, external-blockage reporting, and lifecycle escalation decisions. If ownership or continuity becomes uncertain during conflict repair, canonical verification remains red, or the conflict-repair budget is exhausted before that handoff, transition the source issue with `sfactory issue transition <issue-number> --to factory:needs-human` and report the evidence.
 
 ## Report
 

@@ -76,6 +76,19 @@ describe("workflow asset safety contracts", () => {
       "do not treat actions job success alone as ci success",
       "is never repairable success",
       "never attempt to rerun or repair an external checker",
+      "never edit, close, reopen, rerun, cancel, or otherwise mutate the pr or its checks",
+      "do not weaken tests, delete gates, disable ci",
+      "separate repair resolution from hosted-ci evidence completeness",
+      "externally blocked or missing required checks remain non-successful verification evidence",
+      "zero executed steps, absent runner assignment, and platform cancellation together are evidence of external blockage",
+      "the combination is not proof by itself in all contexts",
+      "corroborate it with context such as the same zero-step failure on the configured base branch",
+      "explicit elimination of pr-controlled runner-label, matrix/filtering, concurrency, or permissions causes",
+      "if that context is absent or ambiguous, treat evidence as ambiguous rather than externally blocked",
+      "do not transition the source issue to factory:needs-human solely for that external condition",
+      "without consuming repair budget or changing lifecycle solely because the provider is unavailable",
+      "ci is not green",
+      "operator-facing recovery guidance",
     ]);
   });
 
@@ -127,6 +140,7 @@ describe("workflow asset safety contracts", () => {
       "never commit or push directly to the configured base branch",
       "never mutate lifecycle labels directly",
       "--repo <owner/repo>",
+      "that workflow owns ci failure classification, external-blockage reporting, and lifecycle escalation decisions",
     ]);
   });
 

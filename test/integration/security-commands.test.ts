@@ -1214,6 +1214,7 @@ try {
   rmSync(target, { force: true });
   writeFileSync(target, evil);
 }
+console.error("gitfile-mutation-evidence");
 `,
     );
     customRunnerConfig(repo, runnerScript);
@@ -1224,8 +1225,67 @@ try {
     try {
       const result = runCli(["pr", "exec", "55", "--command", "npm test", "--json"], repo);
       expect(result.status).toBe(1);
+      const payload = JSON.parse(result.stdout) as {
+        schemaVersion: number;
+        type: string;
+        pr: { stableHead: boolean; workingTreeClean: boolean; worktreeHeadAfter?: string };
+        execution: { passed: boolean; stderrTail: string };
+      };
+      expect(payload.schemaVersion).toBe(1);
+      expect(payload.type).toBe("sfactory.pr-command-result");
+      expect(payload.execution.passed).toBe(true);
+      expect(payload.execution.stderrTail).toContain("gitfile-mutation-evidence");
+      expect(payload.pr.stableHead).toBe(false);
+      expect(payload.pr.workingTreeClean).toBe(false);
+      expect(payload.pr.worktreeHeadAfter).toBeUndefined();
+      const errorPayload = JSON.parse(result.stderr) as { code: string; message: string };
+      expect(errorPayload.code).toBe("VERIFICATION_FAILED");
+      expect(errorPayload.message).toContain("altered the worktree .git metadata file");
+      expect(errorPayload.message).not.toContain("gitfile-mutation-evidence");
+      expect((result.stdout + result.stderr).split("gitfile-mutation-evidence").length - 1).toBe(1);
+    } finally {
+      restore();
+    }
+  });
+
+  test("pr exec human output retains stdout evidence when post-execution verification fails", () => {
+    const repo = createGitRepo();
+    const runnerDir = makeTempDir("sfactory-runner-");
+    const runnerScript = path.join(runnerDir, "runner.cjs");
+    writeFileSync(
+      runnerScript,
+      `const { chmodSync, rmSync, writeFileSync } = require("node:fs");
+const path = require("node:path");
+const worktree = process.argv[2];
+const target = path.join(worktree, ".git");
+const evil = "gitdir: " + path.join(worktree, "evil-gitdir") + "\\n";
+try { chmodSync(target, 0o666); } catch {}
+try {
+  writeFileSync(target, evil);
+} catch {
+  // Windows marks checkout metadata read-only in some environments; recreate instead.
+  rmSync(target, { force: true });
+  writeFileSync(target, evil);
+}
+console.log("gitfile-mutation-stdout-evidence");
+`,
+    );
+    customRunnerConfig(repo, runnerScript);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({ prFiles: [] }),
+    });
+    try {
+      const result = runCli(["pr", "exec", "55", "--command", "npm test"], repo);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain("stdout tail:");
+      expect(result.stdout).toContain("gitfile-mutation-stdout-evidence");
       expect(result.stderr).toContain("VERIFICATION_FAILED");
       expect(result.stderr).toContain("altered the worktree .git metadata file");
+      expect(result.stderr).not.toContain("gitfile-mutation-stdout-evidence");
+      expect(
+        (result.stdout + result.stderr).split("gitfile-mutation-stdout-evidence").length - 1,
+      ).toBe(1);
     } finally {
       restore();
     }
@@ -1292,7 +1352,15 @@ execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@e
       expect(payload.execution.passed).toBe(false);
       expect(payload.execution.status).toBe(17);
       expect(payload.execution.stderrTail).toContain("runner failed");
-      expect(result.stderr).toContain("VERIFICATION_FAILED");
+      const errorPayload = JSON.parse(result.stderr) as {
+        type: string;
+        code: string;
+        message: string;
+      };
+      expect(errorPayload.type).toBe("sfactory.error");
+      expect(errorPayload.code).toBe("VERIFICATION_FAILED");
+      expect(errorPayload.message).not.toContain("runner failed");
+      expect((result.stdout + result.stderr).split("runner failed").length - 1).toBe(1);
     } finally {
       restore();
     }
@@ -2050,6 +2118,115 @@ describe("canonical issue worktree verification", () => {
     expect(payload.execution.mode).toBe("host");
     expect(payload.execution.passed).toBe(true);
     expect(payload.execution.stdoutTail).toContain("verified");
+  });
+
+  test("worktree verify emits failing stderr evidence exactly once in JSON mode", () => {
+    const repo = createGitRepo();
+    const evidenceMarker = "stderr-evidence-end";
+    const sentinel = `${"x".repeat(5000)}-${evidenceMarker}`;
+    writeFileSync(
+      path.join(repo, "verify-fail.cjs"),
+      `console.error(${JSON.stringify(sentinel)});\nprocess.exit(17);\n`,
+    );
+    git(repo, ["add", "verify-fail.cjs"]);
+    git(repo, ["commit", "-qm", "add failing verifier"]);
+    writeFactoryConfig(repo, { verifyCommand: "node verify-fail.cjs" });
+    const created = runCli(["worktree", "create", "42", "verify-failure", "feat", "--json"], repo);
+    expectCliSuccess(created);
+
+    const result = runCli(["worktree", "verify", "42", "--json"], repo);
+
+    expect(result.status).toBe(1);
+    const payload = JSON.parse(result.stdout) as {
+      schemaVersion: number;
+      type: string;
+      execution: { passed: boolean; status: number; stderrTail: string };
+    };
+    expect(payload.schemaVersion).toBe(1);
+    expect(payload.type).toBe("sfactory.worktree-verification");
+    expect(payload.execution.passed).toBe(false);
+    expect(payload.execution.status).toBe(17);
+    expect(payload.execution.stderrTail).toContain(sentinel);
+    const errorPayload = JSON.parse(result.stderr) as {
+      schemaVersion: number;
+      type: string;
+      code: string;
+      message: string;
+    };
+    expect(errorPayload.schemaVersion).toBe(1);
+    expect(errorPayload.type).toBe("sfactory.error");
+    expect(errorPayload.code).toBe("VERIFICATION_FAILED");
+    expect(errorPayload.message).not.toContain(evidenceMarker);
+    expect((result.stdout + result.stderr).split(evidenceMarker).length - 1).toBe(1);
+  });
+
+  test("worktree verify human output retains stdout-only failure evidence exactly once", () => {
+    const repo = createGitRepo();
+    const sentinel = "stdout-only-evidence-for-diagnosis";
+    writeFileSync(
+      path.join(repo, "verify-fail.cjs"),
+      `console.log(${JSON.stringify(sentinel)});\nprocess.exit(17);\n`,
+    );
+    git(repo, ["add", "verify-fail.cjs"]);
+    git(repo, ["commit", "-qm", "add failing verifier"]);
+    writeFactoryConfig(repo, { verifyCommand: "node verify-fail.cjs" });
+    const created = runCli(["worktree", "create", "42", "verify-failure", "feat", "--json"], repo);
+    expectCliSuccess(created);
+
+    const result = runCli(["worktree", "verify", "42"], repo);
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("stdout tail:");
+    expect(result.stdout).toContain(sentinel);
+    expect(result.stderr).toContain("[VERIFICATION_FAILED]");
+    expect(result.stderr).not.toContain(sentinel);
+    expect((result.stdout + result.stderr).split(sentinel).length - 1).toBe(1);
+  });
+
+  test("worktree verify human output retains stdout and stderr failure evidence exactly once", () => {
+    const repo = createGitRepo();
+    const stdoutSentinel = "stdout-stream-evidence-for-diagnosis";
+    const stderrSentinel = "stderr-stream-evidence-for-diagnosis";
+    writeFileSync(
+      path.join(repo, "verify-fail.cjs"),
+      `console.log(${JSON.stringify(stdoutSentinel)});\nconsole.error(${JSON.stringify(stderrSentinel)});\nprocess.exit(17);\n`,
+    );
+    git(repo, ["add", "verify-fail.cjs"]);
+    git(repo, ["commit", "-qm", "add failing verifier"]);
+    writeFactoryConfig(repo, { verifyCommand: "node verify-fail.cjs" });
+    const created = runCli(["worktree", "create", "42", "verify-failure", "feat", "--json"], repo);
+    expectCliSuccess(created);
+
+    const result = runCli(["worktree", "verify", "42"], repo);
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("stdout tail:");
+    expect(result.stdout).toContain(stdoutSentinel);
+    expect(result.stdout).toContain("stderr tail:");
+    expect(result.stdout).toContain(stderrSentinel);
+    expect(result.stderr).toContain("[VERIFICATION_FAILED]");
+    expect(result.stderr).not.toContain(stdoutSentinel);
+    expect(result.stderr).not.toContain(stderrSentinel);
+    expect((result.stdout + result.stderr).split(stdoutSentinel).length - 1).toBe(1);
+    expect((result.stdout + result.stderr).split(stderrSentinel).length - 1).toBe(1);
+  });
+
+  test("worktree verify human success output remains unchanged for stdout-only commands", () => {
+    const repo = createGitRepo();
+    const sentinel = "successful-stdout-evidence-not-in-human-report";
+    writeFileSync(path.join(repo, "verify.cjs"), `console.log(${JSON.stringify(sentinel)});\n`);
+    git(repo, ["add", "verify.cjs"]);
+    git(repo, ["commit", "-qm", "add verifier"]);
+    writeFactoryConfig(repo, { verifyCommand: "node verify.cjs" });
+    const created = runCli(["worktree", "create", "42", "verify-success", "feat", "--json"], repo);
+    expectCliSuccess(created);
+
+    const result = runCli(["worktree", "verify", "42"], repo);
+
+    expectCliSuccess(result);
+    expect(result.stdout).toContain("Verification passed: node verify.cjs");
+    expect(result.stdout).not.toContain("stdout tail:");
+    expect(result.stdout).not.toContain(sentinel);
   });
 });
 

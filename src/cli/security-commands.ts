@@ -290,11 +290,26 @@ export function inspectPrCli(cwd: string, input: string, json: boolean): void {
   else printInspectionHuman(inspection, inferCliPrefix(primaryRoot));
 }
 
+function humanVerificationEvidence(
+  execution: VerificationExecution,
+  indent: string,
+  includePassedExecutionOutput = false,
+): string {
+  if (execution.passed && !includePassedExecutionOutput) {
+    return execution.stderrTail ? `${indent}stderr tail:\n${execution.stderrTail}\n` : "";
+  }
+  return (
+    (execution.stdoutTail ? `${indent}stdout tail:\n${execution.stdoutTail}\n` : "") +
+    (execution.stderrTail ? `${indent}stderr tail:\n${execution.stderrTail}\n` : "")
+  );
+}
+
 function printVerification(
   type: string,
   execution: VerificationExecution,
   extra: object,
   json: boolean,
+  includePassedExecutionOutput = false,
 ): void {
   const payload = { type, ...extra, execution };
   if (json) {
@@ -305,7 +320,7 @@ function printVerification(
     `Verification ${execution.passed ? "passed" : "failed"}: ${sanitizeProcessOutput(execution.command, 500)}\n` +
       `  Mode: ${execution.mode}${execution.runner ? ` (${execution.runner})` : ""}\n` +
       `  Exit: ${execution.status ?? `signal ${execution.signal ?? "unknown"}`}${execution.timedOut ? " (timed out)" : ""}\n` +
-      (execution.stderrTail ? `  stderr tail:\n${execution.stderrTail}\n` : ""),
+      humanVerificationEvidence(execution, "  ", includePassedExecutionOutput),
   );
 }
 
@@ -314,6 +329,7 @@ function printPathScopedVerification(
   result: PathScopedVerificationResult,
   extra: object,
   json: boolean,
+  includePassedExecutionOutput = false,
 ): void {
   const payload = { type, ...extra, pathScopes: result };
   if (json) {
@@ -334,11 +350,7 @@ function printPathScopedVerification(
 ` +
             `    Exit: ${execution.status ?? `signal ${execution.signal ?? "unknown"}`}${execution.timedOut ? " (timed out)" : ""}
 ` +
-            (execution.stderrTail
-              ? `    stderr tail:
-${execution.stderrTail}
-`
-              : ""),
+            humanVerificationEvidence(execution, "    ", includePassedExecutionOutput),
         )
         .join(""),
   );
@@ -428,28 +440,29 @@ export function verifyPrCli(
         kind: "single",
         execution: runVerificationCommand(config, active.path, verificationCommand, mode),
       };
-  if (!worktreeGitFileMatches(active.path, gitFileBefore)) {
-    throw new FactoryError(
-      "VERIFICATION_FAILED",
-      `PR #${prNumber} verification command altered the worktree .git metadata file in ${active.path}; the worktree is unsafe and its git evidence can no longer be trusted. Clean it with '${inferCliPrefix(primaryRoot)} worktree clean --pr ${prNumber}' and report the behavior rather than reusing it.`,
-    );
-  }
+  const gitFileIntact = worktreeGitFileMatches(active.path, gitFileBefore);
   // If the post-execution status itself cannot be read, the repository
   // metadata was corrupted in a way the intact gitfile does not capture;
   // either outcome is a mutation failure rather than a usable worktree.
   let statusAfter: string | undefined;
-  try {
-    statusAfter = worktreeStatusSnapshot(active.path);
-  } catch {
-    statusAfter = undefined;
+  let headAfter: string | undefined;
+  if (gitFileIntact) {
+    try {
+      statusAfter = worktreeStatusSnapshot(active.path);
+    } catch {
+      statusAfter = undefined;
+    }
+    const headAfterResult = runCommand("git", ["rev-parse", "HEAD"], active.path, {
+      allowFailure: true,
+    });
+    headAfter = headAfterResult.ok ? headAfterResult.stdout.trim() : undefined;
   }
-  const workingTreeClean = statusAfter !== undefined && statusBefore === statusAfter;
-  const headAfterResult = runCommand("git", ["rev-parse", "HEAD"], active.path, {
-    allowFailure: true,
-  });
-  const headAfter = headAfterResult.ok ? headAfterResult.stdout.trim() : undefined;
+  const workingTreeClean =
+    gitFileIntact && statusAfter !== undefined && statusBefore === statusAfter;
   const stableHead =
-    headAfter !== undefined && headAfter.toLowerCase() === headBefore.toLowerCase();
+    gitFileIntact &&
+    headAfter !== undefined &&
+    headAfter.toLowerCase() === headBefore.toLowerCase();
   const outputType = command
     ? `${JSON_TYPE_PREFIX}.pr-command-result`
     : `${JSON_TYPE_PREFIX}.pr-verification`;
@@ -465,10 +478,29 @@ export function verifyPrCli(
       workingTreeClean,
     },
   };
+  const postExecutionIntegrityFailed = !gitFileIntact || !workingTreeClean || !stableHead;
   if (verification.kind === "scoped") {
-    printPathScopedVerification(outputType, verification.pathScoped, prEvidence, json);
+    printPathScopedVerification(
+      outputType,
+      verification.pathScoped,
+      prEvidence,
+      json,
+      postExecutionIntegrityFailed,
+    );
   } else {
-    printVerification(outputType, verification.execution, prEvidence, json);
+    printVerification(
+      outputType,
+      verification.execution,
+      prEvidence,
+      json,
+      postExecutionIntegrityFailed,
+    );
+  }
+  if (!gitFileIntact) {
+    throw new FactoryError(
+      "VERIFICATION_FAILED",
+      `PR #${prNumber} verification command altered the worktree .git metadata file in ${active.path}; the worktree is unsafe and its git evidence can no longer be trusted. Clean it with '${inferCliPrefix(primaryRoot)} worktree clean --pr ${prNumber}' and report the behavior rather than reusing it.`,
+    );
   }
   if (!workingTreeClean) {
     const delta =

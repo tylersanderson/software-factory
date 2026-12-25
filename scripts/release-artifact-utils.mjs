@@ -139,6 +139,7 @@ export const EXPECTED_ASSET_FILES = new Set([
   "assets/hook-shim.mjs",
   "assets/schema/factory-config.local.schema.json",
   "assets/schema/factory-config.schema.json",
+  "assets/schema/pr-merge-readiness.schema.json",
   "assets/skills/factory-review/SKILL.md",
   "assets/skills/factory-run/SKILL.md",
   "assets/skills/factory-spec/SKILL.md",
@@ -236,6 +237,7 @@ export function validateReleaseTarball(gzipBuffer, { expectedName, expectedVersi
     "package/dist/hooks/host-hook.js",
     "package/assets/skills/factory-run/SKILL.md",
     "package/assets/schema/factory-config.schema.json",
+    "package/assets/schema/pr-merge-readiness.schema.json",
   ]) {
     if (!byName.has(required)) throw new Error(`tarball is missing ${required}`);
   }

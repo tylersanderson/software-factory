@@ -1,4 +1,4 @@
-import type { PrMergeReadinessReasonCode } from "./pr-merge-readiness.js";
+import type { PrMergeReadinessReasonCode } from "./pr-merge-readiness-contract.js";
 
 export type PrMergeReadinessGuidanceKind = "human-decision" | "incomplete-evidence" | "diagnostic";
 
