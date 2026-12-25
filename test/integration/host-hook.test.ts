@@ -138,6 +138,12 @@ describe("host hook adapters", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('"permissionDecision":"deny"');
     expect(result.stdout).toContain("likely vendored runtime/config compatibility skew");
+    if (process.platform === "win32") {
+      expect(result.stdout).toContain("PowerShell");
+      expect(result.stdout).toContain("Command Prompt (cmd)");
+    } else {
+      expect(result.stdout).toContain("POSIX shell (bash, zsh, or sh)");
+    }
     expect(result.stdout).toContain("--cwd");
     expect(result.stdout).toContain(" sync");
     expect(result.stdout).toContain("do not hand-edit .factory/runtime");

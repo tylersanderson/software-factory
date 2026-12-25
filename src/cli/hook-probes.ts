@@ -3,7 +3,7 @@ import path from "node:path";
 import { AGENT_ADAPTERS } from "../agents/adapters.js";
 import { HOST_HOOK_CODECS, isHookHost, verifyGuardDenyOutput } from "../agents/hook-codecs.js";
 import { loadConfig, type FactoryConfig } from "../core/config.js";
-import { inferCliPrefix } from "../core/cli-invocation.js";
+import { formatPrimaryCheckoutCommandGuidance, inferCliPrefix } from "../core/cli-invocation.js";
 import { getPrimaryCheckoutRoot, runCommand } from "../core/git.js";
 
 export function hookEntrypoint(cwd: string, installMode: "linked" | "vendored"): string {
@@ -24,10 +24,6 @@ function missingRuntimeDetail(installMode: "linked" | "vendored", cliPrefix: str
 
 function guardProbePayload(target: string, cwd: string, command?: string): Record<string, unknown> {
   return isHookHost(target) ? HOST_HOOK_CODECS[target].probePayload(cwd, command) : { cwd };
-}
-
-function quotePosixShell(value: string): string {
-  return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
 function isRuntimeConfigSkewProbeOutput(
@@ -53,11 +49,11 @@ function runtimeConfigSkewDetail(cwd: string, prefix: string): string {
     primaryRoot = cwd;
   }
   const cliPrefix = inferCliPrefix(primaryRoot);
-  const primary = quotePosixShell(primaryRoot);
-  const target = quotePosixShell(cwd);
-  const syncCommand = `cd ${primary} && ${cliPrefix} --cwd ${target} sync`;
-  const doctorCommand = `cd ${primary} && ${cliPrefix} --cwd ${target} doctor`;
-  return `${prefix}: likely vendored runtime/config compatibility skew; the hook runtime rejected configuration that the current factory CLI parses. Ask the human operator to run exactly \`${syncCommand}\` and then \`${doctorCommand}\` from the trusted primary checkout. Do not hand-edit .factory/runtime, disable hooks, or start a merge merely to inspect.`;
+  const recoveryGuidance = formatPrimaryCheckoutCommandGuidance(primaryRoot, cliPrefix, [
+    ["--cwd", cwd, "sync"],
+    ["--cwd", cwd, "doctor"],
+  ]);
+  return `${prefix}: likely vendored runtime/config compatibility skew; the hook runtime rejected configuration that the current factory CLI parses. Ask the human operator to ${recoveryGuidance}. Do not hand-edit .factory/runtime, disable hooks, or start a merge merely to inspect.`;
 }
 
 export function probeHostGuard(
