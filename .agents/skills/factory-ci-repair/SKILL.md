@@ -62,7 +62,7 @@ Classify the failure before editing:
 
 Only the first four categories are normally candidates for automated repair. Workflow syntax/configuration may be repaired only when it is clearly within the factory-owned change and does not alter security controls. Infrastructure, permission, network, runner-image, cancellation, missing-log, and indeterminate failures are non-actionable: report or escalate them rather than repeatedly patching around them.
 
-Classify external blockage only from evidence, such as zero executed steps, absent runner assignment, platform cancellation, permission errors, or network/provider evidence. Zero executed steps, absent runner assignment, and platform cancellation together are evidence of external blockage; any single fact is not proof by itself in all contexts. Never infer external blockage merely from a job name or a bare cancellation conclusion.
+Classify external blockage only from evidence, such as zero executed steps, absent runner assignment, platform cancellation, permission errors, or network/provider evidence. Zero executed steps, absent runner assignment, and platform cancellation together are evidence of external blockage, but the combination is not proof by itself in all contexts. Before relying on external classification for non-escalation, corroborate it with context such as the same zero-step failure on the configured base branch, provider incident/capacity evidence, or explicit elimination of PR-controlled runner-label, matrix/filtering, concurrency, or permissions causes. If that context is absent or ambiguous, treat evidence as ambiguous rather than externally blocked. Never infer external blockage merely from a job name or a bare cancellation conclusion.
 
 ### 2. Repair in the owning issue worktree
 
