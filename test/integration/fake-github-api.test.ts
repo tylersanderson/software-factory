@@ -1,4 +1,5 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, test } from "vitest";
 import { loadConfig } from "../../src/core/config.js";
 import { digestIssueSpec, evaluateIssueReadyBinding } from "../../src/core/issue-ready-binding.js";
@@ -90,6 +91,18 @@ describe("fake GitHub API harness", () => {
       comments,
     });
     expect(status.state).toBe(expected);
+  });
+
+  test("generates endpoint logic from the statically checked dispatcher source", () => {
+    const dispatcherSource = readFileSync(
+      new URL("../helpers/fake-github-api-dispatcher.ts", import.meta.url),
+      "utf8",
+    );
+    expect(dispatcherSource).toContain("export function fakeGitHubApiDispatcher");
+
+    const script = fakeGitHubApi();
+    expect(script).toContain("fakeGitHubApiDispatcher");
+    expect(script).not.toContain('const repository = "example/repo";');
   });
 
   test("serves declarative endpoint state with strict pagination and read invocation recording", () => {
