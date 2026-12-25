@@ -80,11 +80,25 @@ const fixtureCases = {
 
 type FixtureName = keyof typeof fixtureCases;
 
+type MutableEnvelope = Record<string, unknown> & {
+  evidence: {
+    approval?: unknown;
+    checks?: Record<string, unknown>;
+    isolation?: Record<string, unknown>;
+    lifecycle?: Record<string, unknown>;
+  };
+  reasons?: Array<Record<string, unknown>>;
+};
+
 function envelope(name: FixtureName): Record<string, unknown> {
   return prMergeReadinessJsonEnvelope(assessPrMergeReadiness(fixtureCases[name]())) as Record<
     string,
     unknown
   >;
+}
+
+function mutableEnvelope(name: FixtureName): MutableEnvelope {
+  return JSON.parse(JSON.stringify(envelope(name))) as MutableEnvelope;
 }
 
 function sortedDifference(left: string[], right: string[]): string[] {
@@ -197,6 +211,59 @@ describe("merge-readiness machine contract", () => {
       schemaCodes,
       `schema reason enum drift: missing ${sortedDifference(contractCodes, schemaCodes).join(", ") || "none"}; extra ${sortedDifference(schemaCodes, contractCodes).join(", ") || "none"}`,
     ).toEqual(contractCodes);
+  });
+
+  test("published schema enforces required fields while permitting additive optional extensions", () => {
+    const ajv = new Ajv2020({ allErrors: true, strict: true });
+    const validate = ajv.compile(schema);
+
+    const missingVersion = mutableEnvelope("ready");
+    delete missingVersion.schemaVersion;
+    const wrongType = mutableEnvelope("ready");
+    wrongType.type = "sfactory.other";
+    const missingApproval = mutableEnvelope("ready");
+    delete missingApproval.evidence.approval;
+    const invalidReason = mutableEnvelope("indeterminate-checks-missing");
+    invalidReason.reasons![0]!.code = "not-in-the-contract";
+    const missingCheckStatus = mutableEnvelope("ready");
+    delete missingCheckStatus.evidence.checks!.status;
+    const missingUnavailableDetail = mutableEnvelope("ready");
+    missingUnavailableDetail.evidence.checks = { available: false };
+
+    for (const [name, candidate] of [
+      ["missing schemaVersion", missingVersion],
+      ["wrong type discriminator", wrongType],
+      ["missing required approval evidence", missingApproval],
+      ["uncontracted reason code", invalidReason],
+      ["missing available-check status", missingCheckStatus],
+      ["missing unavailable-check detail", missingUnavailableDetail],
+    ] as const) {
+      expect(validate(candidate), `${name}: ${JSON.stringify(validate.errors)}`).toBe(false);
+    }
+
+    const optionalOmitted = mutableEnvelope("ready");
+    delete optionalOmitted.evidence.isolation!.state;
+    for (const key of [
+      "branchIssue",
+      "issue",
+      "lifecycleState",
+      "readySpecBindingState",
+      "issueEvidenceConfirmation",
+    ]) {
+      delete optionalOmitted.evidence.lifecycle![key];
+    }
+    expect(
+      validate(optionalOmitted),
+      `optional evidence omission: ${JSON.stringify(validate.errors)}`,
+    ).toBe(true);
+
+    const extended = mutableEnvelope("ready");
+    extended.futureEnvelopeField = { additive: true };
+    extended.evidence.lifecycle!.futureLifecycleField = "additive";
+    expect(
+      validate(extended),
+      `additive extension fields: ${JSON.stringify(validate.errors)}`,
+    ).toBe(true);
   });
 
   test("golden fixture set covers required representative envelopes without extra stale fixtures", () => {
