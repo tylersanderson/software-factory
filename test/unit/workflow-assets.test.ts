@@ -91,8 +91,8 @@ describe("workflow asset safety contracts", () => {
       "ancestor of the new local repair head",
       "external advancement, rewrite, missing ancestry, branch mismatch, or ownership ambiguity stops the repair",
       "do not rebase, overwrite, or force-push",
-      "upstream synchronization or merge-conflict repair pushes do not count toward the ci repair budget",
-      "they still roll over the current remote base",
+      "upstream synchronization or merge pushes do not count toward the ci repair budget",
+      "successful synchronization pushes still roll over the current remote base",
       "explicit same-name refspec",
       "never with force",
     ]);
