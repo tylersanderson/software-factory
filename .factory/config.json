@@ -1,6 +1,7 @@
 {
   "$schema": "./config.schema.json",
   "schemaVersion": 1,
+  "runtimeCompatibility": { "requiredFeatures": ["project-docs-object-form"] },
   "verifyCommand": "npm run verify",
   "security": {
     "readyApprovers": ["tylersanderson"]

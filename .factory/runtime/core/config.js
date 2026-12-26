@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { isRecord } from "./json-util.js";
-import { FactoryError } from "./errors.js";
+import { FactoryError, factoryErrorCode } from "./errors.js";
 import { normalizedCollisionKey, validatePortableDirectoryName, validatePortablePathSegments, } from "./portable-path.js";
 export const FACTORY_CONFIG_SCHEMA_VERSION = 1;
 export const FACTORY_LIFECYCLE_LABELS = [
@@ -11,6 +11,8 @@ export const FACTORY_LIFECYCLE_LABELS = [
     "factory:in-review",
     "factory:needs-human",
 ];
+export const FACTORY_RUNTIME_COMPATIBILITY_FEATURES = ["project-docs-object-form"];
+export const RUNTIME_CONFIG_COMPATIBILITY_MARKER_PREFIX = "sfactory-config-compatibility=";
 /**
  * Project-local `$schema` reference written into `.factory/config.json` for
  * vendored installations. `sync` keeps `.factory/config.schema.json` in
@@ -36,6 +38,7 @@ export const DEFAULT_PORTS = {
 };
 export const DEFAULT_CONFIG = {
     schemaVersion: FACTORY_CONFIG_SCHEMA_VERSION,
+    runtimeCompatibility: { requiredFeatures: [] },
     installMode: "vendored",
     agents: {
         targets: ["devin"],
@@ -561,6 +564,99 @@ export function hasValidObjectFormProjectDocs(input) {
         return false;
     }
 }
+const RUNTIME_COMPATIBILITY_FEATURE_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+function validateRuntimeCompatibility(input) {
+    assertAllowedKeys(input, ["requiredFeatures"], "runtimeCompatibility");
+    const requiredFeatures = readStringArray(input.requiredFeatures, "runtimeCompatibility.requiredFeatures");
+    const seen = new Set();
+    for (const [index, feature] of requiredFeatures.entries()) {
+        if (!RUNTIME_COMPATIBILITY_FEATURE_PATTERN.test(feature)) {
+            throw new FactoryError("CONFIG_INVALID", `runtimeCompatibility.requiredFeatures[${index}] must use a lowercase kebab-case feature identifier`);
+        }
+        if (seen.has(feature)) {
+            throw new FactoryError("CONFIG_INVALID", `runtimeCompatibility.requiredFeatures contains duplicate feature: ${feature}`);
+        }
+        seen.add(feature);
+    }
+    const unsupportedFeatures = requiredFeatures.filter((feature) => !FACTORY_RUNTIME_COMPATIBILITY_FEATURES.includes(feature));
+    if (unsupportedFeatures.length > 0) {
+        throw new FactoryError("CONFIG_RUNTIME_COMPATIBILITY_UNSUPPORTED", `runtimeCompatibility.requiredFeatures declares hook runtime feature(s) unsupported by this sfactory runtime: ${unsupportedFeatures.join(", ")}. Upgrade sfactory or correct the declaration before relying on this configuration.`);
+    }
+    return { requiredFeatures: requiredFeatures };
+}
+function declaredRuntimeCompatibilityFeatures(input) {
+    if (!isRecord(input))
+        return undefined;
+    if (input.runtimeCompatibility === undefined)
+        return [];
+    if (!isRecord(input.runtimeCompatibility))
+        return undefined;
+    if (Object.keys(input.runtimeCompatibility).some((key) => key !== "requiredFeatures")) {
+        return undefined;
+    }
+    const raw = input.runtimeCompatibility.requiredFeatures ?? [];
+    if (!Array.isArray(raw) || raw.some((entry) => typeof entry !== "string"))
+        return undefined;
+    const features = raw;
+    if (features.some((feature) => !RUNTIME_COMPATIBILITY_FEATURE_PATTERN.test(feature)) ||
+        new Set(features).size !== features.length) {
+        return undefined;
+    }
+    return features;
+}
+function hasOnlyLegacyProjectDocsCompatibilityBoundary(input) {
+    if (!isRecord(input) || !Array.isArray(input.projectDocs))
+        return false;
+    if (!hasValidObjectFormProjectDocs(input))
+        return false;
+    const projectDocs = input.projectDocs;
+    const normalized = {
+        ...input,
+        projectDocs: projectDocs.map((entry) => (isRecord(entry) ? entry.path : entry)),
+    };
+    try {
+        validateConfig(normalized);
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
+/**
+ * Classifies committed-config load failures using the machine-readable
+ * compatibility declaration carried by the configuration itself rather than
+ * parser-message substrings. The error parameter is intentionally a
+ * presence-only failure signal: parser text is not trusted, and callers must
+ * ensure that the failure belongs to the committed base configuration rather
+ * than a local overlay or another configuration layer. This classification is
+ * copied with vendored runtimes, so newer additive input can remain
+ * distinguishable from malformed configuration even when the local parser no
+ * longer understands that input.
+ */
+export function classifyConfigRuntimeCompatibility(error, input) {
+    const declaredFeatures = declaredRuntimeCompatibilityFeatures(input);
+    const unsupportedFeatures = (declaredFeatures ?? []).filter((feature) => !FACTORY_RUNTIME_COMPATIBILITY_FEATURES.includes(feature));
+    const legacyProjectDocsObjectForm = error !== undefined &&
+        error !== null &&
+        declaredFeatures !== undefined &&
+        hasOnlyLegacyProjectDocsCompatibilityBoundary(input);
+    return {
+        isCompatibility: error !== undefined &&
+            error !== null &&
+            declaredFeatures !== undefined &&
+            (unsupportedFeatures.length > 0 || legacyProjectDocsObjectForm),
+        unsupportedFeatures,
+        legacyProjectDocsObjectForm,
+    };
+}
+export function runtimeConfigCompatibilityMarker(classification) {
+    const kind = classification.unsupportedFeatures.length > 0
+        ? "unsupported-runtime-feature"
+        : classification.legacyProjectDocsObjectForm
+            ? "legacy-project-docs-boundary"
+            : "unknown";
+    return `${RUNTIME_CONFIG_COMPATIBILITY_MARKER_PREFIX}${kind}`;
+}
 function validateMaxRepairCycles(input) {
     const maxRepairCycles = input.maxRepairCycles ?? DEFAULT_CONFIG.maxRepairCycles;
     if (!Number.isInteger(maxRepairCycles) || Number(maxRepairCycles) < 1) {
@@ -698,6 +794,7 @@ function validatePorts(input) {
 const ALLOWED_TOP_LEVEL = new Set([
     "$schema",
     "schemaVersion",
+    "runtimeCompatibility",
     "installMode",
     "agents",
     "provider",
@@ -732,6 +829,7 @@ export function validateConfig(input) {
     if (input.schemaVersion !== FACTORY_CONFIG_SCHEMA_VERSION) {
         throw new FactoryError("CONFIG_SCHEMA_VERSION_UNSUPPORTED", `unsupported factory config schemaVersion ${JSON.stringify(input.schemaVersion)}; this package requires exactly schemaVersion: ${FACTORY_CONFIG_SCHEMA_VERSION}. Compare the config with the current reference documentation, update it manually, and set "schemaVersion": ${FACTORY_CONFIG_SCHEMA_VERSION}.`);
     }
+    const runtimeCompatibility = validateRuntimeCompatibility(sectionObject(input, "runtimeCompatibility"));
     for (const key of Object.keys(input)) {
         if (!ALLOWED_TOP_LEVEL.has(key))
             throw new FactoryError("CONFIG_INVALID", `unknown config field: ${key}`);
@@ -796,6 +894,7 @@ export function validateConfig(input) {
         pathScopes: validatePathScopes(input),
         verificationGuidance,
         projectDocs: validateProjectDocs(input),
+        runtimeCompatibility,
         worktree: {
             copyFiles: validateCopyFiles(worktreeInput),
             setupCommands: validateSetupCommands(worktreeInput),
@@ -853,8 +952,10 @@ function parseJsonFile(filePath) {
     }
 }
 function validationError(error, filePath) {
-    const code = error instanceof FactoryError && error.code === "CONFIG_SCHEMA_VERSION_UNSUPPORTED"
-        ? error.code
+    const errorCode = factoryErrorCode(error);
+    const code = errorCode === "CONFIG_SCHEMA_VERSION_UNSUPPORTED" ||
+        errorCode === "CONFIG_RUNTIME_COMPATIBILITY_UNSUPPORTED"
+        ? errorCode
         : "CONFIG_INVALID";
     return new FactoryError(code, `Invalid ${filePath}: ${error instanceof Error ? error.message : String(error)}`, { cause: error instanceof Error ? error : undefined });
 }

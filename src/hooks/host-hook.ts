@@ -3,7 +3,14 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { evaluateExecCommand } from "../core/guard.js";
-import { configPathFor, hasValidObjectFormProjectDocs, loadConfig } from "../core/config.js";
+import {
+  classifyConfigRuntimeCompatibility,
+  configPathFor,
+  loadBaseConfig,
+  loadConfig,
+  runtimeConfigCompatibilityMarker,
+  type ConfigRuntimeCompatibilityClassification,
+} from "../core/config.js";
 import {
   getCurrentBranch,
   getGitCommonDir,
@@ -134,21 +141,46 @@ function readJsonFile(filePath: string): unknown {
   return JSON.parse(readFileSync(filePath, "utf8")) as unknown;
 }
 
-function isLikelyRuntimeConfigSkew(error: unknown, configPath: string): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  if (!message.includes("projectDocs must be an array of strings")) return false;
+interface RuntimeConfigCompatibilityAssessment {
+  baseConfigValid: boolean;
+  classification: ConfigRuntimeCompatibilityClassification | undefined;
+}
+
+function assessRuntimeConfigCompatibility(
+  primaryRoot: string,
+): RuntimeConfigCompatibilityAssessment {
   try {
-    return hasValidObjectFormProjectDocs(readJsonFile(configPath));
-  } catch {
-    return false;
+    loadBaseConfig(primaryRoot);
+    return { baseConfigValid: true, classification: undefined };
+  } catch (baseError) {
+    try {
+      const classification = classifyConfigRuntimeCompatibility(
+        baseError,
+        readJsonFile(configPathFor(primaryRoot)),
+      );
+      return {
+        baseConfigValid: false,
+        classification: classification.isCompatibility ? classification : undefined,
+      };
+    } catch {
+      return { baseConfigValid: false, classification: undefined };
+    }
   }
+}
+
+function isLikelyRuntimeConfigSkew(primaryRoot: string): boolean {
+  return assessRuntimeConfigCompatibility(primaryRoot).classification !== undefined;
 }
 
 function configLoadFailureGuidance(error: unknown, primaryRoot: string, workdir: string): string {
   const detail = error instanceof Error ? error.message : String(error);
-  const configPath = configPathFor(primaryRoot);
-  if (!isLikelyRuntimeConfigSkew(error, configPath)) {
-    return `${detail}. Repair .factory/config.json or run ${inferCliPrefix(primaryRoot)} doctor before executing shell commands.`;
+  const assessment = assessRuntimeConfigCompatibility(primaryRoot);
+  const compatibility = assessment.classification;
+  if (!compatibility) {
+    const repairTarget = assessment.baseConfigValid
+      ? ".factory/config.local.json"
+      : ".factory/config.json";
+    return `${detail}. Repair ${repairTarget} or run ${inferCliPrefix(primaryRoot)} doctor before executing shell commands.`;
   }
   const targetRoot = getRepositoryRoot(workdir) ?? workdir;
   const recoveryGuidance = formatPrimaryCheckoutCommandGuidance(
@@ -159,7 +191,13 @@ function configLoadFailureGuidance(error: unknown, primaryRoot: string, workdir:
       ["--cwd", targetRoot, "doctor"],
     ],
   );
-  return `${detail}. This is likely vendored runtime/config compatibility skew: the hook runtime cannot parse a newer valid projectDocs form. Ask the human operator to ${recoveryGuidance}. The sync command uses factory-managed file synchronization only; do not hand-edit .factory/runtime, disable hooks, or start a merge merely to inspect.`;
+  const marker = runtimeConfigCompatibilityMarker(compatibility);
+  const unsupported = compatibility.unsupportedFeatures;
+  const cause =
+    unsupported.length > 0
+      ? `the configuration declares hook runtime compatibility feature(s) this vendored runtime does not support [CONFIG_RUNTIME_COMPATIBILITY_UNSUPPORTED]: ${unsupported.join(", ")}`
+      : "the hook runtime cannot parse a newer valid projectDocs form";
+  return `${detail}. This is likely vendored runtime/config compatibility skew (${marker}): ${cause}. Ask the human operator to ${recoveryGuidance}. The sync command uses factory-managed file synchronization only; do not hand-edit .factory/runtime, disable hooks, or start a merge merely to inspect.`;
 }
 
 interface HostHookRuntimeModule {
@@ -354,7 +392,7 @@ export async function runHostSessionStart(host: HookHost, payload: HookPayload):
   if (failure) {
     const delegated = await invokePrimaryRuntime(host, "session-start", payload, workdir, true);
     if (delegated.state === "handled") return delegated.code;
-    if (isLikelyRuntimeConfigSkew(failure.error, failure.configPath)) {
+    if (isLikelyRuntimeConfigSkew(failure.primaryRoot)) {
       const guidance = `${configLoadFailureGuidance(failure.error, failure.primaryRoot, workdir)}${delegatedFailureSuffix(delegated)}`;
       return emitSessionWarning(host, `Factory hook runtime warning: ${guidance}`);
     }

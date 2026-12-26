@@ -1,6 +1,7 @@
 {
   "$schema": "../node_modules/sfactory/assets/schema/factory-config.schema.json",
   "schemaVersion": 1,
+  "runtimeCompatibility": { "requiredFeatures": ["project-docs-object-form"] },
   "installMode": "linked",
   "agents": {
     "targets": ["devin"]

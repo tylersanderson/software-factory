@@ -143,6 +143,7 @@ describe("published JSON schema contract", () => {
           verifyCommand: { shellCommand: "make -C packages/api verify" },
         },
       },
+      runtimeCompatibility: { requiredFeatures: ["project-docs-object-form"] },
       projectDocs: [
         "AGENTS.md",
         {
@@ -195,11 +196,13 @@ describe("published JSON schema contract", () => {
       properties?: {
         schemaVersion?: { description?: string };
         projectDocs?: { description?: string };
+        runtimeCompatibility?: { description?: string };
       };
     };
     expect(typedSchema.properties?.schemaVersion?.description).toContain("compatibility boundary");
     expect(typedSchema.properties?.projectDocs?.description).toContain("vendored hook runtimes");
     expect(typedSchema.properties?.projectDocs?.description).toContain("compatibility boundary");
+    expect(typedSchema.properties?.runtimeCompatibility?.description).toContain("machine-readable");
   });
 
   test("rejects invalid trust, timeout, path, and topology scalar values", () => {
@@ -503,6 +506,10 @@ describe("published JSON schema contract", () => {
         ],
       },
       { projectDocs: [42] },
+      { runtimeCompatibility: "project-docs-object-form" },
+      { runtimeCompatibility: { unknown: true } },
+      { runtimeCompatibility: { requiredFeatures: "project-docs-object-form" } },
+      { runtimeCompatibility: { requiredFeatures: ["future-additive-form"] } },
       { unknownTopLevel: true },
       { agents: { unknownNested: true } },
       { worktree: { unknownNested: true } },

@@ -2,7 +2,11 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { AGENT_ADAPTERS } from "../agents/adapters.js";
 import { HOST_HOOK_CODECS, isHookHost, verifyGuardDenyOutput } from "../agents/hook-codecs.js";
-import { loadConfig, type FactoryConfig } from "../core/config.js";
+import {
+  loadConfig,
+  RUNTIME_CONFIG_COMPATIBILITY_MARKER_PREFIX,
+  type FactoryConfig,
+} from "../core/config.js";
 import { formatPrimaryCheckoutCommandGuidance, inferCliPrefix } from "../core/cli-invocation.js";
 import { getPrimaryCheckoutRoot, runCommand } from "../core/git.js";
 
@@ -32,7 +36,12 @@ function isRuntimeConfigSkewProbeOutput(
   installMode: "linked" | "vendored",
 ): boolean {
   if (installMode !== "vendored") return false;
-  if (!output.includes("projectDocs must be an array of strings")) return false;
+  if (
+    !output.includes(RUNTIME_CONFIG_COMPATIBILITY_MARKER_PREFIX) &&
+    !output.includes("vendored runtime/config compatibility skew")
+  ) {
+    return false;
+  }
   try {
     loadConfig(getPrimaryCheckoutRoot(cwd));
     return true;
@@ -70,21 +79,23 @@ export function probeHostGuard(
     input: JSON.stringify(guardProbePayload(target, cwd)),
     timeoutMs: 5_000,
   });
+  const probeOutput = (probe.stdout || probe.stderr).trim();
+  if (probeOutput && isRuntimeConfigSkewProbeOutput(cwd, probeOutput, installMode)) {
+    const prefix = probe.ok
+      ? `guard probe unexpectedly emitted output: ${probeOutput}`
+      : `guard probe exited ${probe.status ?? "without a status"}: ${probeOutput}`;
+    return { ok: false, detail: runtimeConfigSkewDetail(cwd, prefix) };
+  }
   if (!probe.ok) {
     return {
       ok: false,
-      detail: `guard probe exited ${probe.status ?? "without a status"}: ${(probe.stderr || probe.stdout).trim() || "no output"}`,
+      detail: `guard probe exited ${probe.status ?? "without a status"}: ${probeOutput || "no output"}`,
     };
   }
-  if (probe.stdout.trim() || probe.stderr.trim()) {
-    const output = (probe.stdout || probe.stderr).trim();
-    const prefix = `guard probe unexpectedly emitted output: ${output}`;
-    if (isRuntimeConfigSkewProbeOutput(cwd, output, installMode)) {
-      return { ok: false, detail: runtimeConfigSkewDetail(cwd, prefix) };
-    }
+  if (probeOutput) {
     return {
       ok: false,
-      detail: prefix,
+      detail: `guard probe unexpectedly emitted output: ${probeOutput}`,
     };
   }
   if (!isHookHost(target)) {
@@ -139,7 +150,8 @@ export function probeHostSession(
     }
     if (
       typeof context === "string" &&
-      context.includes("vendored runtime/config compatibility skew")
+      (context.includes(RUNTIME_CONFIG_COMPATIBILITY_MARKER_PREFIX) ||
+        context.includes("vendored runtime/config compatibility skew"))
     ) {
       return { ok: false, detail: context };
     }

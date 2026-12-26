@@ -23,6 +23,7 @@ function writeStaleProjectDocsRuntime(runtimeRoot: string): void {
 
 function writeObjectFormProjectDocsConfig(repo: string): void {
   writeFactoryConfig(repo, {
+    runtimeCompatibility: { requiredFeatures: ["project-docs-object-form"] },
     projectDocs: [
       "AGENTS.md",
       {
@@ -138,6 +139,7 @@ describe("host hook adapters", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('"permissionDecision":"deny"');
     expect(result.stdout).toContain("likely vendored runtime/config compatibility skew");
+    expect(result.stdout).toContain("sfactory-config-compatibility=legacy-project-docs-boundary");
     if (process.platform === "win32") {
       expect(result.stdout).toContain("PowerShell");
       expect(result.stdout).toContain("Command Prompt (cmd)");
@@ -147,6 +149,44 @@ describe("host hook adapters", () => {
     expect(result.stdout).toContain("--cwd");
     expect(result.stdout).toContain(" sync");
     expect(result.stdout).toContain("do not hand-edit .factory/runtime");
+    expect(result.stdout).not.toContain("Repair .factory/config.json or run");
+  });
+
+  test("vendored runtime classifies a representative future additive parse failure from its machine-readable marker", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expectCliSuccess(runCli(["sync"], repo));
+    writeFactoryConfig(repo, {
+      runtimeCompatibility: { requiredFeatures: ["future-additive-form"] },
+      futureAdditiveConfiguration: { enabled: true },
+    });
+    const runtimeConfigPath = path.join(repo, ".factory", "runtime", "core", "config.js");
+    const runtimeConfig = readFileSync(runtimeConfigPath, "utf8");
+    const validateMarker = "export function validateConfig(input) {";
+    expect(runtimeConfig).toContain(validateMarker);
+    writeFileSync(
+      runtimeConfigPath,
+      runtimeConfig.replace(
+        validateMarker,
+        `${validateMarker}
+        throw new Error("future config form");`,
+      ),
+    );
+
+    const result = runHostHook(
+      "claude",
+      "guard",
+      { cwd: repo, tool_input: { command: "git status --short" } },
+      {},
+      path.join(repo, ".factory", "runtime", "hooks", "host-hook.js"),
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('"permissionDecision":"deny"');
+    expect(result.stdout).toContain("CONFIG_RUNTIME_COMPATIBILITY_UNSUPPORTED");
+    expect(result.stdout).toContain("future-additive-form");
+    expect(result.stdout).toContain("sfactory-config-compatibility=unsupported-runtime-feature");
+    expect(result.stdout).toContain("likely vendored runtime/config compatibility skew");
     expect(result.stdout).not.toContain("Repair .factory/config.json or run");
   });
 
@@ -177,6 +217,28 @@ describe("host hook adapters", () => {
     expect(result.stdout).toContain('"permissionDecision":"deny"');
     expect(result.stdout).toContain("Repair .factory/config.json");
     expect(result.stdout).not.toContain("compatibility skew");
+  });
+
+  test("local overlay failures are not misclassified as committed-config runtime skew", () => {
+    const repo = createGitRepo();
+    writeObjectFormProjectDocsConfig(repo);
+    writeFileSync(
+      path.join(repo, ".factory", "config.local.json"),
+      JSON.stringify({ schemaVersion: 2 }),
+    );
+
+    const result = runHostHook("claude", "guard", {
+      cwd: repo,
+      tool_input: { command: "git status --short" },
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('"permissionDecision":"deny"');
+    expect(result.stdout).toContain("config.local.json");
+    expect(result.stdout).toContain("Repair .factory/config.local.json");
+    expect(result.stdout).not.toContain("compatibility skew");
+    expect(result.stdout).not.toContain("sfactory-config-compatibility=");
+    expect(result.stdout).not.toContain("do not hand-edit .factory/runtime");
   });
 
   test("a vendored linked-worktree hook delegates to the trusted primary runtime", () => {

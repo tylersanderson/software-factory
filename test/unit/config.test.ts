@@ -7,9 +7,11 @@ import {
   loadBaseConfig,
   loadConfig,
   loadConfigWithProvenance,
+  classifyConfigRuntimeCompatibility,
   validateConfig as validateConfigRaw,
   validateLocalConfigOverride,
 } from "../../src/core/config.js";
+import { factoryErrorCode } from "../../src/core/errors.js";
 
 function validateConfig(input: unknown): ReturnType<typeof validateConfigRaw> {
   if (typeof input === "object" && input !== null && !Array.isArray(input)) {
@@ -182,6 +184,113 @@ describe("config validation", () => {
       },
     ]);
     expect(() => validateConfig(config)).not.toThrow();
+  });
+
+  test("accepts machine-readable hook runtime compatibility feature declarations", () => {
+    const config = validateConfig({
+      runtimeCompatibility: { requiredFeatures: ["project-docs-object-form"] },
+      projectDocs: [
+        {
+          path: "docs/conditional.md",
+          retrieval: "on-demand",
+          trigger: "the documented condition occurs",
+          cue: "Compact deterministic cue.",
+        },
+      ],
+    });
+
+    expect(config.runtimeCompatibility).toEqual({
+      requiredFeatures: ["project-docs-object-form"],
+    });
+  });
+
+  test("rejects malformed runtime compatibility declarations", () => {
+    for (const input of [
+      { runtimeCompatibility: "project-docs-object-form" },
+      { runtimeCompatibility: { unknown: true } },
+      { runtimeCompatibility: { requiredFeatures: "project-docs-object-form" } },
+      { runtimeCompatibility: { requiredFeatures: [42] } },
+      { runtimeCompatibility: { requiredFeatures: [""] } },
+      { runtimeCompatibility: { requiredFeatures: ["FeatureWithUppercase"] } },
+      {
+        runtimeCompatibility: {
+          requiredFeatures: ["project-docs-object-form", "project-docs-object-form"],
+        },
+      },
+    ]) {
+      expect(() => validateConfig(input), JSON.stringify(input)).toThrow(/runtimeCompatibility/);
+    }
+  });
+
+  test("rejects unknown runtime compatibility features with a typed compatibility error", () => {
+    let code;
+    try {
+      validateConfig({
+        runtimeCompatibility: { requiredFeatures: ["future-additive-form"] },
+        futureAdditiveConfiguration: { enabled: true },
+      });
+    } catch (error) {
+      code = factoryErrorCode(error);
+    }
+    expect(code).toBe("CONFIG_RUNTIME_COMPATIBILITY_UNSUPPORTED");
+  });
+
+  test("classifies runtime compatibility without feature-specific parser messages", () => {
+    const conditional = {
+      path: "docs/conditional.md",
+      retrieval: "on-demand",
+      trigger: "the documented condition occurs",
+      cue: "Compact deterministic cue.",
+    };
+    const knownNewerInput = {
+      schemaVersion: 1,
+      runtimeCompatibility: { requiredFeatures: ["project-docs-object-form"] },
+      projectDocs: ["AGENTS.md", conditional],
+    };
+    expect(
+      classifyConfigRuntimeCompatibility(new Error("legacy parser failure"), knownNewerInput),
+    ).toMatchObject({
+      isCompatibility: true,
+      legacyProjectDocsObjectForm: true,
+    });
+    const legacyInputWithoutDeclaration = {
+      schemaVersion: knownNewerInput.schemaVersion,
+      projectDocs: knownNewerInput.projectDocs,
+    };
+    expect(
+      classifyConfigRuntimeCompatibility(
+        new Error("legacy parser failure"),
+        legacyInputWithoutDeclaration,
+      ),
+    ).toMatchObject({
+      isCompatibility: true,
+      legacyProjectDocsObjectForm: true,
+    });
+
+    const futureInput = {
+      runtimeCompatibility: { requiredFeatures: ["future-additive-form"] },
+      futureAdditiveConfiguration: { enabled: true },
+    };
+    expect(
+      classifyConfigRuntimeCompatibility(new Error("future config form"), futureInput),
+    ).toMatchObject({
+      isCompatibility: true,
+      unsupportedFeatures: ["future-additive-form"],
+    });
+    expect(
+      classifyConfigRuntimeCompatibility(new Error("malformed compatibility declaration"), {
+        runtimeCompatibility: { requiredFeatures: ["FeatureWithUppercase"] },
+      }).isCompatibility,
+    ).toBe(false);
+
+    const malformedInput = {
+      projectDocs: [{ ...conditional, cue: " " }],
+    };
+    expect(
+      classifyConfigRuntimeCompatibility(new Error("parse failure"), malformedInput),
+    ).toMatchObject({
+      isCompatibility: false,
+    });
   });
 
   test("rejects invalid conditional project document shapes", () => {

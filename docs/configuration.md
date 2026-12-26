@@ -20,6 +20,18 @@ Missing optional fields use safe defaults. `verifyCommand` is required by `docto
 
 `.factory/config.json` requires exactly `"schemaVersion": 1`. The version field exists so format evolution produces controlled, actionable errors instead of uncertain interpretation; it is not a compatibility promise — missing, non-integer, and future versions all fail closed with migration guidance, and no automatic migration exists. Unknown or obsolete fields are rejected rather than silently ignored, because silently dropping security-relevant configuration is unsafe. The optional `$schema` reference points to `.factory/config.schema.json`, a synced copy of the packaged schema that always matches the installed version; editor validation works offline and never needs manual edits on upgrade. In `linked` install mode the reference instead points directly at the installed package schema (normally `../node_modules/sfactory/assets/schema/factory-config.schema.json`, with hoisted monorepo paths corrected as needed), so editor validation follows `npm install` updates with no sync at all. `sfactory sync --fix-schema` updates the user-owned reference explicitly after a mode transition. Note that `schemaVersion` does not make older installed packages understand newer fields: older binaries reject unknown fields regardless. Within one schema version, additive input forms must either remain parseable by supported vendored hook runtimes or carry an explicit runtime compatibility boundary under [compatibility.md](compatibility.md).
 
+### `runtimeCompatibility.requiredFeatures`
+
+Default: `[]`
+
+`runtimeCompatibility` declares machine-readable additive configuration input features that vendored hook runtimes must understand. It is validation and diagnostic metadata only: it never weakens fail-closed config validation, never makes an unsupported runtime parse the input, and is not a permission or trust boundary.
+
+The currently defined feature is:
+
+- `project-docs-object-form` — the committed input uses object-form `projectDocs` entries that hook runtimes from before conditional project-document support reject.
+
+When a future release admits additive input that supported older vendored hook runtimes cannot parse, that release must also define a feature identifier here and document its compatibility boundary. Unknown identifiers fail closed with `CONFIG_RUNTIME_COMPATIBILITY_UNSUPPORTED`, which tells operators to upgrade sfactory or correct the declaration. Hook runtime diagnostics use the committed declaration plus structural config evidence to emit stable `sfactory-config-compatibility=<kind>` classification markers instead of depending on one parser-message substring. Runtimes copied before this classification contract cannot use the marker; see [compatibility.md](compatibility.md#vendored-hook-runtime-input-compatibility) for the legacy limitation.
+
 ### `agents.targets`, `agents.hooks`, `agents.skills`, and `agents.instructions`
 
 Defaults: `targets: ["devin"]`, all integration booleans `true`
@@ -184,6 +196,7 @@ Entries may instead use an explicit object form. Required-upfront documents are 
 
 ```json
 {
+  "runtimeCompatibility": { "requiredFeatures": ["project-docs-object-form"] },
   "projectDocs": [{ "path": "AGENTS.md", "retrieval": "upfront" }]
 }
 ```
@@ -192,6 +205,7 @@ Conditional documents use deterministic on-demand retrieval metadata:
 
 ```json
 {
+  "runtimeCompatibility": { "requiredFeatures": ["project-docs-object-form"] },
   "projectDocs": [
     "AGENTS.md",
     {
@@ -216,7 +230,7 @@ Rules:
 
 Generated context separates `Required upfront` documents from `On-demand retrieval cues`. Workflow skills instruct agents not to preload on-demand documents merely because they are configured. Do not use conditional retrieval to make required project standards optional; reserve it for policy that applies only when its stated trigger occurs.
 
-Plain strings require no migration. Object entries are additive configuration input, but sfactory versions before conditional project-document support reject them under string-only validation. That is an explicit vendored hook-runtime compatibility boundary for already-created worktrees: use conditional entries only after upgrading every factory consumer, and recover any legacy stale worktree through the managed-sync path in [upgrading.md](upgrading.md) rather than hand-editing `.factory/runtime/` or disabling hooks. Normalized effective config output represents plain strings and object entries in the object form.
+Plain strings require no migration. Object entries are additive configuration input, but sfactory versions before conditional project-document support reject them under string-only validation. That is an explicit vendored hook-runtime compatibility boundary for already-created worktrees: use conditional entries only after upgrading every factory consumer, declare `project-docs-object-form` in `runtimeCompatibility.requiredFeatures` as shown above, and recover any legacy stale worktree through the managed-sync path in [upgrading.md](upgrading.md) rather than hand-editing `.factory/runtime/` or disabling hooks. The declaration is not required for plain-string input; object-form input written before the declaration existed is still classified structurally where the copied runtime supports that legacy boundary, but new object-form configuration should carry the machine-readable feature declaration. Normalized effective config output represents plain strings and object entries in the object form.
 
 ### `worktree.copyFiles`
 

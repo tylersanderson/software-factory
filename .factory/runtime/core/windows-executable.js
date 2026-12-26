@@ -1,6 +1,41 @@
 import { statSync } from "node:fs";
 import path from "node:path";
+import { FactoryError } from "./errors.js";
 const DEFAULT_PATHEXT = [".EXE", ".CMD", ".BAT"];
+function assertNoWindowsLineBreaks(value, field) {
+    if (/[\r\n]/.test(value)) {
+        throw new FactoryError("INVALID_INPUT", `${field} cannot contain line breaks when invoked through cmd.exe`);
+    }
+}
+function escapeWindowsPercent(value) {
+    return value.replace(/%/g, "%%cd:~,%");
+}
+export function quoteWindowsBatchCommand(value) {
+    assertNoWindowsLineBreaks(value, "structured executable");
+    if (value.includes('"') || /[.\s]+$/.test(value)) {
+        throw new FactoryError("INVALID_INPUT", `structured executable is unsafe to invoke through cmd.exe: ${value}`);
+    }
+    return `"${escapeWindowsPercent(value)}"`;
+}
+export function quoteWindowsBatchArgument(value) {
+    assertNoWindowsLineBreaks(value, "structured argument");
+    let quoted = '"';
+    let backslashes = 0;
+    for (const char of value) {
+        if (char === "\\") {
+            backslashes++;
+            continue;
+        }
+        if (char === '"') {
+            quoted += "\\".repeat(backslashes * 2) + '""';
+        }
+        else {
+            quoted += "\\".repeat(backslashes) + char;
+        }
+        backslashes = 0;
+    }
+    return escapeWindowsPercent(`${quoted}${"\\".repeat(backslashes * 2)}"`);
+}
 function defaultIsFile(filePath) {
     try {
         return statSync(filePath).isFile();

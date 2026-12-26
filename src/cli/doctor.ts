@@ -12,6 +12,7 @@ import {
 } from "./schema-resolution.js";
 import {
   configPathFor,
+  DEFAULT_CONFIG,
   FACTORY_CONFIG_LINKED_SCHEMA_REF,
   FACTORY_CONFIG_SCHEMA_REF,
   loadConfig,
@@ -593,6 +594,44 @@ function assessWorkflowReadiness(input: {
   };
 }
 
+interface HookProbeConfig {
+  targets: FactoryConfig["agents"]["targets"];
+  hooks: boolean;
+  installMode: FactoryConfig["installMode"];
+}
+
+function fallbackHookProbeConfig(cwd: string): HookProbeConfig | undefined {
+  try {
+    const parsed = JSON.parse(readFileSync(configPathFor(cwd), "utf8")) as unknown;
+    if (!isRecord(parsed)) return undefined;
+    if (parsed.agents !== undefined && !isRecord(parsed.agents)) return undefined;
+    const agents = isRecord(parsed.agents) ? parsed.agents : {};
+    const hooks = agents.hooks ?? DEFAULT_CONFIG.agents.hooks;
+    if (hooks !== true) return undefined;
+    const rawTargets = agents.targets ?? DEFAULT_CONFIG.agents.targets;
+    if (!Array.isArray(rawTargets)) return undefined;
+    const targets = rawTargets.filter(
+      (target): target is FactoryConfig["agents"]["targets"][number] =>
+        typeof target === "string" && Object.hasOwn(AGENT_ADAPTERS, target),
+    );
+    if (targets.length === 0) return undefined;
+    if (
+      parsed.installMode !== undefined &&
+      parsed.installMode !== "linked" &&
+      parsed.installMode !== "vendored"
+    ) {
+      return undefined;
+    }
+    return {
+      targets,
+      hooks,
+      installMode: parsed.installMode === "linked" ? "linked" : "vendored",
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 export function runDoctor(
   cwd: string,
   environment: DoctorEnvironment = {},
@@ -1098,9 +1137,16 @@ export function runDoctor(
     }
     const provenance = inspectManagedInstallProvenance(cwd, contentDrift, cliPrefix);
     if (provenance) add("managed install provenance", provenance.ok, provenance.detail);
+    const hookProbeConfig = projectConfig
+      ? {
+          targets: projectConfig.agents.targets,
+          hooks: projectConfig.agents.hooks,
+          installMode: projectConfig.installMode,
+        }
+      : fallbackHookProbeConfig(cwd);
     const hookTargets =
-      projectConfig?.agents.targets.filter((target) => AGENT_ADAPTERS[target].supportsHooks) ?? [];
-    const hooksConfigured = projectConfig?.agents.hooks === true && hookTargets.length > 0;
+      hookProbeConfig?.targets.filter((target) => AGENT_ADAPTERS[target].supportsHooks) ?? [];
+    const hooksConfigured = hookProbeConfig?.hooks === true && hookTargets.length > 0;
     if (projectConfig && !hooksConfigured && !hookNodeCheck.ok) {
       hookNodeCheck.ok = true;
       hookNodeCheck.level = "info";
@@ -1109,7 +1155,7 @@ export function runDoctor(
     if (hooksConfigured) {
       hookNodeCheck.required = true;
       if (!hookNodeCheck.ok) hookNodeCheck.level = "fail";
-      const installMode = projectConfig?.installMode ?? "vendored";
+      const installMode = hookProbeConfig?.installMode ?? "vendored";
       const marker = expectedHookMarker(installMode);
       for (const target of hookTargets) {
         const adapter = AGENT_ADAPTERS[target];
