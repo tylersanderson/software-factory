@@ -47,7 +47,7 @@ describe("real sync interruption and concurrent mutation locking", () => {
     } finally {
       await stopChild(child);
     }
-  }, 15_000);
+  });
 
   test("a concurrent CLI mutation fails while another process holds the lock", async () => {
     const repo = createGitRepo();
@@ -74,7 +74,7 @@ describe("real sync interruption and concurrent mutation locking", () => {
         if (!(await waitForClose(holder))) await stopChild(holder);
       }
     }
-  }, 15_000);
+  });
 });
 
 describe("lock metadata edge cases", () => {

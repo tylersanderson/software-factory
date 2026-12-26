@@ -37,6 +37,7 @@ function fakeLabelListHandler(): string {
 
 function strictIsolatedConfig(): Record<string, unknown> {
   return {
+    agents: { hooks: false },
     security: {
       lifecycleMode: "strict",
       prExecutionMode: "isolated",
@@ -235,7 +236,7 @@ exit 0
 
   test("approval artifact hygiene reports invalid files, broad permissions, and unreadable layouts without crashing", () => {
     const repo = createGitRepo();
-    installManagedProject(repo);
+    installManagedProject(repo, { agents: { hooks: false } });
 
     // No approvals at all: the check passes with the absent-directory detail.
     let report = runDoctor(repo);
@@ -325,6 +326,7 @@ exit 0
   test("PR trust policy warnings distinguish empty trusted authors and unsafe any-author", () => {
     const emptyTrusted = createGitRepo("repo-empty-trust");
     installManagedProject(emptyTrusted, {
+      agents: { hooks: false },
       worktree: {
         copyFiles: [],
         setupCommands: [],
@@ -340,6 +342,7 @@ exit 0
 
     const anyAuthor = createGitRepo("repo-any-author");
     installManagedProject(anyAuthor, {
+      agents: { hooks: false },
       worktree: {
         copyFiles: [],
         setupCommands: [],
@@ -387,7 +390,7 @@ exit 0
 
   test("managed install provenance reports matching and stale installer versions", () => {
     const repo = createGitRepo("repo-provenance");
-    installManagedProject(repo);
+    installManagedProject(repo, { agents: { hooks: false } });
 
     const current = runDoctor(repo);
     const matching = check(current, "managed install provenance");

@@ -66,6 +66,7 @@
 ### Internal
 
 - added an offline exec-guard latency measurement harness (`scripts/measure-guard-latency.mjs`) that validates representative allow/deny fixture outcomes, reports duration samples by command class without printing command lines, and documents the evidence for keeping the synchronous pre-1.0 hook runtime design.
+- documented hosted-platform integration-test timeout budgets with a Windows CI audit, reduced unrelated hook probing in focused tests, limited extended per-test timeouts to audited process-heavy cases, and added contract coverage keeping test exceptions and package scripts aligned.
 
 ## 0.2.0 — 2026-12-21
 

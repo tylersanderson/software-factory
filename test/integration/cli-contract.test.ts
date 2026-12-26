@@ -12,6 +12,7 @@ import {
   parseCliJson,
   runCli,
 } from "../helpers/cli.js";
+import { PROCESS_HEAVY_WINDOWS_TIMEOUT_MS } from "../helpers/test-timeouts.js";
 import { deadProcessIdentity } from "../helpers/dead-process.js";
 import { fakeGhPrHandler } from "../helpers/fake-gh-scripts.js";
 import {
@@ -66,30 +67,34 @@ function expectVersionedType<T extends { schemaVersion: number; type: string }>(
 }
 
 describe("public CLI sync, cwd, and stream contract", () => {
-  test("sync succeeds cleanly, check detects drift without repair, and sync restores it", () => {
-    const repo = createGitRepo();
-    writeFactoryConfig(repo);
+  test(
+    "sync succeeds cleanly, check detects drift without repair, and sync restores it",
+    { timeout: PROCESS_HEAVY_WINDOWS_TIMEOUT_MS },
+    () => {
+      const repo = createGitRepo();
+      writeFactoryConfig(repo);
 
-    const initial = runCli(["sync"], repo);
-    expectCliSuccess(initial);
-    expect(initial.stdout).toContain(".factory/context.md");
+      const initial = runCli(["sync"], repo);
+      expectCliSuccess(initial);
+      expect(initial.stdout).toContain(".factory/context.md");
 
-    const cleanCheck = runCli(["sync", "--check"], repo);
-    expectCliSuccess(cleanCheck);
-    expect(cleanCheck.stdout).toBe("");
+      const cleanCheck = runCli(["sync", "--check"], repo);
+      expectCliSuccess(cleanCheck);
+      expect(cleanCheck.stdout).toBe("");
 
-    const contextPath = path.join(repo, ".factory/context.md");
-    rmSync(contextPath, { force: true });
-    const dirtyCheck = runCli(["sync", "--check"], repo);
-    expect(dirtyCheck.status).toBe(1);
-    expect(dirtyCheck.stderr).toBe("");
-    expect(dirtyCheck.stdout).toContain("create .factory/context.md");
-    expect(existsSync(contextPath)).toBe(false);
+      const contextPath = path.join(repo, ".factory/context.md");
+      rmSync(contextPath, { force: true });
+      const dirtyCheck = runCli(["sync", "--check"], repo);
+      expect(dirtyCheck.status).toBe(1);
+      expect(dirtyCheck.stderr).toBe("");
+      expect(dirtyCheck.stdout).toContain("create .factory/context.md");
+      expect(existsSync(contextPath)).toBe(false);
 
-    const repaired = runCli(["sync"], repo);
-    expectCliSuccess(repaired);
-    expect(existsSync(contextPath)).toBe(true);
-  });
+      const repaired = runCli(["sync"], repo);
+      expectCliSuccess(repaired);
+      expect(existsSync(contextPath)).toBe(true);
+    },
+  );
 
   test("global --cwd targets another repository checkout", () => {
     const repo = createGitRepo();
@@ -111,86 +116,90 @@ describe("public CLI sync, cwd, and stream contract", () => {
 });
 
 describe("public CLI worktree lifecycle JSON contract", () => {
-  test("create, status, repair, prune, clean, and idempotent missing cleanup expose stable JSON", () => {
-    const repo = createGitRepo();
-    writeFactoryConfig(repo);
+  test(
+    "create, status, repair, prune, clean, and idempotent missing cleanup expose stable JSON",
+    { timeout: PROCESS_HEAVY_WINDOWS_TIMEOUT_MS },
+    () => {
+      const repo = createGitRepo();
+      writeFactoryConfig(repo);
 
-    const created = parseCliJson<WorktreePayload>(
-      runCli(["worktree", "create", "42", "lifecycle-json", "feat", "--json"], repo),
-    );
-    expectVersionedType(created, "sfactory.worktree-result");
-    expect(created.status).toBe("created");
-    expect(created.branch).toBe("feat/issue-42-lifecycle-json");
-    expect(existsSync(created.path)).toBe(true);
+      const created = parseCliJson<WorktreePayload>(
+        runCli(["worktree", "create", "42", "lifecycle-json", "feat", "--json"], repo),
+      );
+      expectVersionedType(created, "sfactory.worktree-result");
+      expect(created.status).toBe("created");
+      expect(created.branch).toBe("feat/issue-42-lifecycle-json");
+      expect(existsSync(created.path)).toBe(true);
 
-    const status = parseCliJson<WorktreePayload & { registered: boolean; issues: string[] }>(
-      runCli(["worktree", "status", "42", "--json"], repo),
-    );
-    expectVersionedType(status, "sfactory.worktree-status");
-    expect(status.registered).toBe(true);
-    expect(status.issues).toEqual([]);
+      const status = parseCliJson<WorktreePayload & { registered: boolean; issues: string[] }>(
+        runCli(["worktree", "status", "42", "--json"], repo),
+      );
+      expectVersionedType(status, "sfactory.worktree-status");
+      expect(status.registered).toBe(true);
+      expect(status.issues).toEqual([]);
 
-    const lockDir = factoryLockPath(repo, "mutation");
-    mkdirSync(lockDir, { recursive: true });
-    writeFileSync(
-      path.join(lockDir, "lock.json"),
-      `${JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() })}
+      const lockDir = factoryLockPath(repo, "mutation");
+      mkdirSync(lockDir, { recursive: true });
+      writeFileSync(
+        path.join(lockDir, "lock.json"),
+        `${JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() })}
 `,
-    );
-    const lockFreeStatus = parseCliJson<WorktreePayload & { registered: boolean }>(
-      runCli(["worktree", "status", "42", "--json"], repo),
-    );
-    expect(lockFreeStatus.registered).toBe(true);
-    rmSync(lockDir, { recursive: true, force: true });
+      );
+      const lockFreeStatus = parseCliJson<WorktreePayload & { registered: boolean }>(
+        runCli(["worktree", "status", "42", "--json"], repo),
+      );
+      expect(lockFreeStatus.registered).toBe(true);
+      rmSync(lockDir, { recursive: true, force: true });
 
-    const repair = parseCliJson<WorktreePayload & { actions: string[] }>(
-      runCli(["worktree", "repair", "42", "--json"], repo),
-    );
-    expectVersionedType(repair, "sfactory.worktree-repair");
-    expect(repair.status).toBe("unchanged");
-    expect(repair.actions).toEqual([]);
+      const repair = parseCliJson<WorktreePayload & { actions: string[] }>(
+        runCli(["worktree", "repair", "42", "--json"], repo),
+      );
+      expectVersionedType(repair, "sfactory.worktree-repair");
+      expect(repair.status).toBe("unchanged");
+      expect(repair.actions).toEqual([]);
 
-    const prune = parseCliJson<WorktreePayload & { actions: string[]; paths: string[] }>(
-      runCli(["worktree", "prune", "--json"], repo),
-    );
-    expectVersionedType(prune, "sfactory.worktree-prune");
-    expect(prune.status).toBe("unchanged");
-    expect(prune.paths).toEqual([]);
+      const prune = parseCliJson<WorktreePayload & { actions: string[]; paths: string[] }>(
+        runCli(["worktree", "prune", "--json"], repo),
+      );
+      expectVersionedType(prune, "sfactory.worktree-prune");
+      expect(prune.status).toBe("unchanged");
+      expect(prune.paths).toEqual([]);
 
-    const preview = parseCliJson<WorktreePayload & { plannedActions?: string[] }>(
-      runCli(["worktree", "clean", "42", "--dry-run", "--delete-branch", "--json"], repo),
-    );
-    expectVersionedType(preview, "sfactory.worktree-result");
-    expect(preview.status).toBe("planned");
-    expect(preview.wouldDeleteBranch).toBe("feat/issue-42-lifecycle-json");
-    expect(preview.deletedBranch).toBeUndefined();
-    expect(preview.plannedActions?.join("\n")).toContain("delete local branch");
-    expect(existsSync(created.path)).toBe(true);
-    expect(
-      git(repo, ["branch", "--list", "feat/issue-42-lifecycle-json"])
-        .trim()
-        .replace(/^[+*] /, ""),
-    ).toBe("feat/issue-42-lifecycle-json");
+      const preview = parseCliJson<WorktreePayload & { plannedActions?: string[] }>(
+        runCli(["worktree", "clean", "42", "--dry-run", "--delete-branch", "--json"], repo),
+      );
+      expectVersionedType(preview, "sfactory.worktree-result");
+      expect(preview.status).toBe("planned");
+      expect(preview.wouldDeleteBranch).toBe("feat/issue-42-lifecycle-json");
+      expect(preview.deletedBranch).toBeUndefined();
+      expect(preview.plannedActions?.join("\n")).toContain("delete local branch");
+      expect(existsSync(created.path)).toBe(true);
+      expect(
+        git(repo, ["branch", "--list", "feat/issue-42-lifecycle-json"])
+          .trim()
+          .replace(/^[+*] /, ""),
+      ).toBe("feat/issue-42-lifecycle-json");
 
-    const humanPreview = runCli(["worktree", "clean", "42", "--dry-run"], repo);
-    expectCliSuccess(humanPreview);
-    expect(humanPreview.stdout).toContain("Dry run: would clean worktree");
-    expect(existsSync(created.path)).toBe(true);
+      const humanPreview = runCli(["worktree", "clean", "42", "--dry-run"], repo);
+      expectCliSuccess(humanPreview);
+      expect(humanPreview.stdout).toContain("Dry run: would clean worktree");
+      expect(existsSync(created.path)).toBe(true);
 
-    const removed = parseCliJson<WorktreePayload>(
-      runCli(["worktree", "clean", "42", "--force", "--delete-branch", "--json"], repo),
-    );
-    expectVersionedType(removed, "sfactory.worktree-result");
-    expect(removed.status).toBe("removed");
-    expect(removed.deletedBranch).toBe("feat/issue-42-lifecycle-json");
-    expect(existsSync(created.path)).toBe(false);
+      const removed = parseCliJson<WorktreePayload>(
+        runCli(["worktree", "clean", "42", "--force", "--delete-branch", "--json"], repo),
+      );
+      expectVersionedType(removed, "sfactory.worktree-result");
+      expect(removed.status).toBe("removed");
+      expect(removed.deletedBranch).toBe("feat/issue-42-lifecycle-json");
+      expect(existsSync(created.path)).toBe(false);
 
-    const missing = parseCliJson<WorktreePayload>(
-      runCli(["worktree", "clean", "42", "--if-exists", "--json"], repo),
-    );
-    expectVersionedType(missing, "sfactory.worktree-result");
-    expect(missing.status).toBe("missing");
-  });
+      const missing = parseCliJson<WorktreePayload>(
+        runCli(["worktree", "clean", "42", "--if-exists", "--json"], repo),
+      );
+      expectVersionedType(missing, "sfactory.worktree-result");
+      expect(missing.status).toBe("missing");
+    },
+  );
 
   test("create --pr, status --pr, and clean --pr expose stable JSON through the CLI", () => {
     const repo = createGitRepo();
@@ -475,7 +484,7 @@ describe("public CLI configuration and maintenance automation", () => {
 
   test(
     "sync --fix-schema backs up and corrects a stale user-owned schema reference",
-    { timeout: 60000 },
+    { timeout: PROCESS_HEAVY_WINDOWS_TIMEOUT_MS },
     () => {
       const repo = createGitRepo();
       writeFactoryConfig(repo);
@@ -667,6 +676,7 @@ process.exit(1);`,
           "--no-install-git-hooks",
           "--no-templates",
           "--skip-package-scripts",
+          "--no-agent-hooks",
           "--verify-command",
           "npm run verify",
           "--json",
@@ -831,7 +841,7 @@ describe("public CLI structured errors", () => {
 
   test(
     "doctor workflow preflights preserve unscoped behavior and report blockers in human and JSON modes",
-    { timeout: 60000 },
+    { timeout: PROCESS_HEAVY_WINDOWS_TIMEOUT_MS },
     () => {
       const repo = createGitRepo();
       const labels = FACTORY_LABELS.map((label) => ({ name: label.name }));

@@ -10,6 +10,7 @@ import {
   type HookTarget,
   type HookTestShell,
 } from "../helpers/host-hooks.js";
+import { PROCESS_HEAVY_WINDOWS_TIMEOUT_MS } from "../helpers/test-timeouts.js";
 import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
 
 afterEach(() => cleanupTempDirs());
@@ -74,18 +75,22 @@ describe("generated host hook command contracts", () => {
     }
   });
 
-  test("generated guard commands execute and enforce host-specific deny contracts", () => {
-    const repo = createGitRepo();
-    installAllTargets(repo);
-    for (const target of hookTargets) {
-      const denied = executeGeneratedGuard(repo, target, "gh pr merge 1");
-      denyExpectation(target, `${denied.stdout}\n${denied.stderr}`, denied.status);
+  test(
+    "generated guard commands execute and enforce host-specific deny contracts",
+    { timeout: PROCESS_HEAVY_WINDOWS_TIMEOUT_MS },
+    () => {
+      const repo = createGitRepo();
+      installAllTargets(repo);
+      for (const target of hookTargets) {
+        const denied = executeGeneratedGuard(repo, target, "gh pr merge 1");
+        denyExpectation(target, `${denied.stdout}\n${denied.stderr}`, denied.status);
 
-      const allowed = executeGeneratedGuard(repo, target, "git status --short");
-      expect(allowed.status, `${target} allow stderr: ${allowed.stderr}`).toBe(0);
-      expect(allowed.stdout, `${target} allow stdout`).toBe("");
-    }
-  }, 20_000);
+        const allowed = executeGeneratedGuard(repo, target, "git status --short");
+        expect(allowed.status, `${target} allow stderr: ${allowed.stderr}`).toBe(0);
+        expect(allowed.stdout, `${target} allow stdout`).toBe("");
+      }
+    },
+  );
 
   test("generated shell commands tolerate repository paths containing spaces", () => {
     const repo = createGitRepo("repo with spaces");
@@ -100,31 +105,35 @@ describe("generated host hook command contracts", () => {
     }
   });
 
-  test("generated commands execute in documented shell dialects", () => {
-    const repo = createGitRepo();
-    installAllTargets(repo);
-    const shellsForTarget = (target: HookTarget): HookTestShell[] => {
-      if (target === "claude") return [];
-      if (process.platform === "win32") {
-        if (target === "codex") return ["powershell", "pwsh", "gitbash"];
-        if (target === "windsurf") return ["powershell", "pwsh"];
-        return ["cmd", "powershell", "pwsh", "gitbash"];
-      }
-      return ["sh", "bash", "zsh"];
-    };
-    for (const target of hookTargets) {
-      for (const shell of shellsForTarget(target)) {
-        if (!shellIsAvailable(shell)) continue;
-        const denied = executeGeneratedGuard(repo, target, "gh pr merge 1", { shell });
-        denyExpectation(
-          target,
-          `${denied.stdout}
+  test(
+    "generated commands execute in documented shell dialects",
+    { timeout: PROCESS_HEAVY_WINDOWS_TIMEOUT_MS },
+    () => {
+      const repo = createGitRepo();
+      installAllTargets(repo);
+      const shellsForTarget = (target: HookTarget): HookTestShell[] => {
+        if (target === "claude") return [];
+        if (process.platform === "win32") {
+          if (target === "codex") return ["powershell", "pwsh", "gitbash"];
+          if (target === "windsurf") return ["powershell", "pwsh"];
+          return ["cmd", "powershell", "pwsh", "gitbash"];
+        }
+        return ["sh", "bash", "zsh"];
+      };
+      for (const target of hookTargets) {
+        for (const shell of shellsForTarget(target)) {
+          if (!shellIsAvailable(shell)) continue;
+          const denied = executeGeneratedGuard(repo, target, "gh pr merge 1", { shell });
+          denyExpectation(
+            target,
+            `${denied.stdout}
 ${denied.stderr}`,
-          denied.status,
-        );
+            denied.status,
+          );
+        }
       }
-    }
-  }, 30_000);
+    },
+  );
 
   test("generated commands resolve the trusted primary runtime from a linked worktree", () => {
     const repo = createGitRepo();

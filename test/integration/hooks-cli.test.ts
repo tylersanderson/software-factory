@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { runCli } from "../helpers/cli.js";
+import { PROCESS_HEAVY_WINDOWS_TIMEOUT_MS } from "../helpers/test-timeouts.js";
 import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
 
 const hookDir = path.resolve(process.cwd(), "dist/hooks");
@@ -70,41 +71,45 @@ describe("host hook config resolution through the installed runtime", () => {
 });
 
 describe("installed CLI fixture behavior", () => {
-  test("init writes config and doctor passes in a fixture repository", () => {
-    const repo = createGitRepo();
-    const init = runCli(
-      [
-        "init",
-        "--yes",
-        "--verify-command",
-        "npm run verify",
-        "--no-install-git-hooks",
-        "--no-templates",
-        "--skip-package-scripts",
-      ],
-      repo,
-    );
-    expect(init.status).toBe(0);
-    expect(existsSync(path.join(repo, ".factory/config.json"))).toBe(true);
-    const doctor = runCli(["doctor", "--json"], repo);
-    expect(doctor.status).toBe(0);
-    const report = JSON.parse(doctor.stdout) as { ok: boolean };
-    expect(report.ok).toBe(true);
+  test(
+    "init writes config and doctor passes in a fixture repository",
+    { timeout: PROCESS_HEAVY_WINDOWS_TIMEOUT_MS },
+    () => {
+      const repo = createGitRepo();
+      const init = runCli(
+        [
+          "init",
+          "--yes",
+          "--verify-command",
+          "npm run verify",
+          "--no-install-git-hooks",
+          "--no-templates",
+          "--skip-package-scripts",
+        ],
+        repo,
+      );
+      expect(init.status).toBe(0);
+      expect(existsSync(path.join(repo, ".factory/config.json"))).toBe(true);
+      const doctor = runCli(["doctor", "--json"], repo);
+      expect(doctor.status).toBe(0);
+      const report = JSON.parse(doctor.stdout) as { ok: boolean };
+      expect(report.ok).toBe(true);
 
-    const secondInit = runCli(
-      [
-        "init",
-        "--yes",
-        "--verify-command",
-        "npm run verify",
-        "--no-install-git-hooks",
-        "--no-templates",
-      ],
-      repo,
-    );
-    expect(secondInit.status).toBe(1);
-    expect(secondInit.stderr).toContain("already exists");
-  });
+      const secondInit = runCli(
+        [
+          "init",
+          "--yes",
+          "--verify-command",
+          "npm run verify",
+          "--no-install-git-hooks",
+          "--no-templates",
+        ],
+        repo,
+      );
+      expect(secondInit.status).toBe(1);
+      expect(secondInit.stderr).toContain("already exists");
+    },
+  );
 
   test("init does not write config or hooksPath when the pre-push hook conflicts", () => {
     const repo = createGitRepo();

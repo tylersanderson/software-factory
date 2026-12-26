@@ -21,6 +21,7 @@ Additional references:
 - [Programmatic API](api.md) — pre-1.0 unstable TypeScript export surface and usage hazards.
 - [Migration](migration.md) — migration and adoption into an existing project.
 - [Platform support](platform-support.md) — OS, shell, and filesystem compatibility matrix and boundaries.
+- [Integration test timeout budgets](testing-timeouts.md) — hosted-platform timeout policy and process-heavy test audit.
 - [Publishing](publishing.md) — maintainer-only release process.
 - [Glossary](glossary.md) — workflow terminology.
 - [Examples](../examples/) — annotated project configurations.
