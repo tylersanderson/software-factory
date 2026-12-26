@@ -10,6 +10,8 @@ factory:draft → factory:ready → factory:in-progress → factory:in-review �
 
 Lifecycle labels are deliberately fixed in the initial release. Consistency across projects is more valuable than per-project workflow renaming. Only the high-risk annotation label is configurable so projects can reuse an existing risk label.
 
+The configured high-risk annotation is not a lifecycle label. It is review-attention metadata only — not approval, authorization, or merge eligibility. Once a PR exists, `sfactory pr apply-risk-label <pr-number>` is the canonical labeling path: it recomputes server-side risk and applies the configured label only when deterministic classification marks the PR high risk. Agents must not use ad hoc `gh`/API label mutation for either lifecycle labels or the configured risk label.
+
 ## Specification and readiness gate
 
 A normal implementation item must pass through the specification gate:

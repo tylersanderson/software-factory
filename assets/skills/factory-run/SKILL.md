@@ -111,6 +111,8 @@ Push the branch and open a PR with `Closes #<issue-number>`. Follow the reposito
 - risk areas and whether the configured high-risk label applies;
 - review findings and resolutions where relevant.
 
+After the PR exists, run `sfactory pr apply-risk-label <pr-number>` through the project CLI prefix when any changed path may match configured high-risk or execution-sensitive classification, or whenever risk classification is uncertain. This is the canonical labeling path because it recomputes server-side risk and applies the configured risk label only when the PR is high risk. The configured risk label is review-attention metadata, not approval or merge eligibility. It is distinct from protected lifecycle labels. Never use direct gh/API label mutation for the risk label; lifecycle labels remain protected and must continue through deterministic factory lifecycle commands.
+
 Transition lifecycle state with `sfactory issue transition <issue-number> --to factory:in-review`.
 
 ### 9. Report
