@@ -19,7 +19,7 @@ No automatic migration is required. If an integration merge makes old feature ev
 1. Install the package as an exact-version dev dependency in Node projects:
 
    ```bash
-   npm install --save-dev --save-exact sfactory@0.2.0
+   npm install --save-dev --save-exact sfactory@0.3.0
    ```
 
    For non-Node projects, use an exact-version global installation or `npx` exact-version invocation.
@@ -27,7 +27,7 @@ No automatic migration is required. If an integration merge makes old feature ev
 2. Initialize:
 
    ```bash
-   npx --yes sfactory@0.2.0 init --yes --verify-command "npm run verify"
+   npx --yes sfactory@0.3.0 init --yes --verify-command "npm run verify"
    ```
 
 3. Review `.factory/config.json`. In particular configure:
