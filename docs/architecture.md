@@ -33,7 +33,7 @@ In `linked` mode, consumers instead commit a single static `.factory/hook.mjs` s
 `.factory/runtime/package.json` contains `"type": "module"` and the generating package version, for example:
 
 ```json
-{ "type": "module", "version": "0.2.0" }
+{ "type": "module", "version": "0.3.0" }
 ```
 
 The nested package boundary is essential because consumers may be CommonJS, ESM, or non-Node projects. The version lets copied hook runtimes render exact-version fallback commands without reading installation provenance back out of the mutable manifest.
