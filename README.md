@@ -1,5 +1,7 @@
 # sfactory
 
+![sfactory — code, build, ship, repeat](docs/images/sfactory-hero.jpg)
+
 > _sfactory, the satisfactory software factory._
 
 `sfactory` is an opinionated **human-in-the-loop software factory harness** for coding agents.
@@ -18,6 +20,12 @@ The workflow combines structured specifications, isolated git worktrees, determi
 - **Human merge only.** Agents may open and update PRs but must never merge them.
 - **Layered controls, not sandboxing.** Strict lifecycle metadata, approval artifacts, isolated PR execution, and the exec guard reduce common attack/accident paths, but they are not a complete security boundary and do not make malicious or prompt-injected code safe.
 - **Node-based CLI.** Node.js 22.14+ is required even when the target project is not a Node project.
+
+## Architecture
+
+![sfactory architecture — coding agent hosts, workflow skills, CLI layers, GitHub integration, isolated worktrees, and human gates](docs/images/architecture-overview.jpg)
+
+Coding agent hosts invoke shared workflow skills over the `sfactory` CLI, which layers deterministic core logic (`src/core`), command orchestration (`src/cli`), host adapters (`src/agents`), hook entrypoints (`src/hooks`), and managed-file sync (`src/sync`). GitHub integration runs through `gh`, each task gets an isolated git worktree, and lifecycle approvals and PR merges stay behind human gates. See [docs/architecture.md](docs/architecture.md) for the full description.
 
 ## Compatibility matrix
 
