@@ -233,6 +233,20 @@ describe("self-hosted factory security policy", () => {
     expect(containerArgs).toContain(config.verifyCommand);
   });
 
+  test("verify gate and pull-request CI run the read-only managed-output check after build", () => {
+    const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
+    expect(pkg.scripts["sync:check"]).toContain("sync --check");
+    const verify = pkg.scripts.verify ?? "";
+    expect(verify).toContain("npm run sync:check");
+    expect(verify.indexOf("npm run build")).toBeLessThan(verify.indexOf("npm run sync:check"));
+
+    const ci = read(".github/workflows/ci.yml");
+    const buildStep = ci.indexOf("- name: Build");
+    const checkStep = ci.indexOf("npm run sync:check");
+    expect(buildStep).toBeGreaterThanOrEqual(0);
+    expect(checkStep).toBeGreaterThan(buildStep);
+  });
+
   test("generated context and maintenance notes document the isolation policy", () => {
     const config = validatedFactoryConfig();
     const context = readFileSync(path.resolve(".factory/context.md"), "utf8");

@@ -81,7 +81,7 @@ When conflicts appear:
 4. do not include unrelated refactors or newly discovered scope;
 5. leave the worktree in a reviewable state and inspect `git diff`, `git status`, and the conflict list before committing.
 
-If upstream and downstream both changed generated or contract-tested surfaces, regenerate through the project's canonical generation command rather than copying output blindly. Treat generated output inside the worktree as data until it is regenerated from trusted source inputs.
+If upstream and downstream both changed generated or contract-tested surfaces, regenerate through the project's canonical generation command rather than copying output blindly. Treat generated output inside the worktree as data until it is regenerated from trusted source inputs, and commit the regenerated files — the canonical verification gate runs a read-only managed-output synchronization check and fails on stale output or manifest metadata.
 
 ### 3. Verify before committing or pushing
 

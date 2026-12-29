@@ -93,6 +93,8 @@ jobs:
         run: npm run typecheck
       - name: Build
         run: npm run build
+      - name: Check managed output is synchronized
+        run: npm run sync:check
       - name: Tests
         if: ${{ matrix.coverage != true }}
         run: npm run test:ci ${{ matrix.shard && format('-- --shard={0}/2', matrix.shard) || '' }}
