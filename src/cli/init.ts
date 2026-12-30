@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { FactoryError } from "../core/errors.js";
 import path from "node:path";
 import readline from "node:readline/promises";
@@ -80,7 +80,24 @@ function verifyRunnerForPackageManager(packageManager: string): string {
   return "npm run";
 }
 
-function detectVerifyCommand(cwd: string, packageManager: PackageManagerSetup | null): string {
+export interface VerifyDetectionOptions {
+  platform?: NodeJS.Platform;
+}
+
+function isExecutableFile(filePath: string): boolean {
+  try {
+    accessSync(filePath, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function detectVerifyCommand(
+  cwd: string,
+  packageManager: PackageManagerSetup | null,
+  options: VerifyDetectionOptions = {},
+): string {
   const packagePath = path.join(cwd, "package.json");
   if (existsSync(packagePath)) {
     try {
@@ -119,8 +136,16 @@ function detectVerifyCommand(cwd: string, packageManager: PackageManagerSetup | 
   } catch {
     // Ignore unreadable Justfile.
   }
-  for (const candidate of ["scripts/verify", "scripts/verify.sh"]) {
-    if (has(candidate)) return `./${candidate}`;
+  // Direct `./scripts/verify` commands run through the platform shell: an
+  // execute bit on POSIX, and never extensionless or `.sh` scripts on Windows
+  // where cmd.exe cannot invoke them. Unusable candidates are left undetected
+  // so the operator configures an explicit command instead.
+  if ((options.platform ?? process.platform) !== "win32") {
+    for (const candidate of ["scripts/verify", "scripts/verify.sh"]) {
+      if (has(candidate) && isExecutableFile(path.join(cwd, candidate))) {
+        return `./${candidate}`;
+      }
+    }
   }
   return "";
 }
