@@ -24,7 +24,7 @@ Mainline automated releases are deliberately strict. A lower-version backport mu
 ## Consolidated release checklist
 
 - [ ] Classify every merged change against [compatibility.md](compatibility.md), including CLI, machine JSON, config, generated files/manifests, hooks, skills/prompts, programmatic exports, and beta host adapters; choose the patch/minor version accordingly.
-- [ ] Update `CHANGELOG.md` using the canonical section order and action-oriented migration notes.
+- [ ] Compose pending `changelog.d/` fragments into `CHANGELOG.md` as the dated release entry and review the rendered sections and migration notes.
 - [ ] Update versioned documentation: README package references, `docs/migration.md`, upgrade/migration notes, and release-process docs affected by the change.
 - [ ] Run `npm run release:preflight` and the full `npm run verify` locally.
 - [ ] Open the release-preparation PR, receive human review, and wait for `verify-complete`.
@@ -45,7 +45,14 @@ Mainline automated releases are deliberately strict. A lower-version backport mu
    npm version 0.2.0 --no-git-tag-version
    ```
 
-2. Update `CHANGELOG.md`, replacing any `Unreleased` marker for that version with the release date. Entries use `## X.Y.Z — YYYY-MM-DD` and these sections in order where applicable: `Breaking`, `Migration required`, `Security`, `Added`, `Changed`, `Deprecated`, `Fixed`, `Internal`. Sections must be non-empty; `Breaking` requires `Migration required`.
+2. Compose pending changelog fragments into `CHANGELOG.md` as the dated release entry:
+
+   ```bash
+   npm run changelog:compose -- --date YYYY-MM-DD
+   ```
+
+   Pass `-- --version X.Y.Z` to override the `package.json` version. The maintainer runs this command: it validates `changelog.d/` fragments offline, renders them in deterministic order (canonical section order, then ascending fragment change id), inserts `## X.Y.Z — YYYY-MM-DD` as the newest entry, and removes the consumed fragment files. Review the rendered entry before committing; composition is deterministic and never resolves contradictory entries or rewrites published release history — editorial fixes are a human review step. Section order is `Breaking`, `Migration required`, `Security`, `Added`, `Changed`, `Deprecated`, `Fixed`, `Internal`; sections must be non-empty and `Breaking` requires `Migration required`. Contributors add fragments with each change (see [CONTRIBUTING.md](../CONTRIBUTING.md)); release preflight rejects malformed, duplicate, empty, or inconsistent fragments before composition.
+
 3. Update every versioned consumer reference consistently: README package installation commands and `docs/migration.md`. Consumer configs reference the locally synced `.factory/config.schema.json`, so no schema URL edits are needed. Release validation fails if any scanned reference still points at another version.
 4. Open a normal release-preparation PR and wait for human review and `verify-complete` to pass. CI also runs `npm run release:preflight`, which checks package/lock agreement, changelog development structure, and positive versioned documentation references without requiring a tag, network access, registry state, or GitHub release object.
 5. Merge the PR through the normal human process.

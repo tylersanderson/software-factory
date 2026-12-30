@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import semver from "semver";
 
 export const PACKAGE_NAME = "sfactory";
@@ -106,7 +108,7 @@ export function parseChangelogEntries(changelog) {
   return entries;
 }
 
-function isRealCalendarDate(value) {
+export function isRealCalendarDate(value) {
   const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!match) return false;
   const year = Number(match[1]);
@@ -232,6 +234,179 @@ export function validateChangelogForPreflight(changelog, version) {
     throw new Error(`CHANGELOG.md must contain an entry for package version ${canonical}`);
   }
   return entry;
+}
+
+export const CHANGELOG_FRAGMENT_DIR = "changelog.d";
+export const CHANGELOG_FRAGMENT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}\.md$/;
+export const CHANGELOG_FRAGMENT_MAX_BODY_LENGTH = 4000;
+
+export function readChangelogFragmentDir(directory) {
+  let entries;
+  try {
+    entries = readdirSync(directory, { withFileTypes: true });
+  } catch (error) {
+    if (error && error.code === "ENOENT") return {};
+    throw error;
+  }
+  const files = {};
+  for (const entry of entries) {
+    if (!entry.isFile() || entry.name.startsWith(".")) continue;
+    files[entry.name] = readFileSync(path.join(directory, entry.name), "utf8");
+  }
+  return files;
+}
+
+function parseFragmentContent(fileName, content) {
+  const errors = [];
+  const text = String(content).replace(/\r\n/g, "\n");
+  const lines = text.split("\n");
+  if (lines[0]?.trim() !== "---") {
+    errors.push("must start with a '---' front-matter delimiter");
+    return { errors };
+  }
+  let closing = -1;
+  for (let index = 1; index < lines.length; index += 1) {
+    if (lines[index].trim() === "---") {
+      closing = index;
+      break;
+    }
+  }
+  if (closing === -1) {
+    errors.push("front matter is missing its closing '---' delimiter");
+    return { errors };
+  }
+  let section;
+  for (const line of lines.slice(1, closing)) {
+    if (!line.trim()) continue;
+    const match = line.match(/^([A-Za-z-]+):\s*(.*)$/);
+    if (!match) {
+      errors.push(`malformed front-matter line '${line}'`);
+      continue;
+    }
+    if (match[1] !== "section") {
+      errors.push(`unsupported front-matter key '${match[1]}' (only 'section' is allowed)`);
+      continue;
+    }
+    if (section !== undefined) {
+      errors.push("duplicate 'section' front-matter key");
+      continue;
+    }
+    section = match[2].trim();
+  }
+  if (section === undefined) {
+    errors.push("front matter must declare a 'section' key");
+  } else if (!CHANGELOG_SECTIONS.includes(section)) {
+    errors.push(
+      `section '${section}' is not a recognized changelog section (${CHANGELOG_SECTIONS.join(", ")})`,
+    );
+  }
+  const body = lines
+    .slice(closing + 1)
+    .join("\n")
+    .trim();
+  if (!body) {
+    errors.push("fragment body is empty; write consumer-oriented entry text");
+  } else {
+    if (body.length > CHANGELOG_FRAGMENT_MAX_BODY_LENGTH) {
+      errors.push(`fragment body exceeds ${CHANGELOG_FRAGMENT_MAX_BODY_LENGTH} characters`);
+    }
+    const bodyLines = body.split("\n");
+    for (const line of bodyLines) {
+      if (/^#{1,6}\s/.test(line)) {
+        errors.push("fragment body must not contain markdown headings");
+        break;
+      }
+    }
+    if (/^[*+]\s/.test(bodyLines[0])) {
+      errors.push("fragment body must not start with a '*' or '+' bullet marker");
+    }
+    if (bodyLines.slice(1).some((line) => /^\s*-\s/.test(line))) {
+      errors.push(
+        "one fragment records exactly one changelog entry; split additional bullets into their own fragment files",
+      );
+    }
+  }
+  return { errors, section, body };
+}
+
+export function validateChangelogFragmentFiles(files) {
+  const fragments = [];
+  const errors = [];
+  const seenIds = new Map();
+  for (const name of Object.keys(files).sort()) {
+    const validName = CHANGELOG_FRAGMENT_NAME_PATTERN.test(name);
+    if (!validName) {
+      errors.push(
+        `${name}: fragment filenames must match '<change-id>.md' with a lowercase change id of letters, digits, and hyphens`,
+      );
+    }
+    const stem = /\.md$/i.test(name) ? name.slice(0, -".md".length).toLowerCase() : name;
+    if (seenIds.has(stem)) {
+      errors.push(`${name}: duplicate fragment id '${stem}' also used by ${seenIds.get(stem)}`);
+      continue;
+    }
+    seenIds.set(stem, name);
+    if (!validName) continue;
+    const id = stem;
+    const parsed = parseFragmentContent(name, files[name]);
+    for (const error of parsed.errors) errors.push(`${name}: ${error}`);
+    if (parsed.errors.length === 0) {
+      fragments.push({ id, section: parsed.section, body: parsed.body.replace(/^-\s+/, "") });
+    }
+  }
+  if (errors.length > 0) {
+    throw new Error(`changelog fragments are invalid:\n- ${errors.join("\n- ")}`);
+  }
+  return fragments;
+}
+
+export function composeChangelogFragments(fragments) {
+  const bySection = new Map();
+  for (const fragment of [...fragments].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    const list = bySection.get(fragment.section) ?? [];
+    list.push(fragment);
+    bySection.set(fragment.section, list);
+  }
+  return CHANGELOG_SECTIONS.filter((name) => bySection.has(name))
+    .map(
+      (name) =>
+        `### ${name}\n\n${bySection
+          .get(name)
+          .map((fragment) => `- ${fragment.body.split("\n").join("\n  ")}`)
+          .join("\n")}`,
+    )
+    .join("\n\n");
+}
+
+export function validateChangelogFragmentConsistency(changelog, fragments) {
+  if (fragments.length === 0) return;
+  const unreleased = parseChangelogEntries(changelog).find((entry) => entry.unreleased);
+  if (unreleased) {
+    throw new Error(
+      `CHANGELOG.md contains an Unreleased entry (${unreleased.rawHeading}) while changelog fragments are pending in ${CHANGELOG_FRAGMENT_DIR}/; compose the fragments with 'node scripts/compose-changelog.mjs' or remove them`,
+    );
+  }
+}
+
+export function insertComposedChangelogEntry(changelog, version, date, body) {
+  const canonical = parseReleaseVersion(version);
+  if (!isRealCalendarDate(date)) {
+    throw new Error(
+      `release date '${String(date)}' is not a real calendar date in YYYY-MM-DD form`,
+    );
+  }
+  if (!String(body ?? "").trim()) {
+    throw new Error("composed changelog entry body must be non-empty");
+  }
+  const lines = String(changelog).replace(/\r\n/g, "\n").split("\n");
+  const firstHeading = lines.findIndex((line) => line.startsWith("## "));
+  const entry = `## ${canonical} — ${date}\n\n${body.trim()}\n`;
+  const next =
+    firstHeading === -1
+      ? `${lines.join("\n").replace(/\s*$/, "")}\n\n${entry}`
+      : `${lines.slice(0, firstHeading).join("\n").replace(/\s*$/, "")}\n\n${entry}\n${lines.slice(firstHeading).join("\n")}`;
+  validateChangelogStructure(next);
+  return next.endsWith("\n") ? next : `${next}\n`;
 }
 
 function markdownHeadings(markdown) {
