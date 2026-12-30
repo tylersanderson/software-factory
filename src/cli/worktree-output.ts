@@ -73,6 +73,12 @@ export function printWorktreeStatus(result: WorktreeStatusResult, json: boolean)
         : "Issues: none\n") +
       (result.warnings.length > 0
         ? `Warnings:\n${result.warnings.map((warning) => `- ${warning}`).join("\n")}\n`
+        : "") +
+      (result.diagnostics.some((d) => d.remediation)
+        ? `Suggested next steps (run only after reviewing; nothing is changed automatically):\n${result.diagnostics
+            .filter((d) => d.remediation)
+            .map((d) => `- [${d.code}] ${d.remediation}`)
+            .join("\n")}\n`
         : ""),
   );
 }

@@ -131,6 +131,8 @@ Issue worktrees are targeted by default; pass `--pr` to target PR worktrees inst
 
 `worktree verify` runs verification in the trusted issue worktree on the host. Without `pathScopes`, it runs the configured root `verifyCommand` exactly as before. With `pathScopes`, it selects scopes from the committed branch diff plus non-ignored working-tree changes using the documented longest-prefix rule, runs each selected scope once, and uses the root command only when no scope matches. It is for issue worktrees, not PR-controlled code. JSON type: `sfactory.worktree-verification`; scoped output uses a `pathScopes` evidence object instead of the single `execution` object, and failed gates use `VERIFICATION_FAILED`. The verification report is the single bounded stdout/stderr evidence emission; the fatal error retains the outcome and command without repeating those tails.
 
+`worktree status` JSON also includes an additive `diagnostics` array of `{ code, severity, message, remediation? }` entries; `issues` and `warnings` remain the same message strings. Remediation text is operator guidance only (never executed) and uses the plain `sfactory` command form. See the diagnostic table in [troubleshooting.md](troubleshooting.md#worktree-status-diagnostics).
+
 `worktree status` and `worktree list` report local git and preparation state only. They do not read or prove shared issue ownership; use `issue inspect` before reusing implementation work.
 
 ### PR worktrees

@@ -9,6 +9,8 @@ export type {
   SetupResult,
   WorktreeKind,
   WorktreeResult,
+  WorktreeDiagnostic,
+  WorktreeDiagnosticCode,
   WorktreeStatusResult,
 } from "./worktree-types.js";
 export { createIssueWorktree } from "./issue-worktree.js";

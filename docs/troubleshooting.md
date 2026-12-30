@@ -129,6 +129,22 @@ Run `sfactory worktree status <issue>` or `sfactory worktree status <pr> --pr`. 
 
 An issue title or type-label edit by itself does not make an existing issue worktree stale: reuse keeps the branch recorded during factory preparation. Cleanup/recreation is not the first response merely because the current metadata would derive a different branch name. A branch that conflicts with preparation provenance, belongs to another issue, or is otherwise ambiguous is still refused; inspect the branch and ownership state before any clean or repair operation. Missing or unreadable preparation provenance is ambiguous too: automatic reuse fails closed, and `worktree repair` is the explicit recovery path after confirming that the registered directory is the intended issue worktree.
 
+### Worktree status diagnostics
+
+`worktree status --json` returns a `diagnostics` array alongside `issues` and `warnings`. Commands are suggestions for the operator; the tool never repairs, cleans, or deletes anything automatically.
+
+| Code                              | Severity | Suggested action                                                                                      |
+| --------------------------------- | -------- | ----------------------------------------------------------------------------------------------------- |
+| `WORKTREE_DIRECTORY_MISSING`      | issue    | Confirm no work needs preservation, then `worktree repair` (this worktree) or `worktree prune` (all). |
+| `WORKTREE_NOT_REGISTERED`         | issue    | Inspect the directory and `git worktree list` manually; do not delete until confirmed.                |
+| `WORKTREE_PRUNABLE`               | issue    | Confirm the directory is intentionally gone, then `worktree repair` or `worktree prune`.              |
+| `WORKTREE_LOCKED`                 | warning  | Inspect why git locked it; locks are not removed automatically.                                       |
+| `WORKTREE_PREPARATION_MISSING`    | issue    | Inspect manually; `worktree repair` only after confirming the directory is the intended worktree.     |
+| `WORKTREE_PREPARATION_INCOMPLETE` | issue    | `worktree repair`; avoid `clean` unless nothing needs preserving.                                     |
+| `WORKTREE_DIRTY`                  | warning  | Inspect, commit, or preserve changes before any forced clean.                                         |
+| `WORKTREE_BRANCH_MISMATCH`        | issue    | Inspect the branch and `issue inspect` ownership; do not delete state.                                |
+| `WORKTREE_HEAD_MOVED`             | warning  | Review the new commits; no action needed if intentional.                                              |
+
 ### Factory PR has a merge conflict
 
 A conflicted factory-owned PR is not a `factory-ci-repair` case unless hosted Actions checks are also failing. Use the `factory-conflict-repair` workflow from the trusted primary checkout. It first proves ownership, lifecycle/ready-binding continuity, exactly one matching registered issue worktree, a clean worktree, and remote-head continuity; then it inspects upstream semantic changes before merging. Do not resolve by force-pushing, rebasing, pushing the base branch, deleting dirty worktree content, direct lifecycle-label mutation, or opening the PR worktree as a new agent project root. If ownership continuity or upstream semantics are unclear, stop and involve the human operator. See [workflow.md](workflow.md#github-hosted-ci-watch-and-bounded-repair).

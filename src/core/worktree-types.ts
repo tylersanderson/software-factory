@@ -77,6 +77,27 @@ export interface IssueMetadata {
   labels: string[];
 }
 
+export const WORKTREE_DIAGNOSTIC_CODES = [
+  "WORKTREE_DIRECTORY_MISSING",
+  "WORKTREE_NOT_REGISTERED",
+  "WORKTREE_PRUNABLE",
+  "WORKTREE_LOCKED",
+  "WORKTREE_PREPARATION_MISSING",
+  "WORKTREE_PREPARATION_INCOMPLETE",
+  "WORKTREE_DIRTY",
+  "WORKTREE_BRANCH_MISMATCH",
+  "WORKTREE_HEAD_MOVED",
+] as const;
+
+export type WorktreeDiagnosticCode = (typeof WORKTREE_DIAGNOSTIC_CODES)[number];
+
+export interface WorktreeDiagnostic {
+  code: WorktreeDiagnosticCode;
+  severity: "issue" | "warning";
+  message: string;
+  remediation?: string;
+}
+
 export interface WorktreeStatusResult {
   status: "status";
   kind: WorktreeKind;
@@ -100,6 +121,7 @@ export interface WorktreeStatusResult {
   behind?: number;
   issues: string[];
   warnings: string[];
+  diagnostics: WorktreeDiagnostic[];
 }
 
 export interface RepairWorktreeResult {

@@ -53,6 +53,8 @@ export type {
   SetupResult,
   WorktreeKind,
   WorktreeResult,
+  WorktreeDiagnostic,
+  WorktreeDiagnosticCode,
   WorktreeStatusResult,
 } from "./core/worktree.js";
 export type { WorktreeListEntry, WorktreeListResult } from "./core/worktree.js";
