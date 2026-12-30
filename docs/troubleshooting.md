@@ -123,6 +123,8 @@ This is expected. `shellCommand` is interpreted by `/bin/sh` on macOS/Linux and 
 
 A canonical issue branch already exists. Inspect it. Continue deliberately with `--reuse-branch`, or clean/remove the branch intentionally before recreating.
 
+If the error says the branch is already checked out in another worktree, `--reuse-branch` cannot help: one branch cannot occupy two worktrees. Inspect the listed checkout with `sfactory worktree status <issue>`; use or clean it deliberately if it is the intended factory worktree, otherwise switch it back or remove that registration.
+
 ### Stale metadata or preparation incomplete
 
 Run `sfactory worktree status <issue>` or `sfactory worktree status <pr> --pr`. Use `repair` when factory-owned git metadata or preparation state is stale. Use `prune` to remove orphaned registrations after manually deleting worktrees.

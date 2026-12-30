@@ -139,7 +139,7 @@ function createIssueWorktreeInternal(
   let metadata: IssueMetadata = { labels: [] };
   if (config.security.lifecycleMode === "strict") {
     const lifecycle = loadIssueLifecycleInspection(primaryRoot, target.number, config);
-    assertIssueImplementationAllowed(lifecycle);
+    assertIssueImplementationAllowed(lifecycle, inferCliPrefix(primaryRoot));
     assertIssueOwnershipAllowsWorktree(
       primaryRoot,
       target.number,
@@ -193,7 +193,7 @@ function createIssueWorktreeInternal(
   if (canonicalCheckedOut) {
     throw new FactoryError(
       "WORKTREE_BRANCH_EXISTS",
-      `branch '${branch}' is already checked out in worktree: ${canonicalCheckedOut}\nSwitch that checkout back to '${config.baseBranch}' or reuse/remove it first.`,
+      `branch '${branch}' is already checked out in worktree: ${canonicalCheckedOut}\nSwitch that checkout back to '${config.baseBranch}' or reuse/remove it first.\nNext: inspect the listed checkout with '${inferCliPrefix(primaryRoot)} worktree status ${target.number}'. If it is the intended factory worktree, use or clean it deliberately; otherwise switch it back or remove that registration. --reuse-branch cannot check out one branch in two worktrees.`,
     );
   }
 
@@ -216,7 +216,7 @@ function createIssueWorktreeInternal(
   if (existingWorktree) {
     throw new FactoryError(
       "WORKTREE_BRANCH_EXISTS",
-      `branch '${branch}' is already checked out in worktree: ${existingWorktree}\nSwitch that checkout back to '${config.baseBranch}' or reuse/remove it first.`,
+      `branch '${branch}' is already checked out in worktree: ${existingWorktree}\nSwitch that checkout back to '${config.baseBranch}' or reuse/remove it first.\nNext: inspect the listed checkout with '${inferCliPrefix(primaryRoot)} worktree status ${target.number}'. If it is the intended factory worktree, use or clean it deliberately; otherwise switch it back or remove that registration. --reuse-branch cannot check out one branch in two worktrees.`,
     );
   }
 

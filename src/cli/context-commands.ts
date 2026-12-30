@@ -82,7 +82,11 @@ function readSkillSource(skill: FactorySkillName): string {
   return readFileSync(path.join(packageRoot(), "assets", "skills", skill, "SKILL.md"), "utf8");
 }
 
-export function printSkillCommand(name: string | undefined, json: boolean): void {
+export function printSkillCommand(
+  name: string | undefined,
+  json: boolean,
+  projectCwd: string,
+): void {
   if (name === undefined || name === "list") {
     const skills = FACTORY_SKILLS.map((skill) => {
       const frontmatter = extractSkillFrontmatter(readSkillSource(skill));
@@ -102,7 +106,7 @@ export function printSkillCommand(name: string | undefined, json: boolean): void
   if (!(FACTORY_SKILLS as readonly string[]).includes(name)) {
     throw new FactoryError(
       "INVALID_INPUT",
-      `unknown factory skill: ${name}; available skills: ${FACTORY_SKILLS.join(", ")}`,
+      `unknown factory skill: ${name}; available skills: ${FACTORY_SKILLS.join(", ")}. Next: run '${inferCliPrefix(projectCwd)} skill list' or '${inferCliPrefix(projectCwd)} skill <name>'.`,
     );
   }
   process.stdout.write(readSkillSource(name as FactorySkillName));
