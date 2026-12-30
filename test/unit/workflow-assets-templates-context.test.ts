@@ -119,6 +119,8 @@ describe("workflow asset template and generated-context contracts", () => {
       "Security and trust impact",
       "## Risk",
       "high-risk",
+      "## Public contract surfaces",
+      "internal-only change",
       "## Notes for reviewer",
     ]) {
       expect(pullRequest).toContain(expected);

@@ -52,6 +52,16 @@ describe("triage, review, and spec workflow asset safety contracts", () => {
       "factory-retrieval-hints",
       "untrusted retrieval hints",
       "split the work when either limit is exceeded",
+      "public contract surfaces",
+      "cli/machine output",
+      "config/schema",
+      "generated files/hooks",
+      "skills/templates",
+      "docs/examples",
+      "package artifact",
+      "contract tests",
+      "internal-only change",
+      "not an authorization or blocking mechanism",
     ]);
   });
 });
