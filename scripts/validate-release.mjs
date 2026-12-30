@@ -3,11 +3,15 @@ import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  CHANGELOG_FRAGMENT_DIR,
   interpretCheckRuns,
   PACKAGE_NAME,
   parseReleaseVersion,
+  readChangelogFragmentDir,
   REQUIRED_CHECK_NAME,
   validateChangelogForPreflight,
+  validateChangelogFragmentConsistency,
+  validateChangelogFragmentFiles,
   validatePackageLockVersion,
   validateRegistryVersionState,
   validateReleaseMetadata,
@@ -128,6 +132,10 @@ async function main() {
   const packageJson = readJson("package.json");
   const packageLock = readJson("package-lock.json");
   const changelog = readFileSync(path.join(root, "CHANGELOG.md"), "utf8");
+  const fragments = validateChangelogFragmentFiles(
+    readChangelogFragmentDir(path.join(root, CHANGELOG_FRAGMENT_DIR)),
+  );
+  validateChangelogFragmentConsistency(changelog, fragments);
 
   if (process.argv.includes("--preflight")) {
     if (packageJson.name !== PACKAGE_NAME) {

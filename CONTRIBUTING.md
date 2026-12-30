@@ -113,9 +113,19 @@ When public behavior changes, update every affected surface in the same PR:
 - packaged skills/templates and generated-context expectations;
 - tests that enforce documentation, workflow, schema, release, or packaging contracts.
 
-User-facing fixes, features, and changes to CLI/config/generated files/hooks/skills/public API should add or update an entry under the unreleased section of [CHANGELOG.md](CHANGELOG.md). Compatibility and deprecation impact must be classified using [docs/compatibility.md](docs/compatibility.md). Maintainers date and finalize entries during release preparation. Do not bump `package.json` or create release tags unless a maintainer explicitly asks; release policy is in [docs/publishing.md](docs/publishing.md).
+User-facing fixes, features, and changes to CLI/config/generated files/hooks/skills/public API must add exactly one changelog fragment file under `changelog.d/` instead of editing [CHANGELOG.md](CHANGELOG.md). Each fragment is a `<change-id>.md` file (lowercase letters, digits, and hyphens) with front matter declaring its changelog section, followed by one consumer-oriented entry without a leading bullet:
 
-Changelog version headings use `## X.Y.Z — YYYY-MM-DD` for releases or `## X.Y.Z — Unreleased` only for the first development entry. Use these section names in this order where applicable: `Breaking`, `Migration required`, `Security`, `Added`, `Changed`, `Deprecated`, `Fixed`, `Internal`. Every used section must be non-empty, consumer/action oriented, and a `Breaking` section requires `Migration required` guidance.
+```md
+---
+section: Fixed
+---
+
+pending worktree verification no longer reports stale results after a fast-forward pull.
+```
+
+Valid sections are `Breaking`, `Migration required`, `Security`, `Added`, `Changed`, `Deprecated`, `Fixed`, and `Internal`; every entry must be consumer/action oriented, and a `Breaking` change also needs a `Migration required` fragment. Because each change adds its own file, concurrent branches adding different fragments merge without textual conflicts; do not edit shared changelog sections in ordinary change PRs and do not use git union merge drivers for changelog content. `npm run release:preflight` (part of `npm run verify`) validates fragment filenames, section metadata, content, and duplicate change ids offline. Compatibility and deprecation impact must be classified using [docs/compatibility.md](docs/compatibility.md). Do not bump `package.json` or create release tags unless a maintainer explicitly asks; release policy is in [docs/publishing.md](docs/publishing.md).
+
+Fragments compose in deterministic order: sections render in the canonical order above and entries within a section render sorted by change id. One fragment records exactly one changelog entry; multi-line bodies render as a single entry with continuation indentation. Maintainers compose fragments into the dated `CHANGELOG.md` entry during release preparation with `npm run changelog:compose`; see [docs/publishing.md](docs/publishing.md).
 
 ## Dependencies and packaging
 

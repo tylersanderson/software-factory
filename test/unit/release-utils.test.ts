@@ -1,15 +1,20 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, test } from "vitest";
 import {
   canonicalTagForVersion,
   compareReleaseVersions,
+  composeChangelogFragments,
   distTagForVersion,
   hasDatedChangelogEntry,
+  insertComposedChangelogEntry,
   interpretCheckRuns,
   validateCanonicalTag,
   validateChangelogForPreflight,
   validateChangelogForRelease,
+  validateChangelogFragmentConsistency,
+  validateChangelogFragmentFiles,
   validateChangelogStructure,
   validatePackageLockVersion,
   validateRegistryVersionState,
@@ -17,6 +22,7 @@ import {
   validateReleaseNotesConsistency,
   validateVersionedDocumentationContent,
 } from "../../scripts/release-utils.mjs";
+import { cleanupTempDirs, createGitRepo, git } from "../helpers/git-fixture.js";
 
 function datedChangelog(version: string, date = "2026-12-16", section = "Added"): string {
   return `# Changelog\n\n## ${version} — ${date}\n\n### ${section}\n\n- release entry\n`;
@@ -362,6 +368,171 @@ describe("versioned documentation content validation", () => {
     expect(() => validateVersionedDocumentationContent({ version: "1.2.3", files: input })).toThrow(
       /stale version reference README\.md: 1\.2\.3\+build\.1[\s\S]*stale version reference README\.md: 1\.2\.3-rc\.10/,
     );
+  });
+});
+
+describe("changelog fragments", () => {
+  function fragment(section = "Fixed", body = "consumer-facing entry text"): string {
+    return `---\nsection: ${section}\n---\n\n${body}\n`;
+  }
+
+  test("validates identity, section metadata, and content offline", () => {
+    const fragments = validateChangelogFragmentFiles({
+      "guard-latency.md": fragment("Fixed", "exec-guard latency is bounded"),
+      "new-flag.md": fragment("Added", "adds a documented flag"),
+    });
+    expect(fragments).toEqual([
+      { id: "guard-latency", section: "Fixed", body: "exec-guard latency is bounded" },
+      { id: "new-flag", section: "Added", body: "adds a documented flag" },
+    ]);
+  });
+
+  test("rejects invalid filenames, unknown sections, and missing front matter", () => {
+    expect(() =>
+      validateChangelogFragmentFiles({
+        "Fix.md": fragment(),
+        "notes.txt": fragment(),
+        "README.md": fragment(),
+      }),
+    ).toThrow(/fragment filenames must match/);
+    expect(() => validateChangelogFragmentFiles({ "a.md": fragment("Misc") })).toThrow(
+      /not a recognized changelog section/,
+    );
+    expect(() => validateChangelogFragmentFiles({ "a.md": "no front matter\n" })).toThrow(
+      /must start with a '---' front-matter delimiter/,
+    );
+    expect(() => validateChangelogFragmentFiles({ "a.md": "---\nsection: Fixed\n" })).toThrow(
+      /missing its closing '---' delimiter/,
+    );
+    expect(() =>
+      validateChangelogFragmentFiles({ "a.md": "---\nsection: Fixed\ntype: bug\n---\n\nbody\n" }),
+    ).toThrow(/unsupported front-matter key 'type'/);
+    expect(() => validateChangelogFragmentFiles({ "a.md": "---\n---\n\nbody\n" })).toThrow(
+      /must declare a 'section' key/,
+    );
+  });
+
+  test("rejects empty, heading, and multi-entry fragment bodies", () => {
+    expect(() => validateChangelogFragmentFiles({ "a.md": fragment("Added", "  \n") })).toThrow(
+      /fragment body is empty/,
+    );
+    expect(() =>
+      validateChangelogFragmentFiles({ "a.md": fragment("Added", "### Details\n\ntext") }),
+    ).toThrow(/must not contain markdown headings/);
+    expect(() =>
+      validateChangelogFragmentFiles({ "a.md": fragment("Added", "one\n- two") }),
+    ).toThrow(/exactly one changelog entry/);
+    expect(() =>
+      validateChangelogFragmentFiles({ "a.md": fragment("Added", "x".repeat(5000)) }),
+    ).toThrow(/exceeds 4000 characters/);
+  });
+
+  test("rejects duplicate fragment change ids", () => {
+    expect(() =>
+      validateChangelogFragmentFiles({
+        "fix-bug.md": fragment(),
+        "fix_bug.md": fragment(),
+      }),
+    ).toThrow(/fragment filenames must match/);
+    expect(() =>
+      validateChangelogFragmentFiles({
+        "fix-bug.md": fragment(),
+        "Fix-bug.md": fragment(),
+      }),
+    ).toThrow(/duplicate fragment id 'fix-bug'/);
+  });
+
+  test("composes fragments in canonical section order then change-id order", () => {
+    const fragments = validateChangelogFragmentFiles({
+      "zeta.md": fragment("Fixed", "later fix"),
+      "alpha.md": fragment("Added", "an addition\nwith continuation"),
+      "beta.md": fragment("Fixed", "earlier fix"),
+    });
+    expect(composeChangelogFragments(fragments)).toBe(
+      "### Added\n\n- an addition\n  with continuation\n\n### Fixed\n\n- earlier fix\n- later fix",
+    );
+  });
+
+  test("rejects an Unreleased changelog entry while fragments are pending", () => {
+    const changelog = `## 0.4.0 — Unreleased\n\n### Added\n\n- pending\n\n## 0.3.0 — 2026-12-27\n\n### Added\n\n- released\n`;
+    const fragments = validateChangelogFragmentFiles({ "a.md": fragment() });
+    expect(() => validateChangelogFragmentConsistency(changelog, fragments)).toThrow(
+      /Unreleased entry/,
+    );
+    expect(() =>
+      validateChangelogFragmentConsistency(
+        "## 0.3.0 — 2026-12-27\n\n### Added\n\n- released\n",
+        fragments,
+      ),
+    ).not.toThrow();
+    expect(() => validateChangelogFragmentConsistency(changelog, [])).not.toThrow();
+  });
+
+  test("inserts a composed dated entry as the newest changelog entry", () => {
+    const changelog = `# Changelog\n\n## 0.3.0 — 2026-12-27\n\n### Added\n\n- released\n`;
+    const next = insertComposedChangelogEntry(
+      changelog,
+      "0.4.0",
+      "2026-12-30",
+      "### Fixed\n\n- composed fix",
+    );
+    expect(next).toBe(
+      `# Changelog\n\n## 0.4.0 — 2026-12-30\n\n### Fixed\n\n- composed fix\n\n## 0.3.0 — 2026-12-27\n\n### Added\n\n- released\n`,
+    );
+    expect(() =>
+      insertComposedChangelogEntry(changelog, "0.2.0", "2026-12-30", "### Fixed\n\n- old"),
+    ).toThrow(/descending semver order/);
+    expect(() =>
+      insertComposedChangelogEntry(changelog, "0.4.0", "2026-02-30", "### Fixed\n\n- bad date"),
+    ).toThrow(/real calendar date/);
+    expect(() =>
+      insertComposedChangelogEntry(changelog, "0.3.0", "2026-12-30", "### Fixed\n\n- dup"),
+    ).toThrow(/duplicate changelog version/);
+  });
+
+  test("two branches adding different fragments merge without a textual conflict", () => {
+    const repo = createGitRepo();
+    try {
+      git(repo, ["checkout", "-qb", "branch-a"]);
+      mkdirSync(path.join(repo, "changelog.d"), { recursive: true });
+      writeFileSync(
+        path.join(repo, "changelog.d", "branch-a-fix.md"),
+        fragment("Fixed", "fix from branch a"),
+      );
+      git(repo, ["add", "changelog.d/branch-a-fix.md"]);
+      git(repo, ["commit", "-qm", "add fragment a"]);
+      git(repo, ["checkout", "-q", "main"]);
+      git(repo, ["checkout", "-qb", "branch-b"]);
+      mkdirSync(path.join(repo, "changelog.d"), { recursive: true });
+      writeFileSync(
+        path.join(repo, "changelog.d", "branch-b-add.md"),
+        fragment("Added", "addition from branch b"),
+      );
+      git(repo, ["add", "changelog.d/branch-b-add.md"]);
+      git(repo, ["commit", "-qm", "add fragment b"]);
+      git(repo, ["merge", "--no-edit", "branch-a"]);
+      const files = validateChangelogFragmentFiles({
+        "branch-a-fix.md": readFileSync(path.join(repo, "changelog.d", "branch-a-fix.md"), "utf8"),
+        "branch-b-add.md": readFileSync(path.join(repo, "changelog.d", "branch-b-add.md"), "utf8"),
+      });
+      expect(files.map((item) => item.id)).toEqual(["branch-a-fix", "branch-b-add"]);
+    } finally {
+      cleanupTempDirs();
+    }
+  });
+
+  test("compose-changelog --check validates and previews fragments offline", () => {
+    const output = execFileSync("node", ["scripts/compose-changelog.mjs", "--check"], {
+      encoding: "utf8",
+    });
+    const fragments = validateChangelogFragmentFiles(
+      Object.fromEntries(
+        readdirSync("changelog.d")
+          .filter((name) => !name.startsWith("."))
+          .map((name) => [name, readFileSync(path.join("changelog.d", name), "utf8")]),
+      ),
+    );
+    expect(output.trim()).toBe(composeChangelogFragments(fragments));
   });
 });
 

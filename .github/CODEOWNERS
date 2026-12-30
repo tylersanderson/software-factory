@@ -13,6 +13,7 @@
 /scripts/pack-smoke.mjs @tylersanderson
 /scripts/coverage-summary.mjs @tylersanderson
 /scripts/validate-release.mjs @tylersanderson
+/scripts/compose-changelog.mjs @tylersanderson
 /scripts/create-release-artifact.mjs @tylersanderson
 /scripts/release-utils.mjs @tylersanderson
 /scripts/release-utils.d.mts @tylersanderson
@@ -34,6 +35,7 @@
 /SUPPORT.md @tylersanderson
 /SECURITY.md @tylersanderson
 /CHANGELOG.md @tylersanderson
+/changelog.d/ @tylersanderson
 
 # Security and release documentation
 /docs/publishing.md @tylersanderson

@@ -54,6 +54,28 @@ export function parseChangelogEntries(changelog: string): ChangelogEntry[];
 export function validateChangelogStructure(changelog: string): ChangelogEntry[];
 export function validateChangelogForRelease(changelog: string, version: unknown): ChangelogEntry;
 export function validateChangelogForPreflight(changelog: string, version: unknown): ChangelogEntry;
+export const CHANGELOG_FRAGMENT_DIR: string;
+export const CHANGELOG_FRAGMENT_NAME_PATTERN: RegExp;
+export const CHANGELOG_FRAGMENT_MAX_BODY_LENGTH: number;
+export interface ChangelogFragment {
+  id: string;
+  section: string;
+  body: string;
+}
+export function readChangelogFragmentDir(directory: string): Record<string, string>;
+export function validateChangelogFragmentFiles(files: Record<string, string>): ChangelogFragment[];
+export function composeChangelogFragments(fragments: ChangelogFragment[]): string;
+export function validateChangelogFragmentConsistency(
+  changelog: string,
+  fragments: ChangelogFragment[],
+): void;
+export function isRealCalendarDate(value: unknown): boolean;
+export function insertComposedChangelogEntry(
+  changelog: string,
+  version: unknown,
+  date: unknown,
+  body: string,
+): string;
 export function validateReleaseNotesConsistency(input: {
   version: unknown;
   changelog: string;
