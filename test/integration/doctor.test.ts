@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { formatDoctorReport, runDoctor } from "../../src/cli/doctor.js";
 import { writePrApprovalArtifact } from "../../src/core/pr-approvals.js";
+import { looksSensitiveEnvName } from "../../src/core/process-env.js";
 import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
 
 afterEach(() => cleanupTempDirs());
@@ -353,10 +354,15 @@ describe("doctor security checks", () => {
   test("classifies agent connector variables separately from secret-like names", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
-    const priorSock = process.env.SSH_AUTH_SOCK;
-    const priorToken = process.env.NODE_AUTH_TOKEN;
+    // Scrub ambient secret-like names (for example PGPASSWORD on windows
+    // runners) so the assertions isolate the variables under test.
+    const ambientPrior = new Map<string, string>();
+    for (const name of Object.keys(process.env)) {
+      if (!looksSensitiveEnvName(name)) continue;
+      ambientPrior.set(name, process.env[name]!);
+      delete process.env[name];
+    }
     process.env.SSH_AUTH_SOCK = "/tmp/agent.sock";
-    delete process.env.NODE_AUTH_TOKEN;
     try {
       const report = runDoctor(repo);
       expect(check(report, "ambient sensitive environment").ok).toBe(true);
@@ -370,10 +376,10 @@ describe("doctor security checks", () => {
       expect(ambient.detail).not.toContain("SSH_AUTH_SOCK");
       expect(ambient.remediation).toBeTruthy();
     } finally {
-      if (priorSock === undefined) delete process.env.SSH_AUTH_SOCK;
-      else process.env.SSH_AUTH_SOCK = priorSock;
-      if (priorToken === undefined) delete process.env.NODE_AUTH_TOKEN;
-      else process.env.NODE_AUTH_TOKEN = priorToken;
+      for (const name of Object.keys(process.env)) {
+        if (looksSensitiveEnvName(name)) delete process.env[name];
+      }
+      for (const [name, value] of ambientPrior) process.env[name] = value;
     }
   });
 
