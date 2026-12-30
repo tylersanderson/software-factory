@@ -389,6 +389,30 @@ describe("issue worktrees", () => {
     expect(reused.warnings.some((warning) => warning.includes("not a fast-forward"))).toBe(true);
   });
 
+  test("treats ordinary forward commits as expected progress in worktree status", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const created = createIssueWorktree(repo, "41", "status progress", "fix");
+
+    writeFileSync(path.join(created.path, "work.txt"), "work\n");
+    git(created.path, ["add", "work.txt"]);
+    git(created.path, ["commit", "-qm", "implementation progress"]);
+
+    const status = worktreeStatus(repo, "41", "issue");
+    expect(status.warnings.some((warning) => warning.includes("HEAD has moved"))).toBe(false);
+    expect(status.ahead).toBeGreaterThanOrEqual(1);
+  });
+
+  test("still warns in worktree status when the recorded preparation OID is not an ancestor", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const created = createIssueWorktree(repo, "42", "status rewrite", "fix");
+    git(created.path, ["commit", "--amend", "-qm", "rewritten base"]);
+
+    const status = worktreeStatus(repo, "42", "issue");
+    expect(status.warnings.some((warning) => warning.includes("HEAD has moved"))).toBe(true);
+  });
+
   test("honors configured worktree layout, port ranges, remote, and fetch disablement", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, {

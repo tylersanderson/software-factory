@@ -5,6 +5,7 @@ import { readWorktreeState } from "./worktree-state.js";
 import {
   findRegisteredWorktree,
   gitHead,
+  isAncestor,
   preferredBaseRef,
   worktreeTarget,
 } from "./worktree-target.js";
@@ -58,7 +59,12 @@ function worktreeStatusInternal(
       const problem = issueBranchOwnershipProblem(target, branch, preparation);
       if (problem) issues.push(problem);
     }
-    if (preparation?.branchOid && head && preparation.branchOid !== head) {
+    if (
+      preparation?.branchOid &&
+      head &&
+      preparation.branchOid !== head &&
+      !isAncestor(target.worktreeDir, preparation.branchOid, head)
+    ) {
       warnings.push("HEAD has moved since factory preparation completed");
     }
   }
