@@ -36,6 +36,12 @@ export function looksSensitiveEnvName(name: string): boolean {
   );
 }
 
+const AGENT_CONNECTOR_ENV_NAMES = new Set(["ssh_auth_sock", "dbus_session_bus_address"]);
+
+export function isAgentConnectorEnvName(name: string): boolean {
+  return AGENT_CONNECTOR_ENV_NAMES.has(name.toLowerCase());
+}
+
 export function buildSetupEnvironment(
   passEnv: string[],
   source: NodeJS.ProcessEnv = process.env,

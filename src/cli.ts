@@ -294,7 +294,9 @@ function printInitResult(result: InitResult, projectCwd: string): void {
   if (gaps.length > 0) {
     process.stdout.write("Readiness gaps:\n");
     for (const check of gaps) {
-      process.stdout.write(`- ${check.level} ${check.name}: ${check.detail}\n`);
+      process.stdout.write(
+        `- ${check.level} ${check.name}: ${check.detail}${check.remediation ? ` — ${check.remediation}` : ""}\n`,
+      );
     }
   } else {
     process.stdout.write("Readiness: no gaps detected.\n");
@@ -465,6 +467,7 @@ async function main(): Promise<void> {
               level: check.level,
               detail: check.detail,
               required: check.required,
+              ...(check.remediation ? { remediation: check.remediation } : {}),
             }))
         : result.config.verifyCommand
           ? []

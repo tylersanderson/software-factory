@@ -22,7 +22,7 @@ import {
 } from "../core/config.js";
 import { isRecord } from "../core/json-util.js";
 import { isGitRepository, runCommand, runGit } from "../core/git.js";
-import { looksSensitiveEnvName } from "../core/process-env.js";
+import { isAgentConnectorEnvName, looksSensitiveEnvName } from "../core/process-env.js";
 import { hooksPathSafetyProblem } from "../core/git-hooks.js";
 import { githubApiArgs } from "../core/github.js";
 import { evaluateWindowsFilesystemCompatibility } from "../core/platform-compatibility.js";
@@ -705,10 +705,11 @@ export function runDoctor(
       ? `${gitVersion.stdout.trim()}${gitVersionOk ? "" : " (git 2.36 or newer required)"}`
       : "git executable unavailable",
   );
+  const ghAvailable = commandAvailable("gh", ["--version"], cwd);
   add(
     DOCTOR_CHECK_NAMES.gh,
-    commandAvailable("gh", ["--version"], cwd),
-    "gh executable available",
+    ghAvailable,
+    ghAvailable ? "gh executable available" : "gh executable unavailable on PATH",
     false,
   );
   const inRepo = isGitRepository(cwd);
@@ -1026,7 +1027,9 @@ export function runDoctor(
           : "strict guard heuristics are explicitly disabled",
         false,
       );
-      const ambientSensitiveNames = Object.keys(process.env).filter(looksSensitiveEnvName).sort();
+      const ambientNames = Object.keys(process.env).filter(looksSensitiveEnvName).sort();
+      const ambientSensitiveNames = ambientNames.filter((name) => !isAgentConnectorEnvName(name));
+      const ambientConnectorNames = ambientNames.filter(isAgentConnectorEnvName);
       add(
         "ambient sensitive environment",
         ambientSensitiveNames.length === 0,
@@ -1035,6 +1038,13 @@ export function runDoctor(
           : "no secret-like environment variable names detected",
         false,
       );
+      if (ambientConnectorNames.length > 0) {
+        addLeveled(
+          "ambient agent connector environment",
+          "info",
+          `agent connector variable names are present: ${ambientConnectorNames.join(", ")}; these are capability handles rather than secret values, and factory execution still filters them`,
+        );
+      }
       addLeveled(
         "external merge enforcement",
         "info",
@@ -1123,13 +1133,17 @@ export function runDoctor(
     try {
       const sync = syncProject(cwd, { check: true });
       contentDrift = sync.changed.length > 0 || sync.conflicts.length > 0;
+      const fileDrift = sync.changed.filter((file) => file !== ".factory/manifest.json");
+      const manifestOnly = fileDrift.length === 0 && sync.changed.length > 0;
       add(
         "managed files",
         sync.changed.length === 0 && sync.conflicts.length === 0,
         sync.conflicts[0] ??
-          (sync.changed.length > 0
-            ? `${sync.changed.length} file(s) stale or missing`
-            : "up to date"),
+          (manifestOnly
+            ? "managed manifest metadata/hash drift: generated files are unchanged but .factory/manifest.json records stale content hashes"
+            : fileDrift.length > 0
+              ? `${fileDrift.length} generated file(s) stale or missing`
+              : "up to date"),
       );
     } catch (error) {
       contentDrift = true;
@@ -1282,6 +1296,14 @@ export function runDoctor(
   }
 
   for (const check of checks) {
+    if (check.name === DOCTOR_CHECK_NAMES.gh && !check.ok) {
+      check.remediation =
+        "install the GitHub CLI (gh) and ensure it is on PATH, then run 'gh auth login'";
+    }
+    if (check.name === "ambient sensitive environment" && !check.ok) {
+      check.remediation =
+        "unset unneeded secret-like variables in the agent host environment or launch the host from a cleaner shell";
+    }
     if (check.name === DOCTOR_CHECK_NAMES.labels && check.level === "warn") {
       check.remediation = `run '${cliPrefix} labels create' after confirming gh authentication`;
     }
@@ -1296,6 +1318,9 @@ export function runDoctor(
     }
     if (check.name === "operation journal" && !check.ok) {
       check.remediation = `run '${cliPrefix} recover' for recovery instructions`;
+    }
+    if (!check.ok && (check.level === "warn" || check.level === "fail") && !check.remediation) {
+      check.remediation = `resolve the reported condition, then re-run '${cliPrefix} doctor'`;
     }
   }
 
