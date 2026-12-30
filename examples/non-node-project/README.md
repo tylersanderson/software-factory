@@ -17,12 +17,27 @@ mkdir -p .factory
 cp factory.config.json .factory/config.json
 sfactory sync
 sfactory doctor
+```
+
+Every command above is valid under this example's strict lifecycle configuration. To exercise the strict GitHub-backed issue and worktree path (requires `gh` and a real eligible issue), follow [GitHub-backed strict lifecycle mode](../../docs/manual-operator.md#github-backed-strict-lifecycle-mode-default).
+
+## Optional: advisory-mode-only local layout exercise
+
+This is **not** validation of the strict reference configuration. Explicit slug/prefix worktree creation without GitHub metadata requires a repository deliberately configured with advisory lifecycle mode; `--no-fetch` alone does not skip strict lifecycle or ownership validation. Advisory mode is a deliberate trust decision and is not the default. In a separate disposable copy, set the following in `.factory/config.json` (do not change `factory.config.json` in this example):
+
+```json
+"security": { "lifecycleMode": "advisory" }
+```
+
+Then:
+
+```bash
 sfactory worktree create 123 example-task chore --no-fetch
 sfactory worktree status 123
 sfactory worktree clean 123 --if-exists
 ```
 
-The explicit slug/prefix form demonstrates local operation when GitHub issue metadata is unavailable.
+See [Advisory lifecycle mode offline use](../../docs/manual-operator.md#advisory-lifecycle-mode-offline-use).
 
 ## Validate a fresh init instead
 

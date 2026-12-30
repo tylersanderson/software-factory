@@ -40,6 +40,26 @@ describe("configuration example and schema contracts", () => {
     },
   );
 
+  test("non-node example keeps strict validation separate from advisory-only offline worktree creation", () => {
+    const readmeText = readFileSync(path.resolve("examples/non-node-project/README.md"), "utf8");
+    const strictSection = readmeText
+      .split(/^## Validate this exact configuration$/m)[1]!
+      .split(/^## /m)[0]!;
+    expect(strictSection).not.toContain("--no-fetch");
+    expect(strictSection).toContain("sfactory sync");
+    expect(strictSection).toContain("sfactory doctor");
+    expect(strictSection).toContain(
+      "manual-operator.md#github-backed-strict-lifecycle-mode-default",
+    );
+    const advisorySection = readmeText.split(
+      /^## Optional: advisory-mode-only local layout exercise$/m,
+    )[1];
+    expect(advisorySection).toBeDefined();
+    expect(advisorySection).toContain("sfactory worktree create 123 example-task chore --no-fetch");
+    expect(advisorySection).toMatch(/not\W+validation of the strict/i);
+    expect(advisorySection).toContain('"lifecycleMode": "advisory"');
+  });
+
   test("JSON config examples in README and docs validate against the real schema", () => {
     const files = [path.resolve("README.md"), ...markdownFiles("docs")];
     let checked = 0;
