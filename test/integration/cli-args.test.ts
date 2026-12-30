@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { validateConfig as validateConfigRaw } from "../../src/core/config.js";
 import { packageVersion } from "../../src/core/package-meta.js";
-import { runCli } from "../helpers/cli.js";
+import { expectCliJsonFailure, runCli } from "../helpers/cli.js";
 import { PROCESS_HEAVY_WINDOWS_TIMEOUT_MS } from "../helpers/test-timeouts.js";
 import { afterEach, describe, expect, test } from "vitest";
 import { cleanupTempDirs, createGitRepo, writeFactoryConfig } from "../helpers/git-fixture.js";
@@ -100,6 +100,34 @@ describe("CLI argument validation", () => {
     expect(badIssue.status).toBe(1);
     expect(badIssue.stderr).toContain("[CLI_USAGE]");
     expect(badIssue.stderr).toContain("--issue");
+  });
+
+  test("pr record-review emits a JSON error envelope for fatal errors under --json", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const sha = "0123456789abcdef0123456789abcdef01234567";
+    for (const args of [
+      ["pr", "record-review", "--json"],
+      ["pr", "record-review", "--issue", "42", "--head", "not-a-sha", "--json"],
+      [
+        "pr",
+        "record-review",
+        "--issue",
+        "not-an-issue",
+        "--head",
+        sha,
+        "--merge-base",
+        sha,
+        "--standards-findings",
+        "0",
+        "--spec-findings",
+        "0",
+        "--json",
+      ],
+      ["pr", "--bogus", "record-review", "--json"],
+    ]) {
+      expectCliJsonFailure(runCli(args, repo), "CLI_USAGE");
+    }
   });
 
   test("pr record-review validates integration review kind commit tuple flags", () => {
