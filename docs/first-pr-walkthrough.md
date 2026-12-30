@@ -59,21 +59,25 @@ sfactory issue mark-ready <issue>
 
 This is deliberately interactive. An agent must not self-approve readiness or write the readiness binding. The command records a server-visible digest of the exact issue title/body; later title/body edits fail closed until you review and run it again, while ordinary comments do not invalidate approval. In repositories that configure `security.readyApprovers`, the GitHub actor applying the ready label and writing the binding must also be in that allowlist.
 
-## 4. Create the isolated worktree
+## 4. Claim the issue and create the isolated worktree
 
-Use the exact invocation shown by the project operating contract (`sfactory context`, or `.factory/context.md` in vendored mode). Typically:
+In strict lifecycle mode an issue worktree can only be created after the issue has been claimed. `/factory-run` (step 5) performs inspection, the claim, and worktree creation or reuse for you, so you normally do not run these commands by hand. To do it manually, use the exact invocation shown by the project operating contract (`sfactory context`, or `.factory/context.md` in vendored mode). Typically:
 
 ```bash
+sfactory issue inspect <issue>
+sfactory issue transition <issue> --to factory:in-progress --claim fresh
 sfactory worktree create <issue>
 ```
 
-The command creates a branch and sibling worktree for the issue, applies configured non-secret template copies, and runs explicitly configured setup commands. Record the printed path. Do not turn an existing random checkout into the factory worktree; let the CLI construct it so metadata and ownership are consistent.
+Use `--claim fresh` only for an unowned `factory:ready` issue. Use `--claim resume` only to continue your own interrupted run when `issue inspect` reports matching ownership continuity, and `--claim takeover` only for an explicit handoff. Never change lifecycle labels directly with `gh`, and do not run `worktree create` before the claim: it refuses with `ISSUE_OWNERSHIP_REFUSED` for an unowned issue.
+
+The worktree command creates a branch and sibling worktree for the issue, applies configured non-secret template copies, and runs explicitly configured setup commands. Record the printed path. Do not turn an existing random checkout into the factory worktree; let the CLI construct it so metadata and ownership are consistent.
 
 For machines without network access, `--no-fetch` is available only when the stale-base risk is understood. Teams can also disable fetches per machine through `.factory/config.local.json` without weakening repository policy.
 
 ## 5. Implement with `/factory-run`
 
-Open or attach the agent session according to the project host instructions, then run `/factory-run <issue>` from the trusted workflow context. The implementation loop should:
+Open or attach the agent session according to the project host instructions, then run `/factory-run <issue>` from the trusted workflow context. It inspects ownership, claims the issue, and creates or reuses the worktree before the implementation loop, which should:
 
 1. read the approved issue specification and project instructions;
 2. make the smallest coherent change;
