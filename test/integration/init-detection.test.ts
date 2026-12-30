@@ -1,8 +1,12 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { expectCliSuccess, runCli } from "../helpers/cli.js";
-import { detectInstallMode, detectVerifyCandidates } from "../../src/cli/init.js";
+import {
+  detectInstallMode,
+  detectVerifyCandidates,
+  detectVerifyCommand,
+} from "../../src/cli/init.js";
 import { cleanupTempDirs, createGitRepo, git, makeTempDir } from "../helpers/git-fixture.js";
 
 afterEach(() => cleanupTempDirs());
@@ -181,11 +185,36 @@ describe("init package-manager and base-branch detection", () => {
     expect(initAndRead(repo).verifyCommand).toBe("just verify");
   });
 
-  test("detects a scripts/verify entrypoint", () => {
+  test("detects an executable scripts/verify entrypoint", () => {
     const repo = createGitRepo();
     mkdirSync(path.join(repo, "scripts"), { recursive: true });
     writeFileSync(path.join(repo, "scripts", "verify"), "#!/bin/sh\nexit 0\n");
+    chmodSync(path.join(repo, "scripts", "verify"), 0o755);
     expect(initAndRead(repo).verifyCommand).toBe("./scripts/verify");
+  });
+
+  test("does not auto-select a non-executable scripts/verify script", () => {
+    const repo = createGitRepo();
+    mkdirSync(path.join(repo, "scripts"), { recursive: true });
+    writeFileSync(path.join(repo, "scripts", "verify"), "#!/bin/sh\nexit 0\n");
+    chmodSync(path.join(repo, "scripts", "verify"), 0o644);
+    expect(initAndRead(repo).verifyCommand ?? "").toBe("");
+  });
+
+  test("does not auto-select a non-executable scripts/verify.sh script", () => {
+    const repo = createGitRepo();
+    mkdirSync(path.join(repo, "scripts"), { recursive: true });
+    writeFileSync(path.join(repo, "scripts", "verify.sh"), "#!/bin/sh\nexit 0\n");
+    chmodSync(path.join(repo, "scripts", "verify.sh"), 0o644);
+    expect(initAndRead(repo).verifyCommand ?? "").toBe("");
+  });
+
+  test("does not auto-select scripts/verify as a direct command on Windows", () => {
+    const repo = createGitRepo();
+    mkdirSync(path.join(repo, "scripts"), { recursive: true });
+    writeFileSync(path.join(repo, "scripts", "verify"), "#!/bin/sh\nexit 0\n");
+    writeFileSync(path.join(repo, "scripts", "verify.sh"), "#!/bin/sh\nexit 0\n");
+    expect(detectVerifyCommand(repo, null, { platform: "win32" })).toBe("");
   });
 
   test("offers lower-confidence Node and polyglot verification candidates without auto-selecting them", () => {
