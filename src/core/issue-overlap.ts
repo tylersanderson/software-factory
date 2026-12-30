@@ -131,7 +131,11 @@ function hintEvidence(body: string | undefined, label: string, warnings: string[
       addEvidence(map, filePath, { source: "hint" });
     }
     for (const warning of hints.warnings) warnings.push(`${label}: ${warning}`);
-  } else if (hints.state === "invalid") {
+  } else if (hints.state === "absent") {
+    warnings.push(
+      `${label}: no retrieval hints provided; overlap relies on branch/PR evidence only`,
+    );
+  } else {
     for (const warning of hints.warnings) warnings.push(`${label}: ${warning}`);
   }
   return { state: hints.state, map };

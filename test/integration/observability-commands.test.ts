@@ -846,6 +846,9 @@ describe("issue overlap", () => {
       expect(byIssue[10]!.paths.map((item) => item.path)).toEqual(["src/a.ts", "src/c.ts"]);
       expect(byIssue[10]!.paths[0]!.otherEvidence).toEqual([{ source: "pr", ref: "PR #80" }]);
       expect(json.warnings.some((warning) => warning.includes("issue #10"))).toBe(true);
+      expect(json.warnings).toContain(
+        "issue #9: no retrieval hints provided; overlap relies on branch/PR evidence only",
+      );
     } finally {
       restore();
     }
