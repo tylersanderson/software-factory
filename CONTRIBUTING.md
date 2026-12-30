@@ -37,19 +37,20 @@ The repository `.npmrc` also sets `ignore-scripts=true`; the explicit flags make
 
 ## Commands
 
-| Command                                  | Purpose                                                                                                |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `npm run format`                         | Format files with Prettier.                                                                            |
-| `npm run format:check`                   | Check formatting without writing.                                                                      |
-| `npm run lint`                           | Run ESLint.                                                                                            |
-| `npm run typecheck`                      | Run TypeScript without emitting output.                                                                |
-| `npm run build`                          | Clean and compile `dist/`.                                                                             |
-| `node scripts/measure-guard-latency.mjs` | Measure offline exec-guard latency by command class after building; use `--json` for duration samples. |
-| `npm test`                               | Run Vitest.                                                                                            |
-| `npm run test:ci`                        | Run tests once in CI mode.                                                                             |
-| `npm run test:coverage`                  | Run tests with coverage output.                                                                        |
-| `npm run test:pack`                      | Build and smoke-test the packed tarball.                                                               |
-| `npm run verify`                         | Full required gate: format check, lint, typecheck, build, tests, package smoke, and release preflight. |
+| Command                                  | Purpose                                                                                                            |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `npm run format`                         | Format files with Prettier.                                                                                        |
+| `npm run format:check`                   | Check formatting without writing.                                                                                  |
+| `npm run lint`                           | Run ESLint.                                                                                                        |
+| `npm run typecheck`                      | Run TypeScript without emitting output.                                                                            |
+| `npm run build`                          | Clean and compile `dist/`.                                                                                         |
+| `node scripts/measure-guard-latency.mjs` | Measure offline exec-guard latency by command class after building; use `--json` for duration samples.             |
+| `npm test`                               | Run Vitest.                                                                                                        |
+| `npm run test:ci`                        | Run tests once in CI mode.                                                                                         |
+| `npm run test:coverage`                  | Run tests with coverage output.                                                                                    |
+| `npm run test:pack`                      | Build and smoke-test the packed tarball.                                                                           |
+| `npm run sync:check`                     | Read-only check that committed managed output and manifest metadata are synchronized.                              |
+| `npm run verify`                         | Full required gate: format check, lint, typecheck, build, sync check, tests, package smoke, and release preflight. |
 
 For targeted tests, pass file arguments through npm, for example:
 
@@ -130,9 +131,10 @@ Before opening a PR:
 
 1. keep the change scoped to the issue;
 2. run targeted tests during development;
-3. run `npm run verify`;
-4. update docs/examples/schema/changelog where applicable;
-5. complete the PR template honestly, including risk and security impact.
+3. after changing managed inputs (`.factory/config.json`, `assets/`, sync logic), regenerate committed managed output with `npm run factory:sync` and include the results — `npm run verify` fails on stale managed output or manifest metadata;
+4. run `npm run verify`;
+5. update docs/examples/schema/changelog where applicable;
+6. complete the PR template honestly, including risk and security impact.
 
 Use Conventional-Commit-style PR titles where practical, such as `fix:`, `feat:`, `docs:`, `test:`, `ci:`, or `chore:`. Maintainers may squash or edit titles during merge. Individual commits should be understandable, but the PR title is the most important convention.
 

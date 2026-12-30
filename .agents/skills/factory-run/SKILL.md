@@ -87,6 +87,8 @@ Do not refactor unrelated code merely because you noticed it. If an adjacent def
 
 Run `sfactory worktree verify <issue-number>` for the canonical verification gate, plus targeted tests required by the project guidance. Inspect failures carefully and fix root causes rather than weakening tests or disabling gates.
 
+When your changes touch managed inputs — `.factory/config.json`, packaged `assets/` skills/templates/schema, or sync/generation logic — regenerate managed output with the project's canonical sync command shown in the operating contract before verifying, and commit the regenerated files. Do not hand-edit generated output; verification fails on stale managed output or manifest metadata.
+
 Stop after the configured maximum repair cycles (default 3). If still red, push no code, run `sfactory issue transition <issue-number> --to factory:needs-human`, and report the exact failing gate, root-cause hypothesis, and what you tried.
 
 ### 7. Commit and independently review

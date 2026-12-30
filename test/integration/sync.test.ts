@@ -15,7 +15,7 @@ import { packageVersion } from "../../src/core/package-meta.js";
 import { FACTORY_SKILLS } from "../../src/core/skills.js";
 import { syncProject, syncProjectWithInternalOptions } from "../../src/sync/sync-project.js";
 import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
-import { injectManagedFile } from "../helpers/managed-fixture.js";
+import { injectManagedFile, readManagedManifest } from "../helpers/managed-fixture.js";
 
 afterEach(() => cleanupTempDirs());
 
@@ -702,6 +702,57 @@ describe("syncProject", () => {
     expect(check.conflicts).toEqual([]);
     expect(check.changed).toContain("package.json");
     expect(check.changed).not.toContain(".factory/context.md");
+  });
+
+  test("check reports stale managed output and manifest metadata without writing", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    syncProject(repo, { packageScripts: false });
+    git(repo, ["add", "-A"]);
+    git(repo, ["commit", "-qm", "managed install"]);
+
+    // The drift class that reached main: a deleted managed file plus a stale
+    // recorded content hash for an unchanged managed file.
+    const missingSkill = ".agents/skills/factory-spec/SKILL.md";
+    rmSync(path.join(repo, missingSkill));
+    const manifest = readManagedManifest(repo);
+    manifest.files[".factory/context.md"] = "0".repeat(64);
+    writeFileSync(
+      path.join(repo, ".factory", "manifest.json"),
+      `${JSON.stringify(manifest, null, 2)}\n`,
+    );
+
+    const statusBefore = git(repo, ["status", "--porcelain"]);
+    const manifestBefore = readFileSync(path.join(repo, ".factory", "manifest.json"), "utf8");
+    const check = syncProject(repo, { check: true, packageScripts: false });
+
+    expect(check.conflicts).toEqual([]);
+    expect(check.changed).toContain(missingSkill);
+    expect(check.changed).toContain(".factory/manifest.json");
+    // The check reports drift but never repairs it.
+    expect(existsSync(path.join(repo, missingSkill))).toBe(false);
+    expect(readFileSync(path.join(repo, ".factory", "manifest.json"), "utf8")).toBe(manifestBefore);
+    expect(git(repo, ["status", "--porcelain"])).toBe(statusBefore);
+  });
+
+  test("check covers drift in every canonical managed skill copy", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    syncProject(repo, { packageScripts: false });
+
+    const manifest = readManagedManifest(repo);
+    const expected = FACTORY_SKILLS.map((skill) => `.agents/skills/${skill}/SKILL.md`);
+    for (const rel of expected) {
+      expect(Object.keys(manifest.files), `${rel} recorded in manifest`).toContain(rel);
+    }
+
+    for (const rel of expected) rmSync(path.join(repo, rel));
+    const check = syncProject(repo, { check: true, packageScripts: false });
+    expect(check.conflicts).toEqual([]);
+    for (const rel of expected) {
+      expect(check.changed, `${rel} reported as drift`).toContain(rel);
+      expect(existsSync(path.join(repo, rel))).toBe(false);
+    }
   });
 
   test("reports user modifications to managed files", () => {

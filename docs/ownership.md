@@ -28,8 +28,8 @@ The ownership boundary determines what may be edited directly and what `sync` ma
 
 ## Practical rules
 
-1. Change `.factory/config.json`, then run `sfactory sync`; do not edit generated output to make persistent changes.
-2. Use `sfactory sync --check` in CI to detect drift.
+1. Change `.factory/config.json`, then run `sfactory sync`; do not edit generated output to make persistent changes. Commit the regenerated output together with the source change.
+2. Use `sfactory sync --check` in the project verification gate and CI to detect drift; the check is read-only and fails on stale managed output or stale manifest metadata without rewriting it.
 3. Use `--force` only after reviewing modified managed content. Backups are written before forced replacement.
 4. Do not run `sync` after uninstall unless reinstalling; it will recreate managed state from the preserved config.
 5. Merged host hook files can remain as structurally empty files after uninstall because the implementation cannot always prove they did not exist before installation.

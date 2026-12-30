@@ -55,9 +55,10 @@
     "test": "vitest --testTimeout=20000",
     "test:ci": "vitest run --testTimeout=20000",
     "test:pack": "npm run build && node scripts/pack-smoke.mjs",
-    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run build && npm run test:ci && npm run test:pack && npm run release:preflight",
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run build && npm run sync:check && npm run test:ci && npm run test:pack && npm run release:preflight",
     "test:coverage": "npm run clean && tsc -p tsconfig.coverage.json && vitest run --testTimeout=20000 --coverage",
     "release:preflight": "node scripts/validate-release.mjs --preflight",
+    "sync:check": "node dist/cli.js sync --check",
     "factory:sync": "npm run build && node dist/cli.js sync"
   },
   "keywords": [
