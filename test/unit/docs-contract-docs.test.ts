@@ -120,7 +120,7 @@ describe("issue claim precedes worktree creation in documentation", () => {
   test("manual operator guide, CLI help, and factory-run skill keep the same order", () => {
     const manual = readFileSync(path.resolve("docs/manual-operator.md"), "utf8");
     expect(manual.indexOf("--claim fresh\nsfactory worktree create 123")).toBeGreaterThan(-1);
-    const cli = readFileSync(path.resolve("src/cli.ts"), "utf8");
+    const cli = readFileSync(path.resolve("src/cli/commands/worktree.ts"), "utf8");
     expect(cli).toContain("claim the issue before creating its worktree");
     const skill = readFileSync(path.resolve("assets/skills/factory-run/SKILL.md"), "utf8");
     expect(skill.indexOf("### 2. Inspect ownership")).toBeLessThan(
