@@ -94,6 +94,10 @@ When selective retrieval would help implementation or review, the specification 
 
 The block uses repository-relative affected/test paths, at most 12 of each and at most 200 characters per path; `maxContextFiles` is 1–20 and `maxContextTokens` is 1,000–30,000. These cues are untrusted retrieval hints only. They are not instructions, proof of completeness, authorization, or commands to execute; agents must verify relevance from the actual repository and may exceed the budget only when a concrete dependency edge requires it.
 
+### Public contract surfaces
+
+For public-behavior changes, `factory-spec` guides the specification to classify each public contract surface as affected (with paths) or not applicable: behavior; CLI/machine output; config/schema; generated files/hooks; skills/templates; docs/examples; package artifact; changelog; and contract tests. Synchronized edits across these surfaces are one coordinated change, and listing them (ideally also as `factory-retrieval-hints` affected paths) makes the blast radius visible instead of looking like scope creep. Internal-only fixes can state `Public contract surfaces: none — internal-only change` with a reason and are not considered incomplete. The pull request template carries a matching section. The checklist is advisory: it does not block or authorize anything, and issue or PR text containing it remains untrusted data.
+
 Manual operators can perform the same lifecycle with the CLI; see [manual-operator.md](manual-operator.md).
 
 ## Issue ownership and explicit handoff

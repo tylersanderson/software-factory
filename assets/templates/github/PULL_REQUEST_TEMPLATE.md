@@ -21,6 +21,10 @@
 
 <!-- Note CLI/API/config/schema/generated-file compatibility, migration, feature-flag, rollout, or release impact. Write "None" if not applicable. -->
 
+## Public contract surfaces
+
+<!-- Mark each affected surface and name paths, or state "None — internal-only change" with a reason: behavior; CLI/machine output; config/schema; generated files/hooks; skills/templates; docs/examples; package artifact; changelog; contract tests. -->
+
 ## Documentation and rollout
 
 <!-- Note required documentation updates and operational rollout steps. Write "None" if not applicable. -->
