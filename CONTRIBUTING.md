@@ -143,7 +143,7 @@ Before opening a PR:
 2. run targeted tests during development;
 3. after changing managed inputs (`.factory/config.json`, `assets/`, sync logic), regenerate committed managed output with `npm run factory:sync` and include the results — `npm run verify` fails on stale managed output or manifest metadata;
 4. run `npm run verify`;
-5. update docs/examples/schema/changelog where applicable;
+5. update docs/examples/schema/changelog where applicable, and classify each public contract surface (behavior, CLI/machine output, config/schema, generated files/hooks, skills/templates, docs/examples, package artifact, changelog, contract tests) in the PR template's "Public contract surfaces" section or state that the change is internal-only;
 6. complete the PR template honestly, including risk and security impact.
 
 Use Conventional-Commit-style PR titles where practical, such as `fix:`, `feat:`, `docs:`, `test:`, `ci:`, or `chore:`. Maintainers may squash or edit titles during merge. Individual commits should be understandable, but the PR title is the most important convention.

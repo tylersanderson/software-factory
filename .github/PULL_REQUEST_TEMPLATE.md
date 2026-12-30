@@ -33,6 +33,10 @@
 
 <!-- Consider untrusted PR content, control-plane files, agent authority, exec-guard/trust behavior, hooks, setup commands, secrets, destructive git operations, release automation, and branch-protection assumptions. Do not include sensitive details. -->
 
+## Public contract surfaces
+
+<!-- Mark each affected surface and name paths, or state "None — internal-only change" with a reason: behavior; CLI/machine output; config/schema; generated files/hooks; skills/templates; docs/examples; package artifact; changelog; contract tests. -->
+
 ## Compatibility, documentation, and release impact
 
 <!-- Note CLI/config/schema/generated files/hooks/skills/public API compatibility, migration, rollout, release, and changelog impact. -->
