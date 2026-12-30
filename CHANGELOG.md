@@ -1,11 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Changed
-
-- lifecycle refusal, branch-already-checked-out, and unknown-skill errors now end with a concrete safe next command using the project CLI prefix.
-
 ## 0.3.0 — 2026-12-27
 
 ### Breaking
