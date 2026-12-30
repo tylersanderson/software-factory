@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncProject } from "../../src/sync/sync-project.js";
 import path from "node:path";
@@ -327,6 +328,63 @@ describe("doctor security checks", () => {
       if (prior === undefined) delete process.env[variable];
       else process.env[variable] = prior;
     }
+  });
+
+  test("reports missing gh honestly with remediation", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const bin = path.join(repo, "..", `${path.basename(repo)}-bin`);
+    mkdirSync(bin, { recursive: true });
+    const gitPath = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    symlinkSync(gitPath, path.join(bin, "git"));
+    const priorPath = process.env.PATH;
+    process.env.PATH = bin;
+    try {
+      const gh = check(runDoctor(repo), "gh");
+      expect(gh.ok).toBe(false);
+      expect(gh.detail).not.toBe("gh executable available");
+      expect(gh.detail).toContain("unavailable");
+      expect(gh.remediation).toBeTruthy();
+    } finally {
+      process.env.PATH = priorPath;
+    }
+  });
+
+  test("classifies agent connector variables separately from secret-like names", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const priorSock = process.env.SSH_AUTH_SOCK;
+    const priorToken = process.env.NODE_AUTH_TOKEN;
+    process.env.SSH_AUTH_SOCK = "/tmp/agent.sock";
+    delete process.env.NODE_AUTH_TOKEN;
+    try {
+      const report = runDoctor(repo);
+      expect(check(report, "ambient sensitive environment").ok).toBe(true);
+      const connector = check(report, "ambient agent connector environment");
+      expect(connector.level).toBe("info");
+      expect(connector.detail).toContain("SSH_AUTH_SOCK");
+      process.env.NODE_AUTH_TOKEN = "x";
+      const ambient = check(runDoctor(repo), "ambient sensitive environment");
+      expect(ambient.ok).toBe(false);
+      expect(ambient.detail).toContain("NODE_AUTH_TOKEN");
+      expect(ambient.detail).not.toContain("SSH_AUTH_SOCK");
+      expect(ambient.remediation).toBeTruthy();
+    } finally {
+      if (priorSock === undefined) delete process.env.SSH_AUTH_SOCK;
+      else process.env.SSH_AUTH_SOCK = priorSock;
+      if (priorToken === undefined) delete process.env.NODE_AUTH_TOKEN;
+      else process.env.NODE_AUTH_TOKEN = priorToken;
+    }
+  });
+
+  test("every actionable warn or fail check carries remediation", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    git(repo, ["config", "core.hooksPath", ".githooks"]);
+    const report = runDoctor(repo);
+    const actionable = report.checks.filter((c) => c.level === "warn" || c.level === "fail");
+    expect(actionable.length).toBeGreaterThan(0);
+    for (const c of actionable) expect(c.remediation, c.name).toBeTruthy();
   });
 
   test("warns when core.hooksPath is checkout-controlled", () => {

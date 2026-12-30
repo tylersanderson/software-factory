@@ -419,7 +419,8 @@ exit 0
     const managedFiles = check(report, "managed files");
     expect(managedFiles.ok).toBe(false);
     expect(managedFiles.required).toBe(true);
-    expect(managedFiles.detail).toContain("1 file(s) stale or missing");
+    expect(managedFiles.detail).toContain("metadata/hash drift");
+    expect(managedFiles.detail).not.toContain("stale or missing");
     expect(readFileSync(path.join(repo, managedPath), "utf8")).toBe(originalContent);
   });
 
