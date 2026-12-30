@@ -138,6 +138,9 @@ Inspect and recover from an interrupted sync/init/uninstall operation.`,
   sfactory worktree prune [--json]
 
 Create, inspect, repair, verify, and clean factory issue and PR worktrees.
+In strict lifecycle mode, claim the issue before creating its worktree: run
+'sfactory issue transition <issue-number> --to factory:in-progress --claim fresh'
+(or --claim resume / --claim takeover as appropriate) first.
 Pass --pr to target PR worktrees instead of issue worktrees. Issue-only flags
 (--reuse-branch, --delete-branch) are rejected together with --pr.
 

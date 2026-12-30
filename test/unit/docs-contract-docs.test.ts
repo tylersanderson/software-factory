@@ -104,3 +104,27 @@ describe("documentation domain contracts", () => {
     expect(readme()).toContain("factory-conflict-repair <pr>");
   });
 });
+
+describe("issue claim precedes worktree creation in documentation", () => {
+  const claim = "issue transition <issue> --to factory:in-progress --claim fresh";
+  test("first-PR walkthrough claims before creating the worktree", () => {
+    const doc = readFileSync(path.resolve("docs/first-pr-walkthrough.md"), "utf8");
+    const claimAt = doc.indexOf(claim);
+    expect(claimAt).toBeGreaterThan(-1);
+    for (const match of doc.matchAll(/worktree create <issue>/g)) {
+      expect(match.index).toBeGreaterThan(claimAt);
+    }
+    expect(doc).toContain("--claim resume");
+    expect(doc).toContain("--claim takeover");
+  });
+  test("manual operator guide, CLI help, and factory-run skill keep the same order", () => {
+    const manual = readFileSync(path.resolve("docs/manual-operator.md"), "utf8");
+    expect(manual.indexOf("--claim fresh\nsfactory worktree create 123")).toBeGreaterThan(-1);
+    const cli = readFileSync(path.resolve("src/cli.ts"), "utf8");
+    expect(cli).toContain("claim the issue before creating its worktree");
+    const skill = readFileSync(path.resolve("assets/skills/factory-run/SKILL.md"), "utf8");
+    expect(skill.indexOf("### 2. Inspect ownership")).toBeLessThan(
+      skill.indexOf("### 3. Create or reuse the isolated worktree"),
+    );
+  });
+});
