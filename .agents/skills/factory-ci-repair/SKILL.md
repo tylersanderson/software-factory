@@ -1,11 +1,16 @@
 ---
 name: factory-ci-repair
 description: Inspect failing factory PR checks, perform a bounded repair in the owning issue worktree, and watch replacement CI. Use after a factory PR has failing GitHub Actions checks. Never merges.
+argument-hint: "<pr-number>"
 ---
 
 # factory-ci-repair
 
 Repair one factory-owned PR's failing GitHub Actions checks within the configured repair budget. You write bounded fixes; you never merge.
+
+## Input
+
+The text after the skill name in a slash-command invocation (for example `/factory-ci-repair 123`) is `<pr-number>` — the factory-owned pull request whose checks this workflow repairs. A bare integer, `123` or `#123`, is always that number; never ask what it refers to.
 
 This workflow is scoped to failing hosted CI. If the PR is conflicting with the configured base branch, use `factory-conflict-repair` instead; do not perform merge-conflict resolution here.
 

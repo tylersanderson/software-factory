@@ -1,6 +1,7 @@
 ---
 name: factory-review
 description: "Review changes since a fixed point on two independent axes: Standards compliance and Spec compliance. Use before opening a Software Factory PR or when asked to review a branch or worktree."
+argument-hint: "<issue-number>"
 ---
 
 # factory-review
@@ -8,6 +9,8 @@ description: "Review changes since a fixed point on two independent axes: Standa
 Perform an independent two-axis review of the changes since a fixed point. This skill reports findings; it does not approve its own implementation and never merges.
 
 ## Inputs
+
+The text after the skill name in a slash-command invocation (for example `/factory-review 123`) is `<issue-number>` — the issue whose spec the review checks against. A bare integer, `123` or `#123`, is always that number; never ask what it refers to.
 
 Determine and pin:
 

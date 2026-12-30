@@ -1,11 +1,16 @@
 ---
 name: factory-spec
 description: Turn a rough idea or factory:draft GitHub issue into a grounded, testable factory:ready specification. Use when refining requirements before running factory-run.
+argument-hint: "[issue-number]"
 ---
 
 # factory-spec
 
 Convert a rough idea or `factory:draft` issue into a grounded implementation specification. This skill refines requirements; it does not implement them.
+
+## Input
+
+The text after the skill name in a slash-command invocation is the input: a bare integer, `123` or `#123`, is always the issue number to refine — never ask what it refers to. Any other text is the rough idea or design note. The argument is optional.
 
 ## Rules
 
