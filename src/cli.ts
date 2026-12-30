@@ -64,159 +64,20 @@ import { inferCliPrefix } from "./core/cli-invocation.js";
 import { watchPrCli } from "./cli/pr-watch-command.js";
 import { mergeReadinessPrCli } from "./cli/pr-merge-readiness-command.js";
 import { parsePrMachineDetail } from "./cli/machine-detail.js";
+import {
+  COMMANDS,
+  commandFlags,
+  isJsonMode,
+  nestedFlags,
+  subcommandFlags,
+} from "./cli/command-metadata.js";
 import { installCliOutputErrorHandlers } from "./cli/output-errors.js";
 
 installCliOutputErrorHandlers();
 
-const COMMAND_HELP: Record<string, string> = {
-  init: `sfactory init [--yes] [--dry-run] [--force] [--json] [--verify-command <command>]
-                        [--skip-package-scripts] [--install-git-hooks|--no-install-git-hooks]
-                        [--templates|--no-templates] [--copy-config|--no-copy-config]
-                        [--setup-commands|--no-setup-commands] [--agents <targets>]
-                        [--agent-hooks|--no-agent-hooks] [--agent-skills|--no-agent-skills]
-                        [--agent-instructions|--no-agent-instructions]
-                        [--remote <name>] [--no-fetch] [--advanced]
-                        [--install-mode <linked|vendored>]
-
-Initialize sfactory in the current repository. Interactive by default;
---yes accepts detected defaults.
-
-Core options:
-  --yes                     accept detected defaults without prompting
-  --dry-run                 preview the initialization without writing files
-  --force                   back up and replace an existing factory config
-  --json                    emit machine-readable output (requires --yes)
-  --verify-command <cmd>    set the canonical verification command
-
-Agent integration:
-  --agents <targets>        comma-separated agent targets, or none
-  --agent-hooks / --no-agent-hooks
-  --agent-skills / --no-agent-skills
-  --agent-instructions / --no-agent-instructions
-
-Worktree setup:
-  --copy-config / --no-copy-config
-  --setup-commands / --no-setup-commands
-  --templates / --no-templates
-
-Mode & advanced:
-  --install-mode <linked|vendored>
-  --install-git-hooks / --no-install-git-hooks
-  --skip-package-scripts
-  --remote <name>           choose the git remote used for GitHub operations
-  --no-fetch                disable remote fetching in generated workflows
-  --advanced                prompt for isolation, hooks, and hardening options
-
-linked mode resolves runtime, skills, schema, and context from the installed
-sfactory package so npm install delivers updates; vendored copies them into the
-repository (the default for non-Node projects and global/npx usage).`,
-  doctor: `sfactory doctor [--json] [--workflow <issue|pr-triage>]
-
-Audit environment, configuration, managed files, security posture, and GitHub
-readiness. Warnings do not fail unscoped doctor but can block parts of the
-workflow. --workflow adds an opt-in repository-level readiness verdict for
-issue implementation or isolated PR triage; workflow blockers fail the command.`,
-  sync: `sfactory sync [--check] [--dry-run] [--force] [--package-scripts] [--fix-schema] [--json]
-
-Install or update factory-managed files. --package-scripts manages the
-"factory": "sfactory" script alias only for declared local dependencies.`,
-  uninstall: `sfactory uninstall [--dry-run] [--force] [--include-config] [--json]
-
-Remove factory-managed files. Config is preserved unless --include-config is
-passed (the config is backed up before removal).`,
-  recover: `sfactory recover [--force] [--json]
-
-Inspect and recover from an interrupted sync/init/uninstall operation.`,
-  worktree: `sfactory worktree create <issue-number> [slug] [prefix] [--json] [--no-fetch] [--reuse-branch]
-  sfactory worktree create --pr <pr-number> [--json] [--no-fetch]
-  sfactory worktree clean <issue-number> [--dry-run] [--force] [--if-exists] [--delete-branch] [--json]
-  sfactory worktree clean --pr <pr-number> [--dry-run] [--force] [--if-exists] [--json]
-  sfactory worktree status <issue-number> [--pr] [--json]
-  sfactory worktree repair <issue-number> [--pr] [--json]
-  sfactory worktree list [--json]
-  sfactory worktree verify <issue-number> [--json]
-  sfactory worktree prune [--json]
-
-Create, inspect, repair, verify, and clean factory issue and PR worktrees.
-Pass --pr to target PR worktrees instead of issue worktrees. Issue-only flags
-(--reuse-branch, --delete-branch) are rejected together with --pr.
-
---no-fetch skips only the git fetch for the base ref; it does not skip the
-issue metadata, strict lifecycle validation, or ownership checks required in
-strict mode. Explicit slug and prefix values are branch-naming inputs, not
-authorization or readiness evidence. Offline issue worktree creation without
-GitHub metadata requires a repository deliberately configured for advisory
-lifecycle mode. For strict mode, use the supported GitHub-backed issue
-workflow; do not weaken lifecycle policy to get past a validation error.`,
-  issue: `sfactory issue inspect <issue-number> [--json] [--view <compact|full>]
-  sfactory issue list [--state <lifecycle-label>] [--limit <n>] [--json]
-  sfactory issue overlap <issue-number> [--json]
-  sfactory issue mark-ready <issue-number>
-  sfactory issue transition <issue-number> --to <lifecycle-label> [--claim <fresh|resume|takeover>] [--json]
-
-Inspect and drive the issue lifecycle. mark-ready is the only way to apply or
-renew factory:ready approval and is interactive by design; it records a
-server-visible digest binding for the exact issue title/body. For an in-review
-issue it renews only the binding and leaves lifecycle/implementation eligibility
-unchanged. transition may move an issue to factory:draft, factory:in-progress,
-factory:in-review, or factory:needs-human. Moving to factory:in-progress
-requires explicit --claim fresh, resume, or takeover. Machine inspection is
-compact by default and omits issue.body; use --json --view full when the exact
-approved body is required for implementation or review. inspect also reports
-optional structured acceptance-criteria entries or warnings as advisory metadata;
-verification labels are never executed automatically.`,
-  pr: `sfactory pr inspect <pr-number> [--json] [--detail <full|compact>]
-  sfactory pr record-review --issue <issue-number> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--kind <feature|integration>] [--first-parent <sha> --upstream <sha> --feature-head <sha> --feature-merge-base <sha>] [--json]
-  sfactory pr approve <pr-number>
-  sfactory pr verify <pr-number> [--json]
-  sfactory pr watch <pr-number> [--json] [--detail <full|compact>] [--timeout-seconds <n>] [--interval-seconds <n>]
-  sfactory pr merge-readiness <pr-number> [--json]
-  sfactory pr exec <pr-number> --command <command> [--json]
-  sfactory pr apply-risk-label <pr-number> [--json]
-  sfactory pr approvals list [--json]
-  sfactory pr approvals revoke <pr-number> [--json]
-  sfactory pr approvals prune [--dry-run] [--include-malformed] [--json]
-
-Inspect, review-evidence, approve, and verify pull requests. record-review writes
-agent-generated independent-review workflow evidence outside .factory/approvals;
-it is not approval or merge eligibility. approve is interactive and writes a
-local approval artifact; approvals list/revoke/prune manage those artifacts.
-merge-readiness is a read-only summary, not a merge instruction.`,
-  labels: `sfactory labels create [--dry-run] [--json]
-  sfactory labels check [--json] [--include-type-labels]
-  sfactory labels sync [--dry-run] [--json] [--include-type-labels]
-
-Manage the factory label set on GitHub. create only adds missing labels;
-check reports missing or drifted labels; sync creates missing labels and
-repairs drifted colors/descriptions.`,
-  port: `sfactory port issue <number> [--json]
-  sfactory port pr <number> [--json]
-
-Print the deterministic factory port for an issue or PR number.`,
-  config: `sfactory config show [--json]
-
-Print the effective resolved configuration, including default expansion, active
-agent integration targets, CLI invocation prefix, and any gitignored local
-override keys from .factory/config.local.json.`,
-  context: `sfactory context [--json] [--section <section-id>]
-
-Print the project operating contract rendered live from .factory/config.json:
-CLI invocation prefix, verification gate, GitHub repository selector, security
-posture, high-risk paths, and workflow invocations. In linked install mode this
-is the canonical always-up-to-date replacement for .factory/context.md.
-
---section retrieves one deterministic section (core-rules, commands,
-security-posture, agent-targets, verification-guidance, project-documentation,
-high-risk-paths, labels, maintenance, or review). With --json, full output also
-exposes a structured sections object; selective output uses the
-sfactory.context-section envelope.`,
-  skill: `sfactory skill <name>
-  sfactory skill list [--json]
-
-Print the authoritative prompt for a factory skill (factory-spec, factory-run,
-factory-triage, factory-ci-repair, factory-conflict-repair, factory-review) from the installed sfactory package. Linked-mode
-skill stubs invoke this command so prompt updates ship with npm install.`,
-};
+const COMMAND_HELP: Record<string, string> = Object.fromEntries(
+  COMMANDS.map((command) => [command.name, command.help]),
+);
 
 /**
  * Rejects positional arguments a command does not use. Without this check a
@@ -464,56 +325,13 @@ function hasRecordedOperation(projectCwd: string): boolean {
   }
 }
 
-const WORKTREE_SUBCOMMAND_FLAGS: Record<string, string[]> = {
-  create: ["json", "no-fetch", "pr", "reuse-branch"],
-  clean: ["json", "dry-run", "force", "if-exists", "pr", "delete-branch"],
-  status: ["json", "pr"],
-  repair: ["json", "pr"],
-  list: ["json"],
-  verify: ["json"],
-  prune: ["json"],
-};
-
-const ISSUE_SUBCOMMAND_FLAGS: Record<string, string[]> = {
-  inspect: ["json", "view"],
-  list: ["json", "state", "limit"],
-  "mark-ready": [],
-  overlap: ["json"],
-  transition: ["json", "to", "claim"],
-};
-
-const PR_SUBCOMMAND_FLAGS: Record<string, string[]> = {
-  inspect: ["json", "detail"],
-  "record-review": [
-    "json",
-    "issue",
-    "head",
-    "merge-base",
-    "kind",
-    "first-parent",
-    "upstream",
-    "feature-head",
-    "feature-merge-base",
-    "standards-findings",
-    "spec-findings",
-  ],
-  approve: [],
-  verify: ["json"],
-  watch: ["json", "detail", "timeout-seconds", "interval-seconds"],
-  "merge-readiness": ["json"],
-  exec: ["json", "command"],
-  "apply-risk-label": ["json"],
-  approvals: ["json", "dry-run", "include-malformed"],
-};
-
 function assertSubcommandFlags(
   values: CliValues,
   command: string,
-  table: Record<string, string[]>,
   subcommand: string | undefined,
   helpText: string,
 ): void {
-  const flags = subcommand ? table[subcommand] : undefined;
+  const flags = subcommandFlags(command, subcommand);
   if (!flags) {
     throw new FactoryError(
       "CLI_USAGE",
@@ -579,33 +397,7 @@ async function main(): Promise<void> {
 
   if (command === "init") {
     assertNoUnexpectedPositionals("init", [subcommand, ...rest]);
-    assertAllowedFlags(values, "init", [
-      "yes",
-      "dry-run",
-      "force",
-      "verify-command",
-      "skip-package-scripts",
-      "install-git-hooks",
-      "no-install-git-hooks",
-      "templates",
-      "no-templates",
-      "copy-config",
-      "setup-commands",
-      "no-copy-config",
-      "no-setup-commands",
-      "agents",
-      "agent-hooks",
-      "no-agent-hooks",
-      "agent-skills",
-      "no-agent-skills",
-      "agent-instructions",
-      "no-agent-instructions",
-      "remote",
-      "no-fetch",
-      "advanced",
-      "install-mode",
-      "json",
-    ]);
+    assertAllowedFlags(values, "init", commandFlags("init"));
     assertNoConflictingFlags(values, [
       ["install-git-hooks", "no-install-git-hooks"],
       ["templates", "no-templates"],
@@ -711,7 +503,7 @@ async function main(): Promise<void> {
 
   if (command === "doctor") {
     assertNoUnexpectedPositionals("doctor", [subcommand, ...rest]);
-    assertAllowedFlags(values, "doctor", ["json", "workflow"]);
+    assertAllowedFlags(values, "doctor", commandFlags("doctor"));
     const workflowValue = stringFlag(values, "workflow");
     let workflow: DoctorWorkflow | undefined;
     if (workflowValue !== undefined) {
@@ -737,14 +529,7 @@ async function main(): Promise<void> {
 
   if (command === "sync") {
     assertNoUnexpectedPositionals("sync", [subcommand, ...rest]);
-    assertAllowedFlags(values, "sync", [
-      "check",
-      "dry-run",
-      "force",
-      "package-scripts",
-      "fix-schema",
-      "json",
-    ]);
+    assertAllowedFlags(values, "sync", commandFlags("sync"));
     const checkMode = bool(values, "check");
     const dryRun = bool(values, "dry-run");
     const result = syncProject(projectCwd, {
@@ -839,7 +624,7 @@ async function main(): Promise<void> {
 
   if (command === "uninstall") {
     assertNoUnexpectedPositionals("uninstall", [subcommand, ...rest]);
-    assertAllowedFlags(values, "uninstall", ["dry-run", "force", "include-config", "json"]);
+    assertAllowedFlags(values, "uninstall", commandFlags("uninstall"));
     const result = uninstallProject(projectCwd, {
       dryRun: bool(values, "dry-run"),
       force: bool(values, "force"),
@@ -896,7 +681,7 @@ async function main(): Promise<void> {
 
   if (command === "recover") {
     assertNoUnexpectedPositionals("recover", [subcommand, ...rest]);
-    assertAllowedFlags(values, "recover", ["force", "json"]);
+    assertAllowedFlags(values, "recover", commandFlags("recover"));
     const recovery = recoverProject(projectCwd, { force: bool(values, "force") });
     if (bool(values, "json")) {
       process.stdout.write(
@@ -952,14 +737,14 @@ async function main(): Promise<void> {
   }
 
   if (command === "worktree") {
-    const subcommandFlags = subcommand ? WORKTREE_SUBCOMMAND_FLAGS[subcommand] : undefined;
-    if (!subcommandFlags) {
+    const worktreeFlags = subcommandFlags("worktree", subcommand);
+    if (!worktreeFlags) {
       throw new FactoryError(
         "CLI_USAGE",
         `invalid worktree subcommand: ${subcommand ?? "(none)"}\n\n${COMMAND_HELP.worktree}`,
       );
     }
-    assertAllowedFlags(values, `worktree ${subcommand}`, subcommandFlags);
+    assertAllowedFlags(values, `worktree ${subcommand}`, worktreeFlags);
     const isPr = bool(values, "pr");
     if (isPr && bool(values, "reuse-branch")) {
       throw new FactoryError("CLI_USAGE", "--reuse-branch cannot be combined with --pr");
@@ -1032,7 +817,7 @@ async function main(): Promise<void> {
   }
 
   if (command === "issue") {
-    assertSubcommandFlags(values, "issue", ISSUE_SUBCOMMAND_FLAGS, subcommand, COMMAND_HELP.issue!);
+    assertSubcommandFlags(values, "issue", subcommand, COMMAND_HELP.issue!);
     if (subcommand === "inspect" && rest[0]) {
       assertNoUnexpectedPositionals("issue", rest.slice(1));
       const view = stringFlag(values, "view") ?? "compact";
@@ -1080,7 +865,7 @@ async function main(): Promise<void> {
   }
 
   if (command === "pr") {
-    assertSubcommandFlags(values, "pr", PR_SUBCOMMAND_FLAGS, subcommand, COMMAND_HELP.pr!);
+    assertSubcommandFlags(values, "pr", subcommand, COMMAND_HELP.pr!);
     if (subcommand === "inspect" && rest[0]) {
       assertNoUnexpectedPositionals("pr", rest.slice(1));
       inspectPrCli(
@@ -1159,19 +944,19 @@ async function main(): Promise<void> {
     if (subcommand === "approvals") {
       const action = rest[0];
       if (action === "list") {
-        assertAllowedFlags(values, "pr approvals list", ["json"]);
+        assertAllowedFlags(values, "pr approvals list", nestedFlags("pr", "approvals", "list"));
         assertNoUnexpectedPositionals("pr", rest.slice(1));
         listPrApprovalsCli(cwd, bool(values, "json"));
         return;
       }
       if (action === "revoke" && rest[1]) {
-        assertAllowedFlags(values, "pr approvals revoke", ["json"]);
+        assertAllowedFlags(values, "pr approvals revoke", nestedFlags("pr", "approvals", "revoke"));
         assertNoUnexpectedPositionals("pr", rest.slice(2));
         revokePrApprovalsCli(cwd, rest[1], bool(values, "json"));
         return;
       }
       if (action === "prune") {
-        assertAllowedFlags(values, "pr approvals prune", ["json", "dry-run", "include-malformed"]);
+        assertAllowedFlags(values, "pr approvals prune", nestedFlags("pr", "approvals", "prune"));
         assertNoUnexpectedPositionals("pr", rest.slice(1));
         prunePrApprovalsCli(cwd, {
           dryRun: bool(values, "dry-run"),
@@ -1188,7 +973,7 @@ async function main(): Promise<void> {
   if (command === "labels") {
     assertNoUnexpectedPositionals("labels", rest);
     if (subcommand === "create") {
-      assertAllowedFlags(values, "labels create", ["dry-run", "json"]);
+      assertAllowedFlags(values, "labels create", subcommandFlags("labels", "create") ?? []);
       const actions = createLabels(projectCwd, bool(values, "dry-run"));
       if (bool(values, "json")) {
         process.stdout.write(
@@ -1209,7 +994,7 @@ async function main(): Promise<void> {
       return;
     }
     if (subcommand === "check") {
-      assertAllowedFlags(values, "labels check", ["json", "include-type-labels"]);
+      assertAllowedFlags(values, "labels check", subcommandFlags("labels", "check") ?? []);
       const result = checkLabels(projectCwd, {
         includeTypeLabels: bool(values, "include-type-labels"),
       });
@@ -1238,7 +1023,7 @@ async function main(): Promise<void> {
       return;
     }
     if (subcommand === "sync") {
-      assertAllowedFlags(values, "labels sync", ["dry-run", "json", "include-type-labels"]);
+      assertAllowedFlags(values, "labels sync", subcommandFlags("labels", "sync") ?? []);
       const result = syncLabels(projectCwd, bool(values, "dry-run"), {
         includeTypeLabels: bool(values, "include-type-labels"),
       });
@@ -1260,7 +1045,7 @@ async function main(): Promise<void> {
 
   if (command === "port" && (subcommand === "issue" || subcommand === "pr") && rest[0]) {
     assertNoUnexpectedPositionals("port", rest.slice(1));
-    assertAllowedFlags(values, "port", ["json"]);
+    assertAllowedFlags(values, "port", subcommandFlags("port", subcommand) ?? []);
     const number = parsePositiveInteger(rest[0], "port number argument");
     const config = loadConfig(projectCwd);
     const port = resolveFactoryPort(subcommand, number, config.ports);
@@ -1289,14 +1074,14 @@ async function main(): Promise<void> {
       throw new FactoryError("CLI_USAGE", `invalid config command\n\n${COMMAND_HELP.config}`);
     }
     assertNoUnexpectedPositionals("config", rest);
-    assertAllowedFlags(values, "config show", ["json"]);
+    assertAllowedFlags(values, "config show", subcommandFlags("config", "show") ?? []);
     showConfigCli(projectCwd, bool(values, "json"));
     return;
   }
 
   if (command === "context") {
     assertNoUnexpectedPositionals("context", [subcommand, ...rest]);
-    assertAllowedFlags(values, "context", ["json", "section"]);
+    assertAllowedFlags(values, "context", commandFlags("context"));
     printContextCommand(
       primaryCheckoutRoot(projectCwd),
       bool(values, "json"),
@@ -1307,7 +1092,7 @@ async function main(): Promise<void> {
 
   if (command === "skill") {
     assertNoUnexpectedPositionals("skill", rest);
-    assertAllowedFlags(values, "skill", ["json"]);
+    assertAllowedFlags(values, "skill", commandFlags("skill"));
     printSkillCommand(subcommand, bool(values, "json"));
     return;
   }
@@ -1354,33 +1139,7 @@ function positionalInvocationTokens(argv: string[]): string[] {
 function jsonModeActive(argv: string[]): boolean {
   if (!argv.includes("--json")) return false;
   const [command, subcommand, nested] = positionalInvocationTokens(argv);
-  if (
-    command === "init" ||
-    command === "doctor" ||
-    command === "sync" ||
-    command === "uninstall" ||
-    command === "recover" ||
-    command === "worktree" ||
-    command === "context"
-  ) {
-    return true;
-  }
-  if (command === "config") return subcommand === "show";
-  if (command === "issue")
-    return ["inspect", "list", "overlap", "transition"].includes(subcommand ?? "");
-  if (command === "labels") return ["create", "check", "sync"].includes(subcommand ?? "");
-  if (command === "port") return ["issue", "pr"].includes(subcommand ?? "");
-  if (command === "skill") return subcommand === "list";
-  if (command === "pr") {
-    if (
-      ["inspect", "verify", "watch", "merge-readiness", "exec", "apply-risk-label"].includes(
-        subcommand ?? "",
-      )
-    )
-      return true;
-    return subcommand === "approvals" && ["list", "revoke", "prune"].includes(nested ?? "");
-  }
-  return false;
+  return isJsonMode(command, subcommand, nested);
 }
 
 main().catch((error: unknown) => {
