@@ -185,13 +185,18 @@ describe("init package-manager and base-branch detection", () => {
     expect(initAndRead(repo).verifyCommand).toBe("just verify");
   });
 
-  test("detects an executable scripts/verify entrypoint", () => {
-    const repo = createGitRepo();
-    mkdirSync(path.join(repo, "scripts"), { recursive: true });
-    writeFileSync(path.join(repo, "scripts", "verify"), "#!/bin/sh\nexit 0\n");
-    chmodSync(path.join(repo, "scripts", "verify"), 0o755);
-    expect(initAndRead(repo).verifyCommand).toBe("./scripts/verify");
-  });
+  // POSIX-only: Windows detection intentionally never auto-selects
+  // extensionless or `.sh` script candidates (covered by simulation below).
+  test.skipIf(process.platform === "win32")(
+    "detects an executable scripts/verify entrypoint",
+    () => {
+      const repo = createGitRepo();
+      mkdirSync(path.join(repo, "scripts"), { recursive: true });
+      writeFileSync(path.join(repo, "scripts", "verify"), "#!/bin/sh\nexit 0\n");
+      chmodSync(path.join(repo, "scripts", "verify"), 0o755);
+      expect(initAndRead(repo).verifyCommand).toBe("./scripts/verify");
+    },
+  );
 
   test("does not auto-select a non-executable scripts/verify script", () => {
     const repo = createGitRepo();
