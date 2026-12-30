@@ -1096,7 +1096,7 @@ async function main(): Promise<void> {
   if (command === "skill") {
     assertNoUnexpectedPositionals("skill", rest);
     assertAllowedFlags(values, "skill", commandFlags("skill"));
-    printSkillCommand(subcommand, bool(values, "json"));
+    printSkillCommand(subcommand, bool(values, "json"), projectCwd);
     return;
   }
 

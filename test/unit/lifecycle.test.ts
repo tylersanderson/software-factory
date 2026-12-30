@@ -304,6 +304,9 @@ describe("issue lifecycle inspection", () => {
       code = factoryErrorCode(error);
     }
     expect(code).toBe("ISSUE_LIFECYCLE_REFUSED");
+    expect(() => assertIssueImplementationAllowed(result, "npm exec -- sfactory")).toThrow(
+      "Next: refine the specification with the factory-spec workflow, then a human operator must run 'npm exec -- sfactory issue mark-ready 42'; do not mutate lifecycle labels directly.",
+    );
   });
 
   test("a binding for an older ready event is stale", () => {

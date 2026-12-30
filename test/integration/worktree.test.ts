@@ -175,7 +175,9 @@ describe("issue worktrees", () => {
     git(repo, ["branch", branch]);
     const wt2 = path.join(path.dirname(repo), "elsewhere");
     git(repo, ["worktree", "add", "-q", wt2, branch]);
-    expect(() => createIssueWorktree(repo, "11", "same", "feat")).toThrow(/already checked out/);
+    expect(() => createIssueWorktree(repo, "11", "same", "feat")).toThrow(
+      /already checked out[\s\S]*Next: inspect the listed checkout with '.* worktree status 11'[\s\S]*--reuse-branch cannot check out one branch in two worktrees\./,
+    );
   });
 
   test("cleans an issue worktree", () => {
@@ -652,6 +654,34 @@ describe("issue worktrees", () => {
     const after = worktreeStatus(repo, "29", "issue");
     expect(after.issues).toEqual([]);
     expect(after.path).toBe(created.path);
+  });
+
+  test("status diagnostics give stable codes and non-destructive remediation", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const created = createIssueWorktree(repo, "36", "diagnostics", "fix");
+    const clean = worktreeStatus(repo, "36", "issue");
+    expect(clean.diagnostics).toEqual([]);
+
+    writeFileSync(path.join(created.path, "untracked.txt"), "dirty\n");
+    const dirty = worktreeStatus(repo, "36", "issue");
+    expect(dirty.warnings).toEqual(dirty.diagnostics.map((d) => d.message));
+    expect(dirty.diagnostics).toEqual([
+      expect.objectContaining({ code: "WORKTREE_DIRTY", severity: "warning" }),
+    ]);
+    expect(dirty.diagnostics[0]!.remediation).toMatch(/before any forced clean/);
+
+    rmSync(created.path, { recursive: true, force: true });
+    const missing = worktreeStatus(repo, "36", "issue");
+    const codes = missing.diagnostics.map((d) => d.code);
+    expect(codes).toContain("WORKTREE_DIRECTORY_MISSING");
+    expect(missing.issues).toEqual(
+      missing.diagnostics.filter((d) => d.severity === "issue").map((d) => d.message),
+    );
+    const entry = missing.diagnostics.find((d) => d.code === "WORKTREE_DIRECTORY_MISSING")!;
+    expect(entry.remediation).toContain("sfactory worktree repair 36");
+    expect(entry.remediation).not.toMatch(/^\//);
+    expect(JSON.stringify(missing.diagnostics)).not.toMatch(/\/factory-/);
   });
 
   test("prunes stale factory worktree registrations and orphaned state", () => {

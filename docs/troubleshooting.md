@@ -123,11 +123,29 @@ This is expected. `shellCommand` is interpreted by `/bin/sh` on macOS/Linux and 
 
 A canonical issue branch already exists. Inspect it. Continue deliberately with `--reuse-branch`, or clean/remove the branch intentionally before recreating.
 
+If the error says the branch is already checked out in another worktree, `--reuse-branch` cannot help: one branch cannot occupy two worktrees. Inspect the listed checkout with `sfactory worktree status <issue>`; use or clean it deliberately if it is the intended factory worktree, otherwise switch it back or remove that registration.
+
 ### Stale metadata or preparation incomplete
 
 Run `sfactory worktree status <issue>` or `sfactory worktree status <pr> --pr`. Use `repair` when factory-owned git metadata or preparation state is stale. Use `prune` to remove orphaned registrations after manually deleting worktrees.
 
 An issue title or type-label edit by itself does not make an existing issue worktree stale: reuse keeps the branch recorded during factory preparation. Cleanup/recreation is not the first response merely because the current metadata would derive a different branch name. A branch that conflicts with preparation provenance, belongs to another issue, or is otherwise ambiguous is still refused; inspect the branch and ownership state before any clean or repair operation. Missing or unreadable preparation provenance is ambiguous too: automatic reuse fails closed, and `worktree repair` is the explicit recovery path after confirming that the registered directory is the intended issue worktree.
+
+### Worktree status diagnostics
+
+`worktree status --json` returns a `diagnostics` array alongside `issues` and `warnings`. Commands are suggestions for the operator; the tool never repairs, cleans, or deletes anything automatically.
+
+| Code                              | Severity | Suggested action                                                                                      |
+| --------------------------------- | -------- | ----------------------------------------------------------------------------------------------------- |
+| `WORKTREE_DIRECTORY_MISSING`      | issue    | Confirm no work needs preservation, then `worktree repair` (this worktree) or `worktree prune` (all). |
+| `WORKTREE_NOT_REGISTERED`         | issue    | Inspect the directory and `git worktree list` manually; do not delete until confirmed.                |
+| `WORKTREE_PRUNABLE`               | issue    | Confirm the directory is intentionally gone, then `worktree repair` or `worktree prune`.              |
+| `WORKTREE_LOCKED`                 | warning  | Inspect why git locked it; locks are not removed automatically.                                       |
+| `WORKTREE_PREPARATION_MISSING`    | issue    | Inspect manually; `worktree repair` only after confirming the directory is the intended worktree.     |
+| `WORKTREE_PREPARATION_INCOMPLETE` | issue    | `worktree repair`; avoid `clean` unless nothing needs preserving.                                     |
+| `WORKTREE_DIRTY`                  | warning  | Inspect, commit, or preserve changes before any forced clean.                                         |
+| `WORKTREE_BRANCH_MISMATCH`        | issue    | Inspect the branch and `issue inspect` ownership; do not delete state.                                |
+| `WORKTREE_HEAD_MOVED`             | warning  | HEAD is not a fast-forward of the recorded preparation OID; inspect for a reset, amend, or rebase.    |
 
 ### Factory PR has a merge conflict
 
