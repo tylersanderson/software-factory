@@ -10,7 +10,7 @@ Triage Dependabot PRs and bounded maintenance work. You may verify and repair; y
 
 ## Input
 
-The text after the skill name in a slash-command invocation (for example `/factory-triage 123`) is `<pr-number>` — the pull request this workflow triages. A bare integer, `123` or `#123`, is always that number; never ask what it refers to.
+The text after the skill name in a slash-command invocation (for example `/factory-triage 123`) is `<pr-number>` — the pull request this workflow triages (a `maintenance`-labeled issue number is also accepted). A bare integer, `123` or `#123`, is always that number; never ask what it refers to.
 
 ## Safety and trust
 
