@@ -41,6 +41,7 @@ import {
   applyPrRiskLabelCli,
   approvePrCli,
   inspectIssueCli,
+  overlapIssueCli,
   inspectPrCli,
   listIssuesCli,
   listPrApprovalsCli,
@@ -149,6 +150,7 @@ lifecycle mode. For strict mode, use the supported GitHub-backed issue
 workflow; do not weaken lifecycle policy to get past a validation error.`,
   issue: `sfactory issue inspect <issue-number> [--json] [--view <compact|full>]
   sfactory issue list [--state <lifecycle-label>] [--limit <n>] [--json]
+  sfactory issue overlap <issue-number> [--json]
   sfactory issue mark-ready <issue-number>
   sfactory issue transition <issue-number> --to <lifecycle-label> [--claim <fresh|resume|takeover>] [--json]
 
@@ -476,6 +478,7 @@ const ISSUE_SUBCOMMAND_FLAGS: Record<string, string[]> = {
   inspect: ["json", "view"],
   list: ["json", "state", "limit"],
   "mark-ready": [],
+  overlap: ["json"],
   transition: ["json", "to", "claim"],
 };
 
@@ -1058,6 +1061,11 @@ async function main(): Promise<void> {
       });
       return;
     }
+    if (subcommand === "overlap" && rest[0]) {
+      assertNoUnexpectedPositionals("issue", rest.slice(1));
+      overlapIssueCli(cwd, rest[0], bool(values, "json"));
+      return;
+    }
     if (subcommand === "mark-ready" && rest[0]) {
       assertNoUnexpectedPositionals("issue", rest.slice(1));
       await markIssueReadyCli(cwd, rest[0]);
@@ -1358,7 +1366,8 @@ function jsonModeActive(argv: string[]): boolean {
     return true;
   }
   if (command === "config") return subcommand === "show";
-  if (command === "issue") return ["inspect", "list", "transition"].includes(subcommand ?? "");
+  if (command === "issue")
+    return ["inspect", "list", "overlap", "transition"].includes(subcommand ?? "");
   if (command === "labels") return ["create", "check", "sync"].includes(subcommand ?? "");
   if (command === "port") return ["issue", "pr"].includes(subcommand ?? "");
   if (command === "skill") return subcommand === "list";

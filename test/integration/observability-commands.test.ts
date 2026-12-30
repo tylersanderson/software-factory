@@ -11,6 +11,7 @@ import {
   runCli,
 } from "../helpers/cli.js";
 import { fakeGhPrHandler } from "../helpers/fake-gh-scripts.js";
+import { fakeGitHubApi } from "../helpers/fake-github-api.js";
 import {
   cleanupTempDirs,
   createGitRepo,
@@ -724,5 +725,162 @@ process.exit(1);`,
     } finally {
       restore();
     }
+  });
+});
+
+describe("issue overlap", () => {
+  const hints = (paths: string[]) =>
+    `\`\`\`factory-retrieval-hints\n${JSON.stringify({ affectedPaths: paths })}\n\`\`\`\n`;
+  const listed = [
+    {
+      number: 42,
+      title: "Target",
+      state: "open",
+      labels: [{ name: "factory:ready" }],
+      body: hints(["src/a.ts", ".factory/context.md", "src/c.ts"]),
+    },
+    {
+      number: 8,
+      title: "Hint overlap",
+      state: "open",
+      labels: [{ name: "factory:ready" }],
+      body: hints(["src/a.ts", ".factory/context.md"]),
+    },
+    {
+      number: 9,
+      title: "Branch overlap",
+      state: "open",
+      labels: [{ name: "factory:in-progress" }],
+      body: "no hints here",
+    },
+    {
+      number: 10,
+      title: "PR overlap",
+      state: "open",
+      labels: [{ name: "factory:in-review" }],
+      body: "```factory-retrieval-hints\n{broken\n```",
+    },
+    {
+      number: 11,
+      title: "Unrelated",
+      state: "open",
+      labels: [{ name: "factory:ready" }],
+      body: hints(["docs/x.md"]),
+    },
+  ];
+
+  function setup() {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    git(repo, ["checkout", "-q", "-b", "feat/issue-9-branch-work"]);
+    writeFileSync(path.join(repo, "src-a.txt"), "x");
+    mkdirSync(path.join(repo, "src"), { recursive: true });
+    writeFileSync(path.join(repo, "src", "a.ts"), "x");
+    git(repo, ["add", "src"]);
+    git(repo, ["commit", "-qm", "branch work"]);
+    git(repo, ["checkout", "-q", "-"]);
+    const restore = installFakeGh(repo, {
+      issue: fakeIssueListHandler(listed),
+      api: fakeGitHubApi({
+        issues: [{ number: 42, title: "Target", body: listed[0]!.body, labels: ["factory:ready"] }],
+        legacyIssueNumber: 42,
+        pulls: [
+          {
+            number: 80,
+            body: "Closes #10",
+            headRef: "feat/other",
+            files: ["src/c.ts", "src/a.ts"],
+          },
+        ],
+      }),
+    });
+    return { repo, restore };
+  }
+
+  test("reports exact paths, evidence, confidence, derived surfaces, and warnings", () => {
+    const { repo, restore } = setup();
+    try {
+      const json = parseCliJson<{
+        type: string;
+        advisory: boolean;
+        comparedIssues: number[];
+        warnings: string[];
+        overlaps: {
+          issue: number;
+          lifecycle: string;
+          confidence: string;
+          derivedOnly: boolean;
+          paths: {
+            path: string;
+            confidence: string;
+            derivedSurface: boolean;
+            targetEvidence: { source: string; ref?: string }[];
+            otherEvidence: { source: string; ref?: string }[];
+          }[];
+        }[];
+      }>(runCli(["issue", "overlap", "42", "--json"], repo));
+      expect(json.type).toBe("sfactory.issue-overlap");
+      expect(json.advisory).toBe(true);
+      expect(json.comparedIssues).toEqual([8, 9, 10, 11]);
+      const byIssue = Object.fromEntries(json.overlaps.map((item) => [item.issue, item]));
+      expect(Object.keys(byIssue).sort()).toEqual(["10", "8", "9"]);
+
+      expect(byIssue[8]).toMatchObject({ lifecycle: "factory:ready", confidence: "hint-only" });
+      expect(
+        byIssue[8]!.paths.map((item) => [item.path, item.confidence, item.derivedSurface]),
+      ).toEqual([
+        [".factory/context.md", "derived", true],
+        ["src/a.ts", "hint-only", false],
+      ]);
+
+      expect(byIssue[9]).toMatchObject({
+        lifecycle: "factory:in-progress",
+        confidence: "likely",
+      });
+      expect(byIssue[9]!.paths).toHaveLength(1);
+      expect(byIssue[9]!.paths[0]!.otherEvidence).toEqual([
+        { source: "branch", ref: "feat/issue-9-branch-work" },
+      ]);
+
+      expect(byIssue[10]).toMatchObject({ lifecycle: "factory:in-review", confidence: "likely" });
+      expect(byIssue[10]!.paths.map((item) => item.path)).toEqual(["src/a.ts", "src/c.ts"]);
+      expect(byIssue[10]!.paths[0]!.otherEvidence).toEqual([{ source: "pr", ref: "PR #80" }]);
+      expect(json.warnings.some((warning) => warning.includes("issue #10"))).toBe(true);
+      expect(json.warnings).toContain(
+        "issue #9: no retrieval hints provided; overlap relies on branch/PR evidence only",
+      );
+    } finally {
+      restore();
+    }
+  });
+
+  test("renders human output and performs no mutations", () => {
+    const { repo, restore } = setup();
+    try {
+      const before = git(repo, ["status", "--porcelain"]) + git(repo, ["worktree", "list"]);
+      const result = runCli(["issue", "overlap", "42"], repo);
+      expectCliSuccess(result);
+      expect(result.stdout).toContain("#8 factory:ready [hint-only]");
+      expect(result.stdout).toContain("derived surface");
+      expect(git(repo, ["status", "--porcelain"]) + git(repo, ["worktree", "list"])).toBe(before);
+      for (const invocation of restore.invocations()) {
+        expect(invocation.argv).not.toContain("--method");
+        expect(invocation.argv).not.toContain("POST");
+        expect(invocation.argv).not.toContain("--field");
+        expect(invocation.argv).not.toContain("edit");
+        expect(invocation.argv).not.toContain("comment");
+      }
+      expect(existsSync(path.join(repo, ".factory", "issue-ownership"))).toBe(false);
+      expect(existsSync(path.join(repo, ".factory", "approvals"))).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  test("rejects invalid arguments", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    expectCliFailure(runCli(["issue", "overlap"], repo), "CLI_USAGE");
+    expectCliFailure(runCli(["issue", "overlap", "42", "--state", "x"], repo), "CLI_USAGE");
   });
 });

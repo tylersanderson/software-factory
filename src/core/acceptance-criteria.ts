@@ -68,7 +68,10 @@ function updateHtmlCommentState(line: string, initialState: boolean): boolean {
   return inComment;
 }
 
-function extractFencedBlocks(body: string): { blocks: string[]; incomplete: boolean } {
+function extractFencedBlocks(
+  body: string,
+  fenceName: string = ACCEPTANCE_CRITERIA_FENCE,
+): { blocks: string[]; incomplete: boolean } {
   const lines = body.split(/\r?\n/);
   const blocks: string[] = [];
   let activeFence: FenceMarker | undefined;
@@ -103,7 +106,7 @@ function extractFencedBlocks(body: string): { blocks: string[]; incomplete: bool
       inHtmlComment = updateHtmlCommentState(line, false);
       continue;
     }
-    if (!line.startsWith(" ") && marker.info === ACCEPTANCE_CRITERIA_FENCE) {
+    if (!line.startsWith(" ") && marker.info === fenceName) {
       collectingFence = marker;
       collectingLines = [];
     } else {
@@ -238,4 +241,104 @@ export function parseAcceptanceCriteriaBlock(body?: string): AcceptanceCriteriaI
     return { state: "invalid", warnings: validated.warnings };
   }
   return { state: "valid", ids: validated.ids, entries: validated.entries };
+}
+
+export const RETRIEVAL_HINTS_FENCE = "factory-retrieval-hints";
+
+const MAX_HINT_PATHS = 50;
+const MAX_HINT_PATH_LENGTH = 300;
+const MAX_HINT_WARNINGS = 10;
+
+export type RetrievalHintsInspection =
+  | { state: "absent" }
+  | { state: "valid"; affectedPaths: string[]; testPaths: string[]; warnings: string[] }
+  | { state: "invalid"; warnings: string[] };
+
+export function normalizeHintPath(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.length === 0 || value.length > MAX_HINT_PATH_LENGTH) {
+    return undefined;
+  }
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code < 0x20 || code === 0x7f) return undefined;
+  }
+  const normalized = value.replaceAll("\\", "/").replace(/^(?:\.\/)+/, "");
+  if (normalized.startsWith("/") || /^[A-Za-z]:/.test(normalized)) return undefined;
+  const segments = normalized.replace(/\/+$/, "").split("/");
+  if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
+    return undefined;
+  }
+  return segments.join("/");
+}
+
+function hintPathList(value: unknown, field: string, warnings: string[]): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    warnings.push(`retrieval-hints ${field} must be an array of repository-relative paths`);
+    return [];
+  }
+  if (value.length > MAX_HINT_PATHS) {
+    warnings.push(`retrieval-hints ${field} contains more than ${MAX_HINT_PATHS} entries`);
+  }
+  const paths: string[] = [];
+  let rejected = 0;
+  for (const entry of value.slice(0, MAX_HINT_PATHS)) {
+    const normalized = normalizeHintPath(entry);
+    if (normalized) paths.push(normalized);
+    else rejected++;
+  }
+  if (rejected > 0) {
+    warnings.push(`retrieval-hints ${field} ignored ${rejected} invalid path entries`);
+  }
+  return [...new Set(paths)];
+}
+
+export function parseRetrievalHintsBlock(body?: string): RetrievalHintsInspection {
+  if (!body) return { state: "absent" };
+  const extracted = extractFencedBlocks(body, RETRIEVAL_HINTS_FENCE);
+  if (extracted.blocks.length === 0 && !extracted.incomplete) return { state: "absent" };
+  if (extracted.blocks.length > 1) {
+    return {
+      state: "invalid",
+      warnings: ["factory retrieval-hints block must appear at most once"],
+    };
+  }
+  if (extracted.incomplete) {
+    return {
+      state: "invalid",
+      warnings: ["factory retrieval-hints block is missing its closing fence"],
+    };
+  }
+  const content = extracted.blocks[0] ?? "";
+  if (content.length > MAX_BLOCK_LENGTH) {
+    return {
+      state: "invalid",
+      warnings: [`factory retrieval-hints block exceeds ${MAX_BLOCK_LENGTH} characters`],
+    };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return {
+      state: "invalid",
+      warnings: ["factory retrieval-hints block content is not valid JSON"],
+    };
+  }
+  if (!isRecord(parsed) || Array.isArray(parsed)) {
+    return { state: "invalid", warnings: ["retrieval-hints block content must be a JSON object"] };
+  }
+  const warnings: string[] = [];
+  const affectedPaths = hintPathList(parsed.affectedPaths, "affectedPaths", warnings);
+  const testPaths = hintPathList(parsed.testPaths, "testPaths", warnings);
+  if (affectedPaths.length === 0 && testPaths.length === 0) {
+    warnings.push("retrieval-hints block provides no usable affectedPaths or testPaths");
+    return { state: "invalid", warnings: warnings.slice(0, MAX_HINT_WARNINGS) };
+  }
+  return {
+    state: "valid",
+    affectedPaths,
+    testPaths,
+    warnings: warnings.slice(0, MAX_HINT_WARNINGS),
+  };
 }

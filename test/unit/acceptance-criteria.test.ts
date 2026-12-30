@@ -1,5 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { parseAcceptanceCriteriaBlock } from "../../src/core/acceptance-criteria.js";
+import {
+  parseAcceptanceCriteriaBlock,
+  parseRetrievalHintsBlock,
+} from "../../src/core/acceptance-criteria.js";
 
 const validBody = `# Specification
 
@@ -179,5 +182,43 @@ describe("acceptance criteria block parsing", () => {
     expect(result.state === "invalid" ? result.warnings.join("\n") : "").toContain(
       "manual or a single project command name",
     );
+  });
+});
+
+describe("retrieval hints block parsing", () => {
+  const block = (json: string) => `Text\n\n\`\`\`factory-retrieval-hints\n${json}\n\`\`\`\n`;
+
+  test("reports absent when no block exists", () => {
+    expect(parseRetrievalHintsBlock("no hints")).toEqual({ state: "absent" });
+    expect(parseRetrievalHintsBlock(undefined)).toEqual({ state: "absent" });
+  });
+
+  test("normalizes valid paths and drops unsafe entries with a bounded warning", () => {
+    const result = parseRetrievalHintsBlock(
+      block(
+        JSON.stringify({
+          affectedPaths: ["./src/a.ts", "src\\b.ts", "../etc/passwd", "/abs", "src/a.ts"],
+          testPaths: ["test/a.test.ts"],
+        }),
+      ),
+    );
+    expect(result).toEqual({
+      state: "valid",
+      affectedPaths: ["src/a.ts", "src/b.ts"],
+      testPaths: ["test/a.test.ts"],
+      warnings: ["retrieval-hints affectedPaths ignored 2 invalid path entries"],
+    });
+  });
+
+  test("treats malformed, duplicate, or empty blocks as advisory invalid state", () => {
+    expect(parseRetrievalHintsBlock(block("{nope"))).toMatchObject({ state: "invalid" });
+    expect(parseRetrievalHintsBlock(block("[]"))).toMatchObject({ state: "invalid" });
+    expect(parseRetrievalHintsBlock(block("{}"))).toMatchObject({ state: "invalid" });
+    expect(parseRetrievalHintsBlock(block("{}") + block("{}"))).toMatchObject({
+      state: "invalid",
+    });
+    expect(parseRetrievalHintsBlock("```factory-retrieval-hints\n{}")).toMatchObject({
+      state: "invalid",
+    });
   });
 });
