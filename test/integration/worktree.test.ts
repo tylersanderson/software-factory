@@ -175,7 +175,9 @@ describe("issue worktrees", () => {
     git(repo, ["branch", branch]);
     const wt2 = path.join(path.dirname(repo), "elsewhere");
     git(repo, ["worktree", "add", "-q", wt2, branch]);
-    expect(() => createIssueWorktree(repo, "11", "same", "feat")).toThrow(/already checked out/);
+    expect(() => createIssueWorktree(repo, "11", "same", "feat")).toThrow(
+      /already checked out[\s\S]*Next: inspect the listed checkout with '.* worktree status 11'[\s\S]*--reuse-branch cannot check out one branch in two worktrees\./,
+    );
   });
 
   test("cleans an issue worktree", () => {

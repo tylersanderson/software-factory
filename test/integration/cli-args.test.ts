@@ -370,6 +370,9 @@ describe("CLI positional argument validation", () => {
     }
     const skill = runCli(["skill", "factory-run"], repo);
     expect(skill.status).toBe(0);
+    const unknown = runCli(["skill", "nope"], repo);
+    expect(unknown.status).toBe(1);
+    expect(unknown.stderr).toMatch(/Next: run '.* skill list' or '.* skill <name>'\./);
   });
 });
 
