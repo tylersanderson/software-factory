@@ -307,6 +307,7 @@ sfactory worktree verify <issue> [--json]
 sfactory worktree prune [--json]
 sfactory issue inspect <issue> [--json] [--view <compact|full>]
 sfactory issue list [--state <lifecycle-label>] [--limit <n>] [--json]
+sfactory issue overlap <issue> [--json]
 sfactory issue mark-ready <issue>
 sfactory issue transition <issue> --to <lifecycle-label> [--claim <fresh|resume|takeover>] [--json]
 sfactory pr inspect <pr> [--json] [--detail <full|compact>]

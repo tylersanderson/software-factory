@@ -345,6 +345,29 @@ export function fakeGitHubApiDispatcher(config: FakeGitHubDispatcherConfig): voi
   }
   const relative = repositoryRelativePath();
   const segments = relative.split("/");
+  if (segments[0] === "pulls" && segments.length === 1) {
+    requireGet();
+    const pairs = endpointParts.query.split("&");
+    if (pairs.length !== 3 || pairs[0] !== "state=open" || pairs[1] !== "per_page=100") {
+      failUnexpected();
+    }
+    const open = Object.keys(state.pulls || {})
+      .map((key) => (state.pulls || {})[key]!)
+      .filter((pull) => pull.state === "open");
+    writeJson(
+      paginate(
+        open.map((pull) => ({
+          number: pull.number,
+          title: pull.title,
+          state: pull.state,
+          body: pull.body,
+          head: { ref: pull.headRef },
+        })),
+        positivePage(pairs[2]),
+      ),
+    );
+    process.exit(0);
+  }
   if (segments[0] === "pulls" && segments.length === 2 && isNumericSegment(segments[1])) {
     requireGet();
     const pull = lookupPull(segments[1]);

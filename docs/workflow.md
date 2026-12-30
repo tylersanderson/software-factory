@@ -75,6 +75,8 @@ The format is deliberately small and bounded: at most 25 entries and 20,000 tota
 
 Machine inspection is compact by default: `issue.body` is omitted from JSON so lifecycle, ownership, CI-repair, and other coordination consumers do not reload unrelated prose. The full body remains explicitly retrievable with `sfactory issue inspect <issue-number> --json --view full` for implementation and spec review. Compact output does not alter readiness semantics: digest binding is still calculated over the exact full title/body, and compact omission is output shaping only.
 
+`sfactory issue overlap <issue-number> [--json]` is an optional, read-only advisory report for sequencing work: it compares retrieval-hint paths and available branch/PR file lists across active factory issues and labels hint-only overlaps distinctly from branch/PR-confirmed ones. It is never approval evidence and never blocks implementation or mutates labels, comments, ownership, or worktrees. See [cli.md](cli.md#sfactory-issue-overlap-issue-number---json).
+
 ### Specification conciseness and retrieval hints
 
 `factory-spec` keeps refined specifications under measurable budgets: less than 12,000 body characters and at most 7 independently testable acceptance criteria, with splitting required when either limit is exceeded or the work has independently deliverable slices or more than 3 unrelated affected areas. These are specification-authoring budgets rather than lifecycle validation rules.

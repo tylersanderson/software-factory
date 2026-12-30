@@ -23,6 +23,7 @@ import {
   renderIssueReadyBindingComment,
   type IssueReadyBindingRecord,
 } from "../core/issue-ready-binding.js";
+import { buildIssueOverlapReport } from "../core/issue-overlap.js";
 import { fetchIssueComments } from "../core/issue-comments.js";
 import {
   loadIssueOwnershipInspection,
@@ -1065,6 +1066,32 @@ export function listIssuesCli(
       `#${issue.number}  ${lifecycle.padEnd(20)}  ${sanitizeProcessOutput(issue.title, 120)}\n`,
     );
   }
+}
+
+export function overlapIssueCli(cwd: string, inputValue: string, json: boolean): void {
+  const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  const config = loadConfig(primaryRoot);
+  const issueNumber = parsePositiveInteger(inputValue, "issue number");
+  const report = buildIssueOverlapReport(primaryRoot, issueNumber, config);
+  if (json) {
+    printJson({ type: `${JSON_TYPE_PREFIX}.issue-overlap`, ...report });
+    return;
+  }
+  const safe = (value: string, max = 200) => sanitizeProcessOutput(value, max);
+  const describe = (items: { source: string; ref?: string }[]) =>
+    items.map((item) => (item.ref ? `${item.source}:${safe(item.ref)}` : item.source)).join(",");
+  let text = `Issue #${report.target.number}: ${safe(report.target.title, 500)}\n  Advisory overlap report (not approval evidence; no state was changed)\n  Compared active issues: ${report.comparedIssues.length}\n`;
+  if (report.overlaps.length === 0) text += "  No overlapping active issues found.\n";
+  for (const overlap of report.overlaps) {
+    text += `  #${overlap.issue} ${overlap.lifecycle} [${overlap.confidence}${overlap.derivedOnly ? ", derived surfaces only" : ""}] ${safe(overlap.title, 120)}\n`;
+    for (const item of overlap.paths) {
+      text += `    - ${safe(item.path, 300)} [${item.confidence}${item.derivedSurface ? ", derived surface" : ""}] this: ${describe(item.targetEvidence)}; other: ${describe(item.otherEvidence)}\n`;
+    }
+  }
+  if (report.warnings.length > 0) {
+    text += `  Warnings:\n${report.warnings.map((item) => `  - ${item}`).join("\n")}\n`;
+  }
+  process.stdout.write(text);
 }
 
 export function listPrApprovalsCli(cwd: string, json: boolean): void {
