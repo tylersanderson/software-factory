@@ -11,6 +11,7 @@ This repository's integration tests exercise the CLI, git, hooks, package instal
 - Prefer restructuring or subprocess reuse when it preserves coverage. Do not reuse a subprocess when independent process startup, shell dialect behavior, or mutated state is the behavior under test.
 - Do not globally raise every timeout merely to mask slow tests. A new exception needs hosted-platform evidence, a rationale tied to the behavior under test, an entry in the audit table, and contract-test coverage.
 - Do not weaken assertions, delete coverage, or skip tests to stay within a budget.
+- Splitting a broad test file into domain-grouped files does not change timeout budgets. Split files keep the standard 20 second budget unless an individual test qualifies for the audited 60 second exception; the timeout audit keys on file path and test title, so moving an audited test requires updating `EXTENDED_PROCESS_TIMEOUT_AUDIT`/`REDUCED_SUBPROCESS_TIMEOUT_AUDIT` and this table together.
 - Treat timeout increases as flake prevention, not performance analysis. Investigate deterministic growth in subprocess count, repeated CLI invocations, or runtime compared with this audit. By contrast, ordinary hosted-runner variance is not a performance regression.
 
 ## Hosted-platform audit
