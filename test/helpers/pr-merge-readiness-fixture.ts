@@ -49,6 +49,7 @@ export function mergeReadinessInspection(overrides: {
       approved: overrides.approved ?? requiredExceptions.length === 0,
       problems: [],
       ...(overrides.headBaseMismatch ? { headBaseMismatch: true } : {}),
+      escalation: { matched: requiredExceptions.length === 0, problems: [] },
     },
     review: overrides.review ?? {
       required: true,

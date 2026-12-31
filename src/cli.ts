@@ -48,6 +48,7 @@ import {
   markIssueReadyCli,
   prunePrApprovalsCli,
   recordPrReviewCli,
+  requestPrApprovalCli,
   revokePrApprovalsCli,
   specCheckIssueCli,
   transitionIssueCli,
@@ -905,6 +906,11 @@ async function main(): Promise<void> {
         },
         bool(values, "json"),
       );
+      return;
+    }
+    if (subcommand === "request-approval" && rest[0]) {
+      assertNoUnexpectedPositionals("pr", rest.slice(1));
+      requestPrApprovalCli(cwd, rest[0], bool(values, "json"));
       return;
     }
     if (subcommand === "approve" && rest[0]) {

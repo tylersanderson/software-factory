@@ -43,6 +43,11 @@ import {
   parsePrApprovalArtifact,
   prApprovalDirectory,
 } from "../core/pr-approvals.js";
+import {
+  DEFAULT_PR_ESCALATION_TTL_MS,
+  parsePrEscalationRecord,
+  prEscalationDirectory,
+} from "../core/pr-escalations.js";
 
 export type DoctorCategory =
   "workflow" | "environment" | "configuration" | "managed-files" | "security" | "github";
@@ -1017,6 +1022,93 @@ export function runDoctor(
           : approvalsDirPresent
             ? "approval artifacts are valid owner-only files; remember artifacts are forgeable proof-of-intent, so run pr approve yourself outside agent sessions"
             : "no approval artifacts present",
+        false,
+      );
+      const escalationsDir = prEscalationDirectory(cwd);
+      const escalationProblems: string[] = [];
+      let escalationEntries: string[] = [];
+      let escalationsDirPresent = false;
+      const escalationContainmentSymlinked =
+        isSymlink(path.dirname(escalationsDir)) || isSymlink(escalationsDir);
+      if (escalationContainmentSymlinked) {
+        escalationProblems.push("escalation record path contains a symlink and cannot be trusted");
+      }
+      if (
+        !escalationContainmentSymlinked &&
+        process.platform !== "win32" &&
+        existsSync(escalationsDir)
+      ) {
+        try {
+          const dirMode = statSync(escalationsDir).mode & 0o777;
+          if (dirMode & 0o077) {
+            escalationProblems.push(
+              `escalations directory permissions ${dirMode.toString(8)} are broader than owner-only`,
+            );
+          }
+        } catch {
+          // Surfaced through the unreadable-path diagnostic below if listing also fails.
+        }
+      }
+      if (!escalationContainmentSymlinked && existsSync(escalationsDir)) {
+        escalationsDirPresent = true;
+        try {
+          escalationEntries = readdirSync(escalationsDir).sort();
+        } catch (error) {
+          escalationProblems.push(
+            `escalations path is unreadable or is not a directory (${error instanceof Error ? error.message : String(error)})`,
+          );
+        }
+        for (const file of escalationEntries) {
+          if (!file.endsWith(".json")) {
+            escalationProblems.push(`${file}: unexpected non-record file in escalations directory`);
+            continue;
+          }
+          const recordPath = path.join(escalationsDir, file);
+          if (isSymlink(recordPath)) {
+            escalationProblems.push(`${file}: symlinked escalation records are never trusted`);
+            continue;
+          }
+          try {
+            const parsedRecord = parsePrEscalationRecord(
+              JSON.parse(readFileSync(recordPath, "utf8")),
+            );
+            if (file !== `${parsedRecord.digest}.json`) {
+              escalationProblems.push(`${file}: filename does not match its digest`);
+            }
+            if (Date.now() - Date.parse(parsedRecord.requestedAt) > DEFAULT_PR_ESCALATION_TTL_MS) {
+              escalationProblems.push(
+                `${file}: escalation record for PR #${parsedRecord.prNumber} is expired and no longer valid`,
+              );
+            }
+          } catch (error) {
+            escalationProblems.push(
+              `${file}: unreadable or invalid record (${error instanceof Error ? error.message : String(error)})`,
+            );
+          }
+          if (process.platform !== "win32") {
+            try {
+              const mode = statSync(recordPath).mode & 0o777;
+              if (mode & 0o077) {
+                escalationProblems.push(
+                  `${file}: permissions ${mode.toString(8)} are broader than owner-only; escalation records are forgeable by any writer`,
+                );
+              }
+            } catch (error) {
+              escalationProblems.push(
+                `${file}: cannot inspect permissions (${error instanceof Error ? error.message : String(error)})`,
+              );
+            }
+          }
+        }
+      }
+      add(
+        "escalation record hygiene",
+        escalationProblems.length === 0,
+        escalationProblems.length > 0
+          ? escalationProblems.join("; ")
+          : escalationsDirPresent
+            ? "escalation records are valid owner-only files; renew them with pr request-approval before each pr approve"
+            : "no escalation records present",
         false,
       );
       add(

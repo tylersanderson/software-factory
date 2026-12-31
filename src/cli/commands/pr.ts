@@ -4,6 +4,7 @@ export const prCommand: CommandMetadata = {
   name: "pr",
   help: `sfactory pr inspect <pr-number> [--json] [--detail <full|compact>]
   sfactory pr record-review --issue <issue-number> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--kind <feature|integration>] [--first-parent <sha> --upstream <sha> --feature-head <sha> --feature-merge-base <sha>] [--json]
+  sfactory pr request-approval <pr-number> [--json]
   sfactory pr approve <pr-number>
   sfactory pr verify <pr-number> [--json]
   sfactory pr watch <pr-number> [--json] [--detail <full|compact>] [--timeout-seconds <n>] [--interval-seconds <n>]
@@ -14,11 +15,13 @@ export const prCommand: CommandMetadata = {
   sfactory pr approvals revoke <pr-number> [--json]
   sfactory pr approvals prune [--dry-run] [--include-malformed] [--json]
 
-Inspect, review-evidence, approve, and verify pull requests. record-review writes
-agent-generated independent-review workflow evidence outside .factory/approvals;
-it is not approval or merge eligibility. approve is interactive and writes a
-local approval artifact; approvals list/revoke/prune manage those artifacts.
-merge-readiness is a read-only summary, not a merge instruction.`,
+Inspect, review-evidence, escalate, approve, and verify pull requests.
+record-review writes agent-generated independent-review workflow evidence
+outside .factory/approvals; it is not approval or merge eligibility.
+request-approval writes a digest-verified escalation record that must precede
+approve; approve is interactive, requires a matching fresh escalation record,
+and writes a local approval artifact; approvals list/revoke/prune manage those
+artifacts. merge-readiness is a read-only summary, not a merge instruction.`,
   subcommands: {
     inspect: { flags: ["json", "detail"] },
     "record-review": {
@@ -36,6 +39,7 @@ merge-readiness is a read-only summary, not a merge instruction.`,
         "spec-findings",
       ],
     },
+    "request-approval": { flags: ["json"] },
     approve: { flags: [] },
     verify: { flags: ["json"] },
     watch: { flags: ["json", "detail", "timeout-seconds", "interval-seconds"] },
@@ -50,6 +54,7 @@ merge-readiness is a read-only summary, not a merge instruction.`,
   json: [
     "inspect",
     "record-review",
+    "request-approval",
     "verify",
     "watch",
     "merge-readiness",

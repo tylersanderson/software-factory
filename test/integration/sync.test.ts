@@ -352,6 +352,7 @@ describe("syncProject", () => {
     expect(readFileSync(path.join(repo, ".factory/.gitignore"), "utf8")).toContain(
       "issue-ownership/",
     );
+    expect(readFileSync(path.join(repo, ".factory/.gitignore"), "utf8")).toContain("escalations/");
     expect(existsSync(path.join(repo, ".agents/skills/factory-run/SKILL.md"))).toBe(true);
 
     writeFactoryConfig(repo, {

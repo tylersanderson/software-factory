@@ -97,6 +97,7 @@ export function buildProjectContextSections(
     baseBranchRule,
     untrustedDataRule,
     approvalsArtifactRule,
+    escalationsRecordRule,
     issueOwnershipRule,
     reviewRecordsRule,
   ] = baseContextRules(config);
@@ -109,8 +110,9 @@ export function buildProjectContextSections(
     "- The exec guard is accident prevention, not a sandbox or security boundary.",
     `- ${untrustedDataRule}`,
     "- Do not open a PR worktree as a new agent project root; use it only as a working directory from the current trusted session.",
-    "- Never attempt to bypass PR approval requirements; untrusted or control-plane PR changes require a human operator to create a local approval artifact with `pr approve`.",
+    "- Never attempt to bypass PR approval requirements; untrusted or control-plane PR changes require a human operator to run `pr request-approval` and then create a local approval artifact with interactive `pr approve`.",
     `- ${approvalsArtifactRule}`,
+    `- ${escalationsRecordRule}`,
     `- ${issueOwnershipRule}`,
     `- ${reviewRecordsRule}`,
     "- Strict issue-worktree creation/reuse requires matching implementation ownership; never bypass an ownership refusal with manual git worktree or branch operations.",
@@ -147,7 +149,7 @@ export function buildProjectContextSections(
     `- PR exceptions always require local interactive approval artifacts; PR execution mode: \`${config.security.prExecutionMode}\`.`,
     `- Isolation provider: \`${config.isolation.provider}\`; network: \`${config.isolation.network}\`.`,
     `- Human lifecycle approval command: \`${cliPrefix} issue mark-ready <issue-number>\` (records the title/body digest binding); lifecycle transitions: \`${cliPrefix} issue transition <issue-number> --to <label>\` (moving to factory:in-progress requires explicit \`--claim fresh|resume|takeover\`).`,
-    `- PR inspection/review-evidence/approval/verification/readiness: \`${cliPrefix} pr inspect\`, \`${cliPrefix} pr record-review\`, \`${cliPrefix} pr approve\`, \`${cliPrefix} pr verify\`, \`${cliPrefix} pr merge-readiness\`.`,
+    `- PR inspection/escalation/review-evidence/approval/verification/readiness: \`${cliPrefix} pr inspect\`, \`${cliPrefix} pr request-approval\`, \`${cliPrefix} pr record-review\`, \`${cliPrefix} pr approve\`, \`${cliPrefix} pr verify\`, \`${cliPrefix} pr merge-readiness\`. Approval requires the ordering gate \`pr request-approval\` → \`pr approve\`.`,
   ];
 
   const agentLines: string[] = [];

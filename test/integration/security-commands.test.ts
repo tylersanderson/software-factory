@@ -1669,6 +1669,98 @@ execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@e
     expect(result.stderr).toContain("requires an interactive terminal");
   });
 
+  test("pr approve refuses before request-approval and succeeds after it", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("contrib/branch", "external-user"),
+      api: fakeGithubApi({ prAuthor: "external-user", prFiles: [{ filename: "src/index.ts" }] }),
+    });
+    try {
+      const refused = runInteractiveCli(["pr", "approve", "55"], repo, "all\n");
+      expect(refused.status).toBe(1);
+      expect(refused.stderr).toContain("PR_APPROVAL_REQUIRED");
+      expect(refused.stderr).toContain("pr request-approval 55");
+      expect(existsSync(path.join(repo, ".factory", "approvals"))).toBe(false);
+
+      const before = parseCliJson<{ approval: { escalation: { matched: boolean } } }>(
+        runCli(["pr", "inspect", "55", "--json"], repo),
+      );
+      expect(before.approval.escalation.matched).toBe(false);
+
+      const requested = parseCliJson<{
+        type: string;
+        prNumber: number;
+        required: boolean;
+        path: string;
+        record: { digest: string; prNumber: number; type: string };
+      }>(runCli(["pr", "request-approval", "55", "--json"], repo));
+      expect(requested.type).toBe("sfactory.pr-escalation-record");
+      expect(requested.required).toBe(true);
+      expect(requested.record.type).toBe("sfactory.pr-escalation");
+      expect(requested.path).toBe(
+        path.join(repo, ".factory", "escalations", `${requested.record.digest}.json`),
+      );
+      expect(existsSync(requested.path)).toBe(true);
+
+      const after = parseCliJson<{
+        approval: { escalation: { matched: boolean; recordPath?: string } };
+      }>(runCli(["pr", "inspect", "55", "--json"], repo));
+      expect(after.approval.escalation.matched).toBe(true);
+      expect(after.approval.escalation.recordPath).toBe(requested.path);
+
+      const approved = runInteractiveCli(["pr", "approve", "55"], repo, "all\n");
+      expect(approved.status).toBe(0);
+      expect(approved.stdout).toContain("Wrote local PR approval artifact");
+      expect(approved.stdout).toContain("Escalation record: present");
+    } finally {
+      restore();
+    }
+  });
+
+  test("pr request-approval is a no-op when no exceptions are required", () => {
+    const repo = createGitRepo();
+    secureConfig(repo, {
+      worktree: {
+        prCheckout: "trusted-authors",
+        prSetup: "never",
+        trustedPrAuthors: ["app/dependabot"],
+      },
+    });
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("dependabot/npm/x", "app/dependabot"),
+      api: fakeGithubApi({ prFiles: [{ filename: "src/index.ts" }] }),
+    });
+    try {
+      const payload = parseCliJson<{ required: boolean }>(
+        runCli(["pr", "request-approval", "55", "--json"], repo),
+      );
+      expect(payload.required).toBe(false);
+      expect(existsSync(path.join(repo, ".factory", "escalations"))).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  test("escalation record is invalidated by exact head movement", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      pr: fakeGhPrHandler("contrib/branch", "external-user"),
+      api: fakeGithubApi({ prAuthor: "external-user", prFiles: [{ filename: "src/index.ts" }] }),
+    });
+    try {
+      const requested = runCli(["pr", "request-approval", "55"], repo);
+      expectCliSuccess(requested);
+      git(repo, ["commit", "--allow-empty", "-qm", "move head after escalation"]);
+      const refused = runInteractiveCli(["pr", "approve", "55"], repo, "all\n");
+      expect(refused.status).toBe(1);
+      expect(refused.stderr).toContain("PR_APPROVAL_REQUIRED");
+    } finally {
+      restore();
+    }
+  });
+
   test("artifact approval is invalidated by exact head movement before any mutation", () => {
     const repo = createGitRepo();
     secureConfig(repo);
@@ -1921,7 +2013,9 @@ describe("PR inspection operator output", () => {
       expect(human.stdout).toContain("ci-and-agent (.github/workflows/ci.yml)");
       expect(human.stdout).toContain("build-and-dependency (package.json)");
       expect(human.stdout).toContain("repo-config (.vscode/settings.json)");
-      expect(human.stdout).toContain(`Next: npx --yes sfactory@${packageVersion()} pr approve 55`);
+      expect(human.stdout).toContain(
+        `Next: npx --yes sfactory@${packageVersion()} pr request-approval 55 (then npx --yes sfactory@${packageVersion()} pr approve 55)`,
+      );
 
       const payload = parseCliJson<{
         type: string;

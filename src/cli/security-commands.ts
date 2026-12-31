@@ -40,6 +40,7 @@ import {
   writePrApprovalArtifact,
   type PrExceptionKind,
 } from "../core/pr-approvals.js";
+import { findMatchingPrEscalation, writePrEscalationRecord } from "../core/pr-escalations.js";
 import { inspectPr, inspectPrMetadata, type PrInspection } from "../core/pr-inspection.js";
 import { compactPrInspection } from "../core/pr-machine-output.js";
 import type { PrMachineDetail } from "./machine-detail.js";
@@ -140,6 +141,9 @@ function printInspectionHuman(inspection: PrInspection, cliPrefix = "sfactory"):
       }\n` +
       `  Risk: ${inspection.risk.effectiveHighRisk ? "high" : "not classified high"}\n` +
       `  Required exceptions: ${inspection.approval.requiredExceptions.join(", ") || "none"}\n` +
+      (inspection.approval.requiredExceptions.length > 0
+        ? `  Escalation record: ${inspection.approval.escalation.matched ? "present" : "missing"}\n`
+        : "") +
       `  Approval: ${inspection.approval.approved ? "satisfied" : "missing"}\n` +
       `  Review evidence: ${inspection.review.status}${
         inspection.review.warning
@@ -161,7 +165,9 @@ function printInspectionHuman(inspection: PrInspection, cliPrefix = "sfactory"):
           }\n`
         : "") +
       (!inspection.approval.approved && inspection.approval.requiredExceptions.length > 0
-        ? `  Next: ${cliPrefix} pr approve ${inspection.number}\n`
+        ? inspection.approval.escalation.matched
+          ? `  Next: ${cliPrefix} pr approve ${inspection.number}\n`
+          : `  Next: ${cliPrefix} pr request-approval ${inspection.number} (then ${cliPrefix} pr approve ${inspection.number})\n`
         : ""),
   );
   if (inspection.cleanupGuidance) printPrCleanupGuidanceHuman(inspection.cleanupGuidance);
@@ -588,6 +594,59 @@ export function verifyIssueWorktreeCli(cwd: string, input: string, json: boolean
   }
 }
 
+export function requestPrApprovalCli(cwd: string, input: string, json: boolean): void {
+  const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  const config = loadConfig(primaryRoot);
+  const prNumber = parsePositiveInteger(input, "PR number");
+  const metadata = fetchPrMetadata(primaryRoot, prNumber, config.provider.remote);
+  const inspection = inspectPrMetadata(primaryRoot, metadata, config);
+  const repository = githubRepoTarget(primaryRoot, config.provider.remote)?.spec;
+  if (!repository) {
+    throw new FactoryError(
+      "GITHUB_API_ERROR",
+      "unable to resolve safe repository identity for escalation",
+    );
+  }
+  if (inspection.approval.requiredExceptions.length === 0) {
+    if (json) {
+      printJson({
+        type: `${JSON_TYPE_PREFIX}.pr-escalation-record`,
+        prNumber,
+        required: false,
+      });
+      return;
+    }
+    process.stdout.write(
+      `No approval exceptions are required for PR #${prNumber}; no escalation record is needed.\n`,
+    );
+    return;
+  }
+  const actor = ghUserLogin(primaryRoot);
+  const written = writePrEscalationRecord(primaryRoot, {
+    repository,
+    prNumber,
+    headRefOid: metadata.headRefOid,
+    baseRefOid: metadata.baseRefOid,
+    exceptionKinds: inspection.approval.requiredExceptions,
+    ...(actor ? { requestedBy: actor } : {}),
+  });
+  if (json) {
+    printJson({
+      type: `${JSON_TYPE_PREFIX}.pr-escalation-record`,
+      prNumber,
+      required: true,
+      path: written.path,
+      record: written.record,
+    });
+    return;
+  }
+  process.stdout.write(
+    `Wrote local PR escalation record: ${written.path}\n` +
+      `  Exceptions covered: ${written.record.exceptionKinds.join(", ")}\n` +
+      `  Next: ${inferCliPrefix(primaryRoot)} pr approve ${prNumber}\n`,
+  );
+}
+
 export async function approvePrCli(cwd: string, input: string): Promise<void> {
   assertInteractiveTerminal("PR approval");
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
@@ -629,6 +688,21 @@ export async function approvePrCli(cwd: string, input: string): Promise<void> {
       "GITHUB_API_ERROR",
       "unable to resolve safe repository identity for approval",
     );
+  const cliPrefix = inferCliPrefix(primaryRoot);
+  const escalation = findMatchingPrEscalation(primaryRoot, {
+    repository,
+    prNumber,
+    headRefOid: metadata.headRefOid,
+    baseRefOid: metadata.baseRefOid,
+    exceptionKinds: selected,
+  });
+  if (!escalation.matched) {
+    const detail = escalation.problems.length > 0 ? ` ${escalation.problems.join("; ")}.` : "";
+    throw new FactoryError(
+      "PR_APPROVAL_REQUIRED",
+      `PR #${prNumber} approval requires a fresh escalation record created by \`${cliPrefix} pr request-approval ${prNumber}\` before approval.${detail}`,
+    );
+  }
   const actor = ghUserLogin(primaryRoot);
   const written = writePrApprovalArtifact(primaryRoot, {
     repository,
