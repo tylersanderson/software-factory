@@ -2863,6 +2863,29 @@ describe("PR approval artifact maintenance CLI", () => {
     expect(result.stdout).not.toContain("${inferCliPrefix");
   });
 
+  test("pr approvals list sanitizes record-file-derived strings in human output only", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    writePrApprovalArtifact(repo, {
+      repository: "example/repo",
+      prNumber: 55,
+      headRefOid: "0123456789abcdef0123456789abcdef01234567",
+      baseRefOid: "89abcdef0123456789abcdef0123456789abcdef",
+      exceptionKinds: ["untrusted"],
+      approvedBy: "operator\u001B[7malicious\u001B[27m",
+    });
+
+    const human = runCli(["pr", "approvals", "list"], repo);
+    expectCliSuccess(human);
+    expect(human.stdout).toContain("operator");
+    expect(human.stdout).not.toContain("\u001B");
+
+    const payload = parseCliJson<{ approvals: { approvedBy?: string }[] }>(
+      runCli(["pr", "approvals", "list", "--json"], repo),
+    );
+    expect(payload.approvals[0]?.approvedBy).toBe("operator\u001B[7malicious\u001B[27m");
+  });
+
   test("pr approvals prune previews and removes only expired artifacts", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);
@@ -2994,5 +3017,34 @@ describe("PR escalation record observability CLI", () => {
     expect(malformed.escalations).toEqual([
       expect.objectContaining({ file: "bad.json", malformed: expect.any(String) }),
     ]);
+  });
+
+  test("pr escalations list sanitizes record-file-derived strings in human output only", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    writePrEscalationRecord(repo, {
+      repository: "example/repo",
+      prNumber: 55,
+      headRefOid: headOid,
+      baseRefOid: baseOid,
+      exceptionKinds: ["untrusted"],
+      requestedBy: "operator\u001B[7malicious\u001B[27m",
+    });
+    mkdirSync(path.join(repo, ".factory", "escalations"), { recursive: true });
+    writeFileSync(path.join(repo, ".factory", "escalations", "bad\u001B[31m.json"), "{not json", {
+      mode: 0o600,
+    });
+
+    const human = runCli(["pr", "escalations", "list"], repo);
+    expectCliSuccess(human);
+    expect(human.stdout).toContain("operator");
+    expect(human.stdout).not.toContain("\u001B");
+
+    const payload = parseCliJson<{ escalations: { requestedBy?: string }[] }>(
+      runCli(["pr", "escalations", "list", "--json"], repo),
+    );
+    expect(payload.escalations.find((entry) => entry.requestedBy)?.requestedBy).toBe(
+      "operator\u001B[7malicious\u001B[27m",
+    );
   });
 });
