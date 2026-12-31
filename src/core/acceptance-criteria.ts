@@ -22,13 +22,13 @@ export type AcceptanceCriteriaInspection =
   | { state: "valid"; ids: string[]; entries: AcceptanceCriterionEntry[] }
   | { state: "invalid"; warnings: string[] };
 
-interface FenceMarker {
+export interface FenceMarker {
   character: "`" | "~";
   length: number;
   info: string;
 }
 
-function fenceMarker(line: string): FenceMarker | undefined {
+export function fenceMarker(line: string): FenceMarker | undefined {
   const match = /^ {0,3}(`{3,}|~{3,})[ \t]*(.*)$/.exec(line);
   if (!match) return undefined;
   const marker = match[1]!;
@@ -38,7 +38,11 @@ function fenceMarker(line: string): FenceMarker | undefined {
   return { character, length: marker.length, info };
 }
 
-function closesFence(line: string, opening: FenceMarker, requireColumnZero = false): boolean {
+export function closesFence(
+  line: string,
+  opening: FenceMarker,
+  requireColumnZero = false,
+): boolean {
   if (requireColumnZero && line.startsWith(" ")) return false;
   const marker = fenceMarker(line);
   return Boolean(

@@ -60,6 +60,31 @@ describe("checkIssueSpec", () => {
     expect(missing.join("\n")).not.toContain("goal");
   });
 
+  test("ignores required headings that appear only inside fenced code blocks", () => {
+    const body = spec({}).replace(
+      "## Goal",
+      ["Example:", "```markdown", "## Goal", "fake example heading", "```"].join("\n"),
+    );
+    const result = checkIssueSpec(body);
+    expect(
+      result.findings.some(
+        (finding) => finding.code === "missing-section" && finding.message.includes("'goal'"),
+      ),
+    ).toBe(true);
+  });
+
+  test("still detects headings outside fences when a spec quotes markdown", () => {
+    const body = spec({
+      goal: ["```markdown", "## Risk", "fake example heading", "```", "Real goal text."].join("\n"),
+    });
+    const result = checkIssueSpec(body);
+    const missing = result.findings
+      .filter((finding) => finding.code === "missing-section")
+      .map((finding) => finding.message);
+    expect(missing.join("\n")).not.toContain("goal");
+    expect(missing.join("\n")).not.toContain("risk");
+  });
+
   test("flags bodies at or beyond the spec budget", () => {
     const result = checkIssueSpec(spec({}).padEnd(SPEC_BODY_MAX_CHARS, "x"));
     expect(result.findings.some((finding) => finding.code === "body-too-long")).toBe(true);

@@ -1,4 +1,9 @@
-import { parseAcceptanceCriteriaBlock } from "./acceptance-criteria.js";
+import {
+  closesFence,
+  fenceMarker,
+  parseAcceptanceCriteriaBlock,
+  type FenceMarker,
+} from "./acceptance-criteria.js";
 import { inspectRetrievalHintsContract } from "./retrieval-hints.js";
 
 export const SPEC_BODY_MAX_CHARS = 12_000;
@@ -34,10 +39,19 @@ function sectionRanges(body: string): Map<string, { start: number; end: number }
   const headings: { name: string; start: number }[] = [];
   const lines = body.split(/\r?\n/);
   let offset = 0;
+  let activeFence: FenceMarker | undefined;
   for (const line of lines) {
-    const match = /^ {0,3}#{1,6}[ \t]+(.+?)[ \t#]*$/.exec(line);
-    if (match) {
-      headings.push({ name: match[1]!.trim().toLowerCase(), start: offset });
+    if (activeFence) {
+      if (closesFence(line, activeFence)) activeFence = undefined;
+    } else {
+      const marker = fenceMarker(line);
+      if (marker) activeFence = marker;
+      else {
+        const match = /^ {0,3}#{1,6}[ \t]+(.+?)[ \t#]*$/.exec(line);
+        if (match) {
+          headings.push({ name: match[1]!.trim().toLowerCase(), start: offset });
+        }
+      }
     }
     offset += line.length + 1;
   }
