@@ -95,6 +95,93 @@ export interface DoctorOptions {
   workflow?: DoctorWorkflow;
 }
 
+function isSymlinkPath(target: string): boolean {
+  try {
+    return lstatSync(target).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+function inspectRecordStoreHygiene<T extends { digest: string }>(store: {
+  dir: string;
+  pathLabel: string;
+  dirLabel: string;
+  unexpectedKind: string;
+  symlinkedKind: string;
+  invalidKind: string;
+  forgeableKind: string;
+  parse: (value: unknown) => T;
+  expiredProblem: (file: string, parsed: T) => string | undefined;
+}): { problems: string[]; dirPresent: boolean } {
+  const problems: string[] = [];
+  let entries: string[] = [];
+  let dirPresent = false;
+  const symlinked = isSymlinkPath(path.dirname(store.dir)) || isSymlinkPath(store.dir);
+  if (symlinked) problems.push(`${store.pathLabel} path contains a symlink and cannot be trusted`);
+  if (!symlinked && process.platform !== "win32" && existsSync(store.dir)) {
+    try {
+      const dirMode = statSync(store.dir).mode & 0o777;
+      if (dirMode & 0o077) {
+        problems.push(
+          `${store.dirLabel} directory permissions ${dirMode.toString(8)} are broader than owner-only`,
+        );
+      }
+    } catch {
+      // Surfaced through the unreadable-path diagnostic below if listing also fails.
+    }
+  }
+  if (!symlinked && existsSync(store.dir)) {
+    dirPresent = true;
+    try {
+      entries = readdirSync(store.dir).sort();
+    } catch (error) {
+      problems.push(
+        `${store.dirLabel} path is unreadable or is not a directory (${error instanceof Error ? error.message : String(error)})`,
+      );
+    }
+    for (const file of entries) {
+      if (!file.endsWith(".json")) {
+        problems.push(
+          `${file}: unexpected non-${store.unexpectedKind} file in ${store.dirLabel} directory`,
+        );
+        continue;
+      }
+      const filePath = path.join(store.dir, file);
+      if (isSymlinkPath(filePath)) {
+        problems.push(`${file}: symlinked ${store.symlinkedKind} are never trusted`);
+        continue;
+      }
+      try {
+        const parsed = store.parse(JSON.parse(readFileSync(filePath, "utf8")));
+        if (file !== `${parsed.digest}.json`)
+          problems.push(`${file}: filename does not match its digest`);
+        const expired = store.expiredProblem(file, parsed);
+        if (expired) problems.push(expired);
+      } catch (error) {
+        problems.push(
+          `${file}: unreadable or invalid ${store.invalidKind} (${error instanceof Error ? error.message : String(error)})`,
+        );
+      }
+      if (process.platform !== "win32") {
+        try {
+          const mode = statSync(filePath).mode & 0o777;
+          if (mode & 0o077) {
+            problems.push(
+              `${file}: permissions ${mode.toString(8)} are broader than owner-only; ${store.forgeableKind} are forgeable by any writer`,
+            );
+          }
+        } catch (error) {
+          problems.push(
+            `${file}: cannot inspect permissions (${error instanceof Error ? error.message : String(error)})`,
+          );
+        }
+      }
+    }
+  }
+  return { problems, dirPresent };
+}
+
 function doctorSummary(checks: DoctorCheck[]): DoctorReport["summary"] {
   return {
     ok: checks.filter((check) => check.level === "ok").length,
@@ -930,183 +1017,50 @@ export function runDoctor(
           : "bridge networking is enabled for isolated PR execution; PR-controlled code can reach the network",
         false,
       );
-      const approvalsDir = prApprovalDirectory(cwd);
-      const approvalProblems: string[] = [];
-      let approvalEntries: string[] = [];
-      let approvalsDirPresent = false;
-      const isSymlink = (target: string): boolean => {
-        try {
-          return lstatSync(target).isSymbolicLink();
-        } catch {
-          return false;
-        }
-      };
-      const approvalContainmentSymlinked =
-        isSymlink(path.dirname(approvalsDir)) || isSymlink(approvalsDir);
-      if (approvalContainmentSymlinked) {
-        approvalProblems.push("approval artifact path contains a symlink and cannot be trusted");
-      }
-      if (
-        !approvalContainmentSymlinked &&
-        process.platform !== "win32" &&
-        existsSync(approvalsDir)
-      ) {
-        try {
-          const dirMode = statSync(approvalsDir).mode & 0o777;
-          if (dirMode & 0o077) {
-            approvalProblems.push(
-              `approvals directory permissions ${dirMode.toString(8)} are broader than owner-only`,
-            );
-          }
-        } catch {
-          // Surfaced through the unreadable-path diagnostic below if listing also fails.
-        }
-      }
-      if (!approvalContainmentSymlinked && existsSync(approvalsDir)) {
-        approvalsDirPresent = true;
-        try {
-          approvalEntries = readdirSync(approvalsDir).sort();
-        } catch (error) {
-          approvalProblems.push(
-            `approvals path is unreadable or is not a directory (${error instanceof Error ? error.message : String(error)})`,
-          );
-        }
-        for (const file of approvalEntries) {
-          if (!file.endsWith(".json")) {
-            approvalProblems.push(`${file}: unexpected non-artifact file in approvals directory`);
-            continue;
-          }
-          const artifactPath = path.join(approvalsDir, file);
-          if (isSymlink(artifactPath)) {
-            approvalProblems.push(`${file}: symlinked approval artifacts are never trusted`);
-            continue;
-          }
-          try {
-            const parsedArtifact = parsePrApprovalArtifact(
-              JSON.parse(readFileSync(artifactPath, "utf8")),
-            );
-            if (file !== `${parsedArtifact.digest}.json`) {
-              approvalProblems.push(`${file}: filename does not match its digest`);
-            }
-            if (Date.now() - Date.parse(parsedArtifact.approvedAt) > DEFAULT_PR_APPROVAL_TTL_MS) {
-              approvalProblems.push(
-                `${file}: approval for PR #${parsedArtifact.prNumber} is older than 7 days and no longer valid`,
-              );
-            }
-          } catch (error) {
-            approvalProblems.push(
-              `${file}: unreadable or invalid artifact (${error instanceof Error ? error.message : String(error)})`,
-            );
-          }
-          if (process.platform !== "win32") {
-            try {
-              const mode = statSync(artifactPath).mode & 0o777;
-              if (mode & 0o077) {
-                approvalProblems.push(
-                  `${file}: permissions ${mode.toString(8)} are broader than owner-only; approval artifacts are forgeable by any writer`,
-                );
-              }
-            } catch (error) {
-              approvalProblems.push(
-                `${file}: cannot inspect permissions (${error instanceof Error ? error.message : String(error)})`,
-              );
-            }
-          }
-        }
-      }
+      const approvalHygiene = inspectRecordStoreHygiene({
+        dir: prApprovalDirectory(cwd),
+        pathLabel: "approval artifact",
+        dirLabel: "approvals",
+        unexpectedKind: "artifact",
+        symlinkedKind: "approval artifacts",
+        invalidKind: "artifact",
+        forgeableKind: "approval artifacts",
+        parse: parsePrApprovalArtifact,
+        expiredProblem: (file, parsed) =>
+          Date.now() - Date.parse(parsed.approvedAt) > DEFAULT_PR_APPROVAL_TTL_MS
+            ? `${file}: approval for PR #${parsed.prNumber} is older than 7 days and no longer valid`
+            : undefined,
+      });
       add(
         "approval artifact hygiene",
-        approvalProblems.length === 0,
-        approvalProblems.length > 0
-          ? approvalProblems.join("; ")
-          : approvalsDirPresent
+        approvalHygiene.problems.length === 0,
+        approvalHygiene.problems.length > 0
+          ? approvalHygiene.problems.join("; ")
+          : approvalHygiene.dirPresent
             ? "approval artifacts are valid owner-only files; remember artifacts are forgeable proof-of-intent, so run pr approve yourself outside agent sessions"
             : "no approval artifacts present",
         false,
       );
-      const escalationsDir = prEscalationDirectory(cwd);
-      const escalationProblems: string[] = [];
-      let escalationEntries: string[] = [];
-      let escalationsDirPresent = false;
-      const escalationContainmentSymlinked =
-        isSymlink(path.dirname(escalationsDir)) || isSymlink(escalationsDir);
-      if (escalationContainmentSymlinked) {
-        escalationProblems.push("escalation record path contains a symlink and cannot be trusted");
-      }
-      if (
-        !escalationContainmentSymlinked &&
-        process.platform !== "win32" &&
-        existsSync(escalationsDir)
-      ) {
-        try {
-          const dirMode = statSync(escalationsDir).mode & 0o777;
-          if (dirMode & 0o077) {
-            escalationProblems.push(
-              `escalations directory permissions ${dirMode.toString(8)} are broader than owner-only`,
-            );
-          }
-        } catch {
-          // Surfaced through the unreadable-path diagnostic below if listing also fails.
-        }
-      }
-      if (!escalationContainmentSymlinked && existsSync(escalationsDir)) {
-        escalationsDirPresent = true;
-        try {
-          escalationEntries = readdirSync(escalationsDir).sort();
-        } catch (error) {
-          escalationProblems.push(
-            `escalations path is unreadable or is not a directory (${error instanceof Error ? error.message : String(error)})`,
-          );
-        }
-        for (const file of escalationEntries) {
-          if (!file.endsWith(".json")) {
-            escalationProblems.push(`${file}: unexpected non-record file in escalations directory`);
-            continue;
-          }
-          const recordPath = path.join(escalationsDir, file);
-          if (isSymlink(recordPath)) {
-            escalationProblems.push(`${file}: symlinked escalation records are never trusted`);
-            continue;
-          }
-          try {
-            const parsedRecord = parsePrEscalationRecord(
-              JSON.parse(readFileSync(recordPath, "utf8")),
-            );
-            if (file !== `${parsedRecord.digest}.json`) {
-              escalationProblems.push(`${file}: filename does not match its digest`);
-            }
-            if (Date.now() - Date.parse(parsedRecord.requestedAt) > DEFAULT_PR_ESCALATION_TTL_MS) {
-              escalationProblems.push(
-                `${file}: escalation record for PR #${parsedRecord.prNumber} is expired and no longer valid`,
-              );
-            }
-          } catch (error) {
-            escalationProblems.push(
-              `${file}: unreadable or invalid record (${error instanceof Error ? error.message : String(error)})`,
-            );
-          }
-          if (process.platform !== "win32") {
-            try {
-              const mode = statSync(recordPath).mode & 0o777;
-              if (mode & 0o077) {
-                escalationProblems.push(
-                  `${file}: permissions ${mode.toString(8)} are broader than owner-only; escalation records are forgeable by any writer`,
-                );
-              }
-            } catch (error) {
-              escalationProblems.push(
-                `${file}: cannot inspect permissions (${error instanceof Error ? error.message : String(error)})`,
-              );
-            }
-          }
-        }
-      }
+      const escalationHygiene = inspectRecordStoreHygiene({
+        dir: prEscalationDirectory(cwd),
+        pathLabel: "escalation record",
+        dirLabel: "escalations",
+        unexpectedKind: "record",
+        symlinkedKind: "escalation records",
+        invalidKind: "record",
+        forgeableKind: "escalation records",
+        parse: parsePrEscalationRecord,
+        expiredProblem: (file, parsed) =>
+          Date.now() - Date.parse(parsed.requestedAt) > DEFAULT_PR_ESCALATION_TTL_MS
+            ? `${file}: escalation record for PR #${parsed.prNumber} is expired and no longer valid`
+            : undefined,
+      });
       add(
         "escalation record hygiene",
-        escalationProblems.length === 0,
-        escalationProblems.length > 0
-          ? escalationProblems.join("; ")
-          : escalationsDirPresent
+        escalationHygiene.problems.length === 0,
+        escalationHygiene.problems.length > 0
+          ? escalationHygiene.problems.join("; ")
+          : escalationHygiene.dirPresent
             ? "escalation records are valid owner-only files; renew them with pr request-approval before each pr approve"
             : "no escalation records present",
         false,
