@@ -125,6 +125,10 @@ export function writeReadinessConfig(
   });
 }
 
+/**
+ * Binds evidence to the current `HEAD` by default. Call it AFTER `installFakeGh` (which commits and
+ * moves `HEAD`); otherwise the evidence is stale. Prefer `installReadinessFixture`.
+ */
 export function writeFreshReviewEvidence(
   repo: string,
   head?: string,

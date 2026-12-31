@@ -206,6 +206,11 @@ function apiHandlerDerivedFromPrHandler(source: string): string {
   });
 }
 
+/**
+ * Installs fake `gh` endpoints and COMMITS them, so `HEAD` moves. Write any head-bound artifacts
+ * (review evidence, approvals bound to head/base commits) only after this call, or use
+ * `installReadinessFixture` which installs first and then writes fresh review evidence.
+ */
 export function installFakeGh(repo: string, handlersInput: Record<string, string>): FakeGhRestore {
   const handlers = { ...handlersInput };
   if (handlers.pr && !handlers.api) handlers.api = apiHandlerDerivedFromPrHandler(handlers.pr);
