@@ -1,10 +1,8 @@
-import readline from "node:readline/promises";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { gh, ghApiMutation, ghUserLogin } from "../core/github-cli.js";
-import { stdin, stdout as output } from "node:process";
 import { loadConfig, type FactoryConfig } from "../core/config.js";
 import { parsePositiveInteger } from "../core/number.js";
 import { FactoryError } from "../core/errors.js";
@@ -65,7 +63,7 @@ import {
 import { sanitizeProcessOutput } from "../core/output-safety.js";
 import { withFactoryLock } from "../core/lock.js";
 import { isTrustedPrAuthor } from "../core/trust.js";
-import { assertInteractiveTerminal, askOperator } from "./interactive.js";
+import { assertInteractiveTerminal, askOperator, openOperatorPrompt } from "./interactive.js";
 import { JSON_TYPE_PREFIX, packageVersion } from "../core/package-meta.js";
 import { inferCliPrefix } from "../core/cli-invocation.js";
 import { printPrCleanupGuidanceHuman } from "./pr-cleanup-guidance-output.js";
@@ -607,9 +605,7 @@ export async function approvePrCli(cwd: string, input: string): Promise<void> {
     `Exception choices: ${choices.map((kind, index) => `${index + 1}=${kind}`).join(" ")}\n` +
       "Enter numbers separated by commas, 'all', or 'abort': ",
   );
-  const rl = readline.createInterface({ input: stdin, output });
-  const answer = (await rl.question("")).trim().toLowerCase();
-  rl.close();
+  const answer = (await askOperator("")).toLowerCase();
   if (answer === "abort" || answer === "a" || answer === "") {
     throw new FactoryError("CLI_USAGE", "PR approval aborted by operator");
   }
@@ -870,15 +866,8 @@ export async function markIssueReadyCli(
     throw new FactoryError("CLI_USAGE", "issue mark-ready requires at least one issue number");
   }
   const batch = issueNumbers.length > 1;
-  const rl = batch ? readline.createInterface({ input: stdin, output }) : undefined;
-  const lines = rl ? rl[Symbol.asyncIterator]() : undefined;
-  const ask = rl
-    ? async (question: string) => {
-        output.write(question);
-        const next = await lines!.next();
-        return next.done ? "" : next.value.trim();
-      }
-    : askOperator;
+  const prompt = batch ? openOperatorPrompt() : undefined;
+  const ask = prompt ? (q: string) => prompt.ask(q) : askOperator;
   let approved = 0;
   let declined = 0;
   try {
@@ -893,7 +882,7 @@ export async function markIssueReadyCli(
       else declined += 1;
     }
   } finally {
-    rl?.close();
+    prompt?.close();
   }
   if (batch) {
     process.stdout.write(
