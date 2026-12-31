@@ -3031,7 +3031,10 @@ describe("PR escalation record observability CLI", () => {
       requestedBy: "operator\u001B[7malicious\u001B[27m",
     });
     mkdirSync(path.join(repo, ".factory", "escalations"), { recursive: true });
-    writeFileSync(path.join(repo, ".factory", "escalations", "bad\u001B[31m.json"), "{not json", {
+    // Windows rejects control characters in file names, so cover the
+    // control-character filename case only where the filesystem allows it.
+    const malformedFile = process.platform === "win32" ? "bad.json" : "bad\u001B[31m.json";
+    writeFileSync(path.join(repo, ".factory", "escalations", malformedFile), "{not json", {
       mode: 0o600,
     });
 
