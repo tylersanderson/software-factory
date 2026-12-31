@@ -314,7 +314,7 @@ sfactory issue spec-check <issue> [--json]
 sfactory issue mark-ready <issue> [<issue>...] [--edit]
 sfactory issue transition <issue> --to <lifecycle-label> [--claim <fresh|resume|takeover>] [--json]
 sfactory pr inspect <pr> [--json] [--detail <full|compact>]
-sfactory pr record-review --issue <issue> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--kind <feature|integration>] [--first-parent <sha> --upstream <sha> --feature-head <sha> --feature-merge-base <sha>] [--json]
+sfactory pr record-review --issue <issue> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--critical-findings <n> --high-findings <n> --medium-findings <n> --low-findings <n>] [--kind <feature|integration>] [--first-parent <sha> --upstream <sha> --feature-head <sha> --feature-merge-base <sha>] [--json]
 sfactory pr approve <pr>
 sfactory pr verify <pr> [--json]
 sfactory pr watch <pr> [--json] [--detail <full|compact>] [--timeout-seconds <n>] [--interval-seconds <n>]

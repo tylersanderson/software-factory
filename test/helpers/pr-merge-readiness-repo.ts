@@ -125,14 +125,22 @@ export function writeReadinessConfig(
   });
 }
 
-export function writeFreshReviewEvidence(repo: string, head?: string, mergeBase?: string): void {
+export function writeFreshReviewEvidence(
+  repo: string,
+  head?: string,
+  mergeBase?: string,
+  severityCounts = { critical: 0, high: 0, medium: 0, low: 0 },
+): void {
   const resolvedHead = head ?? git(repo, ["rev-parse", "HEAD"]).trim();
+  const total =
+    severityCounts.critical + severityCounts.high + severityCounts.medium + severityCounts.low;
   writePrReviewEvidence(repo, {
     repository: "example/repo",
     specIssue: 42,
     mergeBaseOid: mergeBase ?? resolvedHead,
     headOid: resolvedHead,
-    findingCounts: { standards: 0, spec: 0 },
+    severityCounts,
+    findingCounts: { standards: total, spec: 0 },
     skill: "factory-review",
     packageVersion: "0.2.0",
   });

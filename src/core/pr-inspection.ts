@@ -21,10 +21,12 @@ import {
 import { findMatchingPrApproval, type PrExceptionKind } from "./pr-approvals.js";
 import {
   assessPrReviewEvidence,
+  prReviewSeveritySummary,
   type PrReviewEvidence,
   type PrReviewEvidenceScopeAssessment,
   type PrReviewEvidenceStatus,
   type PrReviewIntegrationEvidenceAssessment,
+  type PrReviewSeveritySummary,
 } from "./pr-review-evidence.js";
 import { assessRiskPaths, type RiskAssessment } from "./risk.js";
 import { isTrustedPrAuthor } from "./trust.js";
@@ -73,6 +75,7 @@ export interface PrInspection {
     mergeBaseOid?: string;
     evidencePath?: string;
     evidence?: PrReviewEvidence;
+    severitySummary?: PrReviewSeveritySummary;
     feature: PrReviewEvidenceScopeAssessment;
     integration: PrReviewIntegrationEvidenceAssessment;
     problems: string[];
@@ -230,6 +233,9 @@ export function inspectPrMetadata(
       ...(mergeBaseOid ? { mergeBaseOid } : {}),
       ...(reviewAssessment.evidencePath ? { evidencePath: reviewAssessment.evidencePath } : {}),
       ...(reviewAssessment.evidence ? { evidence: reviewAssessment.evidence } : {}),
+      ...(prReviewSeveritySummary(reviewAssessment)
+        ? { severitySummary: prReviewSeveritySummary(reviewAssessment) }
+        : {}),
       feature: reviewAssessment.feature,
       integration: reviewAssessment.integration,
       problems: reviewAssessment.problems,

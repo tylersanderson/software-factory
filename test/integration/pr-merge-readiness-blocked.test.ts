@@ -1,8 +1,12 @@
+import { writeFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { runCli } from "../helpers/cli.js";
-import { cleanupTempDirs, createGitRepo } from "../helpers/git-fixture.js";
+import { cleanupTempDirs, createGitRepo, git, installFakeGh } from "../helpers/git-fixture.js";
 import {
+  fakeMergeReadinessApi,
   installReadinessFixture,
+  writeFreshReviewEvidence,
   writeReadinessConfig,
 } from "../helpers/pr-merge-readiness-repo.js";
 
@@ -88,6 +92,103 @@ describe("pr merge-readiness blocked reasons and guidance", () => {
       expect(blockers).toBeGreaterThanOrEqual(0);
       expect(indeterminate).toBeGreaterThan(blockers);
       expect(warnings).toBeGreaterThan(indeterminate);
+    } finally {
+      restore();
+    }
+  });
+
+  test("blocks with review-blocking-findings for fresh v3 evidence with critical or high findings", () => {
+    for (const severityCounts of [
+      { critical: 1, high: 0, medium: 0, low: 2 },
+      { critical: 0, high: 1, medium: 0, low: 0 },
+    ]) {
+      const repo = createGitRepo();
+      writeReadinessConfig(repo);
+      const restore = installFakeGh(repo, {
+        api: fakeMergeReadinessApi({ actions: "success" }),
+      });
+      writeFreshReviewEvidence(repo, undefined, undefined, severityCounts);
+      try {
+        const result = runCli(["pr", "merge-readiness", "55", "--json"], repo);
+        expect(result.status).toBe(1);
+        const payload = JSON.parse(result.stdout) as {
+          status: string;
+          reasons: Array<{ code: string; impact: string }>;
+          evidence: {
+            review: {
+              status: string;
+              severityCounts?: typeof severityCounts;
+              blockingFindings?: number;
+            };
+          };
+        };
+        expect(payload.status).toBe("blocked");
+        expect(payload.reasons).toContainEqual(
+          expect.objectContaining({ code: "review-blocking-findings", impact: "blocker" }),
+        );
+        expect(payload.evidence.review).toMatchObject({
+          status: "fresh",
+          severityCounts,
+          blockingFindings: severityCounts.critical + severityCounts.high,
+        });
+      } finally {
+        restore();
+      }
+    }
+  });
+
+  test("fresh v3 evidence with only medium or low findings does not block", () => {
+    const repo = createGitRepo();
+    writeReadinessConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeMergeReadinessApi({ actions: "success" }),
+    });
+    writeFreshReviewEvidence(repo, undefined, undefined, {
+      critical: 0,
+      high: 0,
+      medium: 1,
+      low: 2,
+    });
+    try {
+      const result = runCli(["pr", "merge-readiness", "55", "--json"], repo);
+      const payload = JSON.parse(result.stdout) as {
+        status: string;
+        reasons: Array<{ code: string }>;
+        evidence: { review: { blockingFindings?: number } };
+      };
+      expect(payload.status).toBe("ready");
+      expect(payload.evidence.review.blockingFindings).toBe(0);
+      expect(payload.reasons.some((item) => item.code === "review-blocking-findings")).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  test("moving the PR head after a zero-blocking v3 review marks the evidence stale", () => {
+    const repo = createGitRepo();
+    writeReadinessConfig(repo);
+    writeFreshReviewEvidence(repo);
+    git(repo, ["checkout", "-q", "-b", "moved-head"]);
+    writeFileSync(path.join(repo, "moved.txt"), "moved\n");
+    git(repo, ["add", "moved.txt"]);
+    git(repo, ["commit", "-qm", "moved head"]);
+    const movedHead = git(repo, ["rev-parse", "HEAD"]).trim();
+    const restore = installFakeGh(repo, {
+      api: fakeMergeReadinessApi({ actions: "success", headSha: movedHead }),
+    });
+    try {
+      const result = runCli(["pr", "merge-readiness", "55", "--json"], repo);
+      expect(result.status).toBe(1);
+      const payload = JSON.parse(result.stdout) as {
+        status: string;
+        reasons: Array<{ code: string }>;
+        evidence: { review: { status: string } };
+      };
+      expect(payload.evidence.review.status).toBe("stale");
+      expect(payload.reasons).toContainEqual(
+        expect.objectContaining({ code: "review-evidence-stale" }),
+      );
+      expect(payload.reasons.some((item) => item.code === "review-blocking-findings")).toBe(false);
     } finally {
       restore();
     }
