@@ -22,7 +22,10 @@ Create or select an issue, refine it yourself, then use the factory lifecycle co
 gh issue create --title "Small task" --label factory:draft --body "Rough idea"
 # edit/confirm acceptance criteria, then:
 sfactory issue inspect 123
-sfactory issue mark-ready 123
+sfactory issue spec-check 123        # advisory contract lint; findings never block approval
+sfactory issue mark-ready 123        # shows spec-check warnings, the issue URL, and the full spec
+# or review several issues in one session: sfactory issue mark-ready 123 124 125
+# or edit the body before approving:   sfactory issue mark-ready 123 --edit
 ```
 
 Use deterministic transitions as work proceeds:

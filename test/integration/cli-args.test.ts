@@ -52,6 +52,7 @@ describe("CLI argument validation", () => {
       ["issue", "list", "--to", "factory:draft"],
       ["issue", "transition", "5", "--to", "factory:draft", "--state", "factory:ready"],
       ["issue", "mark-ready", "5", "--json"],
+      ["issue", "spec-check", "5", "--edit"],
     ]) {
       const result = runCli(args, repo);
       expect(result.status, args.join(" ")).toBe(1);
@@ -321,7 +322,7 @@ describe("CLI positional argument validation", () => {
       ["worktree", "prune", "extra"],
       ["issue", "inspect", "5", "extra"],
       ["issue", "list", "extra"],
-      ["issue", "mark-ready", "5", "extra"],
+      ["issue", "spec-check", "5", "extra"],
       ["issue", "transition", "5", "extra"],
       ["pr", "inspect", "5", "extra"],
       ["pr", "record-review", "extra"],

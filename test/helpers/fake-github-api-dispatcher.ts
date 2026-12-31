@@ -470,6 +470,24 @@ export function fakeGitHubApiDispatcher(config: FakeGitHubDispatcherConfig): voi
     const issueNumber = Number(segments[1]);
     const issue = lookupIssue(issueNumber);
     if (!issue) failUnexpected();
+    if (segments.length === 2 && method === "PATCH") {
+      const body = fieldValue("body=");
+      const title = fieldValue("title=");
+      if (body === undefined && title === undefined) {
+        console.error("missing body/title field for PATCH " + endpointParts.path);
+        process.exit(1);
+      }
+      if (body !== undefined) issue.body = body;
+      if (title !== undefined) issue.title = title;
+      saveState();
+      writeJson({
+        title: issue.title,
+        body: issue.body,
+        updated_at: "2026-01-02T00:00:00Z",
+        labels: (issue.labels || []).map((name) => ({ name })),
+      });
+      process.exit(0);
+    }
     if (segments.length === 2) {
       requireGet();
       const mutation = issue.metadataReadMutation || null;
