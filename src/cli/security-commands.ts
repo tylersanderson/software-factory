@@ -595,6 +595,7 @@ export function verifyIssueWorktreeCli(cwd: string, input: string, json: boolean
 }
 
 export function requestPrApprovalCli(cwd: string, input: string, json: boolean): void {
+  assertInteractiveTerminal("PR escalation request");
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
   const prNumber = parsePositiveInteger(input, "PR number");
@@ -659,7 +660,31 @@ export async function approvePrCli(cwd: string, input: string): Promise<void> {
     process.stdout.write("No approval exceptions are required for this PR.\n");
     return;
   }
+  const repository = githubRepoTarget(primaryRoot, config.provider.remote)?.spec;
+  if (!repository)
+    throw new FactoryError(
+      "GITHUB_API_ERROR",
+      "unable to resolve safe repository identity for approval",
+    );
+  const cliPrefix = inferCliPrefix(primaryRoot);
   const choices = inspection.approval.requiredExceptions;
+  // The ordering gate binds every selectable kind because the escalation record
+  // written by `pr request-approval` covers all required exceptions; failing
+  // fast here avoids an interactive prompt that cannot succeed.
+  const escalation = findMatchingPrEscalation(primaryRoot, {
+    repository,
+    prNumber,
+    headRefOid: metadata.headRefOid,
+    baseRefOid: metadata.baseRefOid,
+    exceptionKinds: choices,
+  });
+  if (!escalation.matched) {
+    const detail = escalation.problems.length > 0 ? ` ${escalation.problems.join("; ")}.` : "";
+    throw new FactoryError(
+      "PR_APPROVAL_REQUIRED",
+      `PR #${prNumber} approval requires a fresh escalation record created by \`${cliPrefix} pr request-approval ${prNumber}\` before approval.${detail}`,
+    );
+  }
   process.stdout.write(
     `Exception choices: ${choices.map((kind, index) => `${index + 1}=${kind}`).join(" ")}\n` +
       "Enter numbers separated by commas, 'all', or 'abort': ",
@@ -681,27 +706,6 @@ export async function approvePrCli(cwd: string, input: string): Promise<void> {
     if (selected.length !== indexes.length || selected.length === 0) {
       throw new FactoryError("CLI_USAGE", "invalid exception selection");
     }
-  }
-  const repository = githubRepoTarget(primaryRoot, config.provider.remote)?.spec;
-  if (!repository)
-    throw new FactoryError(
-      "GITHUB_API_ERROR",
-      "unable to resolve safe repository identity for approval",
-    );
-  const cliPrefix = inferCliPrefix(primaryRoot);
-  const escalation = findMatchingPrEscalation(primaryRoot, {
-    repository,
-    prNumber,
-    headRefOid: metadata.headRefOid,
-    baseRefOid: metadata.baseRefOid,
-    exceptionKinds: selected,
-  });
-  if (!escalation.matched) {
-    const detail = escalation.problems.length > 0 ? ` ${escalation.problems.join("; ")}.` : "";
-    throw new FactoryError(
-      "PR_APPROVAL_REQUIRED",
-      `PR #${prNumber} approval requires a fresh escalation record created by \`${cliPrefix} pr request-approval ${prNumber}\` before approval.${detail}`,
-    );
   }
   const actor = ghUserLogin(primaryRoot);
   const written = writePrApprovalArtifact(primaryRoot, {

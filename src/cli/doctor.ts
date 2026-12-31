@@ -1408,6 +1408,9 @@ export function runDoctor(
     if (check.name === "approval artifact hygiene" && check.detail.includes("older than 7 days")) {
       check.remediation = `run '${cliPrefix} pr approvals prune' after reviewing expired artifacts`;
     }
+    if (check.name === "escalation record hygiene" && check.detail.includes("expired")) {
+      check.remediation = `re-run '${cliPrefix} pr request-approval <pr-number>' to renew the escalation record; renewing removes expired records`;
+    }
     if (check.name === "operation journal" && !check.ok) {
       check.remediation = `run '${cliPrefix} recover' for recovery instructions`;
     }

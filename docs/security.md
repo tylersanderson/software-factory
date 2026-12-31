@@ -114,7 +114,7 @@ sfactory pr request-approval <pr-number>
 sfactory pr approve <pr-number>
 ```
 
-`pr request-approval` writes a digest-verified escalation record under `.factory/escalations/` binding the repository, PR number, exact head/base commits, required exception kinds, request time, and best-effort local `gh` actor. Interactive `pr approve` enforces the ordering gate: it refuses with `PR_APPROVAL_REQUIRED` unless a valid fresh (24-hour TTL) escalation record matches the exact head/base commits and covers every selected exception kind. Escalation records are owner-only files, never read through symlinked containment paths, and expire 24 hours after their recorded request time; `doctor` reports symlinked, malformed, mis-permissioned, digest-mismatched, or expired records as part of the escalation-hygiene check.
+`pr request-approval` is an interactive operator command that writes a digest-verified escalation record under `.factory/escalations/` binding the repository, PR number, exact head/base commits, required exception kinds, request time, and best-effort local `gh` actor. Interactive `pr approve` enforces the ordering gate: it refuses with `PR_APPROVAL_REQUIRED` unless a valid fresh (24-hour TTL) escalation record matches the exact head/base commits and covers every selected exception kind. Escalation records are owner-only files, never read through symlinked containment paths, and expire 24 hours after their recorded request time; `doctor` reports symlinked, malformed, mis-permissioned, digest-mismatched, or expired records as part of the escalation-hygiene check.
 
 The approve command displays the PR metadata and requires a terminal operator to select specific exception kinds. Artifacts live under `.factory/approvals/` and bind:
 

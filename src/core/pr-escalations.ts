@@ -196,6 +196,29 @@ export function writePrEscalationRecord(
     }
     throw error;
   }
+  // Keep the escalation store self-cleaning: expired digest-valid records can
+  // never satisfy the ordering gate again, so renewing removes them. Malformed
+  // or symlinked entries are left for doctor to report rather than deleted
+  // silently.
+  const nowMs = Date.now();
+  for (const file of readdirSync(path.dirname(filePath))) {
+    if (!file.endsWith(".json") || file === path.basename(filePath)) continue;
+    const candidate = path.join(path.dirname(filePath), file);
+    if (pathIsSymlink(candidate)) continue;
+    try {
+      const existing = parsePrEscalationRecord(
+        JSON.parse(readFileSync(candidate, "utf8")) as unknown,
+      );
+      if (
+        file === `${existing.digest}.json` &&
+        nowMs - Date.parse(existing.requestedAt) > DEFAULT_PR_ESCALATION_TTL_MS
+      ) {
+        rmSync(candidate, { force: true });
+      }
+    } catch {
+      // Malformed entries stay for doctor hygiene reporting.
+    }
+  }
   return { record, path: filePath };
 }
 
@@ -261,10 +284,19 @@ export function findMatchingPrEscalation(
       ],
     };
   }
+  let files: string[];
+  try {
+    files = readdirSync(directory).sort();
+  } catch {
+    return {
+      matched: false,
+      problems: ["escalation record path is unreadable or is not a directory"],
+    };
+  }
   const problems: string[] = [];
   let headBaseMismatch = false;
   const required = new Set(requirement.exceptionKinds);
-  for (const file of readdirSync(directory).sort()) {
+  for (const file of files) {
     if (!file.endsWith(".json")) continue;
     const filePath = path.join(directory, file);
     if (pathIsSymlink(filePath)) {
@@ -299,7 +331,12 @@ export function findMatchingPrEscalation(
       record.headRefOid.toLowerCase() === requirement.headRefOid.toLowerCase() &&
       record.baseRefOid.toLowerCase() === requirement.baseRefOid.toLowerCase();
     if (!sameRepositoryAndPr || !sameCommits) {
-      if (sameRepositoryAndPr) headBaseMismatch = true;
+      if (sameRepositoryAndPr) {
+        headBaseMismatch = true;
+        problems.push(
+          `escalation record ${file} is bound to different head/base commits; re-run request-approval`,
+        );
+      }
       continue;
     }
     const missing = [...required].filter((kind) => !record.exceptionKinds.includes(kind));

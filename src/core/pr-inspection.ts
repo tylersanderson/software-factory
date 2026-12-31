@@ -69,6 +69,7 @@ export interface PrInspection {
     escalation: {
       matched: boolean;
       recordPath?: string;
+      headBaseMismatch?: boolean;
       problems: string[];
     };
   };
@@ -172,7 +173,11 @@ export function inspectPrMetadata(
           baseRefOid: metadata.baseRefOid,
           exceptionKinds: requiredExceptions,
         })
-      : { matched: false, problems: [] as string[] };
+      : {
+          matched: false,
+          problems:
+            requiredExceptions.length > 0 ? ["repository remote could not be resolved safely"] : [],
+        };
   const risk = assessRiskPaths(paths, config.risk.paths);
   const executionSensitive = assessExecutionSensitivePaths(paths);
   const cleanupGuidance = buildPrCleanupGuidance(primaryRoot, metadata);
@@ -241,6 +246,7 @@ export function inspectPrMetadata(
       escalation: {
         matched: requiredExceptions.length === 0 ? true : escalationMatch.matched,
         ...(escalationMatch.recordPath ? { recordPath: escalationMatch.recordPath } : {}),
+        ...(escalationMatch.headBaseMismatch ? { headBaseMismatch: true } : {}),
         problems: requiredExceptions.length === 0 ? [] : escalationMatch.problems,
       },
     },

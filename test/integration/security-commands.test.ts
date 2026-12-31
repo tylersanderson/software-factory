@@ -1688,13 +1688,17 @@ execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@e
       );
       expect(before.approval.escalation.matched).toBe(false);
 
+      const nonInteractive = runCli(["pr", "request-approval", "55"], repo);
+      expectCliFailure(nonInteractive);
+      expect(nonInteractive.stderr).toContain("requires an interactive terminal");
+
       const requested = parseCliJson<{
         type: string;
         prNumber: number;
         required: boolean;
         path: string;
         record: { digest: string; prNumber: number; type: string };
-      }>(runCli(["pr", "request-approval", "55", "--json"], repo));
+      }>(runInteractiveCli(["pr", "request-approval", "55", "--json"], repo, ""));
       expect(requested.type).toBe("sfactory.pr-escalation-record");
       expect(requested.required).toBe(true);
       expect(requested.record.type).toBe("sfactory.pr-escalation");
@@ -1733,7 +1737,7 @@ execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@e
     });
     try {
       const payload = parseCliJson<{ required: boolean }>(
-        runCli(["pr", "request-approval", "55", "--json"], repo),
+        runInteractiveCli(["pr", "request-approval", "55", "--json"], repo, ""),
       );
       expect(payload.required).toBe(false);
       expect(existsSync(path.join(repo, ".factory", "escalations"))).toBe(false);
@@ -1750,7 +1754,7 @@ execFileSync("git", ["-c", "user.name=Factory Test", "-c", "user.email=factory@e
       api: fakeGithubApi({ prAuthor: "external-user", prFiles: [{ filename: "src/index.ts" }] }),
     });
     try {
-      const requested = runCli(["pr", "request-approval", "55"], repo);
+      const requested = runInteractiveCli(["pr", "request-approval", "55"], repo, "");
       expectCliSuccess(requested);
       git(repo, ["commit", "--allow-empty", "-qm", "move head after escalation"]);
       const refused = runInteractiveCli(["pr", "approve", "55"], repo, "all\n");

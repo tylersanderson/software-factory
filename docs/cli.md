@@ -192,7 +192,7 @@ This evidence is not a human approval artifact, not a substitute for `sfactory p
 
 ### `sfactory pr request-approval <pr-number> [--json]`
 
-Writes the prerequisite escalation record for a PR that requires approval exceptions. The command inspects current PR metadata and, when required exceptions exist, writes a digest-verified record under `.factory/escalations/` in the trusted primary checkout binding the repository, PR number, exact head/base commits, the required exception kinds, request time, and best-effort local `gh` actor. Records are owner-only files written atomically, refuse symlinked containment paths, expire 24 hours after their recorded request time, and must be renewed after expiry or any head/base movement. When no exceptions are required the command reports that no record is needed. JSON type: `sfactory.pr-escalation-record`.
+Interactive operator command. It requires a terminal and writes the prerequisite escalation record for a PR that requires approval exceptions. The command inspects current PR metadata and, when required exceptions exist, writes a digest-verified record under `.factory/escalations/` in the trusted primary checkout binding the repository, PR number, exact head/base commits, the required exception kinds, request time, and best-effort local `gh` actor. Records are owner-only files written atomically, refuse symlinked containment paths, expire 24 hours after their recorded request time, and must be renewed after expiry or any head/base movement. When no exceptions are required the command reports that no record is needed. JSON type: `sfactory.pr-escalation-record`.
 
 ### `sfactory pr approve <pr-number>`
 
