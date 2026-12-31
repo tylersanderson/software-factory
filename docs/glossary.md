@@ -5,7 +5,8 @@
 - **`factory:ready`** — confirmed, testable issue eligible for `factory-run`; strict mode also requires a recorded ready-label event, a current title/body digest binding, and any configured approval-author provenance.
 - **`factory:in-progress`** — issue in implementation; moving to it requires an explicit fresh, resume, or takeover ownership claim.
 - **`factory:in-review`** — implementation PR awaits human review/merge.
-- **`factory:needs-human`** — escalation for ambiguity, missing authority, ownership/specification failure, repair-budget exhaustion, unfixed actionable verification failure, or policy decisions; it is not used solely for evidence-backed external CI provider blockage when repair work is otherwise ready for review.
+- **`factory:needs-human`** — escalation for ambiguity, missing authority, ownership/specification failure, or policy decisions where a human decision is required; it is not used solely for evidence-backed external CI provider blockage when repair work is otherwise ready for review.
+- **`factory:failed`** — lifecycle state for automated workflow failure such as repair-budget exhaustion or unfixed actionable verification failure; a failed issue must return to `factory:draft` before `issue mark-ready` can approve it again.
 - **`maintenance`** — type label for bounded dependency, CI, documentation, cleanup, or housekeeping work; it is not a lifecycle state and normally uses the fallback `chore` branch prefix.
 - **Factory specification** — issue body with goal, testable acceptance criteria, affected areas, out-of-scope items, verification, and risk.
 - **`factory-spec`** — prompt workflow that refines `factory:draft`; a human operator separately runs `issue mark-ready` to approve implementation. It does not implement code.

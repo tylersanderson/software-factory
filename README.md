@@ -12,6 +12,8 @@ It packages a repeatable GitHub issue-to-PR workflow:
 factory:draft → factory:ready → factory:in-progress → factory:in-review → human merge
 ```
 
+`factory:failed` marks automated workflow failure (reset to `factory:draft` to re-enter); `factory:needs-human` marks escalations that require a human decision.
+
 The workflow combines structured specifications, isolated git worktrees, deterministic verification gates, independent review, and mechanical guardrails against common accidents such as direct pushes to the base branch or agent-initiated PR merges.
 
 ## Product scope

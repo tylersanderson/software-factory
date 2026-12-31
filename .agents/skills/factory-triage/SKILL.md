@@ -67,7 +67,7 @@ Allowed routine repairs are bounded and evidence-driven, for example:
 
 Do not rewrite architecture to accommodate a dependency. Do not downgrade unrelated constraints, weaken security checks, or suppress tests merely to make the update pass.
 
-Respect the configured repair limit. If repair exceeds scope, mark/report `factory:needs-human` with evidence.
+Respect the configured repair limit. If the repair limit is exhausted or verification remains failing, mark/report `factory:failed` with evidence; use `factory:needs-human` only when a human decision is required.
 
 ### 5. Report readiness
 

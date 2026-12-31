@@ -566,7 +566,7 @@ function isLifecycleLabelMutation(tokens) {
         }
     });
     const text = `${tokens.join(" ")} ${decodedTokens.join(" ")}`;
-    if (!/(?:factory:draft|factory:ready|factory:in-progress|factory:in-review|factory:needs-human)/.test(text))
+    if (!/(?:factory:draft|factory:ready|factory:in-progress|factory:in-review|factory:needs-human|factory:failed)/.test(text))
         return false;
     if (/^gh$/.test(commandName(tokens[0] ?? "")) &&
         tokens.some((token) => token === "label" || /^--(?:add|remove)-label(?:=|$)/.test(token)))

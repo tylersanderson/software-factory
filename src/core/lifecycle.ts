@@ -249,7 +249,10 @@ export function assertIssueImplementationAllowed(
   if (inspection.implementationAllowed) return;
   throw new FactoryError(
     "ISSUE_LIFECYCLE_REFUSED",
-    `issue #${inspection.issue.number} is not approved for implementation: ${inspection.problems.join("; ")}. A human operator must move the issue through the factory specification lifecycle before implementation. Next: refine the specification with the factory-spec workflow, then a human operator must run '${cliPrefix} issue mark-ready ${inspection.issue.number}'; do not mutate lifecycle labels directly.`,
+    `issue #${inspection.issue.number} is not approved for implementation: ${inspection.problems.join("; ")}. A human operator must move the issue through the factory specification lifecycle before implementation. Next: refine the specification with the factory-spec workflow, then a human operator must run '${cliPrefix} issue mark-ready ${inspection.issue.number}'; do not mutate lifecycle labels directly.` +
+      (inspection.lifecycleState === "factory:failed"
+        ? ` A factory:failed issue must be transitioned back to factory:draft with '${cliPrefix} issue transition ${inspection.issue.number} --to factory:draft' before mark-ready can approve it.`
+        : ""),
   );
 }
 

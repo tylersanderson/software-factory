@@ -507,7 +507,8 @@
               "factory:ready",
               "factory:in-progress",
               "factory:in-review",
-              "factory:needs-human"
+              "factory:needs-human",
+              "factory:failed"
             ]
           }
         },

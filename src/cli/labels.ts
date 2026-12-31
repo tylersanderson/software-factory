@@ -63,6 +63,13 @@ export const FACTORY_LABELS: FactoryLabelDefinition[] = [
     kind: "lifecycle",
   },
   {
+    name: "factory:failed",
+    color: "b91c1c",
+    description:
+      "Automated factory workflow failed; reset to factory:draft before re-entering the lifecycle",
+    kind: "lifecycle",
+  },
+  {
     name: "risk:high",
     color: "b60205",
     description: "Touches configured high-risk paths and requires explicit human review",

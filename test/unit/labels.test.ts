@@ -30,5 +30,7 @@ describe("factoryLabelsForProject", () => {
     expect(labels.some((label) => label.name === "bug")).toBe(true);
     expect(labels.some((label) => label.name === "enhancement")).toBe(true);
     expect(labels.some((label) => label.name === "factory:ready")).toBe(true);
+    const failed = labels.find((label) => label.name === "factory:failed");
+    expect(failed?.kind).toBe("lifecycle");
   });
 });
