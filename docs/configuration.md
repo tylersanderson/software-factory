@@ -348,7 +348,7 @@ Complete GitHub author login forms allowed by `trusted-authors` for checkout and
 
 Defaults: `lifecycleMode: "strict"`, `readyApprovers: []`
 
-Strict lifecycle mode mechanically validates issue state before implementation starts. Valid states are exactly one of `factory:draft`, `factory:ready`, `factory:in-progress`, `factory:in-review`, or `factory:needs-human`; implementation is allowed only for `factory:ready` or `factory:in-progress`, and there must be a recorded `factory:ready` labeling event plus a current server-visible title/body digest binding written by interactive `issue mark-ready`.
+Strict lifecycle mode mechanically validates issue state before implementation starts. Valid states are exactly one of `factory:draft`, `factory:ready`, `factory:in-progress`, `factory:in-review`, `factory:needs-human`, or `factory:failed`; implementation is allowed only for `factory:ready` or `factory:in-progress`, and there must be a recorded `factory:ready` labeling event plus a current server-visible title/body digest binding written by interactive `issue mark-ready`.
 
 `readyApprovers` contains complete GitHub logins allowed to approve readiness and write its digest binding; comparison is case-insensitive because GitHub account identity is case-insensitive. Because interactive `mark-ready` uses the same actor for the initial label and binding, that actor must be allowlisted before any mutation. The default empty array deliberately means lifecycle state remains strict but actor allowlisting is optional: a well-formed binding from any visible author is accepted, although the visible author must match its payload. Configure exact human logins for stronger provenance and to prevent marked comments from other authors superseding an existing allowlisted binding. Introducing or changing the list does not rewrite historical ready events or bindings; operators must re-approve open ready or in-progress issues with `sfactory issue mark-ready <n>` when the binding author is absent or no longer listed. A legacy in-review issue uses the same renewal path but remains in review and implementation-ineligible. The historical ready-label actor remains diagnostic evidence rather than superseding a current matched binding. `doctor` reports an informational hardening note while the list is empty. GitHub events/comments are API evidence, not cryptographic proof, so external account and token controls still matter.
 
@@ -434,7 +434,7 @@ Controls whether generated context tells agents to run independent review before
 
 Default: `3`
 
-Maximum verification/repair cycles before factory work escalates to `factory:needs-human`.
+Maximum verification/repair cycles before factory work escalates to `factory:failed` (workflow failures) or `factory:needs-human` (human decisions).
 
 ## Local machine overrides
 

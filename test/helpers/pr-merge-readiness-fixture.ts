@@ -96,6 +96,21 @@ export function mergeReadinessInReviewIssue(): NonNullable<
   };
 }
 
+export function mergeReadinessBlockingReview(): PrInspection["review"] {
+  return {
+    required: true,
+    status: "fresh",
+    warning: false,
+    severitySummary: {
+      severityCounts: { critical: 1, high: 0, medium: 0, low: 2 },
+      blockingFindings: 1,
+    },
+    feature: { status: "fresh", problems: [] },
+    integration: { required: false, status: "not-required", problems: [] },
+    problems: [],
+  };
+}
+
 export function mergeReadinessMissingReview(): PrInspection["review"] {
   return {
     required: true,

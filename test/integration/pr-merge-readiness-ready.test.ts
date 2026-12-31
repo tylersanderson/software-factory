@@ -254,6 +254,7 @@ describe("pr merge-readiness ready evidence", () => {
           featureHeadOid: featureHead,
           featureMergeBaseOid: initial,
         },
+        severityCounts: { critical: 0, high: 0, medium: 0, low: 0 },
         findingCounts: { standards: 0, spec: 0 },
         skill: "factory-review",
         packageVersion: "0.2.0",

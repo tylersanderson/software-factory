@@ -16,6 +16,7 @@ describe("factory-ci-repair workflow asset safety contracts", () => {
       "refuse to repair arbitrary external or untrusted prs",
       "at most the configured maxrepaircycles",
       "sfactory issue transition <issue-number> --to factory:needs-human",
+      "sfactory issue transition <issue-number> --to factory:failed",
       "never mutate lifecycle labels directly",
       "never run gh pr merge",
       "never use force-push or --no-verify",

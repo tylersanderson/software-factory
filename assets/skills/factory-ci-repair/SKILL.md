@@ -95,7 +95,7 @@ Use at most the configured `maxRepairCycles` repair cycles. A repair cycle is on
 
 ### 3. Report, complete, or escalate
 
-Transition the source issue with `sfactory issue transition <issue-number> --to factory:needs-human` when ownership cannot be proven, specification approval is missing or stale, the repair budget is exhausted, an actionable failure remains unfixed, canonical local verification remains failing, evidence is ambiguous, or a human must change project policy or permissions. Report:
+Transition the source issue with `sfactory issue transition <issue-number> --to factory:failed` when the repair budget is exhausted, an actionable failure remains unfixed, or canonical local verification remains failing. Transition the source issue with `sfactory issue transition <issue-number> --to factory:needs-human` when ownership cannot be proven, specification approval is missing or stale, evidence is ambiguous, or a human must change project policy or permissions. Report:
 
 - the failing check names, run IDs, job IDs, and URLs;
 - the failure classification and classification evidence;

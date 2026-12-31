@@ -167,7 +167,7 @@ If doctor says artifacts are older than 7 days, they are expired rather than mer
 
 ### `ISSUE_LIFECYCLE_REFUSED`
 
-The issue does not have valid strict lifecycle metadata: it may have zero or multiple lifecycle labels, be in `factory:draft`/`factory:in-review`/`factory:needs-human`, lack a recorded `factory:ready` labeling event, have a digest-binding author outside `security.readyApprovers`, or have a missing, malformed, stale, unproven, or mismatched ready specification digest binding. Inspect with:
+The issue does not have valid strict lifecycle metadata: it may have zero or multiple lifecycle labels, be in `factory:draft`/`factory:in-review`/`factory:needs-human`/`factory:failed`, lack a recorded `factory:ready` labeling event, have a digest-binding author outside `security.readyApprovers`, or have a missing, malformed, stale, unproven, or mismatched ready specification digest binding. Inspect with:
 
 ```bash
 sfactory issue inspect <issue>

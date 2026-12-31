@@ -82,6 +82,7 @@
               "required-checks-missing",
               "required-checks-nonterminal",
               "required-checks-uninspectable",
+              "review-blocking-findings",
               "review-evidence-missing",
               "review-evidence-stale"
             ]
@@ -236,6 +237,35 @@
             },
             "integrationStatus": {
               "enum": ["missing", "fresh", "stale", "not-required"]
+            },
+            "severityCounts": {
+              "type": "object",
+              "additionalProperties": true,
+              "required": ["critical", "high", "medium", "low"],
+              "properties": {
+                "critical": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "high": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "medium": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "low": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "description": "Optional additive severity summary present only when fresh schema v3 review evidence records severity counts."
+            },
+            "blockingFindings": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Optional additive count of unresolved critical plus high severity findings from fresh schema v3 review evidence."
             }
           }
         },
@@ -328,7 +358,8 @@
                 "factory:ready",
                 "factory:in-progress",
                 "factory:in-review",
-                "factory:needs-human"
+                "factory:needs-human",
+                "factory:failed"
               ],
               "description": "Optional additive lifecycle evidence present only when visible."
             },

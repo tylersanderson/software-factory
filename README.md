@@ -12,6 +12,8 @@ It packages a repeatable GitHub issue-to-PR workflow:
 factory:draft → factory:ready → factory:in-progress → factory:in-review → human merge
 ```
 
+`factory:failed` marks automated workflow failure (reset to `factory:draft` to re-enter); `factory:needs-human` marks escalations that require a human decision.
+
 The workflow combines structured specifications, isolated git worktrees, deterministic verification gates, independent review, and mechanical guardrails against common accidents such as direct pushes to the base branch or agent-initiated PR merges.
 
 ## Product scope
@@ -312,7 +314,7 @@ sfactory issue spec-check <issue> [--json]
 sfactory issue mark-ready <issue> [<issue>...] [--edit]
 sfactory issue transition <issue> --to <lifecycle-label> [--claim <fresh|resume|takeover>] [--json]
 sfactory pr inspect <pr> [--json] [--detail <full|compact>]
-sfactory pr record-review --issue <issue> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--kind <feature|integration>] [--first-parent <sha> --upstream <sha> --feature-head <sha> --feature-merge-base <sha>] [--json]
+sfactory pr record-review --issue <issue> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--critical-findings <n> --high-findings <n> --medium-findings <n> --low-findings <n>] [--kind <feature|integration>] [--first-parent <sha> --upstream <sha> --feature-head <sha> --feature-merge-base <sha>] [--json]
 sfactory pr request-approval <pr> [--json]
 sfactory pr approve <pr>
 sfactory pr verify <pr> [--json]

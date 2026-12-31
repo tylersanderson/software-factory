@@ -88,6 +88,7 @@ describe("issue lifecycle inspection", () => {
       [],
       ["factory:draft"],
       ["factory:in-review"],
+      ["factory:failed"],
       ["factory:ready", "factory:draft"],
     ]) {
       const result = inspectIssueLifecycle(

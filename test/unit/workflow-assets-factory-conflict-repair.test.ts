@@ -27,6 +27,8 @@ describe("factory-conflict-repair workflow asset safety contracts", () => {
       "never mutate lifecycle labels directly",
       "--repo <owner/repo>",
       "that workflow owns ci failure classification, external-blockage reporting, and lifecycle escalation decisions",
+      "sfactory issue transition <issue-number> --to factory:failed",
+      "sfactory issue transition <issue-number> --to factory:needs-human",
       "vendored runtime/config compatibility skew",
       "sfactory --cwd <issue-worktree> sync",
       "do not hand-edit .factory/runtime",

@@ -3,7 +3,7 @@ import type { CommandMetadata } from "../command-metadata.js";
 export const prCommand: CommandMetadata = {
   name: "pr",
   help: `sfactory pr inspect <pr-number> [--json] [--detail <full|compact>]
-  sfactory pr record-review --issue <issue-number> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--kind <feature|integration>] [--first-parent <sha> --upstream <sha> --feature-head <sha> --feature-merge-base <sha>] [--json]
+  sfactory pr record-review --issue <issue-number> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--critical-findings <n> --high-findings <n> --medium-findings <n> --low-findings <n>] [--kind <feature|integration>] [--first-parent <sha> --upstream <sha> --feature-head <sha> --feature-merge-base <sha>] [--json]
   sfactory pr request-approval <pr-number> [--json]
   sfactory pr approve <pr-number>
   sfactory pr verify <pr-number> [--json]
@@ -37,6 +37,10 @@ artifacts. merge-readiness is a read-only summary, not a merge instruction.`,
         "feature-merge-base",
         "standards-findings",
         "spec-findings",
+        "critical-findings",
+        "high-findings",
+        "medium-findings",
+        "low-findings",
       ],
     },
     "request-approval": { flags: ["json"] },

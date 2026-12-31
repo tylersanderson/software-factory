@@ -16,6 +16,7 @@ export const FACTORY_LIFECYCLE_LABELS = [
   "factory:in-progress",
   "factory:in-review",
   "factory:needs-human",
+  "factory:failed",
 ] as const;
 export type FactoryLifecycleLabel = (typeof FACTORY_LIFECYCLE_LABELS)[number];
 
