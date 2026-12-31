@@ -888,6 +888,10 @@ function describeOwnershipForHuman(ownership: IssueOwnershipInspection): string 
   return "unknown";
 }
 
+// Deliberate subset of FACTORY_LIFECYCLE_LABELS, not a derived enumeration:
+// `factory:failed` is intentionally excluded because a failed issue must return
+// to `factory:draft` before mark-ready can approve it. Contract-tested by
+// test/unit/lifecycle-labels-contract.test.ts.
 const READY_APPROVAL_OR_RENEWAL_STATES: ReadonlySet<LifecycleLabel> = new Set([
   "factory:draft",
   "factory:needs-human",

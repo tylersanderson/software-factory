@@ -50,6 +50,9 @@ export interface IssueOverlapReport {
   warnings: string[];
 }
 
+// Deliberate subset of LIFECYCLE_LABELS: `factory:draft` issues are not active
+// work and are excluded from overlap comparison. Contract-tested by
+// test/unit/lifecycle-labels-contract.test.ts.
 const ACTIVE_LABELS: readonly LifecycleLabel[] = LIFECYCLE_LABELS.filter(
   (label) => label !== "factory:draft",
 );

@@ -1,8 +1,11 @@
 import path from "node:path";
 import { getCurrentBranch, isLinkedWorktree } from "./git.js";
-import { DEFAULT_CONFIG } from "./config.js";
+import { DEFAULT_CONFIG, FACTORY_LIFECYCLE_LABELS } from "./config.js";
 import { normalizeMsysPath } from "./platform-path.js";
 const NO_VERIFY_REASON = "Bypassing git hooks with --no-verify is blocked by project policy.";
+// Derived from FACTORY_LIFECYCLE_LABELS so label additions cannot drift here;
+// labels contain only `:` and `-`, which need no regex escaping.
+const LIFECYCLE_LABEL_RE = new RegExp(`(?:${FACTORY_LIFECYCLE_LABELS.join("|")})`);
 const FACTORY_ISSUE_BRANCH_RE = /^[a-z0-9][a-z0-9-]*\/issue-(\d+)(?:[/-]|$)/i;
 const CHECKOUT_CREATE_FLAGS = new Set(["-b", "-B", "--orphan"]);
 const SWITCH_CREATE_FLAGS = new Set(["-c", "-C", "--create", "--force-create", "--orphan"]);
@@ -566,7 +569,7 @@ function isLifecycleLabelMutation(tokens) {
         }
     });
     const text = `${tokens.join(" ")} ${decodedTokens.join(" ")}`;
-    if (!/(?:factory:draft|factory:ready|factory:in-progress|factory:in-review|factory:needs-human|factory:failed)/.test(text))
+    if (!LIFECYCLE_LABEL_RE.test(text))
         return false;
     if (/^gh$/.test(commandName(tokens[0] ?? "")) &&
         tokens.some((token) => token === "label" || /^--(?:add|remove)-label(?:=|$)/.test(token)))
