@@ -14,6 +14,7 @@ export const prCommand: CommandMetadata = {
   sfactory pr approvals list [--json]
   sfactory pr approvals revoke <pr-number> [--json]
   sfactory pr approvals prune [--dry-run] [--include-malformed] [--json]
+  sfactory pr escalations list [--json]
 
 Inspect, review-evidence, escalate, approve, and verify pull requests.
 record-review writes agent-generated independent-review workflow evidence
@@ -21,7 +22,8 @@ outside .factory/approvals; it is not approval or merge eligibility.
 request-approval writes a digest-verified escalation record that must precede
 approve; approve is interactive, requires a matching fresh escalation record,
 and writes a local approval artifact; approvals list/revoke/prune manage those
-artifacts. merge-readiness is a read-only summary, not a merge instruction.`,
+artifacts; escalations list inspects the escalation record store.
+merge-readiness is a read-only summary, not a merge instruction.`,
   subcommands: {
     inspect: { flags: ["json", "detail"] },
     "record-review": {
@@ -53,6 +55,10 @@ artifacts. merge-readiness is a read-only summary, not a merge instruction.`,
     approvals: {
       flags: ["json", "dry-run", "include-malformed"],
       nested: { list: ["json"], revoke: ["json"], prune: ["json", "dry-run", "include-malformed"] },
+    },
+    escalations: {
+      flags: ["json"],
+      nested: { list: ["json"] },
     },
   },
   json: [

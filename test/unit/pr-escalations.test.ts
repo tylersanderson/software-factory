@@ -1,10 +1,19 @@
-import { chmodSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import {
   DEFAULT_PR_ESCALATION_TTL_MS,
   findMatchingPrEscalation,
+  listPrEscalations,
   parsePrEscalationRecord,
   writePrEscalationRecord,
 } from "../../src/core/pr-escalations.js";
@@ -240,6 +249,78 @@ describe("PR escalation records", () => {
       const symlinked = findMatchingPrEscalation(root, requirementInput);
       expect(symlinked.matched).toBe(false);
       expect(symlinked.problems.join("\n")).toContain("symlinked escalation record");
+    },
+  );
+
+  test("list returns an empty result when no records exist", () => {
+    expect(listPrEscalations(tempDir())).toEqual([]);
+  });
+
+  test("list reports record fields and expiry status with the injected clock", () => {
+    const root = tempDir();
+    const written = writePrEscalationRecord(root, {
+      repository: "example/repo",
+      prNumber: 7,
+      headRefOid: head,
+      baseRefOid: base,
+      exceptionKinds: ["untrusted", "control-plane"],
+      requestedBy: "human-operator",
+      requestedAt: FIXED_REQUESTED_AT,
+    });
+    const [fresh] = listPrEscalations(root, { nowMs: FIXED_NOW_MS });
+    expect(fresh?.file).toBe(path.basename(written.path));
+    expect(fresh?.record?.prNumber).toBe(7);
+    expect(fresh?.record?.exceptionKinds).toEqual(["control-plane", "untrusted"]);
+    expect(fresh?.record?.requestedAt).toBe(FIXED_REQUESTED_AT);
+    expect(fresh?.expired).toBe(false);
+    const [stale] = listPrEscalations(root, {
+      nowMs: FIXED_NOW_MS + DEFAULT_PR_ESCALATION_TTL_MS + 1,
+    });
+    expect(stale?.expired).toBe(true);
+  });
+
+  test("list reports malformed and symlinked entries without failing", () => {
+    const root = tempDir();
+    const directory = path.join(root, ".factory", "escalations");
+    mkdirSync(directory, { recursive: true });
+    if (process.platform !== "win32") {
+      chmodSync(directory, 0o700);
+    }
+    writeFileSync(path.join(directory, "bad.json"), "{not json", { mode: 0o600 });
+    writeFileSync(path.join(directory, "ignored.txt"), "not a record", { mode: 0o600 });
+    const entries = listPrEscalations(root);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.file).toBe("bad.json");
+    expect(entries[0]?.record).toBeUndefined();
+    expect(entries[0]?.malformed).toBeTruthy();
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "list refuses a symlinked escalations directory and reports symlinked records as malformed",
+    () => {
+      const root = tempDir();
+      const outside = path.join(root, "outside-escalations");
+      mkdirSync(outside);
+      writeFileSync(path.join(outside, "victim.json"), "{not json", { mode: 0o600 });
+      mkdirSync(path.join(root, ".factory"));
+      symlinkSync(outside, path.join(root, ".factory", "escalations"));
+      expect(() => listPrEscalations(root)).toThrow(/symlink/);
+      rmSync(path.join(root, ".factory", "escalations"));
+
+      const written = writePrEscalationRecord(root, {
+        repository: "example/repo",
+        prNumber: 7,
+        headRefOid: head,
+        baseRefOid: base,
+        exceptionKinds: ["untrusted"],
+      });
+      const target = path.join(root, "outside-record.json");
+      writeFileSync(target, readFileSync(written.path, "utf8"), { mode: 0o600 });
+      rmSync(written.path);
+      symlinkSync(target, written.path);
+      const entries = listPrEscalations(root);
+      expect(entries).toHaveLength(1);
+      expect(entries[0]?.malformed).toContain("symlinked escalation records");
     },
   );
 

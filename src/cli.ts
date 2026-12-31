@@ -45,6 +45,7 @@ import {
   inspectPrCli,
   listIssuesCli,
   listPrApprovalsCli,
+  listPrEscalationsCli,
   markIssueReadyCli,
   prunePrApprovalsCli,
   recordPrReviewCli,
@@ -989,6 +990,16 @@ async function main(): Promise<void> {
         return;
       }
       throw new FactoryError("CLI_USAGE", `invalid pr approvals command\n\n${COMMAND_HELP.pr}`);
+    }
+    if (subcommand === "escalations") {
+      const action = rest[0];
+      if (action === "list") {
+        assertAllowedFlags(values, "pr escalations list", nestedFlags("pr", "escalations", "list"));
+        assertNoUnexpectedPositionals("pr", rest.slice(1));
+        listPrEscalationsCli(cwd, bool(values, "json"));
+        return;
+      }
+      throw new FactoryError("CLI_USAGE", `invalid pr escalations command\n\n${COMMAND_HELP.pr}`);
     }
     throw new FactoryError("CLI_USAGE", `invalid pr command\n\n${COMMAND_HELP.pr}`);
   }
