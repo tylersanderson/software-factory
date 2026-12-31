@@ -30,6 +30,23 @@ export type {
 } from "./core/config.js";
 export { FactoryError, factoryErrorCode } from "./core/errors.js";
 export type { FactoryErrorCode } from "./core/errors.js";
+export {
+  appendAuditEntry,
+  auditInputDigest,
+  verifyAuditChain,
+  AUDIT_ENTRY_KIND,
+  AUDIT_GENESIS_PREV_HASH,
+  AUDIT_LOG_RELATIVE_PATH,
+  AUDIT_SCHEMA_VERSION,
+} from "./core/audit.js";
+export type {
+  AuditAttempt,
+  AuditEntry,
+  AuditEntryInput,
+  AuditOutcome,
+  AuditStepType,
+  AuditVerificationResult,
+} from "./core/audit.js";
 export { evaluateExecCommand } from "./core/guard.js";
 export type { GuardDecision, GuardOptions } from "./core/guard.js";
 export {

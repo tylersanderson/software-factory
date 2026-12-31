@@ -26,6 +26,7 @@ export const FACTORY_ERROR_CODES = [
     "WORKTREE_INVALID",
     "SETUP_FAILED",
     "PR_APPROVAL_INVALID",
+    "AUDIT_CORRUPT",
 ];
 export class FactoryError extends Error {
     code;

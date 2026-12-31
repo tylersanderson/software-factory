@@ -12,5 +12,6 @@ export function baseContextRules(config) {
         "Never create, edit, copy, or delete files under `.factory/escalations/`; those are human-operator escalation records written by `pr request-approval` that must precede `pr approve`.",
         "Never create, edit, copy, or delete files under `.factory/issue-ownership/`; those are local ownership-continuity mirrors, not authority to edit directly.",
         "Never create, edit, copy, or delete files under `.factory/reviews/` directly; record final review evidence only with `pr record-review`. Review evidence is never approval or merge eligibility.",
+        "Never create, edit, copy, or delete files under `.factory/audit/`; the hash-chained audit log is append-only local workflow evidence written by sfactory gates and the exec guard, and is never approval or merge eligibility.",
     ];
 }

@@ -1,0 +1,273 @@
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, writeSync, closeSync, } from "node:fs";
+import path from "node:path";
+import { FactoryError } from "./errors.js";
+import { ensureNoSymlinkPath } from "./fs-safety.js";
+import { isRecord } from "./json-util.js";
+import { withFactoryLock } from "./lock.js";
+export const AUDIT_SCHEMA_VERSION = 1;
+export const AUDIT_ENTRY_KIND = "sfactory.audit-entry";
+export const AUDIT_LOG_RELATIVE_PATH = ".factory/audit/audit.jsonl";
+export const AUDIT_GENESIS_PREV_HASH = "0".repeat(64);
+const AUDIT_STEP_TYPES = ["agent", "guard", "human"];
+const AUDIT_ATTEMPTS = ["first-pass", "rerun"];
+const AUDIT_OUTCOMES = ["pass", "fail_workflow", "punch_to_human"];
+const AGENT_USAGE_FIELDS = [
+    "model",
+    "inputTokens",
+    "outputTokens",
+    "costUsd",
+    "usageUnavailable",
+];
+const AUDIT_ENTRY_FIELDS = new Set([
+    "schemaVersion",
+    "type",
+    "seq",
+    "prevHash",
+    "entryHash",
+    "runId",
+    "timestamp",
+    "step",
+    "stepType",
+    "attempt",
+    "outcome",
+    "intentionalFailure",
+    "exitCode",
+    "issueNumber",
+    "prNumber",
+    "inputHash",
+    "outputHash",
+    "detailCode",
+    ...AGENT_USAGE_FIELDS,
+]);
+function isSha256Hex(value) {
+    return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+}
+function isPositiveInteger(value) {
+    return Number.isInteger(value) && value > 0;
+}
+function isNonNegativeNumber(value) {
+    return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+function canonicalJson(value) {
+    if (Array.isArray(value))
+        return `[${value.map(canonicalJson).join(",")}]`;
+    if (isRecord(value)) {
+        return `{${Object.keys(value)
+            .sort()
+            .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
+            .join(",")}}`;
+    }
+    return JSON.stringify(value);
+}
+function auditEntryHash(entry) {
+    const payload = { ...entry };
+    delete payload.entryHash;
+    return createHash("sha256").update(canonicalJson(payload), "utf8").digest("hex");
+}
+export function auditInputDigest(payload) {
+    return createHash("sha256").update(payload, "utf8").digest("hex");
+}
+function validateAuditShape(entry) {
+    if (entry.schemaVersion !== AUDIT_SCHEMA_VERSION)
+        return "schemaVersion is not 1";
+    if (entry.type !== AUDIT_ENTRY_KIND)
+        return "type is not sfactory.audit-entry";
+    if (!isPositiveInteger(entry.seq))
+        return "seq is not a positive integer";
+    if (!isSha256Hex(entry.prevHash))
+        return "prevHash is not a sha256 hex digest";
+    if (!isSha256Hex(entry.entryHash))
+        return "entryHash is not a sha256 hex digest";
+    if (typeof entry.runId !== "string" || entry.runId.length === 0 || entry.runId.length > 200)
+        return "runId is invalid";
+    if (typeof entry.timestamp !== "string" || Number.isNaN(Date.parse(entry.timestamp)))
+        return "timestamp is invalid";
+    if (typeof entry.step !== "string" || !/^[a-z0-9][a-z0-9._-]{0,199}$/.test(entry.step))
+        return "step is invalid";
+    if (!AUDIT_STEP_TYPES.includes(entry.stepType))
+        return "stepType is invalid";
+    if (!AUDIT_ATTEMPTS.includes(entry.attempt))
+        return "attempt is invalid";
+    if (!AUDIT_OUTCOMES.includes(entry.outcome))
+        return "outcome is invalid";
+    if (typeof entry.intentionalFailure !== "boolean")
+        return "intentionalFailure is invalid";
+    if (entry.exitCode !== null &&
+        !(Number.isInteger(entry.exitCode) && entry.exitCode >= 0))
+        return "exitCode is invalid";
+    for (const key of ["issueNumber", "prNumber"]) {
+        if (entry[key] !== undefined && !isPositiveInteger(entry[key]))
+            return `${key} is invalid`;
+    }
+    for (const key of ["inputHash", "outputHash"]) {
+        if (entry[key] !== undefined && !isSha256Hex(entry[key]))
+            return `${key} is invalid`;
+    }
+    if (entry.detailCode !== undefined) {
+        if (typeof entry.detailCode !== "string" || !/^[A-Z0-9_]{1,100}$/.test(entry.detailCode))
+            return "detailCode is invalid";
+    }
+    for (const key of AGENT_USAGE_FIELDS) {
+        if (entry[key] === undefined)
+            continue;
+        if (entry.stepType !== "agent")
+            return `${key} is only permitted on agent steps`;
+        if (key === "model") {
+            if (typeof entry[key] !== "string" || entry[key].length === 0 || entry[key].length > 200)
+                return "model is invalid";
+        }
+        else if (key === "usageUnavailable") {
+            if (typeof entry[key] !== "boolean")
+                return "usageUnavailable is invalid";
+        }
+        else if (!isNonNegativeNumber(entry[key])) {
+            return `${key} is invalid`;
+        }
+    }
+    for (const key of Object.keys(entry)) {
+        if (!AUDIT_ENTRY_FIELDS.has(key))
+            return `unknown field ${key}`;
+    }
+    return undefined;
+}
+function validateAuditInput(input) {
+    const candidate = {
+        schemaVersion: AUDIT_SCHEMA_VERSION,
+        type: AUDIT_ENTRY_KIND,
+        seq: 1,
+        prevHash: AUDIT_GENESIS_PREV_HASH,
+        entryHash: AUDIT_GENESIS_PREV_HASH,
+        timestamp: input.timestamp ?? new Date().toISOString(),
+        ...input,
+    };
+    const problem = validateAuditShape(candidate);
+    if (problem) {
+        throw new FactoryError("INVALID_INPUT", `audit entry is invalid: ${problem}`);
+    }
+}
+function auditDirectory(root) {
+    return path.join(root, ".factory", "audit");
+}
+function auditLogPath(root) {
+    return path.join(root, AUDIT_LOG_RELATIVE_PATH);
+}
+function assertAuditContainment(root) {
+    ensureNoSymlinkPath(root, AUDIT_LOG_RELATIVE_PATH);
+    const dir = auditDirectory(root);
+    if (existsSync(dir) && lstatSync(dir).isSymbolicLink()) {
+        throw new FactoryError("INVALID_INPUT", "refusing to write through symlink: .factory/audit");
+    }
+    if (existsSync(auditLogPath(root)) && lstatSync(auditLogPath(root)).isSymbolicLink()) {
+        throw new FactoryError("INVALID_INPUT", "refusing to write through symlink: .factory/audit/audit.jsonl");
+    }
+}
+function readAuditLines(root) {
+    const file = auditLogPath(root);
+    if (!existsSync(file))
+        return [];
+    const raw = readFileSync(file, "utf8");
+    return raw.split("\n").filter((line) => line.length > 0);
+}
+function verifyAuditLines(lines) {
+    if (lines.length === 0)
+        return { entries: 0 };
+    let expectedPrev = AUDIT_GENESIS_PREV_HASH;
+    for (const [index, line] of lines.entries()) {
+        const seq = index + 1;
+        const fail = (reason) => {
+            throw new FactoryError("AUDIT_CORRUPT", `audit log ${AUDIT_LOG_RELATIVE_PATH} is corrupt at entry seq ${seq}: ${reason}`);
+        };
+        let parsed;
+        try {
+            parsed = JSON.parse(line);
+        }
+        catch {
+            fail("line is not valid JSON");
+        }
+        if (!isRecord(parsed))
+            fail("entry is not an object");
+        const entry = parsed;
+        if (JSON.stringify(entry) !== line)
+            fail("entry does not round-trip its canonical record");
+        const problem = validateAuditShape(entry);
+        if (problem)
+            fail(problem);
+        if (entry.seq !== seq)
+            fail(`seq ${String(entry.seq)} does not match expected seq ${seq}`);
+        if (entry.prevHash !== expectedPrev)
+            fail("prevHash does not match the previous entryHash");
+        if (entry.entryHash !== auditEntryHash(entry))
+            fail("entryHash does not match the entry payload");
+        expectedPrev = entry.entryHash;
+    }
+    return { entries: lines.length, lastSeq: lines.length, lastHash: expectedPrev };
+}
+/**
+ * Appends a schema-versioned, hash-chained audit record to
+ * `.factory/audit/audit.jsonl`. Appends are serialized under the factory lock
+ * and confined to owner-only permissions on POSIX; the audit log is local
+ * tamper-evident workflow evidence, not portable authorization.
+ */
+export function appendAuditEntry(projectRoot, input) {
+    validateAuditInput(input);
+    return withFactoryLock(projectRoot, "audit", () => {
+        assertAuditContainment(projectRoot);
+        const dir = auditDirectory(projectRoot);
+        mkdirSync(dir, { recursive: true, mode: 0o700 });
+        if (process.platform !== "win32")
+            chmodSync(dir, 0o700);
+        // A corrupt tail fails closed instead of silently extending a broken chain.
+        const verified = verifyAuditLines(readAuditLines(projectRoot));
+        const seq = verified.entries + 1;
+        const prevHash = verified.lastHash ?? AUDIT_GENESIS_PREV_HASH;
+        const partial = {
+            schemaVersion: AUDIT_SCHEMA_VERSION,
+            type: AUDIT_ENTRY_KIND,
+            seq,
+            prevHash,
+            runId: input.runId,
+            timestamp: input.timestamp ?? new Date().toISOString(),
+            step: input.step,
+            stepType: input.stepType,
+            attempt: input.attempt,
+            outcome: input.outcome,
+            intentionalFailure: input.intentionalFailure,
+            exitCode: input.exitCode,
+            ...(input.issueNumber !== undefined ? { issueNumber: input.issueNumber } : {}),
+            ...(input.prNumber !== undefined ? { prNumber: input.prNumber } : {}),
+            ...(input.inputHash !== undefined ? { inputHash: input.inputHash } : {}),
+            ...(input.outputHash !== undefined ? { outputHash: input.outputHash } : {}),
+            ...(input.detailCode !== undefined ? { detailCode: input.detailCode } : {}),
+            ...(input.model !== undefined ? { model: input.model } : {}),
+            ...(input.inputTokens !== undefined ? { inputTokens: input.inputTokens } : {}),
+            ...(input.outputTokens !== undefined ? { outputTokens: input.outputTokens } : {}),
+            ...(input.costUsd !== undefined ? { costUsd: input.costUsd } : {}),
+            ...(input.usageUnavailable !== undefined ? { usageUnavailable: input.usageUnavailable } : {}),
+        };
+        const entry = { ...partial, entryHash: auditEntryHash(partial) };
+        const file = auditLogPath(projectRoot);
+        const fd = openSync(file, "a", 0o600);
+        try {
+            writeSync(fd, `${JSON.stringify(entry)}\n`);
+        }
+        finally {
+            closeSync(fd);
+        }
+        if (process.platform !== "win32")
+            chmodSync(file, 0o600);
+        return entry;
+    });
+}
+/**
+ * Verifies the integrity of `.factory/audit/audit.jsonl`. A missing or empty
+ * log is cleanly valid; any modified, deleted, inserted, reordered, or
+ * malformed line fails closed with `AUDIT_CORRUPT`.
+ */
+export function verifyAuditChain(projectRoot) {
+    const file = auditLogPath(projectRoot);
+    if (!existsSync(file))
+        return { entries: 0 };
+    assertAuditContainment(projectRoot);
+    return verifyAuditLines(readAuditLines(projectRoot));
+}
