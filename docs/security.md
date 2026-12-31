@@ -139,6 +139,14 @@ Independent `factory-review` evidence lives under `.factory/reviews/` in the tru
 
 Review evidence is not approval evidence. It never satisfies untrusted-author or control-plane exceptions, never substitutes for `sfactory pr approve`, and never creates merge eligibility. A self-written agent record is especially not independent approval. Agents are instructed to write records only through `sfactory pr record-review` and never to hand-edit `.factory/reviews/` or place review records under `.factory/approvals/`. As with other local files, anyone with local write access can alter the store; use external review controls for audit-grade evidence. PR-controlled files are never evidence authority.
 
+## Audit log
+
+Deterministic sfactory gates (`issue mark-ready`, `issue transition`, `worktree verify`, `pr record-review`, `pr request-approval`, `pr approve`, `pr verify`) and exec-guard denials append schema-versioned JSONL records to `.factory/audit/audit.jsonl` in the trusted primary checkout. Each `sfactory.audit-entry` record carries a monotonic `seq`, a `prevHash` chaining to the previous entry (`0`x64 genesis), and a SHA-256 `entryHash` over its canonical payload, so modified, deleted, inserted, or reordered lines are detected by `verifyAuditChain` and fail closed with `AUDIT_CORRUPT`. Appends are serialized under the factory lock, refuse symlinked containment paths, and use owner-only permissions (`0o700`/`0o600` on POSIX).
+
+Records contain digests and metadata only — gate inputs are stored as SHA-256 `inputHash`/`outputHash` digests, and the guard records a digest of the denied command rather than raw shell text, so issue bodies, diffs, command output, and secrets never enter the log. The guard records denied commands only; allowed `PreToolUse` commands perform no audit I/O, preserving the hook latency budget, and a failed audit append never suppresses the guard's deny response. Agent-only usage fields (`model`, `inputTokens`, `outputTokens`, `costUsd`, `usageUnavailable`) are rejected on `guard` and `human` steps.
+
+The audit log is **local tamper-evident workflow evidence**, not portable authorization: like approvals and review records, anyone with local write access can alter the store, and the chain detects tampering only when verified. Audit records are never approval, readiness approval, or merge eligibility. Agents are instructed never to create, edit, copy, or delete files under `.factory/audit/`; appends happen only through sfactory gates and the exec guard.
+
 ## PR worktree trust boundary
 
 PR worktrees are restricted by `worktree.prCheckout`:

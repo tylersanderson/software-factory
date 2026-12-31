@@ -6,4 +6,5 @@ backups/
 approvals/
 escalations/
 reviews/
+audit/
 config.local.json

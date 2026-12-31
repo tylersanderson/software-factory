@@ -26,6 +26,7 @@ export const FACTORY_ERROR_CODES = [
   "WORKTREE_INVALID",
   "SETUP_FAILED",
   "PR_APPROVAL_INVALID",
+  "AUDIT_CORRUPT",
 ] as const;
 
 export type FactoryErrorCode = (typeof FACTORY_ERROR_CODES)[number];

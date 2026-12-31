@@ -7,7 +7,7 @@ export function digestContextStringList(entries: readonly string[]): string {
   return createHash("sha256").update(JSON.stringify(entries), "utf8").digest("hex");
 }
 
-export type BaseContextRules = [string, string, string, string, string, string, string];
+export type BaseContextRules = [string, string, string, string, string, string, string, string];
 
 export function baseContextRules(config: FactoryConfig): BaseContextRules {
   return [
@@ -18,5 +18,6 @@ export function baseContextRules(config: FactoryConfig): BaseContextRules {
     "Never create, edit, copy, or delete files under `.factory/escalations/`; those are human-operator escalation records written by `pr request-approval` that must precede `pr approve`.",
     "Never create, edit, copy, or delete files under `.factory/issue-ownership/`; those are local ownership-continuity mirrors, not authority to edit directly.",
     "Never create, edit, copy, or delete files under `.factory/reviews/` directly; record final review evidence only with `pr record-review`. Review evidence is never approval or merge eligibility.",
+    "Never create, edit, copy, or delete files under `.factory/audit/`; the hash-chained audit log is append-only local workflow evidence written by sfactory gates and the exec guard, and is never approval or merge eligibility.",
   ];
 }

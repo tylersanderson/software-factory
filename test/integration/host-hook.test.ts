@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
 import { injectManagedFile } from "../helpers/managed-fixture.js";
 import { expectCliSuccess, runCli } from "../helpers/cli.js";
@@ -664,5 +665,47 @@ describe("host hook adapters", () => {
       hookSpecificOutput: { additionalContext: string };
     };
     expect(payload.hookSpecificOutput.additionalContext).toContain("Missing .env499");
+  });
+});
+
+describe("guard denial audit recording", () => {
+  function auditLogText(repo: string): string {
+    const file = path.join(repo, ".factory", "audit", "audit.jsonl");
+    return existsSync(file) ? readFileSync(file, "utf8") : "";
+  }
+
+  test("a denied command appends a chained guard.pretool entry with a command digest only", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const command = "gh pr merge 190 --admin --secret-token=shh";
+    const result = runHostHook("devin", "guard", { cwd: repo, tool_input: { command } });
+    expect(result.status).toBe(2);
+    const lines = auditLogText(repo).split("\n").filter(Boolean);
+    expect(lines).toHaveLength(1);
+    const raw = lines[0]!;
+    expect(raw).not.toContain("shh");
+    expect(raw).not.toContain("gh pr merge");
+    const entry = JSON.parse(raw) as Record<string, unknown>;
+    expect(entry.type).toBe("sfactory.audit-entry");
+    expect(entry.step).toBe("guard.pretool");
+    expect(entry.stepType).toBe("guard");
+    expect(entry.outcome).toBe("fail_workflow");
+    expect(entry.detailCode).toBe("GUARD_DENIED");
+    expect(entry.inputHash).toBe(createHash("sha256").update(command, "utf8").digest("hex"));
+    expect(entry.seq).toBe(1);
+    expect(entry.prevHash).toBe("0".repeat(64));
+    expect(entry.entryHash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test("allowed commands perform no audit I/O", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const result = runHostHook("devin", "guard", {
+      cwd: repo,
+      tool_input: { command: "git status --short" },
+    });
+    expect(result.status).toBe(0);
+    expect(auditLogText(repo)).toBe("");
+    expect(existsSync(path.join(repo, ".factory", "audit"))).toBe(false);
   });
 });

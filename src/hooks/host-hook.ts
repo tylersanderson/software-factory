@@ -1,8 +1,10 @@
 #!/usr/bin/env node
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { evaluateExecCommand } from "../core/guard.js";
+import { appendAuditEntry } from "../core/audit.js";
 import {
   classifyConfigRuntimeCompatibility,
   configPathFor,
@@ -283,6 +285,29 @@ async function invokePrimaryRuntime(
   }
 }
 
+// Denied commands are recorded as guard.pretool audit evidence using a digest
+// of the command only; the raw shell text is never written to the audit log.
+// Recording is best-effort — the deny response must still reach the host even
+// when the append fails. Allowed commands run no audit I/O at all.
+function recordGuardDenialAudit(primaryRoot: string, command: string): void {
+  try {
+    if (!existsSync(path.join(primaryRoot, ".factory"))) return;
+    appendAuditEntry(primaryRoot, {
+      runId: randomUUID(),
+      step: "guard.pretool",
+      stepType: "guard",
+      attempt: "first-pass",
+      outcome: "fail_workflow",
+      intentionalFailure: false,
+      exitCode: null,
+      inputHash: createHash("sha256").update(command, "utf8").digest("hex"),
+      detailCode: "GUARD_DENIED",
+    });
+  } catch {
+    // Deny emission must not depend on audit evidence being writable.
+  }
+}
+
 async function emitGuardDeny(host: HookHost, reason: string): Promise<number> {
   const encoded = HOST_HOOK_CODECS[host].encodeGuardDeny(reason);
   if (encoded.json !== undefined) await writeJson(encoded.json);
@@ -378,6 +403,7 @@ export async function runHostGuard(host: HookHost, payload: HookPayload): Promis
         : {}),
     });
     if (!result.allowed) {
+      recordGuardDenialAudit(primaryRoot, command);
       return await emitGuardDeny(host, result.reason ?? "sfactory guard denied this command");
     }
   } catch (error) {

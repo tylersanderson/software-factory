@@ -6,6 +6,7 @@ import {
   renderIssueReadyBindingComment,
 } from "../../src/core/issue-ready-binding.js";
 import { packageVersion } from "../../src/core/package-meta.js";
+import { verifyAuditChain } from "../../src/core/audit.js";
 import { writePrApprovalArtifact } from "../../src/core/pr-approvals.js";
 import { writePrEscalationRecord } from "../../src/core/pr-escalations.js";
 import {
@@ -3049,5 +3050,78 @@ describe("PR escalation record observability CLI", () => {
     expect(payload.escalations.find((entry) => entry.requestedBy)?.requestedBy).toBe(
       "operator\u001B[7malicious\u001B[27m",
     );
+  });
+});
+
+describe("deterministic gate audit recording", () => {
+  function auditEntries(repo: string): Record<string, unknown>[] {
+    const file = path.join(repo, ".factory", "audit", "audit.jsonl");
+    if (!existsSync(file)) return [];
+    return readFileSync(file, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+  }
+
+  test("issue transition records pass and failure entries as a valid chain", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubApi({ issueLabels: ["factory:needs-human"], issueEvents: [] }),
+    });
+    try {
+      const passed = runCli(["issue", "transition", "42", "--to", "factory:draft", "--json"], repo);
+      expectCliSuccess(passed);
+      const entries = auditEntries(repo);
+      expect(entries).toHaveLength(1);
+      const entry = entries[0]!;
+      expect(entry.type).toBe("sfactory.audit-entry");
+      expect(entry.step).toBe("issue.transition");
+      expect(entry.stepType).toBe("agent");
+      expect(entry.outcome).toBe("pass");
+      expect(entry.exitCode).toBe(0);
+      expect(entry.issueNumber).toBe(42);
+      expect(entry.seq).toBe(1);
+      expect(entry.prevHash).toBe("0".repeat(64));
+      expect(entry.entryHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(entry.inputHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(verifyAuditChain(repo).entries).toBe(1);
+    } finally {
+      restore();
+    }
+
+    const failed = runCli(["issue", "transition", "42", "--to", "factory:ready", "--json"], repo);
+    expectCliFailure(failed);
+    const entries = auditEntries(repo);
+    expect(entries).toHaveLength(2);
+    expect(entries[1]!.outcome).toBe("punch_to_human");
+    expect(entries[1]!.detailCode).toBe("ISSUE_LIFECYCLE_REFUSED");
+    expect(entries[1]!.exitCode).toBe(1);
+    expect(entries[1]!.prevHash).toBe(entries[0]!.entryHash);
+    expect(entries[1]!.seq).toBe(2);
+    expect(verifyAuditChain(repo).entries).toBe(2);
+    // The audit log contains digests/metadata only — never raw gate payloads.
+    expect(readFileSync(path.join(repo, ".factory", "audit", "audit.jsonl"), "utf8")).not.toContain(
+      "factory:needs-human",
+    );
+  });
+
+  test("worktree verify records pass and failure outcomes without copying command output", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo, { verifyCommand: "exit 3" });
+    const created = parseCliJson<{ path: string }>(
+      runCli(["worktree", "create", "42", "audit-verify", "feat", "--json"], repo),
+    );
+    expect(existsSync(created.path)).toBe(true);
+    const result = runCli(["worktree", "verify", "42", "--json"], repo);
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(1);
+    const entries = auditEntries(repo);
+    const verify = entries.find((entry) => entry.step === "worktree.verify");
+    expect(verify).toBeDefined();
+    expect(verify!.outcome).toBe("fail_workflow");
+    expect(verify!.detailCode).toBe("VERIFICATION_FAILED");
+    expect(verify!.issueNumber).toBe(42);
+    expect(verifyAuditChain(repo).entries).toBe(entries.length);
   });
 });

@@ -70,6 +70,17 @@ if (!decision.allowed) console.error(decision.reason);
 
 The guard is accident prevention, not a sandbox. Shell parsing can be bypassed by indirection or by a compromised agent. Do not use this API as the sole authorization mechanism for untrusted execution.
 
+## Audit log
+
+Exports:
+
+- `appendAuditEntry(projectRoot, input)` — serialize and append a schema-versioned `sfactory.audit-entry` record to `.factory/audit/audit.jsonl` under the factory lock, chaining `seq`/`prevHash` and computing the SHA-256 `entryHash`;
+- `verifyAuditChain(projectRoot)` — validate the chain, returning entry counts for missing/empty logs and failing closed with `AUDIT_CORRUPT` on tampering or malformed lines;
+- `auditInputDigest(payload)` — SHA-256 hex digest helper for `inputHash`/`outputHash` fields;
+- `AuditEntry`, `AuditEntryInput`, `AuditStepType`, `AuditAttempt`, `AuditOutcome`, and `AuditVerificationResult` types, plus the `AUDIT_ENTRY_KIND`, `AUDIT_GENESIS_PREV_HASH`, `AUDIT_LOG_RELATIVE_PATH`, and `AUDIT_SCHEMA_VERSION` constants.
+
+Audit records are local tamper-evident workflow evidence only — never approval, authorization, or merge eligibility. Inputs and outputs are stored as digests; do not put raw issue bodies, diffs, command output, or secrets into audit fields. Agent-only usage fields are rejected on `guard`/`human` steps.
+
 ## Worktree lifecycle
 
 Exports include:

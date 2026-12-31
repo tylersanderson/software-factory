@@ -1,11 +1,18 @@
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { gh, ghApiMutation, ghUserLogin } from "../core/github-cli.js";
 import { loadConfig, type FactoryConfig } from "../core/config.js";
 import { parsePositiveInteger } from "../core/number.js";
-import { FactoryError } from "../core/errors.js";
+import { FactoryError, factoryErrorCode } from "../core/errors.js";
+import {
+  appendAuditEntry,
+  auditInputDigest,
+  type AuditOutcome,
+  type AuditStepType,
+} from "../core/audit.js";
 import { githubRepoArgs, githubRepoTarget } from "../core/github.js";
 import { isRecord } from "../core/json-util.js";
 import { runCommand, getPrimaryCheckoutRoot } from "../core/git.js";
@@ -72,6 +79,97 @@ import { assertInteractiveTerminal, askOperator, openOperatorPrompt } from "./in
 import { JSON_TYPE_PREFIX, packageVersion } from "../core/package-meta.js";
 import { inferCliPrefix } from "../core/cli-invocation.js";
 import { printPrCleanupGuidanceHuman } from "./pr-cleanup-guidance-output.js";
+
+interface AuditGateStep {
+  step: string;
+  stepType: AuditStepType;
+  issueNumber?: number;
+  prNumber?: number;
+  inputHash?: string;
+}
+
+const PUNCH_TO_HUMAN_CODES = new Set([
+  "PR_APPROVAL_REQUIRED",
+  "ISSUE_LIFECYCLE_REFUSED",
+  "ISSUE_OWNERSHIP_REFUSED",
+]);
+
+function auditGateOutcome(error: unknown): AuditOutcome {
+  const code = factoryErrorCode(error);
+  return code !== undefined && PUNCH_TO_HUMAN_CODES.has(code) ? "punch_to_human" : "fail_workflow";
+}
+
+// Audit appends are best-effort here: a gate that already completed its
+// mutation must not be re-failed by evidence writing, and append failures
+// surface through verifyAuditChain instead of silently extending the log.
+function tryAppendAuditGate(
+  primaryRoot: string,
+  step: AuditGateStep,
+  runId: string,
+  outcome: AuditOutcome,
+  exitCode: number | null,
+  detailCode?: string,
+): void {
+  try {
+    appendAuditEntry(primaryRoot, {
+      runId,
+      step: step.step,
+      stepType: step.stepType,
+      attempt: "first-pass",
+      outcome,
+      intentionalFailure: false,
+      exitCode,
+      ...(step.issueNumber !== undefined ? { issueNumber: step.issueNumber } : {}),
+      ...(step.prNumber !== undefined ? { prNumber: step.prNumber } : {}),
+      ...(step.inputHash !== undefined ? { inputHash: step.inputHash } : {}),
+      ...(detailCode !== undefined ? { detailCode } : {}),
+    });
+  } catch {
+    // See comment above; audit evidence is fail-closed at verification time.
+  }
+}
+
+function runAuditedGate<T>(primaryRoot: string, step: AuditGateStep, fn: () => T): T {
+  const runId = randomUUID();
+  try {
+    const result = fn();
+    tryAppendAuditGate(primaryRoot, step, runId, "pass", 0);
+    return result;
+  } catch (error) {
+    tryAppendAuditGate(
+      primaryRoot,
+      step,
+      runId,
+      auditGateOutcome(error),
+      1,
+      factoryErrorCode(error),
+    );
+    throw error;
+  }
+}
+
+async function runAuditedGateAsync<T>(
+  primaryRoot: string,
+  step: AuditGateStep,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const runId = randomUUID();
+  try {
+    const result = await fn();
+    tryAppendAuditGate(primaryRoot, step, runId, "pass", 0);
+    return result;
+  } catch (error) {
+    tryAppendAuditGate(
+      primaryRoot,
+      step,
+      runId,
+      auditGateOutcome(error),
+      1,
+      factoryErrorCode(error),
+    );
+    throw error;
+  }
+}
 
 function leadingBoundedEvidence(value: string, maxLength: number): string {
   const sanitized = sanitizeProcessOutput(value, Math.max(maxLength, value.length + 128));
@@ -196,6 +294,44 @@ function requiredOidFlag(input: string | undefined, flag: string): string {
 }
 
 export function recordPrReviewCli(
+  cwd: string,
+  input: Parameters<typeof recordPrReviewCliImpl>[1],
+  json: boolean,
+): void {
+  const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  const specIssue = /^\d+$/.test(input.issue ?? "") ? Number(input.issue) : undefined;
+  runAuditedGate(
+    primaryRoot,
+    {
+      step: "pr.record-review",
+      stepType: "agent",
+      ...(specIssue !== undefined ? { issueNumber: specIssue } : {}),
+      inputHash: auditInputDigest(
+        JSON.stringify({
+          issue: input.issue,
+          head: input.head,
+          mergeBase: input.mergeBase,
+          kind: input.kind,
+          firstParent: input.firstParent,
+          upstream: input.upstream,
+          featureHead: input.featureHead,
+          featureMergeBase: input.featureMergeBase,
+          standardsFindings: input.standardsFindings,
+          specFindings: input.specFindings,
+          criticalFindings: input.criticalFindings,
+          highFindings: input.highFindings,
+          mediumFindings: input.mediumFindings,
+          lowFindings: input.lowFindings,
+        }),
+      ),
+    },
+    () => {
+      recordPrReviewCliImpl(cwd, input, json);
+    },
+  );
+}
+
+function recordPrReviewCliImpl(
   cwd: string,
   input: {
     issue?: string;
@@ -471,6 +607,27 @@ export function verifyPrCli(
   command: string | undefined,
   json: boolean,
 ): void {
+  const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  runAuditedGate(
+    primaryRoot,
+    {
+      step: command === undefined ? "pr.verify" : "pr.exec",
+      stepType: "agent",
+      ...(/^\d+$/.test(input) ? { prNumber: Number(input) } : {}),
+      inputHash: auditInputDigest(JSON.stringify({ pr: input, command: command ?? null })),
+    },
+    () => {
+      verifyPrCliImpl(cwd, input, command, json);
+    },
+  );
+}
+
+function verifyPrCliImpl(
+  cwd: string,
+  input: string,
+  command: string | undefined,
+  json: boolean,
+): void {
   const prNumber = parsePositiveInteger(input, "PR number");
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
@@ -610,6 +767,22 @@ export function verifyPrCli(
 
 export function verifyIssueWorktreeCli(cwd: string, input: string, json: boolean): void {
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  runAuditedGate(
+    primaryRoot,
+    {
+      step: "worktree.verify",
+      stepType: "agent",
+      ...(/^\d+$/.test(input) ? { issueNumber: Number(input) } : {}),
+      inputHash: auditInputDigest(JSON.stringify({ issue: input })),
+    },
+    () => {
+      verifyIssueWorktreeCliImpl(cwd, input, json);
+    },
+  );
+}
+
+function verifyIssueWorktreeCliImpl(cwd: string, input: string, json: boolean): void {
+  const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
   const status = worktreeStatus(cwd, input, "issue");
   if (!status.exists || !status.registered) {
@@ -646,6 +819,22 @@ export function verifyIssueWorktreeCli(cwd: string, input: string, json: boolean
 }
 
 export function requestPrApprovalCli(cwd: string, input: string, json: boolean): void {
+  const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  runAuditedGate(
+    primaryRoot,
+    {
+      step: "pr.request-approval",
+      stepType: "human",
+      ...(/^\d+$/.test(input) ? { prNumber: Number(input) } : {}),
+      inputHash: auditInputDigest(JSON.stringify({ pr: input })),
+    },
+    () => {
+      requestPrApprovalCliImpl(cwd, input, json);
+    },
+  );
+}
+
+function requestPrApprovalCliImpl(cwd: string, input: string, json: boolean): void {
   assertInteractiveTerminal("PR escalation request");
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
@@ -700,6 +889,20 @@ export function requestPrApprovalCli(cwd: string, input: string, json: boolean):
 }
 
 export async function approvePrCli(cwd: string, input: string): Promise<void> {
+  const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  await runAuditedGateAsync(
+    primaryRoot,
+    {
+      step: "pr.approve",
+      stepType: "human",
+      ...(/^\d+$/.test(input) ? { prNumber: Number(input) } : {}),
+      inputHash: auditInputDigest(JSON.stringify({ pr: input })),
+    },
+    () => approvePrCliImpl(cwd, input),
+  );
+}
+
+async function approvePrCliImpl(cwd: string, input: string): Promise<void> {
   assertInteractiveTerminal("PR approval");
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
@@ -991,6 +1194,26 @@ export async function markIssueReadyCli(
   inputValues: string[],
   options: { edit: boolean } = { edit: false },
 ): Promise<void> {
+  const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  await runAuditedGateAsync(
+    primaryRoot,
+    {
+      step: "issue.mark-ready",
+      stepType: "human",
+      ...(inputValues.length === 1 && /^\d+$/.test(inputValues[0]!)
+        ? { issueNumber: Number(inputValues[0]) }
+        : {}),
+      inputHash: auditInputDigest(JSON.stringify({ issues: inputValues, edit: options.edit })),
+    },
+    () => markIssueReadyCliImpl(cwd, inputValues, options),
+  );
+}
+
+async function markIssueReadyCliImpl(
+  cwd: string,
+  inputValues: string[],
+  options: { edit: boolean } = { edit: false },
+): Promise<void> {
   assertInteractiveTerminal("marking an issue ready");
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
@@ -1214,6 +1437,30 @@ function parseClaimMode(
 }
 
 export function transitionIssueCli(
+  cwd: string,
+  inputValue: string,
+  target: string | undefined,
+  json: boolean,
+  values: Record<string, string | boolean | undefined>,
+): void {
+  const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  runAuditedGate(
+    primaryRoot,
+    {
+      step: "issue.transition",
+      stepType: "agent",
+      ...(/^\d+$/.test(inputValue) ? { issueNumber: Number(inputValue) } : {}),
+      inputHash: auditInputDigest(
+        JSON.stringify({ issue: inputValue, to: target ?? null, claim: values.claim ?? null }),
+      ),
+    },
+    () => {
+      transitionIssueCliImpl(cwd, inputValue, target, json, values);
+    },
+  );
+}
+
+function transitionIssueCliImpl(
   cwd: string,
   inputValue: string,
   target: string | undefined,
