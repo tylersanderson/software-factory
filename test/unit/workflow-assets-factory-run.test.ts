@@ -14,6 +14,8 @@ describe("factory-run workflow asset safety contracts", () => {
       "sfactory issue inspect <issue-number>",
       "--json --view full",
       "sfactory worktree verify <issue-number>",
+      "sfactory issue transition <issue-number> --to factory:failed",
+      "factory:needs-human` only when a human decision is required",
       "never run gh pr merge",
       "merge is human-only",
       "never commit or push directly to the configured base branch",

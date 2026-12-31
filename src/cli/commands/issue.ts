@@ -19,7 +19,10 @@ before approval. spec-check is a read-only advisory lint of the specification
 contract; it never mutates issue state or readiness. For an in-review
 issue it renews only the binding and leaves lifecycle/implementation eligibility
 unchanged. transition may move an issue to factory:draft, factory:in-progress,
-factory:in-review, or factory:needs-human. Moving to factory:in-progress
+factory:in-review, factory:needs-human, or factory:failed. Use factory:failed
+for automated workflow failures and factory:needs-human for human decisions; a
+failed issue must return to factory:draft before mark-ready can approve it.
+Moving to factory:in-progress
 requires explicit --claim fresh, resume, or takeover. Machine inspection is
 compact by default and omits issue.body; use --json --view full when the exact
 approved body is required for implementation or review. inspect also reports

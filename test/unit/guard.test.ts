@@ -421,6 +421,9 @@ describe("strict security heuristics", () => {
       "gh api repos/o/r/issues/7/labels -X POST -f 'labels[]=factory:ready'",
       "gh api repos/o/r/issues/7/labels/factory%3Aready -X DELETE",
       "gh issue edit 7 --add-label factory:in-progress",
+      "gh issue edit 7 --add-label factory:failed",
+      "gh api repos/o/r/issues/7/labels -X POST -f 'labels[]=factory:failed'",
+      "gh api repos/o/r/issues/7/labels/factory%3Afailed -X DELETE",
     ]) {
       expect(evaluateExecCommand(command, strictOptions).allowed, command).toBe(false);
     }

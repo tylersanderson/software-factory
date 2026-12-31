@@ -10,6 +10,7 @@ export const FACTORY_LIFECYCLE_LABELS = [
     "factory:in-progress",
     "factory:in-review",
     "factory:needs-human",
+    "factory:failed",
 ];
 export const FACTORY_RUNTIME_COMPATIBILITY_FEATURES = ["project-docs-object-form"];
 export const RUNTIME_CONFIG_COMPATIBILITY_MARKER_PREFIX = "sfactory-config-compatibility=";

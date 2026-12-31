@@ -14,6 +14,12 @@ Review evidence introduced explicit `reviewKind` support in schema v2. Existing 
 
 No automatic migration is required. If an integration merge makes old feature evidence insufficient for the new head, run the `factory-review` integration checklist and record new integration evidence through `sfactory pr record-review --kind integration` with the exact commit tuple. If the prior feature chain is absent or upstream changes affect feature semantics, perform and record a full feature re-review instead; exact feature evidence for the merge head supersedes integration evidence. Approval artifacts are unaffected, remain exact head/base bound, and must never be copied into or reused as review evidence.
 
+## `factory:failed` lifecycle label
+
+The lifecycle gains a sixth managed label, `factory:failed`, for automated workflow failure (exhausted repair budget or unfixed verification failure), while `factory:needs-human` is reserved for human-decision escalations. A failed issue must be transitioned back to `factory:draft` before `issue mark-ready` can approve a revised specification.
+
+After upgrading, run `sfactory labels sync` to create/update the managed label on the repository, then `sfactory sync` to regenerate managed skills, hooks, and the operating contract. Existing issue lifecycle state is unaffected; automation that escalated repair exhaustion to `factory:needs-human` should now use `factory:failed` for workflow failures and keep `factory:needs-human` for human decisions.
+
 ## Fresh migration
 
 1. Install the package as an exact-version dev dependency in Node projects:

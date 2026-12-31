@@ -221,7 +221,7 @@ describe("issue list", () => {
       const searchIndex = invocation!.argv.indexOf("--search");
       expect(searchIndex).toBeGreaterThanOrEqual(0);
       expect(invocation!.argv[searchIndex + 1]).toBe(
-        'label:"factory:draft","factory:ready","factory:in-progress","factory:in-review","factory:needs-human" sort:created-desc',
+        'label:"factory:draft","factory:ready","factory:in-progress","factory:in-review","factory:needs-human","factory:failed" sort:created-desc',
       );
       expect(invocation!.argv).not.toContain("--label");
     } finally {
@@ -530,6 +530,12 @@ const matchingLabels = [
     name: "factory:needs-human",
     color: "d93f0b",
     description: "Factory work is blocked and needs human input or decision",
+  },
+  {
+    name: "factory:failed",
+    color: "b91c1c",
+    description:
+      "Automated factory workflow failed; reset to factory:draft before re-entering the lifecycle",
   },
   {
     name: "risk:high",

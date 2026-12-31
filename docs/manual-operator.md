@@ -34,7 +34,8 @@ Use deterministic transitions as work proceeds:
 sfactory issue inspect 123   # check ownership and matching-worktree state first
 sfactory issue transition 123 --to factory:in-progress --claim fresh
 sfactory issue transition 123 --to factory:in-review
-sfactory issue transition 123 --to factory:needs-human   # when blocked
+sfactory issue transition 123 --to factory:needs-human   # when a human decision is required
+sfactory issue transition 123 --to factory:failed        # when automated workflow verification/repair failed
 ```
 
 Do not mutate lifecycle labels directly with `gh`; direct mutation can bypass coherent lifecycle validation. Moving to `factory:in-progress` requires an explicit claim mode: use `--claim fresh` for unowned new work, `--claim resume` only when continuing the same interrupted run and `issue inspect` reports matching ownership continuity, and `--claim takeover` only for an intentional handoff. Takeover does not discard worktree changes or rewrite the branch. See [workflow.md](workflow.md#issue-ownership-and-explicit-handoff).

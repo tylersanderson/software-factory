@@ -105,7 +105,7 @@ export function buildProjectContextSections(
     `- ${humanMergeRule}`,
     `- ${baseBranchRule}`,
     "- Do not use force-push or `--no-verify`.",
-    `- Use at most ${config.maxRepairCycles} verification/repair cycles before escalating with \`factory:needs-human\`.`,
+    `- Use at most ${config.maxRepairCycles} verification/repair cycles before escalating with \`factory:failed\` for workflow failures or \`factory:needs-human\` for human decisions.`,
     "- The exec guard is accident prevention, not a sandbox or security boundary.",
     `- ${untrustedDataRule}`,
     "- Do not open a PR worktree as a new agent project root; use it only as a working directory from the current trusted session.",
@@ -183,7 +183,7 @@ export function buildProjectContextSections(
       : config.risk.paths.map((item) => `- \`${item}\``);
   const labelLines = [
     "- `factory:draft` → `factory:ready` → `factory:in-progress` → `factory:in-review`",
-    `- Escalation: \`factory:needs-human\`; high-risk label: \`${config.risk.label}\``,
+    `- Workflow failure: \`factory:failed\` (reset to \`factory:draft\` to re-enter); human-decision escalation: \`factory:needs-human\`; high-risk label: \`${config.risk.label}\``,
   ];
   const maintenanceLines = [
     config.maintenance.notesPath
