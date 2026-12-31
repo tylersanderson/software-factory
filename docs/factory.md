@@ -40,6 +40,10 @@ The committed policy keeps `isolation.network` at `none`, keeps `verify.passEnv`
 
 Treat image refreshes as supply-chain-control-plane changes requiring human review.
 
+## Adding or removing a lifecycle label
+
+Lifecycle labels are enumerated in `FACTORY_LIFECYCLE_LABELS` (`src/core/config.ts`). The contract test `test/unit/lifecycle-labels-contract.test.ts` fails `npm run verify` with a pointer to every hand-maintained enumeration site that must be updated: the `labels.ts` lifecycle definitions, both JSON schema enums, the generated-context source (`src/sync/context.ts`), documentation prose enumerations, and the integration-test fixtures. The exec-guard label pattern in `src/core/guard.ts` is derived from the constant. `READY_APPROVAL_OR_RENEWAL_STATES` (`src/cli/security-commands.ts`), `ACTIVE_LABELS` (`src/core/issue-overlap.ts`), and the `issue transition` help targets are deliberate subsets, not drift; keep their exclusion comments intact and update them explicitly if the lifecycle semantics change. After changing labels, run `npm run factory:sync` to regenerate managed output and `sfactory labels sync` against the repository.
+
 ## Dependency installation and network scope
 
 This repository intentionally does not enable `worktree.prSetup` or bridge container networking in this change. The selected image contains the Node.js/npm/git toolchain, but a fresh PR worktree does not contain `node_modules`; with `isolation.network` at `none`, `npm ci` cannot reach a package registry inside the container. Consequently, the current operator check proves that `pr verify` and `pr exec` launch through Docker instead of failing closed for missing isolation, but it does not claim that a fresh PR worktree can produce a green `npm run verify` end to end.
