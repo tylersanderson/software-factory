@@ -1438,11 +1438,13 @@ export function listPrApprovalsCli(cwd: string, json: boolean): void {
   }
   for (const entry of entries) {
     if (!entry.artifact) {
-      process.stdout.write(`${entry.file}  malformed (${entry.malformed})\n`);
+      process.stdout.write(
+        `${sanitizeProcessOutput(entry.file, 300)}  malformed (${sanitizeProcessOutput(entry.malformed ?? "", 300)})\n`,
+      );
       continue;
     }
     process.stdout.write(
-      `${entry.file}  PR #${entry.artifact.prNumber}  ${entry.artifact.exceptionKinds.join("+")}  ${entry.artifact.approvedAt}${entry.artifact.approvedBy ? `  by ${entry.artifact.approvedBy}` : ""}\n`,
+      `${sanitizeProcessOutput(entry.file, 300)}  PR #${entry.artifact.prNumber}  ${entry.artifact.exceptionKinds.join("+")}  ${entry.artifact.approvedAt}${entry.artifact.approvedBy ? `  by ${sanitizeProcessOutput(entry.artifact.approvedBy, 300)}` : ""}\n`,
     );
   }
   process.stdout.write(
@@ -1481,11 +1483,13 @@ export function listPrEscalationsCli(cwd: string, json: boolean): void {
   }
   for (const entry of entries) {
     if (!entry.record) {
-      process.stdout.write(`${entry.file}  malformed (${entry.malformed})\n`);
+      process.stdout.write(
+        `${sanitizeProcessOutput(entry.file, 300)}  malformed (${sanitizeProcessOutput(entry.malformed ?? "", 300)})\n`,
+      );
       continue;
     }
     process.stdout.write(
-      `${entry.file}  PR #${entry.record.prNumber}  ${entry.record.exceptionKinds.join("+")}  ${entry.record.requestedAt}${entry.record.requestedBy ? `  by ${entry.record.requestedBy}` : ""}${entry.expired ? "  (expired)" : ""}\n`,
+      `${sanitizeProcessOutput(entry.file, 300)}  PR #${entry.record.prNumber}  ${entry.record.exceptionKinds.join("+")}  ${entry.record.requestedAt}${entry.record.requestedBy ? `  by ${sanitizeProcessOutput(entry.record.requestedBy, 300)}` : ""}${entry.expired ? "  (expired)" : ""}\n`,
     );
   }
   process.stdout.write(
