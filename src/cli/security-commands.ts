@@ -1,4 +1,8 @@
 import readline from "node:readline/promises";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { gh, ghApiMutation, ghUserLogin } from "../core/github-cli.js";
 import { stdin, stdout as output } from "node:process";
 import { loadConfig, type FactoryConfig } from "../core/config.js";
@@ -24,6 +28,7 @@ import {
   type IssueReadyBindingRecord,
 } from "../core/issue-ready-binding.js";
 import { buildIssueOverlapReport } from "../core/issue-overlap.js";
+import { checkIssueSpec, SPEC_BODY_MAX_CHARS } from "../core/spec-check.js";
 import { fetchIssueComments } from "../core/issue-comments.js";
 import {
   loadIssueOwnershipInspection,
@@ -718,6 +723,34 @@ export function inspectIssueCli(
   );
 }
 
+export function specCheckIssueCli(cwd: string, inputValue: string, json: boolean): void {
+  const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  const config = loadConfig(primaryRoot);
+  const issueNumber = parsePositiveInteger(inputValue, "issue number");
+  const issue = fetchIssueMetadata(primaryRoot, issueNumber, config.provider.remote);
+  const result = checkIssueSpec(issue.body);
+  if (json) {
+    printJson({
+      type: `${JSON_TYPE_PREFIX}.issue-spec-check`,
+      issue: { number: issueNumber },
+      advisory: true,
+      ok: result.ok,
+      findings: result.findings,
+    });
+    return;
+  }
+  process.stdout.write(
+    `Issue #${issueNumber} specification check (advisory; never blocks readiness):\n` +
+      (result.findings.length === 0
+        ? "  No findings.\n"
+        : result.findings
+            .map(
+              (finding) => `  - [${finding.code}] ${sanitizeProcessOutput(finding.message, 500)}`,
+            )
+            .join("\n") + "\n"),
+  );
+}
+
 function describeOwnershipForHuman(ownership: IssueOwnershipInspection): string {
   if (ownership.state === "claimed" && ownership.record) {
     return (
@@ -742,11 +775,143 @@ const READY_APPROVAL_OR_RENEWAL_STATES: ReadonlySet<LifecycleLabel> = new Set([
   "factory:in-review",
 ]);
 
-export async function markIssueReadyCli(cwd: string, inputValue: string): Promise<void> {
+function issueReviewUrl(
+  primaryRoot: string,
+  config: FactoryConfig,
+  issueNumber: number,
+): string | undefined {
+  const target = githubRepoTarget(primaryRoot, config.provider.remote);
+  if (!target) return undefined;
+  return `https://${target.host}/${target.owner}/${target.repo}/issues/${issueNumber}`;
+}
+
+function runOperatorTool(command: string, file: string): boolean {
+  const parts = command.split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return false;
+  const result = spawnSync(parts[0]!, [...parts.slice(1), file], { stdio: "inherit" });
+  return result.status === 0;
+}
+
+function displaySpecForReview(issueNumber: number, body: string | undefined): void {
+  const pager = process.env.PAGER?.trim();
+  if (pager && body !== undefined) {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "sfactory-mark-ready-"));
+    try {
+      const file = path.join(dir, `issue-${issueNumber}-spec.md`);
+      writeFileSync(file, body);
+      if (runOperatorTool(pager, file)) return;
+      process.stdout.write(
+        `($PAGER '${sanitizeProcessOutput(pager, 200)}' did not display the specification; showing bounded evidence instead)\n`,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const evidence = body
+    ? leadingBoundedEvidence(body, SPEC_BODY_MAX_CHARS)
+    : "(issue body unavailable or empty; open the issue in GitHub and review it before confirming)";
+  process.stdout.write(
+    `--- issue body evidence (untrusted text, bounded display) ---\n${evidence}\n--- end issue body evidence ---\n`,
+  );
+}
+
+function editIssueBodyForReview(
+  primaryRoot: string,
+  config: FactoryConfig,
+  issueNumber: number,
+  currentBody: string,
+): string {
+  const editor = (process.env.VISUAL ?? process.env.EDITOR)?.trim();
+  if (!editor) {
+    throw new FactoryError(
+      "CLI_USAGE",
+      `issue mark-ready --edit requires $VISUAL or $EDITOR to name an editor; set one and retry, or run without --edit`,
+    );
+  }
+  const dir = mkdtempSync(path.join(os.tmpdir(), "sfactory-mark-ready-edit-"));
+  try {
+    const file = path.join(dir, `issue-${issueNumber}-body.md`);
+    writeFileSync(file, currentBody);
+    if (!runOperatorTool(editor, file)) {
+      throw new FactoryError(
+        "COMMAND_FAILED",
+        `editor '${sanitizeProcessOutput(editor, 200)}' did not complete successfully; issue #${issueNumber} body was not changed`,
+      );
+    }
+    const edited = readFileSync(file, "utf8");
+    if (edited === currentBody) return currentBody;
+    ghApiMutation(
+      primaryRoot,
+      config.provider.remote,
+      `issues/${issueNumber}`,
+      "PATCH",
+      [`body=${edited}`],
+      `unable to update issue #${issueNumber} body through the GitHub API`,
+    );
+    process.stdout.write(
+      `Issue #${issueNumber} body updated through the GitHub API; the edited text is what will be approved.\n`,
+    );
+    return edited;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export async function markIssueReadyCli(
+  cwd: string,
+  inputValues: string[],
+  options: { edit: boolean } = { edit: false },
+): Promise<void> {
   assertInteractiveTerminal("marking an issue ready");
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
-  const issueNumber = parsePositiveInteger(inputValue, "issue number");
+  const issueNumbers = inputValues.map((value) => parsePositiveInteger(value, "issue number"));
+  if (issueNumbers.length === 0) {
+    throw new FactoryError("CLI_USAGE", "issue mark-ready requires at least one issue number");
+  }
+  const batch = issueNumbers.length > 1;
+  const rl = batch ? readline.createInterface({ input: stdin, output }) : undefined;
+  const lines = rl ? rl[Symbol.asyncIterator]() : undefined;
+  const ask = rl
+    ? async (question: string) => {
+        output.write(question);
+        const next = await lines!.next();
+        return next.done ? "" : next.value.trim();
+      }
+    : askOperator;
+  let approved = 0;
+  let declined = 0;
+  try {
+    for (const [index, issueNumber] of issueNumbers.entries()) {
+      if (batch) {
+        process.stdout.write(
+          `=== issue ${index + 1} of ${issueNumbers.length}: #${issueNumber} ===\n`,
+        );
+      }
+      const confirmed = await markIssueReadyOnce(primaryRoot, config, issueNumber, options, ask);
+      if (confirmed) approved += 1;
+      else declined += 1;
+    }
+  } finally {
+    rl?.close();
+  }
+  if (batch) {
+    process.stdout.write(
+      `Batch readiness review complete: ${approved} approved, ${declined} declined.\n`,
+    );
+  }
+  if (issueNumbers.length === 1 && declined === 1) {
+    throw new FactoryError("CLI_USAGE", "operator did not confirm readiness");
+  }
+}
+
+async function markIssueReadyOnce(
+  primaryRoot: string,
+  config: FactoryConfig,
+  issueNumber: number,
+  options: { edit: boolean },
+  ask: (question: string) => Promise<string> = askOperator,
+): Promise<boolean> {
   const inspection = loadIssueLifecycleInspection(primaryRoot, issueNumber, config);
   if (
     !inspection.lifecycleState ||
@@ -793,19 +958,42 @@ export async function markIssueReadyCli(cwd: string, inputValue: string): Promis
       `issue #${issueNumber} comment history is incomplete, so existing ready binding metadata cannot be proven; no approval mutation was performed`,
     );
   }
-  const reviewedDigest = digestIssueSpec(inspection.issue.title, inspection.issue.body ?? "");
-  const body = inspection.issue.body
-    ? leadingBoundedEvidence(inspection.issue.body, 6000)
-    : "(issue body unavailable or empty; open the issue in GitHub and review it before confirming)";
+  const specCheck = checkIssueSpec(inspection.issue.body);
+  if (specCheck.findings.length > 0) {
+    process.stdout.write(
+      `Specification check warnings (advisory; approval is not blocked):\n` +
+        specCheck.findings
+          .map((finding) => `  - [${finding.code}] ${sanitizeProcessOutput(finding.message, 500)}`)
+          .join("\n") +
+        "\n",
+    );
+  }
+  const reviewUrl = issueReviewUrl(primaryRoot, config, issueNumber);
   process.stdout.write(
     (inReviewRenewal
       ? `Confirm human renewal of the reviewed specification binding for issue #${issueNumber} (lifecycle remains factory:in-review): ${sanitizeProcessOutput(inspection.issue.title, 500)}\n`
       : `Confirm human approval for implementation of issue #${issueNumber}: ${sanitizeProcessOutput(inspection.issue.title, 500)}\n`) +
-      `--- issue body evidence (untrusted text, bounded display) ---\n${body}\n--- end issue body evidence ---\n`,
+      (reviewUrl ? `  Issue URL (rendered review): ${reviewUrl}\n` : ""),
   );
-  const answer = await askOperator("Type 'ready' after reviewing the complete specification: ");
-  if (answer.toLowerCase() !== "ready")
-    throw new FactoryError("CLI_USAGE", "operator did not confirm readiness");
+  displaySpecForReview(issueNumber, inspection.issue.body);
+  let reviewedBody = inspection.issue.body ?? "";
+  if (options.edit) {
+    reviewedBody = editIssueBodyForReview(
+      primaryRoot,
+      config,
+      issueNumber,
+      inspection.issue.body ?? "",
+    );
+    if (reviewedBody !== (inspection.issue.body ?? "")) {
+      displaySpecForReview(issueNumber, reviewedBody);
+    }
+  }
+  const reviewedDigest = digestIssueSpec(inspection.issue.title, reviewedBody);
+  const answer = await ask("Type 'ready' after reviewing the complete specification: ");
+  if (answer.toLowerCase() !== "ready") {
+    process.stdout.write(`Issue #${issueNumber} was not confirmed; skipping.\n`);
+    return false;
+  }
 
   const currentIssue = fetchIssueMetadata(primaryRoot, issueNumber, config.provider.remote);
   const currentDigest = digestIssueSpec(currentIssue.title, currentIssue.body ?? "");
@@ -878,6 +1066,7 @@ export async function markIssueReadyCli(cwd: string, inputValue: string): Promis
         : `Issue #${issueNumber} readiness approval renewed\n`) +
       `  Specification digest: sha256 ${binding.record.specDigest}${binding.commentId !== undefined ? ` (binding comment ${binding.commentId})` : ""}\n`,
   );
+  return true;
 }
 
 function parseClaimMode(

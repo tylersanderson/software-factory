@@ -49,6 +49,7 @@ import {
   prunePrApprovalsCli,
   recordPrReviewCli,
   revokePrApprovalsCli,
+  specCheckIssueCli,
   transitionIssueCli,
   verifyIssueWorktreeCli,
   verifyPrCli,
@@ -189,6 +190,7 @@ const cliOptions = {
   workflow: { type: "string" },
   detail: { type: "string" },
   section: { type: "string" },
+  edit: { type: "boolean" },
 } as const;
 
 type CliValues = Record<string, string | boolean | undefined>;
@@ -854,9 +856,13 @@ async function main(): Promise<void> {
       overlapIssueCli(cwd, rest[0], bool(values, "json"));
       return;
     }
-    if (subcommand === "mark-ready" && rest[0]) {
+    if (subcommand === "spec-check" && rest[0]) {
       assertNoUnexpectedPositionals("issue", rest.slice(1));
-      await markIssueReadyCli(cwd, rest[0]);
+      specCheckIssueCli(cwd, rest[0], bool(values, "json"));
+      return;
+    }
+    if (subcommand === "mark-ready" && rest[0]) {
+      await markIssueReadyCli(cwd, rest, { edit: bool(values, "edit") });
       return;
     }
     if (subcommand === "transition" && rest[0]) {

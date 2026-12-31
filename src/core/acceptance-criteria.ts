@@ -68,7 +68,7 @@ function updateHtmlCommentState(line: string, initialState: boolean): boolean {
   return inComment;
 }
 
-function extractFencedBlocks(
+export function extractFencedBlocks(
   body: string,
   fenceName: string = ACCEPTANCE_CRITERIA_FENCE,
 ): { blocks: string[]; incomplete: boolean } {

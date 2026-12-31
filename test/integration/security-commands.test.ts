@@ -569,6 +569,240 @@ describe("strict issue lifecycle integration", () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("requires an interactive terminal");
   });
+
+  test("issue spec-check reports contract findings in human and JSON output without mutations", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:draft"],
+        issueBody: "## Goal\nOnly a goal.\n",
+      }),
+    });
+    try {
+      const before = restore.invocations().length;
+      const human = runCli(["issue", "spec-check", "42"], repo);
+      expectCliSuccess(human);
+      expect(human.stdout).toContain("missing a 'acceptance criteria' section");
+      expect(human.stdout).toContain("advisory");
+
+      const json = parseCliJson<{
+        type: string;
+        advisory: boolean;
+        ok: boolean;
+        findings: { code: string }[];
+      }>(runCli(["issue", "spec-check", "42", "--json"], repo));
+      expect(json.type).toBe("sfactory.issue-spec-check");
+      expect(json.advisory).toBe(true);
+      expect(json.ok).toBe(false);
+      expect(json.findings.map((finding) => finding.code)).toContain("missing-section");
+
+      const clean = parseCliJson<{ ok: boolean; findings: unknown[] }>(
+        runCli(["issue", "spec-check", "42", "--json"], repo),
+      );
+      expect(clean.findings.length).toBeGreaterThan(0);
+      const mutations = restore
+        .invocations()
+        .slice(before)
+        .filter(
+          (entry) =>
+            entry.argv.includes("POST") ||
+            entry.argv.includes("DELETE") ||
+            entry.argv.includes("PATCH"),
+        );
+      expect(mutations).toEqual([]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("interactive mark-ready shows spec-check warnings and the issue URL before confirmation", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:draft"],
+        issueBody: "## Goal\nOnly a goal.\n",
+        includeReadyBinding: false,
+      }),
+    });
+    try {
+      const result = runInteractiveCli(["issue", "mark-ready", "42"], repo, "ready\n");
+      expectCliSuccess(result);
+      expect(result.stdout).toContain("Specification check warnings");
+      expect(result.stdout).toContain("missing a 'acceptance criteria' section");
+      expect(result.stdout).toContain("https://github.com/example/repo/issues/42");
+      expect(result.stdout).toContain("Issue #42 marked factory:ready");
+    } finally {
+      restore();
+    }
+  });
+
+  test("interactive mark-ready displays the complete spec through $PAGER", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const pagerDir = makeTempDir();
+    const pagerScript = path.join(pagerDir, "pager.mjs");
+    writeFileSync(
+      pagerScript,
+      'import { readFileSync } from "node:fs";\n' +
+        'console.log("PAGER-VIEW::" + readFileSync(process.argv[2], "utf8").length);\n',
+    );
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:draft"],
+        issueBody: "## Goal\nDraft body for the pager.\n",
+        includeReadyBinding: false,
+      }),
+    });
+    const previousPager = process.env.PAGER;
+    process.env.PAGER = `${process.execPath} ${pagerScript}`;
+    try {
+      const result = runInteractiveCli(["issue", "mark-ready", "42"], repo, "ready\n");
+      expectCliSuccess(result);
+      expect(result.stdout).toContain("PAGER-VIEW::");
+      expect(result.stdout).not.toContain("bounded evidence instead");
+    } finally {
+      restore();
+      if (previousPager === undefined) delete process.env.PAGER;
+      else process.env.PAGER = previousPager;
+    }
+  });
+
+  test("interactive mark-ready reviews a batch with per-issue confirmation", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeSharedGitHubApi({
+        issues: [
+          {
+            number: 42,
+            title: "first spec",
+            body: "first body",
+            labels: ["factory:draft"],
+            events: [],
+            comments: [],
+            includeReadyBinding: false,
+          },
+          {
+            number: 43,
+            title: "second spec",
+            body: "second body",
+            labels: ["factory:draft"],
+            events: [],
+            comments: [],
+            includeReadyBinding: false,
+          },
+        ],
+      }),
+    });
+    try {
+      const result = runInteractiveCli(["issue", "mark-ready", "42", "43"], repo, "ready\nno\n");
+      expectCliSuccess(result);
+      expect(result.stdout).toContain("=== issue 1 of 2: #42 ===");
+      expect(result.stdout).toContain("=== issue 2 of 2: #43 ===");
+      expect(result.stdout).toContain("Issue #42 marked factory:ready");
+      expect(result.stdout).toContain("Issue #43 was not confirmed; skipping");
+      expect(result.stdout).toContain("Batch readiness review complete: 1 approved, 1 declined.");
+
+      const first = parseCliJson<{ lifecycleState: string }>(
+        runCli(["issue", "inspect", "42", "--json"], repo),
+      );
+      expect(first.lifecycleState).toBe("factory:ready");
+      const second = parseCliJson<{ lifecycleState: string }>(
+        runCli(["issue", "inspect", "43", "--json"], repo),
+      );
+      expect(second.lifecycleState).toBe("factory:draft");
+    } finally {
+      restore();
+    }
+  });
+
+  test("interactive mark-ready --edit patches the body and binds the post-edit digest", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:draft"],
+        issueBody: "## Goal\nDraft body.\n",
+        includeReadyBinding: false,
+      }),
+    });
+    const editorDir = makeTempDir();
+    const editorScript = path.join(editorDir, "editor.mjs");
+    writeFileSync(
+      editorScript,
+      'import { writeFileSync } from "node:fs";\n' +
+        'writeFileSync(process.argv[2], "## Goal\\nEdited specification body.\\n");\n',
+    );
+    const previousEditor = process.env.EDITOR;
+    const previousVisual = process.env.VISUAL;
+    delete process.env.VISUAL;
+    process.env.EDITOR = `${process.execPath} ${editorScript}`;
+    try {
+      const result = runInteractiveCli(["issue", "mark-ready", "42", "--edit"], repo, "ready\n");
+      expectCliSuccess(result);
+      expect(result.stdout).toContain("body updated through the GitHub API");
+      const patches = restore
+        .invocations()
+        .map((entry) => entry.argv)
+        .filter((argv) => argv.includes("PATCH"));
+      expect(
+        patches.some(
+          (argv) =>
+            argv[0] === "repos/example/repo/issues/42" &&
+            argv.includes("body=## Goal\nEdited specification body.\n"),
+        ),
+      ).toBe(true);
+      const inspection = parseCliJson<{
+        lifecycleState: string;
+        readySpecBinding?: { state: string };
+      }>(runCli(["issue", "inspect", "42", "--json"], repo));
+      expect(inspection.lifecycleState).toBe("factory:ready");
+      expect(inspection.readySpecBinding?.state).toBe("matched");
+    } finally {
+      restore();
+      if (previousEditor === undefined) delete process.env.EDITOR;
+      else process.env.EDITOR = previousEditor;
+      if (previousVisual === undefined) delete process.env.VISUAL;
+      else process.env.VISUAL = previousVisual;
+    }
+  });
+
+  test("interactive mark-ready --edit fails with guidance when no editor is configured", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:draft"],
+        issueBody: "## Goal\nDraft body.\n",
+        includeReadyBinding: false,
+      }),
+    });
+    const previousEditor = process.env.EDITOR;
+    const previousVisual = process.env.VISUAL;
+    delete process.env.EDITOR;
+    delete process.env.VISUAL;
+    try {
+      const result = runInteractiveCli(["issue", "mark-ready", "42", "--edit"], repo, "ready\n");
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("$VISUAL or $EDITOR");
+      const mutations = restore
+        .invocations()
+        .map((entry) => entry.argv)
+        .filter(
+          (argv) => argv.includes("POST") || argv.includes("DELETE") || argv.includes("PATCH"),
+        );
+      expect(mutations).toEqual([]);
+    } finally {
+      restore();
+      if (previousEditor === undefined) delete process.env.EDITOR;
+      else process.env.EDITOR = previousEditor;
+      if (previousVisual === undefined) delete process.env.VISUAL;
+      else process.env.VISUAL = previousVisual;
+    }
+  });
 });
 
 function ownershipCommentBody(options: {

@@ -84,6 +84,8 @@ Produce a concise issue body with the sections below. Keep the complete body und
 
 Avoid huge epics. If the work has independent slices, propose splitting it.
 
+`sfactory issue spec-check <issue-number>` lints this same contract — required sections, the 12,000-character body budget, the 7-criterion budget, and valid `factory-acceptance-criteria`/`factory-retrieval-hints` blocks — as read-only advisory findings. It never mutates the issue or readiness, and `issue mark-ready` shows the same warnings before its confirmation prompt without blocking approval.
+
 ### 5. Confirm and publish
 
 Show the user the proposed body and ask for confirmation. Only after confirmation:

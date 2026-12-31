@@ -92,7 +92,7 @@ export function ghApiMutation(
   primaryRoot: string,
   remote: string,
   endpointSuffix: string,
-  method: "POST" | "DELETE",
+  method: "POST" | "DELETE" | "PATCH",
   fields: string[],
   failureContext: string,
 ): unknown {
