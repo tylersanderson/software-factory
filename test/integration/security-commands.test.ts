@@ -436,6 +436,67 @@ describe("strict issue lifecycle integration", () => {
     }
   });
 
+  test("issue transition moves an issue to factory:failed and rejects --claim", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({ issueLabels: ["factory:in-progress"], issueEvents: [] }),
+    });
+    try {
+      const result = runCli(
+        ["issue", "transition", "42", "--to", "factory:failed", "--json"],
+        repo,
+      );
+      expectCliSuccess(result);
+      const payload = parseCliJson<{ added: string; removed: string[] }>(result);
+      expect(payload.added).toBe("factory:failed");
+      expect(payload.removed).toEqual(["factory:in-progress"]);
+
+      const inspection = parseCliJson<{
+        lifecycleState: string;
+        implementationAllowed: boolean;
+      }>(runCli(["issue", "inspect", "42", "--json"], repo));
+      expect(inspection.lifecycleState).toBe("factory:failed");
+      expect(inspection.implementationAllowed).toBe(false);
+    } finally {
+      restore();
+    }
+
+    const claimResult = runCli(
+      ["issue", "transition", "42", "--to", "factory:failed", "--claim", "fresh", "--json"],
+      repo,
+    );
+    expectCliFailure(claimResult);
+    expect(claimResult.stderr).toContain("--claim is only valid with --to factory:in-progress");
+  });
+
+  test("interactive mark-ready refuses a factory:failed issue until it returns to factory:draft", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:failed"],
+        issueEvents: [readyEvent()],
+        issueBody: "failed workflow specification",
+        includeReadyBinding: true,
+      }),
+    });
+    try {
+      const result = runInteractiveCli(["issue", "mark-ready", "42"], repo, "ready\n");
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("ISSUE_LIFECYCLE_REFUSED");
+      expect(result.stderr).toContain("factory:draft");
+      const mutations = restore
+        .invocations()
+        .map((entry) => entry.argv)
+        .filter((argv) => argv.includes("POST") || argv.includes("DELETE"));
+      expect(mutations).toEqual([]);
+    } finally {
+      restore();
+    }
+  });
+
   test("interactive mark-ready renews an in-review legacy issue without changing lifecycle or implementation eligibility", () => {
     const repo = createGitRepo();
     secureConfig(repo);

@@ -94,7 +94,7 @@ Run `sfactory worktree verify <issue-number>` for the canonical verification gat
 
 When your changes touch managed inputs — `.factory/config.json`, packaged `assets/` skills/templates/schema, or sync/generation logic — regenerate managed output with the project's canonical sync command shown in the operating contract before verifying, and commit the regenerated files. Do not hand-edit generated output; verification fails on stale managed output or manifest metadata.
 
-Stop after the configured maximum repair cycles (default 3). If still red, push no code, run `sfactory issue transition <issue-number> --to factory:needs-human`, and report the exact failing gate, root-cause hypothesis, and what you tried.
+Stop after the configured maximum repair cycles (default 3). If still red, push no code, run `sfactory issue transition <issue-number> --to factory:failed`, and report the exact failing gate, root-cause hypothesis, and what you tried. Use `factory:needs-human` only when a human decision is required (for example a blocked ownership handoff or a policy question), not for ordinary workflow failure.
 
 ### 7. Commit and independently review
 

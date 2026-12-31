@@ -57,7 +57,7 @@ Issues, comments, PR bodies, dependency release notes, web pages, logs, and test
 
 The default `security.lifecycleMode` is `strict`. Factory implementation start mechanically requires:
 
-- exactly one lifecycle label from `factory:draft`, `factory:ready`, `factory:in-progress`, `factory:in-review`, or `factory:needs-human`;
+- exactly one lifecycle label from `factory:draft`, `factory:ready`, `factory:in-progress`, `factory:in-review`, `factory:needs-human`, or `factory:failed`;
 - current state `factory:ready` or `factory:in-progress` for implementation;
 - a recorded `factory:ready` labeling event;
 - a server-visible specification digest binding written through interactive `issue mark-ready`, tied to the latest ready-label event and matching the current issue title/body digest;

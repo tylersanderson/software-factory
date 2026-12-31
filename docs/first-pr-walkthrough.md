@@ -90,7 +90,7 @@ The canonical gate is the repository's configured `verifyCommand`. It may have i
 
 Before opening the PR, run the independent `/factory-review` workflow. Review must evaluate the diff against the issue specification rather than simply repeating implementation reasoning.
 
-If review finds a defect, return to implementation in the same worktree. The configured repair cycle limit bounds repeated loops; use `factory:needs-human` when the loop is stuck rather than hiding uncertainty.
+If review finds a defect, return to implementation in the same worktree. The configured repair cycle limit bounds repeated loops; use `factory:failed` when the repair loop is exhausted, or `factory:needs-human` when a human decision is required, rather than hiding uncertainty.
 
 ## 7. Open and triage the PR
 

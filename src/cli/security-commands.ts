@@ -908,7 +908,10 @@ async function markIssueReadyOnce(
   ) {
     throw new FactoryError(
       "ISSUE_LIFECYCLE_REFUSED",
-      `issue #${issueNumber} is in lifecycle state '${inspection.lifecycleState ?? "invalid/none"}', not a state that can receive human readiness approval or digest-binding renewal`,
+      `issue #${issueNumber} is in lifecycle state '${inspection.lifecycleState ?? "invalid/none"}', not a state that can receive human readiness approval or digest-binding renewal` +
+        (inspection.lifecycleState === "factory:failed"
+          ? "; a failed issue requires an explicit transition back to factory:draft before it can re-enter the readiness lifecycle"
+          : ""),
     );
   }
   const inReviewRenewal = inspection.lifecycleState === "factory:in-review";
