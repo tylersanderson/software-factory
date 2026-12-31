@@ -642,6 +642,7 @@ export function renderGeminiCommand(
 export interface SkillFrontmatter {
   name: string;
   description: string;
+  argumentHint?: string;
   raw: string;
 }
 
@@ -763,7 +764,10 @@ export function parseSkillFrontmatter(skillContent: string): SkillFrontmatter | 
   const name = values.get("name");
   const description = values.get("description");
   if (!name || !description) return null;
-  return { name, description, raw };
+  const argumentHint = values.get("argument-hint");
+  return argumentHint === undefined
+    ? { name, description, raw }
+    : { name, description, argumentHint, raw };
 }
 
 export function extractSkillFrontmatter(skillContent: string): SkillFrontmatter {
