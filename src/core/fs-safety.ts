@@ -24,3 +24,29 @@ export function ensureNoSymlinkPath(root: string, relativePath: string): void {
     }
   }
 }
+
+export function pathIsSymlink(target: string): boolean {
+  try {
+    return lstatSync(target).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+export function groupOrOtherPermitted(target: string): boolean {
+  if (process.platform === "win32") return false;
+  try {
+    return (lstatSync(target).mode & 0o077) !== 0;
+  } catch {
+    return false;
+  }
+}
+
+export function recordStoreContainmentProblem(
+  directory: string,
+  description: string,
+): string | undefined {
+  return pathIsSymlink(path.dirname(directory)) || pathIsSymlink(directory)
+    ? `${description} contains a symlink; refusing to trust it`
+    : undefined;
+}

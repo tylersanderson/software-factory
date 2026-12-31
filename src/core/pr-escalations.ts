@@ -3,7 +3,6 @@ import { FactoryError } from "./errors.js";
 import {
   chmodSync,
   existsSync,
-  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -13,7 +12,13 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { isRecord } from "./json-util.js";
-import { ensureNoSymlinkPath, normalizeRelative } from "./fs-safety.js";
+import {
+  ensureNoSymlinkPath,
+  groupOrOtherPermitted,
+  normalizeRelative,
+  pathIsSymlink,
+  recordStoreContainmentProblem,
+} from "./fs-safety.js";
 import type { PrExceptionKind } from "./pr-approvals.js";
 
 /**
@@ -237,7 +242,7 @@ export function listPrEscalations(
   const nowMs = options.nowMs ?? Date.now();
   const ttlMs = options.ttlMs ?? DEFAULT_PR_ESCALATION_TTL_MS;
   const directory = prEscalationDirectory(primaryRoot);
-  const containmentProblem = escalationDirectoryContainmentProblem(primaryRoot);
+  const containmentProblem = recordStoreContainmentProblem(directory, "escalation record path");
   if (containmentProblem) {
     throw new FactoryError("PR_APPROVAL_INVALID", containmentProblem);
   }
@@ -281,30 +286,6 @@ export interface PrEscalationRequirement {
   exceptionKinds: PrExceptionKind[];
 }
 
-function pathIsSymlink(target: string): boolean {
-  try {
-    return lstatSync(target).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-
-function groupOrOtherPermitted(target: string): boolean {
-  if (process.platform === "win32") return false;
-  try {
-    return (lstatSync(target).mode & 0o077) !== 0;
-  } catch {
-    return false;
-  }
-}
-
-function escalationDirectoryContainmentProblem(primaryRoot: string): string | undefined {
-  const directory = prEscalationDirectory(primaryRoot);
-  return pathIsSymlink(path.dirname(directory)) || pathIsSymlink(directory)
-    ? "escalation record path contains a symlink; refusing to trust it"
-    : undefined;
-}
-
 export function findMatchingPrEscalation(
   primaryRoot: string,
   requirement: PrEscalationRequirement,
@@ -317,7 +298,7 @@ export function findMatchingPrEscalation(
   // exactly what the factory wrote: no symlinks redirecting reads elsewhere,
   // and no group/other permissions that would let another local principal
   // replace or plant records.
-  const containmentProblem = escalationDirectoryContainmentProblem(primaryRoot);
+  const containmentProblem = recordStoreContainmentProblem(directory, "escalation record path");
   if (containmentProblem) {
     return {
       matched: false,

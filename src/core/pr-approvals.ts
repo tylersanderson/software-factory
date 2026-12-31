@@ -3,7 +3,6 @@ import { FactoryError } from "./errors.js";
 import {
   chmodSync,
   existsSync,
-  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -13,7 +12,13 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { isRecord } from "./json-util.js";
-import { ensureNoSymlinkPath, normalizeRelative } from "./fs-safety.js";
+import {
+  ensureNoSymlinkPath,
+  groupOrOtherPermitted,
+  normalizeRelative,
+  pathIsSymlink,
+  recordStoreContainmentProblem,
+} from "./fs-safety.js";
 
 /**
  * Approvals are evidence of a point-in-time human review, not a standing
@@ -206,30 +211,6 @@ export interface PrApprovalRequirement {
   exceptionKinds: PrExceptionKind[];
 }
 
-function pathIsSymlink(target: string): boolean {
-  try {
-    return lstatSync(target).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-
-function groupOrOtherPermitted(target: string): boolean {
-  if (process.platform === "win32") return false;
-  try {
-    return (lstatSync(target).mode & 0o077) !== 0;
-  } catch {
-    return false;
-  }
-}
-
-function approvalDirectoryContainmentProblem(primaryRoot: string): string | undefined {
-  const directory = prApprovalDirectory(primaryRoot);
-  return pathIsSymlink(path.dirname(directory)) || pathIsSymlink(directory)
-    ? "approval artifact path contains a symlink; refusing to trust it"
-    : undefined;
-}
-
 export function findMatchingPrApproval(
   primaryRoot: string,
   requirement: PrApprovalRequirement,
@@ -242,7 +223,7 @@ export function findMatchingPrApproval(
   // what the factory wrote: no symlinks redirecting reads elsewhere, and no
   // group/other permissions that would let another local principal replace or
   // plant artifacts.
-  const containmentProblem = approvalDirectoryContainmentProblem(primaryRoot);
+  const containmentProblem = recordStoreContainmentProblem(directory, "approval artifact path");
   if (containmentProblem) {
     return {
       approved: false,
@@ -324,7 +305,7 @@ export interface ListedPrApproval {
 
 export function listPrApprovals(primaryRoot: string): ListedPrApproval[] {
   const directory = prApprovalDirectory(primaryRoot);
-  const containmentProblem = approvalDirectoryContainmentProblem(primaryRoot);
+  const containmentProblem = recordStoreContainmentProblem(directory, "approval artifact path");
   if (containmentProblem) {
     throw new FactoryError("PR_APPROVAL_INVALID", containmentProblem);
   }
@@ -405,7 +386,7 @@ export function prunePrApprovals(
   const directory = prApprovalDirectory(primaryRoot);
   const removed: PrunePrApprovalsEntry[] = [];
   let kept = 0;
-  const containmentProblem = approvalDirectoryContainmentProblem(primaryRoot);
+  const containmentProblem = recordStoreContainmentProblem(directory, "approval artifact path");
   if (containmentProblem) {
     throw new FactoryError("PR_APPROVAL_INVALID", containmentProblem);
   }
