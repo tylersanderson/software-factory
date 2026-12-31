@@ -28,6 +28,7 @@ describe("workflow asset frontmatter contracts", () => {
     const frontmatter = parseSkillFrontmatter(content);
     expect(frontmatter, skill).not.toBeNull();
     expect(frontmatter?.raw).toContain(`argument-hint: "${hint}"`);
+    expect(frontmatter?.argumentHint).toBe(hint);
   });
 
   test("each skill documents its slash-command argument as the issue or PR number", () => {
@@ -73,8 +74,12 @@ describe("workflow asset frontmatter contracts", () => {
     const base =
       '---\nname: factory-run\ndescription: "Implement a factory-ready issue."\n---\n\n# factory-run\n';
     const withHint = base.replace("---\n\n#", 'argument-hint: "<issue-number>"\n---\n\n#');
-    expect(parseSkillFrontmatter(withHint)).toMatchObject({ name: "factory-run" });
+    expect(parseSkillFrontmatter(withHint)).toMatchObject({
+      name: "factory-run",
+      argumentHint: "<issue-number>",
+    });
     expect(parseSkillFrontmatter(withHint)?.raw).toContain("argument-hint");
+    expect(parseSkillFrontmatter(base)?.argumentHint).toBeUndefined();
 
     const withUnknown = base.replace("---\n\n#", "license: MIT\n---\n\n#");
     expect(parseSkillFrontmatter(withUnknown)).toBeNull();
