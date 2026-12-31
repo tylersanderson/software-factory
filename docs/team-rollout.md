@@ -123,7 +123,7 @@ Teams need a shared playbook for control-plane and untrusted-author exceptions:
 1. read `sfactory pr inspect <pr>` and group hits by CI/agent control, build/dependency control, and repository configuration;
 2. inspect the actual diff at the exact head/base revisions;
 3. decide whether the revision is acceptable before approving;
-4. run interactive `sfactory pr approve <pr>` personally;
+4. run `sfactory pr request-approval <pr>` and then interactive `sfactory pr approve <pr>` personally;
 5. use isolated `pr verify`/`pr exec` for dynamic evidence;
 6. use read-only `pr merge-readiness` as a consolidated cross-check, not as a merge decision;
 7. re-review after force pushes because approvals bind exact commits and expire after seven days.

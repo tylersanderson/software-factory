@@ -284,7 +284,7 @@ Then choose an isolation provider deliberately. For example, configure a trusted
 }
 ```
 
-Use `sfactory pr inspect <pr>`, `sfactory pr approve <pr>` when exceptions require human approval, `sfactory pr verify <pr>` for dynamic verification, and `sfactory pr merge-readiness <pr>` for the read-only consolidated summary. Keep `prSetup` at `never` unless you understand that dependency installation in a PR checkout can execute PR-controlled code. Approval artifacts never override `prSetup: "never"`.
+Use `sfactory pr inspect <pr>`, `sfactory pr request-approval <pr>` followed by `sfactory pr approve <pr>` when exceptions require human approval, `sfactory pr verify <pr>` for dynamic verification, and `sfactory pr merge-readiness <pr>` for the read-only consolidated summary. Keep `prSetup` at `never` unless you understand that dependency installation in a PR checkout can execute PR-controlled code. Approval artifacts never override `prSetup: "never"`.
 
 ## CLI overview
 
@@ -315,6 +315,7 @@ sfactory issue mark-ready <issue> [<issue>...] [--edit]
 sfactory issue transition <issue> --to <lifecycle-label> [--claim <fresh|resume|takeover>] [--json]
 sfactory pr inspect <pr> [--json] [--detail <full|compact>]
 sfactory pr record-review --issue <issue> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--critical-findings <n> --high-findings <n> --medium-findings <n> --low-findings <n>] [--kind <feature|integration>] [--first-parent <sha> --upstream <sha> --feature-head <sha> --feature-merge-base <sha>] [--json]
+sfactory pr request-approval <pr> [--json]
 sfactory pr approve <pr>
 sfactory pr verify <pr> [--json]
 sfactory pr watch <pr> [--json] [--detail <full|compact>] [--timeout-seconds <n>] [--interval-seconds <n>]
@@ -454,7 +455,7 @@ Issue and PR worktrees also record preparation provenance in `.factory/worktree-
 
 - Keep `worktree.prSetup` at `never` unless you understand that dependency installation in a PR checkout can execute PR-controlled code.
 - Issue lifecycle enforcement is strict by default. `sfactory issue mark-ready` is the interactive human approval path; agents must not mutate lifecycle labels directly.
-- PR checkout is limited to trusted authors by default. Exceptions use local artifacts created by interactive `sfactory pr approve`; artifacts bind exact head/base commits but are local records, not portable cryptographic proof.
+- PR checkout is limited to trusted authors by default. Exceptions use local artifacts created by interactive `sfactory pr approve` after a `sfactory pr request-approval` escalation record; artifacts bind exact head/base commits but are local records, not portable cryptographic proof.
 - PRs that modify agent instructions, hooks, rules, `.factory`/`.devin`/`.agents`/`.claude` and similar control-plane files, dependency/build control files, or CI control files are refused unless explicitly approved after human review.
 - Dynamic dependency/build/test/verification execution in PR worktrees uses configured Docker/Podman/custom isolation by default. `isolation.provider: "none"` fails closed rather than executing on the host; `security.prExecutionMode: "host"` is an explicit unsafe compatibility setting.
 - Tracked/relative `core.hooksPath` configurations are incompatible with PR worktree creation and fail closed. Factory-controlled PR checkout also forces a temporary empty hooks path and uses a detached HEAD.

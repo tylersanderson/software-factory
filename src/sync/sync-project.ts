@@ -432,7 +432,7 @@ function needsContextFile(config: FactoryConfig): boolean {
 }
 
 function renderFactoryGitignore(): string {
-  return "locks/\noperation-journal.json\nworktree-state/\nissue-ownership/\nbackups/\napprovals/\nreviews/\nconfig.local.json\n";
+  return "locks/\noperation-journal.json\nworktree-state/\nissue-ownership/\nbackups/\napprovals/\nescalations/\nreviews/\nconfig.local.json\n";
 }
 
 function renderPrePush(baseBranch: string): string {

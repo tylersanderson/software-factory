@@ -19,6 +19,7 @@ import {
   type PrMetadata,
 } from "./pr-metadata.js";
 import { findMatchingPrApproval, type PrExceptionKind } from "./pr-approvals.js";
+import { findMatchingPrEscalation } from "./pr-escalations.js";
 import {
   assessPrReviewEvidence,
   prReviewSeveritySummary,
@@ -67,6 +68,12 @@ export interface PrInspection {
     artifactPath?: string;
     headBaseMismatch?: boolean;
     problems: string[];
+    escalation: {
+      matched: boolean;
+      recordPath?: string;
+      headBaseMismatch?: boolean;
+      problems: string[];
+    };
   };
   review: {
     required: boolean;
@@ -160,6 +167,20 @@ export function inspectPrMetadata(
         exceptionKinds: requiredExceptions,
       })
     : { approved: false, problems: ["repository remote could not be resolved safely"] };
+  const escalationMatch =
+    repository && requiredExceptions.length > 0
+      ? findMatchingPrEscalation(primaryRoot, {
+          repository,
+          prNumber: metadata.number,
+          headRefOid: metadata.headRefOid,
+          baseRefOid: metadata.baseRefOid,
+          exceptionKinds: requiredExceptions,
+        })
+      : {
+          matched: false,
+          problems:
+            requiredExceptions.length > 0 ? ["repository remote could not be resolved safely"] : [],
+        };
   const risk = assessRiskPaths(paths, config.risk.paths);
   const executionSensitive = assessExecutionSensitivePaths(paths);
   const cleanupGuidance = buildPrCleanupGuidance(primaryRoot, metadata);
@@ -225,6 +246,12 @@ export function inspectPrMetadata(
       ...(approvalMatch.artifactPath ? { artifactPath: approvalMatch.artifactPath } : {}),
       ...(approvalMatch.headBaseMismatch ? { headBaseMismatch: true } : {}),
       problems: requiredExceptions.length === 0 ? [] : approvalMatch.problems,
+      escalation: {
+        matched: requiredExceptions.length === 0 ? true : escalationMatch.matched,
+        ...(escalationMatch.recordPath ? { recordPath: escalationMatch.recordPath } : {}),
+        ...(escalationMatch.headBaseMismatch ? { headBaseMismatch: true } : {}),
+        problems: requiredExceptions.length === 0 ? [] : escalationMatch.problems,
+      },
     },
     review: {
       required: config.review.required,

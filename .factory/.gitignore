@@ -4,5 +4,6 @@ worktree-state/
 issue-ownership/
 backups/
 approvals/
+escalations/
 reviews/
 config.local.json

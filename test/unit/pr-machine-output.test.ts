@@ -73,6 +73,7 @@ function inspectionFixture(
       requiredExceptions: ["control-plane"],
       approved: false,
       problems: ["missing approval"],
+      escalation: { matched: false, problems: [] },
     },
     review: {
       required: true,

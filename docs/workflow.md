@@ -169,10 +169,11 @@ Exceptions require a local approval artifact:
 
 ```bash
 sfactory pr inspect <pr-number>
+sfactory pr request-approval <pr-number>
 sfactory pr approve <pr-number>
 ```
 
-The interactive approval binds the repository, PR number, exact head/base commits, and selected exception kinds. Head or base changes invalidate approval. Approval artifacts are local integrity-checked operator records, not portable cryptographic proof; agents never create or modify them. Approval artifacts are the only exception mechanism; there are no command-line bypass flags.
+The escalation record binds the repository, PR number, exact head/base commits, and required exception kinds; `pr approve` refuses with `PR_APPROVAL_REQUIRED` without a matching fresh record. The interactive approval binds the repository, PR number, exact head/base commits, and selected exception kinds. Head or base changes invalidate both records. Approval artifacts are local integrity-checked operator records, not portable cryptographic proof; agents never create or modify them. Approval artifacts are the only exception mechanism; there are no command-line bypass flags.
 
 Checkout-controlled git hooks fail closed. PRs are checked out with a detached HEAD rather than a factory-created local branch, so cleanup does not need to delete or reuse contributor branch names. Existing PR worktrees whose head commit no longer matches server metadata fail closed rather than being silently reused.
 

@@ -87,7 +87,8 @@ Configure trusted authors and an isolation provider first. Then:
 
 ```bash
 sfactory pr inspect 456
-sfactory pr approve 456          # only when inspect reports required exceptions
+sfactory pr request-approval 456 # only when inspect reports required exceptions
+sfactory pr approve 456          # after request-approval wrote the escalation record
 sfactory worktree create --pr 456
 sfactory pr verify 456
 sfactory worktree status 456 --pr

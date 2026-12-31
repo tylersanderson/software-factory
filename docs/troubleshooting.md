@@ -153,15 +153,15 @@ A conflicted factory-owned PR is not a `factory-ci-repair` case unless hosted Ac
 
 ### `PR_TRUST_REFUSED`
 
-The PR author is not in `trustedPrAuthors`, or PR checkout is disabled. This is fail-closed behavior. Review `sfactory pr inspect <pr>` as a human. If the exception is intentional, run interactive `sfactory pr approve <pr>` and then retry checkout. Approval binds the exact current head/base commits. `prCheckout: "never"` cannot be overridden.
+The PR author is not in `trustedPrAuthors`, or PR checkout is disabled. This is fail-closed behavior. Review `sfactory pr inspect <pr>` as a human. If the exception is intentional, run `sfactory pr request-approval <pr>` and then interactive `sfactory pr approve <pr>` before retrying checkout. Approval binds the exact current head/base commits. `prCheckout: "never"` cannot be overridden.
 
 ### `CONTROL_PLANE_REFUSED`
 
-The PR changes agent instructions, hooks/rules/MCP settings, factory configuration, dependency/build control files, CI control files, or related control-plane content — possibly through a rename. Review `sfactory pr inspect <pr>` and the diff as a human. If the exact head/base revision is intentionally accepted, run interactive `sfactory pr approve <pr>` to write a local approval artifact. Incomplete changed-file metadata also fails closed because control-plane changes cannot be ruled out.
+The PR changes agent instructions, hooks/rules/MCP settings, factory configuration, dependency/build control files, CI control files, or related control-plane content — possibly through a rename. Review `sfactory pr inspect <pr>` and the diff as a human. If the exact head/base revision is intentionally accepted, run `sfactory pr request-approval <pr>` and then interactive `sfactory pr approve <pr>` to write a local approval artifact. Incomplete changed-file metadata also fails closed because control-plane changes cannot be ruled out.
 
 ### `PR_APPROVAL_REQUIRED`
 
-No valid local approval artifact covers the required exception for the exact PR head/base commits, or PR metadata changed while checkout was being prepared. Re-run `pr inspect`; if the new revision is still intentional, run interactive `pr approve` again. In `host` execution mode with `any-author` checkout, an untrusted author also needs the `untrusted` exception before `pr verify` or `pr exec`; this closes the former gap where checkout permission could be mistaken for host execution authorization. Do not edit `.factory/approvals/` manually. Agents must never create or alter approval artifacts.
+No valid local approval artifact covers the required exception for the exact PR head/base commits, PR metadata changed while checkout was being prepared, or `pr approve` ran without a matching fresh `.factory/escalations/` record. Re-run `pr inspect`; if the new revision is still intentional, run `pr request-approval` and then interactive `pr approve` again. In `host` execution mode with `any-author` checkout, an untrusted author also needs the `untrusted` exception before `pr verify` or `pr exec`; this closes the former gap where checkout permission could be mistaken for host execution authorization. Do not edit `.factory/approvals/` manually. Agents must never create or alter approval artifacts.
 
 If doctor says artifacts are older than 7 days, they are expired rather than merely stale. Preview cleanup with `sfactory pr approvals prune --dry-run`, then prune intentionally or re-approve current PR revisions.
 

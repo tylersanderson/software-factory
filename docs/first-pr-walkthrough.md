@@ -115,6 +115,7 @@ When an exception is intentional, inspect the exact head/base commits and approv
 
 ```bash
 sfactory pr inspect <pr>
+sfactory pr request-approval <pr>
 sfactory pr approve <pr>
 ```
 

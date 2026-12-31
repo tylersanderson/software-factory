@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { formatDoctorReport, runDoctor } from "../../src/cli/doctor.js";
 import { writePrApprovalArtifact } from "../../src/core/pr-approvals.js";
+import { writePrEscalationRecord } from "../../src/core/pr-escalations.js";
 import { looksSensitiveEnvName } from "../../src/core/process-env.js";
 import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
 
@@ -487,4 +488,41 @@ describe("doctor security checks", () => {
     expect(hygiene.detail).toContain("older than 7 days");
     expect(hygiene.remediation).toContain("npm run factory -- pr approvals prune");
   });
+
+  test("escalation hygiene reports malformed and expired records", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    writePrEscalationRecord(repo, {
+      repository: "example/repo",
+      prNumber: 55,
+      headRefOid: "0123456789abcdef0123456789abcdef01234567",
+      baseRefOid: "89abcdef0123456789abcdef0123456789abcdef",
+      exceptionKinds: ["untrusted"],
+      requestedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
+    });
+    const escalationsDir = path.join(repo, ".factory", "escalations");
+    writeFileSync(path.join(escalationsDir, "bad.json"), "{not json", { mode: 0o600 });
+
+    const hygiene = check(runDoctor(repo), "escalation record hygiene");
+    expect(hygiene.level).toBe("warn");
+    expect(hygiene.detail).toContain("expired");
+    expect(hygiene.detail).toContain("bad.json");
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "escalation hygiene reports symlinked containment without following it",
+    () => {
+      const repo = createGitRepo();
+      writeFactoryConfig(repo);
+      const outside = path.join(repo, "outside-escalations");
+      mkdirSync(outside);
+      writeFileSync(path.join(outside, "victim.json"), "{not json");
+      symlinkSync(outside, path.join(repo, ".factory", "escalations"));
+
+      const hygiene = check(runDoctor(repo), "escalation record hygiene");
+      expect(hygiene.ok).toBe(false);
+      expect(hygiene.detail).toContain("contains a symlink");
+      expect(hygiene.detail).not.toContain("victim.json");
+    },
+  );
 });
