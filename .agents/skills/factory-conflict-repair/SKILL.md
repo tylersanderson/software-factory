@@ -1,11 +1,16 @@
 ---
 name: factory-conflict-repair
 description: Repair merge conflicts on a proven factory-owned PR branch in its owning issue worktree, with semantic upstream review, verification, continuity checks, and no force-push. Never merges.
+argument-hint: "<pr-number>"
 ---
 
 # factory-conflict-repair
 
 Repair merge conflicts between one factory-owned PR branch and the configured base branch in the owning issue worktree. You write bounded repair commits; you never merge the PR.
+
+## Input
+
+The text after the skill name in a slash-command invocation (for example `/factory-conflict-repair 123`) is `<pr-number>` — the factory-owned pull request whose merge conflicts this workflow repairs. A bare integer, `123` or `#123`, is always that number; never ask what it refers to.
 
 ## Safety and trust
 

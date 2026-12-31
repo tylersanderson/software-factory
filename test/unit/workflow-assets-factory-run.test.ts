@@ -24,6 +24,14 @@ describe("factory-run workflow asset safety contracts", () => {
     ]);
   });
 
+  test("factory-run step 1 names the argument <issue-number> instead of an optional user hint", () => {
+    const skill = normalized(asset("skills", "factory-run", "SKILL.md"));
+    expect(skill).toContain("the slash-command argument is <issue-number>");
+    expect(skill).toContain("only when no argument was given");
+    expect(skill).toContain("not an integer issue number, ask the user for clarification");
+    expect(skill).not.toContain("if the user provided a number, use it");
+  });
+
   test("factory-run does not require unobservable factory-spec provenance", () => {
     expect(normalized(asset("skills", "factory-run", "SKILL.md"))).not.toContain(
       "has not been confirmed through factory-spec",

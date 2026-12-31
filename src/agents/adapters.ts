@@ -754,7 +754,7 @@ export function parseSkillFrontmatter(skillContent: string): SkillFrontmatter | 
   const body = skillContent.slice(4, end);
   const values = new Map<string, string>();
   for (const line of body.split("\n")) {
-    const match = line.match(/^(name|description): +(.*)$/);
+    const match = line.match(/^(name|description|argument-hint): +(.*)$/);
     if (!match || values.has(match[1]!)) return null;
     const scalar = parseYamlScalar(match[2] ?? "");
     if (scalar === null || scalar.length === 0) return null;
@@ -762,7 +762,7 @@ export function parseSkillFrontmatter(skillContent: string): SkillFrontmatter | 
   }
   const name = values.get("name");
   const description = values.get("description");
-  if (!name || !description || values.size !== 2) return null;
+  if (!name || !description) return null;
   return { name, description, raw };
 }
 
