@@ -99,7 +99,13 @@ function canonicalEvidencePayload(evidence: Omit<PrReviewEvidence, "digest">): s
     reviewedAt: evidence.reviewedAt,
   };
   if (evidence.schemaVersion >= 2) payload.reviewKind = evidence.reviewKind;
-  if (evidence.schemaVersion === 3 && evidence.severityCounts) {
+  if (evidence.schemaVersion === 3 && !evidence.severityCounts) {
+    throw new FactoryError(
+      "INVALID_INPUT",
+      "schemaVersion 3 review evidence requires severityCounts",
+    );
+  }
+  if (evidence.severityCounts) {
     payload.severityCounts = {
       critical: evidence.severityCounts.critical,
       high: evidence.severityCounts.high,
@@ -843,9 +849,14 @@ export function prReviewSeveritySummary(
 ): PrReviewSeveritySummary | undefined {
   const totals: PrReviewSeverityCounts = { critical: 0, high: 0, medium: 0, low: 0 };
   let seen = false;
-  const scopes = [assessment.feature.evidence];
-  if (assessment.integration.required) scopes.push(assessment.integration.evidence);
-  for (const evidence of scopes) {
+  const scopes: Array<{
+    status: PrReviewEvidenceStatus | "not-required";
+    evidence?: PrReviewEvidence;
+  }> = [assessment.feature];
+  if (assessment.integration.required) scopes.push(assessment.integration);
+  for (const scopeAssessment of scopes) {
+    const evidence = scopeAssessment.evidence;
+    if (scopeAssessment.status !== "fresh") continue;
     if (evidence?.schemaVersion !== 3 || !evidence.severityCounts) continue;
     seen = true;
     totals.critical += evidence.severityCounts.critical;

@@ -240,10 +240,6 @@ describe("merge-readiness assessment", () => {
             required: true,
             status: "stale",
             warning: true,
-            severitySummary: {
-              severityCounts: { critical: 1, high: 0, medium: 0, low: 0 },
-              blockingFindings: 1,
-            },
             feature: { status: "stale", problems: [] },
             integration: { required: false, status: "not-required", problems: [] },
             problems: [],
@@ -257,6 +253,35 @@ describe("merge-readiness assessment", () => {
       expect.objectContaining({ code: "review-evidence-stale", impact: "indeterminate" }),
     );
     expect(stale.reasons.some((item) => item.code === "review-blocking-findings")).toBe(false);
+  });
+
+  test("blocks when a fresh feature scope records critical findings even if another scope is stale", () => {
+    const result = assessPrMergeReadiness(
+      input({
+        inspection: inspection({
+          review: {
+            required: true,
+            status: "stale",
+            warning: true,
+            severitySummary: {
+              severityCounts: { critical: 1, high: 0, medium: 0, low: 0 },
+              blockingFindings: 1,
+            },
+            feature: { status: "fresh", problems: [] },
+            integration: { required: true, status: "stale", problems: [] },
+            problems: [],
+          },
+        }),
+        issue: inReviewIssue(),
+      }),
+    );
+    expect(result.status).toBe("blocked");
+    expect(result.reasons).toContainEqual(
+      expect.objectContaining({ code: "review-blocking-findings", impact: "blocker" }),
+    );
+    expect(result.reasons).toContainEqual(
+      expect.objectContaining({ code: "review-evidence-stale", impact: "indeterminate" }),
+    );
   });
 
   test("exposes feature and integration review scope detail for integration merge evidence", () => {

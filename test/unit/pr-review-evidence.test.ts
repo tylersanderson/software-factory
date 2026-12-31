@@ -335,6 +335,31 @@ describe("PR review evidence", () => {
     ).toBeUndefined();
   });
 
+  test("severity summary aggregates only fresh schema v3 evidence", () => {
+    const root = tempDir();
+    writePrReviewEvidence(root, input());
+    const fresh = assessPrReviewEvidence(root, {
+      repository: "example/repo",
+      headOid: head,
+      mergeBaseOid: mergeBase,
+      linkedIssueNumbers: [42],
+    });
+    expect(fresh.status).toBe("fresh");
+    expect(prReviewSeveritySummary(fresh)).toEqual({
+      severityCounts: { critical: 0, high: 0, medium: 1, low: 2 },
+      blockingFindings: 0,
+    });
+
+    const stale = assessPrReviewEvidence(root, {
+      repository: "example/repo",
+      headOid: other,
+      mergeBaseOid: mergeBase,
+      linkedIssueNumbers: [42],
+    });
+    expect(stale.status).toBe("stale");
+    expect(prReviewSeveritySummary(stale)).toBeUndefined();
+  });
+
   test("rejects severity counts on legacy schema v1/v2 records", () => {
     const root = tempDir();
     const written = writePrReviewEvidence(root, input());

@@ -260,12 +260,12 @@
                   "minimum": 0
                 }
               },
-              "description": "Optional additive severity summary present only when matched schema v3 review evidence records severity counts."
+              "description": "Optional additive severity summary present only when fresh schema v3 review evidence records severity counts."
             },
             "blockingFindings": {
               "type": "integer",
               "minimum": 0,
-              "description": "Optional additive count of unresolved critical plus high severity findings from matched schema v3 review evidence."
+              "description": "Optional additive count of unresolved critical plus high severity findings from fresh schema v3 review evidence."
             }
           }
         },

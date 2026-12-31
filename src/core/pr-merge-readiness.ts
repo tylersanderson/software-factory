@@ -527,7 +527,7 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
     );
   }
 
-  if (inspection.review.status === "fresh" && inspection.review.severitySummary) {
+  if (inspection.review.severitySummary) {
     const summary = inspection.review.severitySummary;
     if (summary.blockingFindings > 0) {
       const counts = summary.severityCounts;
