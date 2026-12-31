@@ -1,8 +1,13 @@
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { FactoryError } from "./errors.js";
-import { ensureNoSymlinkPath, normalizeRelative } from "./fs-safety.js";
+import {
+  ensureNoSymlinkPath,
+  normalizeRelative,
+  pathIsSymlink,
+  recordStoreContainmentProblem,
+} from "./fs-safety.js";
 import { isRecord } from "./json-util.js";
 import { isCommitOid } from "./oid.js";
 import { writeFileAtomicBuffer } from "./worktree-state.js";
@@ -390,14 +395,6 @@ export function writePrReviewEvidence(
   return { evidence, path: filePath };
 }
 
-function pathIsSymlink(target: string): boolean {
-  try {
-    return lstatSync(target).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-
 interface EvidenceEntry {
   evidence: PrReviewEvidence;
   path: string;
@@ -410,10 +407,11 @@ function readEvidence(primaryRoot: string): {
 } {
   const directory = prReviewEvidenceDirectory(primaryRoot);
   if (!existsSync(directory)) return { entries: [], problems: [] };
-  if (pathIsSymlink(path.dirname(directory)) || pathIsSymlink(directory)) {
+  const containmentProblem = recordStoreContainmentProblem(directory, "review evidence path");
+  if (containmentProblem) {
     return {
       entries: [],
-      problems: ["review evidence path contains a symlink; refusing to trust it"],
+      problems: [containmentProblem],
     };
   }
   const entries: EvidenceEntry[] = [];
