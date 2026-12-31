@@ -5,6 +5,7 @@ import { readWorktreeState } from "./worktree-state.js";
 import {
   findRegisteredWorktree,
   gitHead,
+  isAncestor,
   preferredBaseRef,
   worktreeTarget,
 } from "./worktree-target.js";
@@ -113,12 +114,17 @@ function worktreeStatusInternal(
         );
       }
     }
-    if (preparation?.branchOid && head && preparation.branchOid !== head) {
+    if (
+      preparation?.branchOid &&
+      head &&
+      preparation.branchOid !== head &&
+      !isAncestor(target.worktreeDir, preparation.branchOid, head)
+    ) {
       add(
         "WORKTREE_HEAD_MOVED",
         "warning",
         "HEAD has moved since factory preparation completed",
-        `review the new commits with '${inspect}' and git; no recovery action is needed if the move was intentional`,
+        `inspect the branch history with '${inspect}' and git; the branch may have been reset, amended, or rebased, so preserve needed work before recovery`,
       );
     }
   }

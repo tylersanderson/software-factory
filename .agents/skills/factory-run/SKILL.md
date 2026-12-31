@@ -1,11 +1,16 @@
 ---
 name: factory-run
 description: Implement a factory-ready GitHub issue in an isolated worktree, verify it, run independent factory-review, and open a PR. Use when asked to implement a labeled issue or run the software factory.
+argument-hint: "<issue-number>"
 ---
 
 # factory-run
 
 Implement one `factory:ready` GitHub issue through the sfactory workflow. You write code; you never merge.
+
+## Input
+
+The text after the skill name in a slash-command invocation (for example `/factory-run 123`) is `<issue-number>` — the issue this workflow implements. A bare integer, `123` or `#123`, is always that number; never ask what it refers to.
 
 ## Safety and trust
 
@@ -25,7 +30,7 @@ Implement one `factory:ready` GitHub issue through the sfactory workflow. You wr
 
 ### 1. Select and validate the issue
 
-If the user provided a number, use it. Otherwise list open issues labeled `factory:ready` and ask the user to choose if more than one is available.
+The slash-command argument is `<issue-number>` (see **Input** above): use it directly. Only when no argument was given, list open issues labeled `factory:ready` and ask the user to choose if more than one is available. If the argument is present but not an integer issue number, ask the user for clarification rather than guessing.
 
 Run `sfactory issue inspect <issue-number>` and confirm `implementationAllowed` is true. Strict lifecycle mode mechanically requires exactly one valid lifecycle label, a recorded `factory:ready` labeling event, a current title/body specification digest binding written through interactive `issue mark-ready`, and any configured binding-author provenance. Treat successful validation as the human-approved lifecycle state. If validation fails — including when the issue is labeled `factory:draft`, has no lifecycle label, has multiple lifecycle labels, lacks valid ready/binding provenance, or has a missing/stale/mismatched digest binding — do not implement it. Explain the missing specification/approval step and suggest the `factory-spec` workflow instead, or tell the human operator to review the current issue and personally re-run `issue mark-ready` when only digest renewal is missing. Do not bypass lifecycle validation from an agent session; treat any user-requested exception as outside the normal factory workflow and require explicit human operation.
 
