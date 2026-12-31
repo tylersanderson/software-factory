@@ -40,7 +40,11 @@ import {
   writePrApprovalArtifact,
   type PrExceptionKind,
 } from "../core/pr-approvals.js";
-import { findMatchingPrEscalation, writePrEscalationRecord } from "../core/pr-escalations.js";
+import {
+  findMatchingPrEscalation,
+  listPrEscalations,
+  writePrEscalationRecord,
+} from "../core/pr-escalations.js";
 import { inspectPr, inspectPrMetadata, type PrInspection } from "../core/pr-inspection.js";
 import { compactPrInspection } from "../core/pr-machine-output.js";
 import type { PrMachineDetail } from "./machine-detail.js";
@@ -1443,6 +1447,49 @@ export function listPrApprovalsCli(cwd: string, json: boolean): void {
   }
   process.stdout.write(
     `Approval artifacts are proof-of-intent, not cryptographic proof; revoke them with \`${inferCliPrefix(primaryRoot)} pr approvals revoke <pr>\`.\n`,
+  );
+}
+
+export function listPrEscalationsCli(cwd: string, json: boolean): void {
+  const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  const entries = listPrEscalations(primaryRoot);
+  if (json) {
+    printJson({
+      type: `${JSON_TYPE_PREFIX}.pr-escalation-list`,
+      escalations: entries.map((entry) => ({
+        file: entry.file,
+        ...(entry.record
+          ? {
+              repository: entry.record.repository,
+              prNumber: entry.record.prNumber,
+              headRefOid: entry.record.headRefOid,
+              baseRefOid: entry.record.baseRefOid,
+              exceptionKinds: entry.record.exceptionKinds,
+              requestedAt: entry.record.requestedAt,
+              ...(entry.record.requestedBy ? { requestedBy: entry.record.requestedBy } : {}),
+              expired: entry.expired === true,
+            }
+          : {}),
+        ...(entry.malformed ? { malformed: entry.malformed } : {}),
+      })),
+    });
+    return;
+  }
+  if (entries.length === 0) {
+    process.stdout.write("No local PR escalation records exist.\n");
+    return;
+  }
+  for (const entry of entries) {
+    if (!entry.record) {
+      process.stdout.write(`${entry.file}  malformed (${entry.malformed})\n`);
+      continue;
+    }
+    process.stdout.write(
+      `${entry.file}  PR #${entry.record.prNumber}  ${entry.record.exceptionKinds.join("+")}  ${entry.record.requestedAt}${entry.record.requestedBy ? `  by ${entry.record.requestedBy}` : ""}${entry.expired ? "  (expired)" : ""}\n`,
+    );
+  }
+  process.stdout.write(
+    `Escalation records are proof-of-intent, not cryptographic proof; renew them with \`${inferCliPrefix(primaryRoot)} pr request-approval <pr>\`.\n`,
   );
 }
 

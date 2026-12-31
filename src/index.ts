@@ -73,7 +73,7 @@ export type { PrCleanupGuidance } from "./core/pr-cleanup-guidance.js";
 export { runVerificationCommand } from "./core/verification.js";
 export type { VerificationCommandInput, VerificationExecution } from "./core/verification.js";
 export type { PrApprovalArtifact, PrExceptionKind } from "./core/pr-approvals.js";
-export type { PrEscalationRecord } from "./core/pr-escalations.js";
+export type { ListedPrEscalation, PrEscalationRecord } from "./core/pr-escalations.js";
 export type {
   PrReviewEvidence,
   PrReviewEvidenceAssessment,
@@ -86,6 +86,7 @@ export type {
   PrReviewKind,
 } from "./core/pr-review-evidence.js";
 export { listPrApprovals, revokePrApprovals } from "./core/pr-approvals.js";
+export { listPrEscalations } from "./core/pr-escalations.js";
 export {
   FACTORY_CONFIG_SCHEMA_REF,
   FACTORY_CONFIG_LINKED_SCHEMA_REF,

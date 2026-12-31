@@ -222,6 +222,57 @@ export function writePrEscalationRecord(
   return { record, path: filePath };
 }
 
+export interface ListedPrEscalation {
+  record?: PrEscalationRecord;
+  path: string;
+  file: string;
+  malformed?: string;
+  expired?: boolean;
+}
+
+export function listPrEscalations(
+  primaryRoot: string,
+  options: { nowMs?: number; ttlMs?: number } = {},
+): ListedPrEscalation[] {
+  const nowMs = options.nowMs ?? Date.now();
+  const ttlMs = options.ttlMs ?? DEFAULT_PR_ESCALATION_TTL_MS;
+  const directory = prEscalationDirectory(primaryRoot);
+  const containmentProblem = escalationDirectoryContainmentProblem(primaryRoot);
+  if (containmentProblem) {
+    throw new FactoryError("PR_APPROVAL_INVALID", containmentProblem);
+  }
+  if (!existsSync(directory)) return [];
+  const results: ListedPrEscalation[] = [];
+  for (const file of readdirSync(directory).sort()) {
+    if (!file.endsWith(".json")) continue;
+    const filePath = path.join(directory, file);
+    if (pathIsSymlink(filePath)) {
+      results.push({
+        path: filePath,
+        file,
+        malformed: "symlinked escalation records are never trusted",
+      });
+      continue;
+    }
+    try {
+      const record = parsePrEscalationRecord(JSON.parse(readFileSync(filePath, "utf8")) as unknown);
+      results.push({
+        record,
+        path: filePath,
+        file,
+        expired: nowMs - Date.parse(record.requestedAt) > ttlMs,
+      });
+    } catch (error) {
+      results.push({
+        path: filePath,
+        file,
+        malformed: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  return results;
+}
+
 export interface PrEscalationRequirement {
   repository: string;
   prNumber: number;

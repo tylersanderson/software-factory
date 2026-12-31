@@ -7,6 +7,7 @@ import {
 } from "../../src/core/issue-ready-binding.js";
 import { packageVersion } from "../../src/core/package-meta.js";
 import { writePrApprovalArtifact } from "../../src/core/pr-approvals.js";
+import { writePrEscalationRecord } from "../../src/core/pr-escalations.js";
 import {
   expectCliFailure,
   expectCliJsonFailure,
@@ -2909,5 +2910,89 @@ describe("PR approval artifact maintenance CLI", () => {
     expect(pruned.kept).toBe(1);
     expect(existsSync(expired.path)).toBe(false);
     expect(existsSync(current.path)).toBe(true);
+  });
+});
+
+describe("PR escalation record observability CLI", () => {
+  const headOid = "0123456789abcdef0123456789abcdef01234567";
+  const baseOid = "89abcdef0123456789abcdef0123456789abcdef";
+
+  test("pr escalations list reports records and expiry status in JSON and human output", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const fresh = writePrEscalationRecord(repo, {
+      repository: "example/repo",
+      prNumber: 55,
+      headRefOid: headOid,
+      baseRefOid: baseOid,
+      exceptionKinds: ["untrusted", "control-plane"],
+      requestedBy: "human-operator",
+    });
+    const expired = writePrEscalationRecord(repo, {
+      repository: "example/repo",
+      prNumber: 56,
+      headRefOid: headOid,
+      baseRefOid: baseOid,
+      exceptionKinds: ["untrusted"],
+      requestedAt: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),
+    });
+
+    const payload = parseCliJson<{
+      type: string;
+      escalations: {
+        file: string;
+        prNumber?: number;
+        exceptionKinds?: string[];
+        headRefOid?: string;
+        baseRefOid?: string;
+        requestedAt?: string;
+        requestedBy?: string;
+        expired?: boolean;
+      }[];
+    }>(runCli(["pr", "escalations", "list", "--json"], repo));
+    expect(payload.type).toBe("sfactory.pr-escalation-list");
+    expect(payload.escalations.map((entry) => entry.file)).toEqual(
+      [path.basename(fresh.path), path.basename(expired.path)].sort(),
+    );
+    const freshEntry = payload.escalations.find((entry) => entry.prNumber === 55);
+    expect(freshEntry).toEqual(
+      expect.objectContaining({
+        headRefOid: headOid,
+        baseRefOid: baseOid,
+        exceptionKinds: ["control-plane", "untrusted"],
+        requestedBy: "human-operator",
+        expired: false,
+      }),
+    );
+    const expiredEntry = payload.escalations.find((entry) => entry.prNumber === 56);
+    expect(expiredEntry?.expired).toBe(true);
+
+    const human = runCli(["pr", "escalations", "list"], repo);
+    expectCliSuccess(human);
+    expect(human.stdout).toContain("PR #55");
+    expect(human.stdout).toContain("control-plane+untrusted");
+    expect(human.stdout).toContain("PR #56");
+    expect(human.stdout).toContain("(expired)");
+    expect(human.stdout).toContain("pr request-approval <pr>");
+  });
+
+  test("pr escalations list reports malformed entries and an empty store without failing", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+
+    const empty = runCli(["pr", "escalations", "list"], repo);
+    expectCliSuccess(empty);
+    expect(empty.stdout).toContain("No local PR escalation records exist.");
+
+    mkdirSync(path.join(repo, ".factory", "escalations"), { recursive: true });
+    writeFileSync(path.join(repo, ".factory", "escalations", "bad.json"), "{not json", {
+      mode: 0o600,
+    });
+    const malformed = parseCliJson<{
+      escalations: { file: string; malformed?: string }[];
+    }>(runCli(["pr", "escalations", "list", "--json"], repo));
+    expect(malformed.escalations).toEqual([
+      expect.objectContaining({ file: "bad.json", malformed: expect.any(String) }),
+    ]);
   });
 });
