@@ -60,6 +60,7 @@ export const PR_MERGE_READINESS_REASON_CONTRACT = [
   { code: "required-checks-missing", impact: "indeterminate", category: "checks" },
   { code: "required-checks-nonterminal", impact: "indeterminate", category: "checks" },
   { code: "required-checks-uninspectable", impact: "indeterminate", category: "checks" },
+  { code: "review-blocking-findings", impact: "blocker", category: "review" },
   { code: "review-evidence-missing", impact: "indeterminate", category: "review" },
   { code: "review-evidence-stale", impact: "indeterminate", category: "review" },
 ] as const satisfies readonly PrMergeReadinessReasonContractEntry[];

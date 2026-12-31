@@ -12,6 +12,13 @@ export interface PrReviewFindingCounts {
   spec: number;
 }
 
+export interface PrReviewSeverityCounts {
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+}
+
 export type PrReviewKind = "feature" | "integration";
 
 export interface PrReviewIntegrationEvidence {
@@ -22,7 +29,7 @@ export interface PrReviewIntegrationEvidence {
 }
 
 export interface PrReviewEvidence {
-  schemaVersion: 1 | 2;
+  schemaVersion: 1 | 2 | 3;
   type: "sfactory.pr-review-evidence";
   repository: string;
   specIssue: number;
@@ -30,6 +37,7 @@ export interface PrReviewEvidence {
   headOid: string;
   reviewKind?: PrReviewKind;
   integration?: PrReviewIntegrationEvidence;
+  severityCounts?: PrReviewSeverityCounts;
   findingCounts: PrReviewFindingCounts;
   skill: string;
   packageVersion: string;
@@ -90,7 +98,15 @@ function canonicalEvidencePayload(evidence: Omit<PrReviewEvidence, "digest">): s
     packageVersion: evidence.packageVersion,
     reviewedAt: evidence.reviewedAt,
   };
-  if (evidence.schemaVersion === 2) payload.reviewKind = evidence.reviewKind;
+  if (evidence.schemaVersion >= 2) payload.reviewKind = evidence.reviewKind;
+  if (evidence.schemaVersion === 3 && evidence.severityCounts) {
+    payload.severityCounts = {
+      critical: evidence.severityCounts.critical,
+      high: evidence.severityCounts.high,
+      medium: evidence.severityCounts.medium,
+      low: evidence.severityCounts.low,
+    };
+  }
   if (evidence.integration) {
     payload.integration = {
       firstParentOid: evidence.integration.firstParentOid.toLowerCase(),
@@ -127,6 +143,28 @@ function prReviewEvidenceKind(evidence: PrReviewEvidence): PrReviewKind {
   return evidence.schemaVersion === 1 ? "feature" : (evidence.reviewKind ?? "feature");
 }
 
+function parseSeverityCounts(value: unknown): PrReviewSeverityCounts {
+  if (
+    !isRecord(value) ||
+    !validCount(value.critical) ||
+    !validCount(value.high) ||
+    !validCount(value.medium) ||
+    !validCount(value.low)
+  ) {
+    throw new FactoryError("INVALID_INPUT", "review evidence severity counts are invalid");
+  }
+  return {
+    critical: value.critical,
+    high: value.high,
+    medium: value.medium,
+    low: value.low,
+  };
+}
+
+function severityCountsTotal(counts: PrReviewSeverityCounts): number {
+  return counts.critical + counts.high + counts.medium + counts.low;
+}
+
 function parseIntegrationEvidence(value: unknown): PrReviewIntegrationEvidence {
   if (!isRecord(value)) {
     throw new FactoryError(
@@ -154,8 +192,8 @@ export function parsePrReviewEvidence(value: unknown): PrReviewEvidence {
   if (!isRecord(value)) {
     throw new FactoryError("INVALID_INPUT", "review evidence must be an object");
   }
-  if (value.schemaVersion !== 1 && value.schemaVersion !== 2) {
-    throw new FactoryError("INVALID_INPUT", "review evidence schemaVersion must be 1 or 2");
+  if (value.schemaVersion !== 1 && value.schemaVersion !== 2 && value.schemaVersion !== 3) {
+    throw new FactoryError("INVALID_INPUT", "review evidence schemaVersion must be 1, 2, or 3");
   }
   const schemaVersion = value.schemaVersion;
   if (schemaVersion === 1 && (value.reviewKind !== undefined || value.integration !== undefined)) {
@@ -164,26 +202,34 @@ export function parsePrReviewEvidence(value: unknown): PrReviewEvidence {
       "schemaVersion 1 records cannot include reviewKind or integration fields",
     );
   }
-  if (schemaVersion === 2 && !validReviewKind(value.reviewKind)) {
+  if (schemaVersion !== 3 && value.severityCounts !== undefined) {
     throw new FactoryError(
       "INVALID_INPUT",
-      "schemaVersion 2 review evidence reviewKind must be feature or integration",
+      "schemaVersion 1 or 2 records cannot include severityCounts",
     );
   }
-  if (schemaVersion === 2 && value.reviewKind === "feature" && value.integration !== undefined) {
+  if (schemaVersion >= 2 && !validReviewKind(value.reviewKind)) {
+    throw new FactoryError(
+      "INVALID_INPUT",
+      "schemaVersion 2 or 3 review evidence reviewKind must be feature or integration",
+    );
+  }
+  if (schemaVersion >= 2 && value.reviewKind === "feature" && value.integration !== undefined) {
     throw new FactoryError(
       "INVALID_INPUT",
       "feature review evidence must not include integration scope fields",
     );
   }
-  if (
-    schemaVersion === 2 &&
-    value.reviewKind === "integration" &&
-    value.integration === undefined
-  ) {
+  if (schemaVersion >= 2 && value.reviewKind === "integration" && value.integration === undefined) {
     throw new FactoryError(
       "INVALID_INPUT",
       "integration review evidence requires first-parent/upstream commit IDs",
+    );
+  }
+  if (schemaVersion === 3 && value.severityCounts === undefined) {
+    throw new FactoryError(
+      "INVALID_INPUT",
+      "schemaVersion 3 review evidence requires severityCounts",
     );
   }
   if (value.type !== "sfactory.pr-review-evidence") {
@@ -224,9 +270,20 @@ export function parsePrReviewEvidence(value: unknown): PrReviewEvidence {
     throw new FactoryError("INVALID_INPUT", "review evidence digest is invalid");
   }
   const integration =
-    schemaVersion === 2 && value.reviewKind === "integration"
+    schemaVersion >= 2 && value.reviewKind === "integration"
       ? parseIntegrationEvidence(value.integration)
       : undefined;
+  const severityCounts =
+    schemaVersion === 3 ? parseSeverityCounts(value.severityCounts) : undefined;
+  if (
+    severityCounts &&
+    severityCountsTotal(severityCounts) !== value.findingCounts.standards + value.findingCounts.spec
+  ) {
+    throw new FactoryError(
+      "INVALID_INPUT",
+      "review evidence severity counts must sum to the total finding counts",
+    );
+  }
   const evidence: PrReviewEvidence = {
     schemaVersion,
     type: "sfactory.pr-review-evidence",
@@ -234,8 +291,9 @@ export function parsePrReviewEvidence(value: unknown): PrReviewEvidence {
     specIssue: Number(value.specIssue),
     mergeBaseOid: value.mergeBaseOid.toLowerCase(),
     headOid: value.headOid.toLowerCase(),
-    ...(schemaVersion === 2 ? { reviewKind: value.reviewKind as PrReviewKind } : {}),
+    ...(schemaVersion >= 2 ? { reviewKind: value.reviewKind as PrReviewKind } : {}),
     ...(integration ? { integration } : {}),
+    ...(severityCounts ? { severityCounts } : {}),
     findingCounts: {
       standards: value.findingCounts.standards,
       spec: value.findingCounts.spec,
@@ -270,6 +328,7 @@ export interface WritePrReviewEvidenceInput {
   headOid: string;
   reviewKind?: PrReviewKind;
   integration?: PrReviewIntegrationEvidence;
+  severityCounts: PrReviewSeverityCounts;
   findingCounts: PrReviewFindingCounts;
   skill: string;
   packageVersion: string;
@@ -282,7 +341,7 @@ export function writePrReviewEvidence(
 ): { evidence: PrReviewEvidence; path: string } {
   const reviewKind = input.reviewKind ?? "feature";
   const base = {
-    schemaVersion: 2 as const,
+    schemaVersion: 3 as const,
     type: "sfactory.pr-review-evidence" as const,
     repository: input.repository,
     specIssue: input.specIssue,
@@ -299,6 +358,12 @@ export function writePrReviewEvidence(
           },
         }
       : {}),
+    severityCounts: {
+      critical: input.severityCounts.critical,
+      high: input.severityCounts.high,
+      medium: input.severityCounts.medium,
+      low: input.severityCounts.low,
+    },
     findingCounts: {
       standards: input.findingCounts.standards,
       spec: input.findingCounts.spec,
@@ -766,4 +831,28 @@ export function assessPrReviewEvidence(
     feature,
     integration,
   };
+}
+
+export interface PrReviewSeveritySummary {
+  severityCounts: PrReviewSeverityCounts;
+  blockingFindings: number;
+}
+
+export function prReviewSeveritySummary(
+  assessment: Pick<PrReviewEvidenceAssessment, "feature" | "integration">,
+): PrReviewSeveritySummary | undefined {
+  const totals: PrReviewSeverityCounts = { critical: 0, high: 0, medium: 0, low: 0 };
+  let seen = false;
+  const scopes = [assessment.feature.evidence];
+  if (assessment.integration.required) scopes.push(assessment.integration.evidence);
+  for (const evidence of scopes) {
+    if (evidence?.schemaVersion !== 3 || !evidence.severityCounts) continue;
+    seen = true;
+    totals.critical += evidence.severityCounts.critical;
+    totals.high += evidence.severityCounts.high;
+    totals.medium += evidence.severityCounts.medium;
+    totals.low += evidence.severityCounts.low;
+  }
+  if (!seen) return undefined;
+  return { severityCounts: totals, blockingFindings: totals.critical + totals.high };
 }

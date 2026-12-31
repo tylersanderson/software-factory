@@ -2039,9 +2039,11 @@ describe("PR inspection operator output", () => {
         path: string;
         evidence: {
           type: string;
+          schemaVersion: number;
           specIssue: number;
           headOid: string;
           mergeBaseOid: string;
+          severityCounts: { critical: number; high: number; medium: number; low: number };
           findingCounts: { standards: number; spec: number };
           skill: string;
           packageVersion: string;
@@ -2061,6 +2063,14 @@ describe("PR inspection operator output", () => {
             "0",
             "--spec-findings",
             "1",
+            "--critical-findings",
+            "0",
+            "--high-findings",
+            "0",
+            "--medium-findings",
+            "1",
+            "--low-findings",
+            "0",
             "--json",
           ],
           repo,
@@ -2071,9 +2081,11 @@ describe("PR inspection operator output", () => {
       expect(recorded.path).not.toContain(`${path.sep}.factory${path.sep}approvals${path.sep}`);
       expect(recorded.evidence).toMatchObject({
         type: "sfactory.pr-review-evidence",
+        schemaVersion: 3,
         specIssue: 42,
         headOid: head,
         mergeBaseOid: mergeBase,
+        severityCounts: { critical: 0, high: 0, medium: 1, low: 0 },
         findingCounts: { standards: 0, spec: 1 },
         skill: "factory-review",
         packageVersion: packageVersion(),
@@ -2100,6 +2112,80 @@ describe("PR inspection operator output", () => {
         evidence: { specIssue: 42 },
       });
       expect(fresh.approval.approved).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  test("pr record-review enforces severity flags fail-closed against total findings", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const sha = git(repo, ["rev-parse", "HEAD"]).trim();
+    const base = [
+      "pr",
+      "record-review",
+      "--issue",
+      "42",
+      "--head",
+      sha,
+      "--merge-base",
+      sha,
+      "--standards-findings",
+      "1",
+      "--spec-findings",
+      "0",
+    ];
+    const missing = runCli(base, repo);
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain("[CLI_USAGE]");
+    expect(missing.stderr).toContain("--critical-findings");
+
+    const partial = runCli([...base, "--critical-findings", "0", "--high-findings", "1"], repo);
+    expect(partial.status).toBe(1);
+    expect(partial.stderr).toContain("[CLI_USAGE]");
+
+    const wrongSum = runCli(
+      [
+        ...base,
+        "--critical-findings",
+        "0",
+        "--high-findings",
+        "0",
+        "--medium-findings",
+        "0",
+        "--low-findings",
+        "2",
+      ],
+      repo,
+    );
+    expect(wrongSum.status).toBe(1);
+    expect(wrongSum.stderr).toContain("must sum to --standards-findings + --spec-findings");
+
+    const zeroTotal = [
+      "pr",
+      "record-review",
+      "--issue",
+      "42",
+      "--head",
+      sha,
+      "--merge-base",
+      sha,
+      "--standards-findings",
+      "0",
+      "--spec-findings",
+      "0",
+    ];
+    const nonZeroSeverity = runCli([...zeroTotal, "--high-findings", "1"], repo);
+    expect(nonZeroSeverity.status).toBe(1);
+    expect(nonZeroSeverity.stderr).toContain("must be zero or omitted");
+
+    const invalidSeverity = runCli([...zeroTotal, "--low-findings", "abc"], repo);
+    expect(invalidSeverity.status).toBe(1);
+    expect(invalidSeverity.stderr).toContain("--low-findings");
+
+    const restore = installFakeGh(repo, { api: fakeGithubApi({}) });
+    try {
+      expectCliSuccess(runCli([...zeroTotal, "--json"], repo));
     } finally {
       restore();
     }
@@ -2208,7 +2294,7 @@ describe("PR inspection operator output", () => {
         ),
       );
       expect(recorded.evidence).toMatchObject({
-        schemaVersion: 2,
+        schemaVersion: 3,
         reviewKind: "integration",
         integration: { firstParentOid: featureHead, upstreamOid: upstreamHead },
       });

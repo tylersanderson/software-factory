@@ -94,16 +94,16 @@ Regardless of axis, flag clear instances of Fowler-style smells when introduced 
 After the final review of the exact head you are reporting, record structured workflow evidence through the CLI prefix from the trusted project operating contract:
 
 ```bash
-sfactory pr record-review --issue <issue-number> --head <40-char-head-sha> --merge-base <40-char-merge-base-sha> --standards-findings <count> --spec-findings <count>
+sfactory pr record-review --issue <issue-number> --head <40-char-head-sha> --merge-base <40-char-merge-base-sha> --standards-findings <count> --spec-findings <count> --critical-findings <count> --high-findings <count> --medium-findings <count> --low-findings <count>
 ```
 
 For integration review, record the exact integration tuple explicitly:
 
 ```bash
-sfactory pr record-review --issue <issue-number> --head <H> --merge-base <M> --kind integration --first-parent <P> --upstream <U> --feature-head <F> --feature-merge-base <B> --standards-findings <count> --spec-findings <count>
+sfactory pr record-review --issue <issue-number> --head <H> --merge-base <M> --kind integration --first-parent <P> --upstream <U> --feature-head <F> --feature-merge-base <B> --standards-findings <count> --spec-findings <count> --critical-findings <count> --high-findings <count> --medium-findings <count> --low-findings <count>
 ```
 
-Use the final reviewed head and the exact 40-character merge-base commit SHA used as the review fixed point. If review used a different fixed point, the evidence cannot be fresh for `pr inspect`; re-review from the current merge-base or report missing evidence. Integration evidence additionally binds the exact first parent, incorporated upstream commit, terminal feature-reviewed head, and terminal feature fixed point. If any of those commits move or do not match the local merge-commit graph, the evidence is stale rather than transferable. Count unresolved findings separately on the Standards and Spec axes; do not copy finding text, diff content, secrets, or credentials into the evidence record. If review was repeated after fixes, record evidence only for the final head and final finding counts.
+Use the final reviewed head and the exact 40-character merge-base commit SHA used as the review fixed point. If review used a different fixed point, the evidence cannot be fresh for `pr inspect`; re-review from the current merge-base or report missing evidence. Integration evidence additionally binds the exact first parent, incorporated upstream commit, terminal feature-reviewed head, and terminal feature fixed point. If any of those commits move or do not match the local merge-commit graph, the evidence is stale rather than transferable. Count unresolved findings separately on the Standards and Spec axes and by severity: the four severity counts must sum to the total Standards plus Spec finding count. When the total is zero the severity flags may be omitted (they default to zero); non-zero totals require all four. Unresolved `critical` or `high` findings in fresh evidence block `pr merge-readiness` with `review-blocking-findings`; `medium` and `low` findings alone do not. Do not copy finding text, diff content, secrets, or credentials into the evidence record. If review was repeated after fixes, record evidence only for the final head and final finding counts.
 
 The command writes `.factory/reviews/` in the trusted primary checkout. Never create, edit, copy, or delete those files directly, never place review evidence under `.factory/approvals/`, and never treat a record — especially a self-written record — as independent approval, PR exception approval, authorization, or merge eligibility. If the record command is unavailable or fails, report that evidence is missing rather than hand-writing JSON.
 

@@ -174,6 +174,91 @@ describe("merge-readiness assessment", () => {
     expect(notRequired.status).toBe("ready");
   });
 
+  test("blocks merge readiness when fresh v3 review evidence records critical or high findings", () => {
+    for (const severityCounts of [
+      { critical: 1, high: 0, medium: 0, low: 2 },
+      { critical: 0, high: 2, medium: 0, low: 0 },
+    ]) {
+      const result = assessPrMergeReadiness(
+        input({
+          inspection: inspection({
+            review: {
+              required: true,
+              status: "fresh",
+              warning: false,
+              severitySummary: {
+                severityCounts,
+                blockingFindings: severityCounts.critical + severityCounts.high,
+              },
+              feature: { status: "fresh", problems: [] },
+              integration: { required: false, status: "not-required", problems: [] },
+              problems: [],
+            },
+          }),
+          issue: inReviewIssue(),
+        }),
+      );
+      expect(result.status).toBe("blocked");
+      expect(result.reasons).toContainEqual(
+        expect.objectContaining({ code: "review-blocking-findings", impact: "blocker" }),
+      );
+      expect(result.evidence.review).toMatchObject({
+        status: "fresh",
+        severityCounts,
+        blockingFindings: severityCounts.critical + severityCounts.high,
+      });
+    }
+  });
+
+  test("does not block merge readiness for medium/low-only or stale review findings", () => {
+    const mediumLow = assessPrMergeReadiness(
+      input({
+        inspection: inspection({
+          review: {
+            required: true,
+            status: "fresh",
+            warning: false,
+            severitySummary: {
+              severityCounts: { critical: 0, high: 0, medium: 2, low: 1 },
+              blockingFindings: 0,
+            },
+            feature: { status: "fresh", problems: [] },
+            integration: { required: false, status: "not-required", problems: [] },
+            problems: [],
+          },
+        }),
+        issue: inReviewIssue(),
+      }),
+    );
+    expect(mediumLow.status).toBe("ready");
+    expect(mediumLow.reasons.some((item) => item.code === "review-blocking-findings")).toBe(false);
+
+    const stale = assessPrMergeReadiness(
+      input({
+        inspection: inspection({
+          review: {
+            required: true,
+            status: "stale",
+            warning: true,
+            severitySummary: {
+              severityCounts: { critical: 1, high: 0, medium: 0, low: 0 },
+              blockingFindings: 1,
+            },
+            feature: { status: "stale", problems: [] },
+            integration: { required: false, status: "not-required", problems: [] },
+            problems: [],
+          },
+        }),
+        issue: inReviewIssue(),
+      }),
+    );
+    expect(stale.status).toBe("indeterminate");
+    expect(stale.reasons).toContainEqual(
+      expect.objectContaining({ code: "review-evidence-stale", impact: "indeterminate" }),
+    );
+    expect(stale.reasons.some((item) => item.code === "review-blocking-findings")).toBe(false);
+  });
+
   test("exposes feature and integration review scope detail for integration merge evidence", () => {
     const result = assessPrMergeReadiness(
       input({
@@ -600,6 +685,7 @@ const expectedReasonCodes = [
   "approval-head-base-mismatch",
   "review-evidence-missing",
   "review-evidence-stale",
+  "review-blocking-findings",
   "checks-unavailable",
   "checks-incomplete",
   "required-checks-incomplete",

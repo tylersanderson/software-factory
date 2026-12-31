@@ -65,6 +65,13 @@ export const PR_MERGE_READINESS_GUIDANCE = {
     nextAction:
       "Rerun the independent factory-review workflow for the current fixed point, address actionable findings, and record fresh evidence with `pr record-review`; stale evidence is not approval or merge eligibility.",
   },
+  "review-blocking-findings": {
+    kind: "diagnostic",
+    summary:
+      "Fresh independent-review evidence records unresolved critical or high severity findings.",
+    nextAction:
+      "Address the unresolved critical/high findings on the reviewed head, rerun the independent factory-review workflow, and record fresh evidence with `pr record-review`; review evidence is never approval or merge eligibility and medium/low findings alone do not block.",
+  },
   "checks-unavailable": {
     kind: "incomplete-evidence",
     summary: "GitHub Actions evidence could not be read for the exact pull-request head.",

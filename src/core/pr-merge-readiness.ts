@@ -27,6 +27,7 @@ import {
 } from "./pr-merge-readiness-guidance.js";
 import { inspectPrMetadata, type PrInspection } from "./pr-inspection.js";
 import { fetchPrHeadMetadata, fetchPrMetadata, type PrMetadata } from "./pr-metadata.js";
+import type { PrReviewSeverityCounts } from "./pr-review-evidence.js";
 import {
   fetchPrActionsSnapshot,
   summarizePrWatchChecks,
@@ -117,6 +118,8 @@ export interface PrMergeReadinessAssessment {
       featureStatus: PrInspection["review"]["feature"]["status"];
       integrationRequired: boolean;
       integrationStatus: PrInspection["review"]["integration"]["status"];
+      severityCounts?: PrReviewSeverityCounts;
+      blockingFindings?: number;
     };
     isolation: {
       required: boolean;
@@ -524,6 +527,19 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
     );
   }
 
+  if (inspection.review.status === "fresh" && inspection.review.severitySummary) {
+    const summary = inspection.review.severitySummary;
+    if (summary.blockingFindings > 0) {
+      const counts = summary.severityCounts;
+      reasons.push(
+        reason(
+          "review-blocking-findings",
+          `fresh review evidence records ${counts.critical} critical and ${counts.high} high severity unresolved finding(s); critical and high findings block merge readiness`,
+        ),
+      );
+    }
+  }
+
   const checkAssessment = assessChecks(input.actions);
   reasons.push(...checkAssessment.reasons);
 
@@ -584,6 +600,12 @@ export function assessPrMergeReadiness(input: PrMergeReadinessInput): PrMergeRea
         featureStatus: inspection.review.feature.status,
         integrationRequired: inspection.review.integration.required,
         integrationStatus: inspection.review.integration.status,
+        ...(inspection.review.severitySummary
+          ? {
+              severityCounts: inspection.review.severitySummary.severityCounts,
+              blockingFindings: inspection.review.severitySummary.blockingFindings,
+            }
+          : {}),
       },
       isolation: {
         required: input.isolation.required,

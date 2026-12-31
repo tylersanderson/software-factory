@@ -8,6 +8,7 @@ import {
   parsePrReviewEvidence,
   prReviewEvidenceDigest,
   prReviewEvidenceDirectory,
+  prReviewSeveritySummary,
   writePrReviewEvidence,
 } from "../../src/core/pr-review-evidence.js";
 
@@ -73,6 +74,7 @@ function input(overrides: Record<string, unknown> = {}) {
     specIssue: 42,
     mergeBaseOid: mergeBase,
     headOid: head,
+    severityCounts: { critical: 0, high: 0, medium: 1, low: 2 },
     findingCounts: { standards: 1, spec: 2 },
     skill: "factory-review",
     packageVersion: "0.2.0",
@@ -173,15 +175,22 @@ describe("PR review evidence", () => {
     }
   });
 
-  test("round-trips schema v2 feature and integration records with exact integration commits", () => {
+  test("round-trips schema v3 feature and integration records with digest-bound severity counts", () => {
     const root = tempDir();
     const feature = writePrReviewEvidence(root, input({ reviewKind: "feature" }));
-    expect(feature.evidence.schemaVersion).toBe(2);
+    expect(feature.evidence.schemaVersion).toBe(3);
     expect(feature.evidence.reviewKind).toBe("feature");
+    expect(feature.evidence.severityCounts).toEqual({
+      critical: 0,
+      high: 0,
+      medium: 1,
+      low: 2,
+    });
+    expect(JSON.stringify(feature.evidence)).not.toContain("finding text");
 
     const integration = writePrReviewEvidence(root, integrationInput());
     expect(integration.evidence).toMatchObject({
-      schemaVersion: 2,
+      schemaVersion: 3,
       reviewKind: "integration",
       integration: {
         firstParentOid: featureHead,
@@ -226,6 +235,22 @@ describe("PR review evidence", () => {
     expect(() => parsePrReviewEvidence({ ...written.evidence, schemaVersion: 1 })).toThrow(
       /schemaVersion 1 records cannot include reviewKind/,
     );
+    expect(() =>
+      writePrReviewEvidence(
+        root,
+        input({ severityCounts: { critical: 1, high: 0, medium: 0, low: 0 } }),
+      ),
+    ).toThrow(/severity counts must sum/);
+    expect(() => parsePrReviewEvidence({ ...written.evidence, severityCounts: undefined })).toThrow(
+      /requires severityCounts/,
+    );
+    expect(() =>
+      parsePrReviewEvidence({
+        ...written.evidence,
+        schemaVersion: 2,
+        severityCounts: undefined,
+      }),
+    ).toThrow(/digest/);
     const integration = writePrReviewEvidence(root, integrationInput());
     expect(() =>
       parsePrReviewEvidence({
@@ -271,6 +296,54 @@ describe("PR review evidence", () => {
     expect(assessment.feature.status).toBe("fresh");
     expect(assessment.integration).toMatchObject({ required: false, status: "not-required" });
     expect(assessment.evidence?.schemaVersion).toBe(1);
+  });
+
+  test("continues to read digest-valid schema v2 records without forging severity counts", () => {
+    const root = tempDir();
+    const legacyBase = {
+      schemaVersion: 2 as const,
+      type: "sfactory.pr-review-evidence" as const,
+      repository: "example/repo",
+      specIssue: 42,
+      mergeBaseOid: mergeBase,
+      headOid: head,
+      reviewKind: "feature" as const,
+      findingCounts: { standards: 0, spec: 0 },
+      skill: "factory-review",
+      packageVersion: "0.2.0",
+      reviewedAt: "2026-01-02T03:04:05.000Z",
+    };
+    const legacy = { ...legacyBase, digest: prReviewEvidenceDigest(legacyBase) };
+    mkdirSync(prReviewEvidenceDirectory(root), { recursive: true });
+    writeFileSync(
+      path.join(prReviewEvidenceDirectory(root), `${legacy.digest}.json`),
+      JSON.stringify(legacy),
+    );
+
+    const assessment = assessPrReviewEvidence(root, {
+      repository: "example/repo",
+      headOid: head,
+      mergeBaseOid: mergeBase,
+      linkedIssueNumbers: [42],
+    });
+    expect(assessment.status).toBe("fresh");
+    expect(assessment.evidence?.schemaVersion).toBe(2);
+    expect(assessment.evidence?.severityCounts).toBeUndefined();
+    expect(
+      prReviewSeveritySummary(assessment),
+      "v1/v2 evidence must not synthesize severity counts",
+    ).toBeUndefined();
+  });
+
+  test("rejects severity counts on legacy schema v1/v2 records", () => {
+    const root = tempDir();
+    const written = writePrReviewEvidence(root, input());
+    expect(() => parsePrReviewEvidence({ ...written.evidence, schemaVersion: 2 })).toThrow(
+      /cannot include severityCounts/,
+    );
+    expect(() => parsePrReviewEvidence({ ...written.evidence, schemaVersion: 1 })).toThrow(
+      /cannot include severityCounts|reviewKind/,
+    );
   });
 
   test("assesses fresh chained feature and integration evidence for an exact merge commit", () => {

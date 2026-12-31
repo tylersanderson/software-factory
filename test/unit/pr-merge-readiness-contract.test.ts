@@ -14,6 +14,7 @@ import {
 } from "../../src/core/pr-merge-readiness-contract.js";
 import { PR_MERGE_READINESS_GUIDANCE } from "../../src/core/pr-merge-readiness-guidance.js";
 import {
+  mergeReadinessBlockingReview as blockingReview,
   mergeReadinessCheck as check,
   mergeReadinessInput as sharedInput,
   mergeReadinessInspection as inspection,
@@ -63,6 +64,7 @@ const fixtureCases = {
         requiredChecksIncomplete: false,
       },
     }),
+  "review-blocking-findings": () => input({ inspection: inspection({ review: blockingReview() }) }),
   "review-evidence-missing": () => input({ inspection: inspection({ review: missingReview() }) }),
   "specification-binding-missing": () =>
     input({

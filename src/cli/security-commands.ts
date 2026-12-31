@@ -198,6 +198,10 @@ export function recordPrReviewCli(
     featureMergeBase?: string;
     standardsFindings?: string;
     specFindings?: string;
+    criticalFindings?: string;
+    highFindings?: string;
+    mediumFindings?: string;
+    lowFindings?: string;
   },
   json: boolean,
 ): void {
@@ -246,6 +250,47 @@ export function recordPrReviewCli(
     standards: parseNonNegativeInteger(input.standardsFindings, "--standards-findings"),
     spec: parseNonNegativeInteger(input.specFindings, "--spec-findings"),
   };
+  const totalFindings = findingCounts.standards + findingCounts.spec;
+  const severityFlags = [
+    { flag: "--critical-findings", value: input.criticalFindings },
+    { flag: "--high-findings", value: input.highFindings },
+    { flag: "--medium-findings", value: input.mediumFindings },
+    { flag: "--low-findings", value: input.lowFindings },
+  ];
+  if (totalFindings > 0 && severityFlags.some((entry) => entry.value === undefined)) {
+    throw new FactoryError(
+      "CLI_USAGE",
+      "--critical-findings, --high-findings, --medium-findings, and --low-findings are required when total findings are non-zero",
+    );
+  }
+  const severityCounts = {
+    critical:
+      input.criticalFindings === undefined
+        ? 0
+        : parseNonNegativeInteger(input.criticalFindings, "--critical-findings"),
+    high:
+      input.highFindings === undefined
+        ? 0
+        : parseNonNegativeInteger(input.highFindings, "--high-findings"),
+    medium:
+      input.mediumFindings === undefined
+        ? 0
+        : parseNonNegativeInteger(input.mediumFindings, "--medium-findings"),
+    low:
+      input.lowFindings === undefined
+        ? 0
+        : parseNonNegativeInteger(input.lowFindings, "--low-findings"),
+  };
+  const severityTotal =
+    severityCounts.critical + severityCounts.high + severityCounts.medium + severityCounts.low;
+  if (severityTotal !== totalFindings) {
+    throw new FactoryError(
+      "CLI_USAGE",
+      totalFindings === 0
+        ? "severity finding flags must be zero or omitted when total findings are zero"
+        : "severity finding counts must sum to --standards-findings + --spec-findings",
+    );
+  }
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
   const repository = githubRepoTarget(primaryRoot, config.provider.remote)?.spec;
@@ -262,6 +307,7 @@ export function recordPrReviewCli(
     mergeBaseOid,
     reviewKind,
     ...(integration ? { integration } : {}),
+    severityCounts,
     findingCounts,
     skill: config.review.skill,
     packageVersion: packageVersion(),
@@ -284,6 +330,7 @@ export function recordPrReviewCli(
         ? `  Integration commits: first-parent=${written.evidence.integration.firstParentOid}, upstream=${written.evidence.integration.upstreamOid}, feature-head=${written.evidence.integration.featureHeadOid}, feature-merge-base=${written.evidence.integration.featureMergeBaseOid}\n`
         : "") +
       `  Findings: standards=${written.evidence.findingCounts.standards}, spec=${written.evidence.findingCounts.spec}\n` +
+      `  Severities: critical=${written.evidence.severityCounts?.critical ?? 0}, high=${written.evidence.severityCounts?.high ?? 0}, medium=${written.evidence.severityCounts?.medium ?? 0}, low=${written.evidence.severityCounts?.low ?? 0}\n` +
       "  Note: workflow evidence only; it is not approval, authorization, or merge eligibility.\n",
   );
 }
