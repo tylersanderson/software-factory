@@ -145,7 +145,7 @@ An issue title or type-label edit by itself does not make an existing issue work
 | `WORKTREE_PREPARATION_INCOMPLETE` | issue    | `worktree repair`; avoid `clean` unless nothing needs preserving.                                     |
 | `WORKTREE_DIRTY`                  | warning  | Inspect, commit, or preserve changes before any forced clean.                                         |
 | `WORKTREE_BRANCH_MISMATCH`        | issue    | Inspect the branch and `issue inspect` ownership; do not delete state.                                |
-| `WORKTREE_HEAD_MOVED`             | warning  | Review the new commits; no action needed if intentional.                                              |
+| `WORKTREE_HEAD_MOVED`             | warning  | HEAD is not a fast-forward of the recorded preparation OID; inspect for a reset, amend, or rebase.    |
 
 ### Factory PR has a merge conflict
 
