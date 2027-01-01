@@ -339,6 +339,8 @@ sfactory audit verify [--json]
 sfactory audit trace <run-id> [--json]
 sfactory audit report [--format <md|json>] [--output <path>] [--json]
 sfactory audit record --run-id <id> --step <name> --step-type <agent|guard|human> --outcome <outcome> [options] [--json]
+sfactory workflow validate [--file <path>] [--json]
+sfactory workflow run [--file <path>] [--issue <n>] [--run-id <id>] [--dry-run] [--json]
 ```
 
 For `worktree create`, `--no-fetch` skips only the git fetch for the base ref; it does not skip the issue metadata, strict lifecycle validation, or ownership checks required in strict mode. Explicit slug and prefix values are branch-naming inputs, not authorization or readiness evidence. Offline issue worktree creation without GitHub metadata requires a repository deliberately configured for advisory lifecycle mode. For strict mode, use the supported GitHub-backed issue workflow; do not weaken lifecycle policy to get past a validation error.

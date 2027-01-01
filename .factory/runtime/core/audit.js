@@ -3,7 +3,7 @@ import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, ope
 import path from "node:path";
 import { FactoryError, factoryErrorCode } from "./errors.js";
 import { ensureNoSymlinkPath } from "./fs-safety.js";
-import { isRecord } from "./json-util.js";
+import { canonicalJson, isRecord } from "./json-util.js";
 import { withFactoryLock } from "./lock.js";
 export const AUDIT_SCHEMA_VERSION = 1;
 export const AUDIT_ENTRY_KIND = "sfactory.audit-entry";
@@ -48,17 +48,6 @@ function isPositiveInteger(value) {
 }
 function isNonNegativeNumber(value) {
     return typeof value === "number" && Number.isFinite(value) && value >= 0;
-}
-function canonicalJson(value) {
-    if (Array.isArray(value))
-        return `[${value.map(canonicalJson).join(",")}]`;
-    if (isRecord(value)) {
-        return `{${Object.keys(value)
-            .sort()
-            .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
-            .join(",")}}`;
-    }
-    return JSON.stringify(value);
 }
 function auditEntryHash(entry) {
     const payload = { ...entry };

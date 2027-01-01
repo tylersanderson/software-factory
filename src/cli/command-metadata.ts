@@ -11,6 +11,7 @@ import { recoverCommand } from "./commands/recover.js";
 import { skillCommand } from "./commands/skill.js";
 import { syncCommand } from "./commands/sync.js";
 import { uninstallCommand } from "./commands/uninstall.js";
+import { workflowCommand } from "./commands/workflow.js";
 import { worktreeCommand } from "./commands/worktree.js";
 
 export interface SubcommandMetadata {
@@ -47,6 +48,7 @@ export const COMMANDS: readonly CommandMetadata[] = [
   contextCommand,
   skillCommand,
   auditCommand,
+  workflowCommand,
 ];
 
 const COMMANDS_BY_NAME = new Map(COMMANDS.map((command) => [command.name, command]));

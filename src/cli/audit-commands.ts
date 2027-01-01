@@ -27,6 +27,7 @@ const PROTECTED_FACTORY_STORES = [
   "reviews",
   "audit",
   "issue-ownership",
+  "sentinels",
 ] as const;
 
 const AUDIT_STEP_TYPE_VALUES: ReadonlySet<AuditStepType> = new Set(["agent", "guard", "human"]);

@@ -438,7 +438,7 @@ export async function runHostGuard(host: HookHost, payload: HookPayload): Promis
 }
 
 const PROTECTED_FACTORY_STORE =
-  /(?:^|\/)\.factory\/(?:approvals|escalations|issue-ownership|reviews|audit)(?:\/|$)/;
+  /(?:^|\/)\.factory\/(?:approvals|escalations|issue-ownership|reviews|audit|sentinels)(?:\/|$)/;
 const WRITE_TOOL_NAME =
   /^(?:write|edit|multi_?edit|notebook_?edit|apply_?patch|create|str_replace\w*)$/i;
 

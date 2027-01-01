@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/tylersanderson/software-factory/main/assets/schema/workflow.schema.json",
+  "title": "sfactory declarative workflow",
+  "description": "Schema for .factory/workflow.json (schemaVersion 1), the declarative agent/guard/human pipeline executed by `sfactory workflow run`. The runtime validator in src/core/workflow.ts additionally enforces cross-step rules this schema cannot express: unique step ids, transition targets resolving to declared steps, the onFail -> human routing ban, requiresSentinel targeting an emitsSentinel guard step, and agent step models matching security.approvedModels.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "steps"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional editor schema reference; not interpreted by the runtime."
+    },
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "Workflow document schema version. Only version 1 exists; future versions are rejected rather than silently reinterpreted (compatibility boundary)."
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": { "$ref": "#/$defs/step" },
+      "description": "Ordered step list. Execution starts at steps[0] and follows onSuccess/onFail transitions; reaching a human step exits 2 (punch_to_human)."
+    }
+  },
+  "$defs": {
+    "stepId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,199}$",
+      "description": "Stable step identifier: 1-200 lowercase characters drawn from letters, digits, '.', '_', and '-'."
+    },
+    "argv": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": { "type": "string", "minLength": 1, "maxLength": 1000 },
+      "description": "Command argv array executed without shell interpolation; argv[0] is the executable."
+    },
+    "handoffSchema": {
+      "type": "object",
+      "description": "Minimal deterministic JSON-schema subset (type, required, properties, additionalProperties, items, enum) that the step's stdout must parse as JSON and satisfy.",
+      "additionalProperties": true
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "$ref": "#/$defs/stepId" },
+        "type": { "enum": ["agent", "guard", "human"] },
+        "command": { "$ref": "#/$defs/argv" },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Agent steps only; must appear in security.approvedModels when that allowlist is configured."
+        },
+        "permissions": {
+          "enum": ["read-only"],
+          "description": "read-only runs the step with SFACTORY_READ_ONLY=1 in its environment."
+        },
+        "requiresSentinel": {
+          "$ref": "#/$defs/stepId",
+          "description": "Executable steps only; must reference a guard step with emitsSentinel true. The step fails closed unless that guard's digest-bound sentinel verifies for the current run."
+        },
+        "emitsSentinel": {
+          "type": "boolean",
+          "description": "Guard steps only. On success the runner writes a tamper-checked sentinel under .factory/sentinels/<runId>/<stepId>.json."
+        },
+        "handoffSchema": { "$ref": "#/$defs/handoffSchema" },
+        "maxReruns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "description": "Bounded rerun attempts after the first pass; absent means no reruns."
+        },
+        "onSuccess": {
+          "$ref": "#/$defs/stepId",
+          "description": "Next step after a successful attempt; absent means the run passes."
+        },
+        "onFail": {
+          "$ref": "#/$defs/stepId",
+          "description": "Fallback step after reruns are exhausted; absent means fail_workflow. Must not target a human step."
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Human steps only; operator-facing explanation recorded (as a digest) when the run punches out."
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "human" } } },
+          "then": {
+            "properties": {
+              "command": false,
+              "model": false,
+              "permissions": false,
+              "requiresSentinel": false,
+              "emitsSentinel": false,
+              "handoffSchema": false,
+              "maxReruns": false,
+              "onSuccess": false,
+              "onFail": false
+            }
+          },
+          "else": {
+            "required": ["command"],
+            "properties": {
+              "note": false
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "guard" } } },
+          "then": {
+            "properties": {
+              "model": false
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "agent" } } },
+          "then": {
+            "properties": {
+              "emitsSentinel": false
+            }
+          }
+        }
+      ]
+    }
+  }
+}

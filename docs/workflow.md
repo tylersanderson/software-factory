@@ -208,6 +208,46 @@ When an actionable failure was repaired, canonical local verification passed, an
 
 Merge conflicts are a separate repair mode. Use the `factory-conflict-repair` prompt workflow when a factory-owned PR branch conflicts with the configured base branch. It requires exactly one matching registered issue worktree, coherent issue lifecycle and ownership evidence, a clean worktree, and remote-head continuity before editing. Before merging upstream it inspects new upstream commits and overlapping files, then performs an explicit semantic-merge review for contract, security, lifecycle, verification, packaging, and generated-file changes rather than treating resolution as conflict-marker removal. Canonical `sfactory worktree verify <issue-number>` must pass before commit. Because the repair creates a new exact head, the workflow then invokes independent `factory-review` before push and records integration-kind evidence for a routine two-parent base-branch integration merge; when the integration evidence chain is unavailable or the repair changes feature behavior beyond necessary adaptation, fresh full feature-review evidence is required instead. Immediately before push the workflow rechecks that the server-side head is unchanged and ancestral to the local head, then pushes only the explicit same-name issue-branch refspec. It never rebases, force-pushes, pushes the base branch, mutates lifecycle labels directly, repairs arbitrary external PRs, or merges the PR. `factory-ci-repair` remains scoped to failing hosted CI and delegates conflict repair to this workflow.
 
+## Declarative workflow runner
+
+Projects can opt into a declarative agent/guard/human pipeline by committing `.factory/workflow.json` (`schemaVersion: 1`; packaged schema `assets/schema/workflow.schema.json`). `sfactory workflow validate` checks the document — unique step ids, argv command arrays on `agent`/`guard` steps, transition targets resolving to declared steps, guard-only `emitsSentinel`, the `onFail` -> `human` routing ban, `requiresSentinel` targeting an `emitsSentinel` guard step, bounded `maxReruns` (0-3), and every `agent` step's `model` against `security.approvedModels`. `sfactory workflow run` executes the pipeline starting at `steps[0]`, following `onSuccess`/`onFail` transitions. `onFail` is fallback routing after reruns are exhausted; a `requiresSentinel` refusal always fails the run with exit 1 and never routes to `onFail`:
+
+```jsonc
+{
+  "schemaVersion": 1,
+  "steps": [
+    {
+      "id": "lint",
+      "type": "guard",
+      "command": ["npm", "run", "lint"],
+      "emitsSentinel": true,
+      "onSuccess": "implement",
+    },
+    {
+      "id": "implement",
+      "type": "agent",
+      "command": ["node", "agent.js"],
+      "model": "claude-sonnet-4-5",
+      "requiresSentinel": "lint",
+      "handoffSchema": {
+        "type": "object",
+        "required": ["status"],
+        "properties": { "status": { "enum": ["ok", "failed"] } },
+        "additionalProperties": false,
+      },
+      "permissions": "read-only",
+      "maxReruns": 1,
+      "onSuccess": "decide",
+    },
+    { "id": "decide", "type": "human", "note": "choose the rollout plan" },
+  ],
+}
+```
+
+Step commands execute as argv arrays in the trusted primary checkout without shell interpolation. `requiresSentinel` fails closed unless the referenced guard's digest-bound sentinel under `.factory/sentinels/<runId>/<stepId>.json` verifies for the current run (missing, empty, malformed, tampered, non-guard, mismatched run/step/issue, broad-permission, or symlinked records all reject). `emitsSentinel` guard steps write single-emission sentinels on success; overwriting an existing sentinel is refused as tampering. `handoffSchema` validates a minimal JSON-schema subset (`type`, `required`, `properties`, `additionalProperties`, `items`, `enum`) against the step's stdout JSON. `permissions: "read-only"` exports `SFACTORY_READ_ONLY=1` for cooperating hooks and tools. Failed steps rerun up to `maxReruns`; `onFail` then routes to a fallback `agent`/`guard` step or ends the run.
+
+Every executed step attempt appends a hash-chained `.factory/audit/audit.jsonl` entry under the shared `runId` with accurate `first-pass`/`rerun` attempts, outcome, exit code, and digest-only `inputHash`/`outputHash`. Agent usage (`model`, `inputTokens`, `outputTokens`, `costUsd`) is recorded only when the step's JSON output reports a well-formed `usage` object; otherwise `usageUnavailable: true` is recorded and figures are never fabricated. The run exits `0` on pass, `1` on `fail_workflow`, and `2` (`punch_to_human`) when a `human` step is reached; `--dry-run` validates without executing steps, writing sentinels, or appending audit records. Sentinels and audit records are local tamper-evident workflow evidence, never approval or merge eligibility — see [security.md](security.md#workflow-sentinels) and [cli.md](cli.md#workflow-commands).
+
 ## Branch naming
 
 Issue branches use:
