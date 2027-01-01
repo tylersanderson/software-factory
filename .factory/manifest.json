@@ -39,15 +39,19 @@
     ".agents/skills/factory-ci-repair/SKILL.md": "adfa65d574fcd3d6484782a6974dd9e0ac432820b9dd525c53a32cc233b20e4e",
     ".agents/skills/factory-conflict-repair/SKILL.md": "9a9afb313151da32db64a870e3101b294077533772ae6f0256a7eed77d55ccb7",
     ".agents/skills/factory-review/SKILL.md": "5b8a8bc28d44384070736affdc61986d38ada0efb1d17adfb2877a4c2c90c956",
-    ".factory/context.md": "803ab5daa950913b36c3f6003da19ceeb7887a08883bd3dbb753bd2b456a931b",
+    ".factory/context.md": "afdac87f6bd3814e56c94b0fd5484b11a914baeddf822fbb1d3215f1cb42bc23",
     ".factory/policies/improvement-proposals.md": "9741d37395c6bd1ed294573f2641c611c6a40e706ac977b9d3468c228daf2419",
     ".factory/runtime/package.json": "129b78b7bfb1f5786370a172677e22760de46de38e4d41557fd54cc442d386bd"
   },
   "hooks": {
     ".devin/hooks.v1.json": [
+      "2c0b4a6bee8a366531040753dd94867fb7296ddc59c0279e7fa4f07f45aa4ed9",
+      "2d3240d8e0495a890fd108511d020f971bbc624db226dd0de143ff6a78a0cae9",
       "3ce825f4619b2f59182ee5006dbc1710994b31a1c1d300db59e7719272f4a2ae",
+      "7b9d26ed17c5a0134a84ba8f1a94b49de3400b26b14a1d0f900593e4ab8ced58",
       "7b9fc81129e33ddcaeb05f28310d274886674b09c6cb09498ed7b6abc24d6df3",
       "9d9552e48604a654bf65a49979e7a21790da15730f2a7d3bac8ab4a9d98ffab2",
+      "b97d223cf2f554f7e2bc20c5f167fa76412f7d1971ff8437b38537bfb44bf842",
       "f62080ca773d1c8424072236f2d4c75be59053054e32acc1e6bad93affc1a0b4"
     ]
   }

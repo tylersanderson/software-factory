@@ -18,6 +18,8 @@ Recommended reading order for a new adopter:
 Additional references:
 
 - [Architecture](architecture.md) — design boundaries and trust model implementation.
+- [Guardrail inventory](GUARDS.md) — every active guardrail, its test coverage, and known limits.
+- [Human punch-out points](PUNCHOUT.md) — where control returns to a human and why failures cannot.
 - [Programmatic API](api.md) — pre-1.0 unstable TypeScript export surface and usage hazards.
 - [Migration](migration.md) — migration and adoption into an existing project.
 - [Platform support](platform-support.md) — OS, shell, and filesystem compatibility matrix and boundaries.
