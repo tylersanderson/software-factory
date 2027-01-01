@@ -1193,10 +1193,33 @@ function editIssueBodyForReview(
   }
 }
 
+export interface MarkReadyCliOptions {
+  edit?: boolean;
+  json?: boolean;
+  dryRun?: boolean;
+  allDrafts?: boolean;
+  select?: boolean;
+  limit?: number;
+  full?: boolean;
+}
+
+interface MarkReadyIssueResult {
+  number: number;
+  title?: string;
+  url?: string;
+  outcome: "marked" | "skipped" | "failed";
+  reason?: string;
+  errorCode?: string;
+  lifecycle?: string;
+  specCheckFindings?: number;
+  specDigest?: string;
+  bindingCommentId?: number;
+}
+
 export async function markIssueReadyCli(
   cwd: string,
   inputValues: string[],
-  options: { edit: boolean } = { edit: false },
+  options: MarkReadyCliOptions = {},
 ): Promise<void> {
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   await runAuditedGateAsync(
@@ -1207,7 +1230,17 @@ export async function markIssueReadyCli(
       ...(inputValues.length === 1 && /^\d+$/.test(inputValues[0]!)
         ? { issueNumber: Number(inputValues[0]) }
         : {}),
-      inputHash: auditInputDigest(JSON.stringify({ issues: inputValues, edit: options.edit })),
+      inputHash: auditInputDigest(
+        JSON.stringify({
+          issues: inputValues,
+          edit: options.edit === true,
+          dryRun: options.dryRun === true,
+          allDrafts: options.allDrafts === true,
+          select: options.select === true,
+          limit: options.limit ?? null,
+          full: options.full === true,
+        }),
+      ),
     },
     () => markIssueReadyCliImpl(cwd, inputValues, options),
   );
@@ -1216,51 +1249,178 @@ export async function markIssueReadyCli(
 async function markIssueReadyCliImpl(
   cwd: string,
   inputValues: string[],
-  options: { edit: boolean } = { edit: false },
+  options: MarkReadyCliOptions,
 ): Promise<void> {
   assertInteractiveTerminal("marking an issue ready");
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
   const config = loadConfig(primaryRoot);
-  const issueNumbers = inputValues.map((value) => parsePositiveInteger(value, "issue number"));
-  if (issueNumbers.length === 0) {
-    throw new FactoryError("CLI_USAGE", "issue mark-ready requires at least one issue number");
+  const json = options.json === true;
+  const dryRun = options.dryRun === true;
+  const explicitNumbers = inputValues.map((value) => parsePositiveInteger(value, "issue number"));
+  const draftListing = options.allDrafts === true || options.select === true;
+  const interactiveSelection =
+    options.select === true || (!options.allDrafts && explicitNumbers.length === 0);
+  if (options.allDrafts && options.select) {
+    throw new FactoryError("CLI_USAGE", "--all-drafts cannot be combined with --select");
   }
-  const batch = issueNumbers.length > 1;
-  const prompt = batch ? openOperatorPrompt() : undefined;
-  const ask = prompt ? (q: string) => prompt.ask(q) : askOperator;
-  let approved = 0;
-  let declined = 0;
-  try {
-    for (const [index, issueNumber] of issueNumbers.entries()) {
-      if (batch) {
-        process.stdout.write(
-          `=== issue ${index + 1} of ${issueNumbers.length}: #${issueNumber} ===\n`,
-        );
-      }
-      const confirmed = await markIssueReadyOnce(primaryRoot, config, issueNumber, options, ask);
-      if (confirmed) approved += 1;
-      else declined += 1;
-    }
-  } finally {
-    prompt?.close();
-  }
-  if (batch) {
-    process.stdout.write(
-      `Batch readiness review complete: ${approved} approved, ${declined} declined.\n`,
+  if (draftListing && explicitNumbers.length > 0) {
+    throw new FactoryError(
+      "CLI_USAGE",
+      "--all-drafts and --select select open factory:draft issues and cannot be combined with explicit issue numbers",
     );
   }
-  if (issueNumbers.length === 1 && declined === 1) {
-    throw new FactoryError("CLI_USAGE", "operator did not confirm readiness");
+  if (options.limit !== undefined && !draftListing) {
+    throw new FactoryError("CLI_USAGE", "--limit requires --all-drafts or --select");
   }
+  if (options.edit && explicitNumbers.length === 0) {
+    throw new FactoryError("CLI_USAGE", "--edit requires explicit issue numbers");
+  }
+  if (options.edit && dryRun) {
+    throw new FactoryError("CLI_USAGE", "--edit cannot be combined with --dry-run");
+  }
+  if (json && interactiveSelection && !options.allDrafts) {
+    throw new FactoryError(
+      "CLI_USAGE",
+      "--json requires a non-prompt invocation: pass explicit issue numbers or --all-drafts",
+    );
+  }
+
+  const results: MarkReadyIssueResult[] = [];
+  let targets: number[];
+  if (draftListing || interactiveSelection) {
+    const drafts = fetchIssueRows(primaryRoot, config, {
+      state: "factory:draft",
+      limit: options.limit ?? 100,
+    });
+    const eligible = drafts.filter((issue) => !issue.lifecycleConflict);
+    for (const issue of drafts.filter((entry) => entry.lifecycleConflict)) {
+      results.push({
+        number: issue.number,
+        title: issue.title,
+        outcome: "skipped",
+        reason: `conflicting lifecycle labels (${issue.lifecycleLabels.join(", ")})`,
+      });
+    }
+    if (interactiveSelection) {
+      if (eligible.length === 0) {
+        const message =
+          drafts.length === 0
+            ? "No open factory:draft issues found."
+            : "No eligible open factory:draft issues found; all drafts have conflicting lifecycle labels.";
+        if (json) {
+          printJson(markReadyEnvelope(dryRun, results));
+        } else {
+          process.stdout.write(`${message}\n`);
+        }
+        return;
+      }
+      process.stdout.write(
+        `Open factory:draft issues:\n${eligible
+          .map((issue) => `  #${issue.number}  ${sanitizeProcessOutput(issue.title, 120)}`)
+          .join("\n")}\n`,
+      );
+      const prompt = openOperatorPrompt();
+      try {
+        const answer = await prompt.ask(
+          "Enter 'all' or space/comma-separated issue numbers to mark ready: ",
+        );
+        if (answer.trim().toLowerCase() === "all") {
+          targets = eligible.map((issue) => issue.number);
+        } else {
+          targets = answer
+            .split(/[\s,]+/)
+            .filter(Boolean)
+            .map((value) => parsePositiveInteger(value, "issue number"));
+        }
+      } finally {
+        prompt.close();
+      }
+      if (targets.length === 0) {
+        process.stdout.write("No issues selected; nothing changed.\n");
+        return;
+      }
+    } else {
+      targets = eligible.map((issue) => issue.number);
+      if (!json) {
+        process.stdout.write(
+          `Selected ${targets.length} open factory:draft issue(s)${results.length > 0 ? ` (${results.length} skipped for conflicting lifecycle labels)` : ""}.\n`,
+        );
+      }
+      if (targets.length === 0 && results.length === 0) {
+        if (json) printJson(markReadyEnvelope(dryRun, results));
+        else process.stdout.write("No open factory:draft issues found.\n");
+        return;
+      }
+    }
+  } else {
+    targets = explicitNumbers;
+  }
+  targets = [...new Set(targets)];
+  const batch = draftListing || targets.length > 1;
+
+  for (const [index, issueNumber] of targets.entries()) {
+    if (batch && !json) {
+      process.stdout.write(`=== issue ${index + 1} of ${targets.length}: #${issueNumber} ===\n`);
+    }
+    try {
+      results.push(markIssueReadyOnce(primaryRoot, config, issueNumber, options));
+    } catch (error) {
+      if (!batch) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      const code = factoryErrorCode(error);
+      results.push({
+        number: issueNumber,
+        outcome: "failed",
+        reason: sanitizeProcessOutput(message, 500),
+        ...(code !== undefined ? { errorCode: code } : {}),
+      });
+      if (!json) {
+        process.stdout.write(
+          `  failed${code ? ` [${code}]` : ""}: ${sanitizeProcessOutput(message, 500)}\n`,
+        );
+      }
+    }
+  }
+
+  const summary = markReadySummary(results);
+  if (json) {
+    printJson(markReadyEnvelope(dryRun, results));
+  } else {
+    process.stdout.write(
+      `Readiness review complete: ${summary.marked} marked, ${summary.skipped} skipped, ${summary.failed} failed.\n`,
+    );
+  }
+  if (summary.failed > 0) process.exitCode = 1;
 }
 
-async function markIssueReadyOnce(
+function markReadySummary(results: MarkReadyIssueResult[]): {
+  marked: number;
+  skipped: number;
+  failed: number;
+} {
+  return {
+    marked: results.filter((entry) => entry.outcome === "marked").length,
+    skipped: results.filter((entry) => entry.outcome === "skipped").length,
+    failed: results.filter((entry) => entry.outcome === "failed").length,
+  };
+}
+
+function markReadyEnvelope(dryRun: boolean, results: MarkReadyIssueResult[]): object {
+  return {
+    type: `${JSON_TYPE_PREFIX}.issue-mark-ready`,
+    dryRun,
+    results,
+    summary: markReadySummary(results),
+  };
+}
+
+function markIssueReadyOnce(
   primaryRoot: string,
   config: FactoryConfig,
   issueNumber: number,
-  options: { edit: boolean },
-  ask: (question: string) => Promise<string> = askOperator,
-): Promise<boolean> {
+  options: MarkReadyCliOptions,
+): MarkReadyIssueResult {
+  const json = options.json === true;
   const inspection = loadIssueLifecycleInspection(primaryRoot, issueNumber, config);
   if (
     !inspection.lifecycleState ||
@@ -1311,23 +1471,41 @@ async function markIssueReadyOnce(
     );
   }
   const specCheck = checkIssueSpec(inspection.issue.body);
-  if (specCheck.findings.length > 0) {
-    process.stdout.write(
-      `Specification check warnings (advisory; approval is not blocked):\n` +
-        specCheck.findings
-          .map((finding) => `  - [${finding.code}] ${sanitizeProcessOutput(finding.message, 500)}`)
-          .join("\n") +
-        "\n",
-    );
-  }
   const reviewUrl = issueReviewUrl(primaryRoot, config, issueNumber);
-  process.stdout.write(
-    (inReviewRenewal
-      ? `Confirm human renewal of the reviewed specification binding for issue #${issueNumber} (lifecycle remains factory:in-review): ${sanitizeProcessOutput(inspection.issue.title, 500)}\n`
-      : `Confirm human approval for implementation of issue #${issueNumber}: ${sanitizeProcessOutput(inspection.issue.title, 500)}\n`) +
-      (reviewUrl ? `  Issue URL (rendered review): ${reviewUrl}\n` : ""),
-  );
-  displaySpecForReview(issueNumber, inspection.issue.body);
+  if (!json) {
+    process.stdout.write(
+      (inReviewRenewal
+        ? `Renewing the reviewed specification binding for issue #${issueNumber} (lifecycle remains factory:in-review): ${sanitizeProcessOutput(inspection.issue.title, 500)}\n`
+        : `Approving issue #${issueNumber} for implementation: ${sanitizeProcessOutput(inspection.issue.title, 500)}\n`) +
+        (reviewUrl ? `  Issue URL: ${reviewUrl}\n` : "") +
+        `  Specification check warnings: ${specCheck.findings.length} (advisory; approval is not blocked)\n`,
+    );
+    if (options.full) {
+      if (specCheck.findings.length > 0) {
+        process.stdout.write(
+          `Specification check findings:\n` +
+            specCheck.findings
+              .map(
+                (finding) => `  - [${finding.code}] ${sanitizeProcessOutput(finding.message, 500)}`,
+              )
+              .join("\n") +
+            "\n",
+        );
+      }
+      displaySpecForReview(issueNumber, inspection.issue.body);
+    }
+  }
+  if (options.dryRun) {
+    return {
+      number: issueNumber,
+      title: inspection.issue.title,
+      ...(reviewUrl !== undefined ? { url: reviewUrl } : {}),
+      outcome: "marked",
+      reason: "dry-run preview; no labels or comments were mutated",
+      lifecycle: inspection.lifecycleState,
+      specCheckFindings: specCheck.findings.length,
+    };
+  }
   let reviewedBody = inspection.issue.body ?? "";
   if (options.edit) {
     reviewedBody = editIssueBodyForReview(
@@ -1336,16 +1514,11 @@ async function markIssueReadyOnce(
       issueNumber,
       inspection.issue.body ?? "",
     );
-    if (reviewedBody !== (inspection.issue.body ?? "")) {
+    if (options.full && reviewedBody !== (inspection.issue.body ?? "")) {
       displaySpecForReview(issueNumber, reviewedBody);
     }
   }
   const reviewedDigest = digestIssueSpec(inspection.issue.title, reviewedBody);
-  const answer = await ask("Type 'ready' after reviewing the complete specification: ");
-  if (answer.toLowerCase() !== "ready") {
-    process.stdout.write(`Issue #${issueNumber} was not confirmed; skipping.\n`);
-    return false;
-  }
 
   const currentIssue = fetchIssueMetadata(primaryRoot, issueNumber, config.provider.remote);
   const currentDigest = digestIssueSpec(currentIssue.title, currentIssue.body ?? "");
@@ -1410,15 +1583,26 @@ async function markIssueReadyOnce(
       `issue #${issueNumber} ready approval could not be confirmed after writing the binding (expected lifecycle '${expectedLifecycleState}' with implementationAllowed=${expectedImplementationAllowed ? "yes" : "no"}; actual lifecycle '${confirmation.lifecycleState ?? "invalid/none"}' with implementationAllowed=${confirmation.implementationAllowed ? "yes" : "no"}${diagnostic ? `; ${diagnostic}` : ""}). Stop and inspect the issue for concurrent edits, incomplete metadata, or competing approval metadata before retrying.`,
     );
   }
-  process.stdout.write(
-    (movedToReady
-      ? `Issue #${issueNumber} marked factory:ready (removed: ${result?.removed.join(", ") || "none"})\n`
-      : inReviewRenewal
-        ? `Issue #${issueNumber} ready specification binding renewed (lifecycle remains factory:in-review; implementation remains ineligible)\n`
-        : `Issue #${issueNumber} readiness approval renewed\n`) +
-      `  Specification digest: sha256 ${binding.record.specDigest}${binding.commentId !== undefined ? ` (binding comment ${binding.commentId})` : ""}\n`,
-  );
-  return true;
+  if (!json) {
+    process.stdout.write(
+      (movedToReady
+        ? `Issue #${issueNumber} marked factory:ready (removed: ${result?.removed.join(", ") || "none"})\n`
+        : inReviewRenewal
+          ? `Issue #${issueNumber} ready specification binding renewed (lifecycle remains factory:in-review; implementation remains ineligible)\n`
+          : `Issue #${issueNumber} readiness approval renewed\n`) +
+        `  Specification digest: sha256 ${binding.record.specDigest}${binding.commentId !== undefined ? ` (binding comment ${binding.commentId})` : ""}\n`,
+    );
+  }
+  return {
+    number: issueNumber,
+    title: currentIssue.title,
+    ...(reviewUrl !== undefined ? { url: reviewUrl } : {}),
+    outcome: "marked",
+    lifecycle: expectedLifecycleState,
+    specCheckFindings: specCheck.findings.length,
+    specDigest: binding.record.specDigest,
+    ...(binding.commentId !== undefined ? { bindingCommentId: binding.commentId } : {}),
+  };
 }
 
 function parseClaimMode(
@@ -1542,29 +1726,32 @@ export function applyPrRiskLabelCli(cwd: string, inputValue: string, json: boole
     );
 }
 
-export function listIssuesCli(
-  cwd: string,
-  options: { state?: string; limit?: number; json: boolean },
-): void {
-  const primaryRoot = getPrimaryCheckoutRoot(cwd);
-  const config = loadConfig(primaryRoot);
-  const limit = options.limit ?? 50;
-  if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
-    throw new FactoryError("CLI_USAGE", "--limit must be an integer between 1 and 1000");
-  }
+interface IssueListRow {
+  number: number;
+  title: string;
+  state: string;
+  lifecycle?: LifecycleLabel;
+  lifecycleLabels: LifecycleLabel[];
+  lifecycleConflict: boolean;
+  labels: string[];
+  updatedAt?: string;
+}
+
+function fetchIssueRows(
+  primaryRoot: string,
+  config: FactoryConfig,
+  options: { state?: LifecycleLabel; limit: number },
+): IssueListRow[] {
   const args = [
     "issue",
     "list",
     "--json",
     "number,title,state,labels,updatedAt",
     "--limit",
-    String(limit),
+    String(options.limit),
     ...githubRepoArgs(primaryRoot, config.provider.remote),
   ];
   if (options.state) {
-    if (!(LIFECYCLE_LABELS as readonly string[]).includes(options.state)) {
-      throw new FactoryError("CLI_USAGE", `--state must be one of: ${LIFECYCLE_LABELS.join(", ")}`);
-    }
     args.push("--label", options.state);
   } else {
     // Without --state, limit the fetch server-side to issues carrying any
@@ -1594,7 +1781,7 @@ export function listIssuesCli(
   } catch {
     throw new FactoryError("GITHUB_API_ERROR", "unable to parse `gh issue list` output");
   }
-  const rows = parsed
+  return parsed
     .map((issue) => {
       const labelNames = (issue.labels ?? []).flatMap((label) =>
         typeof label.name === "string" ? [label.name] : [],
@@ -1615,6 +1802,28 @@ export function listIssuesCli(
       };
     })
     .filter((issue) => (options.state ? true : issue.lifecycle !== undefined));
+}
+
+export function listIssuesCli(
+  cwd: string,
+  options: { state?: string; limit?: number; json: boolean },
+): void {
+  const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  const config = loadConfig(primaryRoot);
+  const limit = options.limit ?? 50;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
+    throw new FactoryError("CLI_USAGE", "--limit must be an integer between 1 and 1000");
+  }
+  if (
+    options.state !== undefined &&
+    !(LIFECYCLE_LABELS as readonly string[]).includes(options.state)
+  ) {
+    throw new FactoryError("CLI_USAGE", `--state must be one of: ${LIFECYCLE_LABELS.join(", ")}`);
+  }
+  const rows = fetchIssueRows(primaryRoot, config, {
+    ...(options.state !== undefined ? { state: options.state as LifecycleLabel } : {}),
+    limit,
+  });
   if (options.json) {
     printJson({ type: `${JSON_TYPE_PREFIX}.issue-list`, issues: rows });
     return;

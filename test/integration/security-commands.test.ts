@@ -679,7 +679,7 @@ describe("strict issue lifecycle integration", () => {
     }
   });
 
-  test("interactive mark-ready shows spec-check warnings and the issue URL before confirmation", () => {
+  test("interactive mark-ready shows a compact summary and marks ready without a typed prompt", () => {
     const repo = createGitRepo();
     secureConfig(repo);
     const restore = installFakeGh(repo, {
@@ -690,12 +690,18 @@ describe("strict issue lifecycle integration", () => {
       }),
     });
     try {
-      const result = runInteractiveCli(["issue", "mark-ready", "42"], repo, "ready\n");
+      const result = runInteractiveCli(["issue", "mark-ready", "42"], repo, "");
       expectCliSuccess(result);
-      expect(result.stdout).toContain("Specification check warnings");
-      expect(result.stdout).toContain("missing a 'acceptance criteria' section");
+      expect(result.stdout).toMatch(/Specification check warnings: \d+/);
+      expect(result.stdout).not.toContain("missing a 'acceptance criteria' section");
+      expect(result.stdout).not.toContain("Type 'ready'");
       expect(result.stdout).toContain("https://github.com/example/repo/issues/42");
       expect(result.stdout).toContain("Issue #42 marked factory:ready");
+
+      const detailed = runInteractiveCli(["issue", "mark-ready", "42", "--full"], repo, "");
+      expectCliSuccess(detailed);
+      expect(detailed.stdout).toContain("Specification check findings");
+      expect(detailed.stdout).toContain("missing a 'acceptance criteria' section");
     } finally {
       restore();
     }
@@ -721,7 +727,7 @@ describe("strict issue lifecycle integration", () => {
     const previousPager = process.env.PAGER;
     process.env.PAGER = `${process.execPath} ${pagerScript}`;
     try {
-      const result = runInteractiveCli(["issue", "mark-ready", "42"], repo, "ready\n");
+      const result = runInteractiveCli(["issue", "mark-ready", "42", "--full"], repo, "");
       expectCliSuccess(result);
       expect(result.stdout).toContain("PAGER-VIEW::");
       expect(result.stdout).not.toContain("bounded evidence instead");
@@ -732,7 +738,7 @@ describe("strict issue lifecycle integration", () => {
     }
   });
 
-  test("interactive mark-ready reviews a batch with per-issue confirmation", () => {
+  test("interactive mark-ready marks a batch without per-issue prompts", () => {
     const repo = createGitRepo();
     secureConfig(repo);
     const restore = installFakeGh(repo, {
@@ -760,13 +766,14 @@ describe("strict issue lifecycle integration", () => {
       }),
     });
     try {
-      const result = runInteractiveCli(["issue", "mark-ready", "42", "43"], repo, "ready\nno\n");
+      const result = runInteractiveCli(["issue", "mark-ready", "42", "43"], repo, "");
       expectCliSuccess(result);
       expect(result.stdout).toContain("=== issue 1 of 2: #42 ===");
       expect(result.stdout).toContain("=== issue 2 of 2: #43 ===");
+      expect(result.stdout).not.toContain("Type 'ready'");
       expect(result.stdout).toContain("Issue #42 marked factory:ready");
-      expect(result.stdout).toContain("Issue #43 was not confirmed; skipping");
-      expect(result.stdout).toContain("Batch readiness review complete: 1 approved, 1 declined.");
+      expect(result.stdout).toContain("Issue #43 marked factory:ready");
+      expect(result.stdout).toContain("Readiness review complete: 2 marked, 0 skipped, 0 failed.");
 
       const first = parseCliJson<{ lifecycleState: string }>(
         runCli(["issue", "inspect", "42", "--json"], repo),
@@ -775,7 +782,253 @@ describe("strict issue lifecycle integration", () => {
       const second = parseCliJson<{ lifecycleState: string }>(
         runCli(["issue", "inspect", "43", "--json"], repo),
       );
-      expect(second.lifecycleState).toBe("factory:draft");
+      expect(second.lifecycleState).toBe("factory:ready");
+    } finally {
+      restore();
+    }
+  });
+
+  test("interactive mark-ready continues a batch after a per-issue failure and exits non-zero", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeSharedGitHubApi({
+        issues: [
+          {
+            number: 42,
+            title: "first spec",
+            body: "first body",
+            labels: ["factory:draft"],
+            events: [],
+            comments: [],
+            includeReadyBinding: false,
+          },
+          {
+            number: 43,
+            title: "failed spec",
+            body: "failed body",
+            labels: ["factory:failed"],
+            events: [readyEvent()],
+            comments: [],
+            includeReadyBinding: false,
+          },
+        ],
+      }),
+    });
+    try {
+      const result = runInteractiveCli(["issue", "mark-ready", "43", "42"], repo, "");
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain("Issue #42 marked factory:ready");
+      expect(result.stdout).toContain("failed [ISSUE_LIFECYCLE_REFUSED]");
+      expect(result.stdout).toContain("Readiness review complete: 1 marked, 0 skipped, 1 failed.");
+
+      const second = parseCliJson<{ lifecycleState: string }>(
+        runCli(["issue", "inspect", "42", "--json"], repo),
+      );
+      expect(second.lifecycleState).toBe("factory:ready");
+    } finally {
+      restore();
+    }
+  });
+
+  test("interactive mark-ready --dry-run previews eligibility without mutating labels or comments", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:draft"],
+        issueBody: "approved specification",
+        includeReadyBinding: false,
+      }),
+    });
+    try {
+      const result = runInteractiveCli(["issue", "mark-ready", "42", "--dry-run"], repo, "");
+      expectCliSuccess(result);
+      expect(result.stdout).toContain("Readiness review complete: 1 marked, 0 skipped, 0 failed.");
+      const mutations = restore
+        .invocations()
+        .map((entry) => entry.argv)
+        .filter(
+          (argv) => argv.includes("POST") || argv.includes("DELETE") || argv.includes("PATCH"),
+        );
+      expect(mutations).toEqual([]);
+      const inspection = parseCliJson<{ lifecycleState: string }>(
+        runCli(["issue", "inspect", "42", "--json"], repo),
+      );
+      expect(inspection.lifecycleState).toBe("factory:draft");
+    } finally {
+      restore();
+    }
+  });
+
+  test("interactive mark-ready --json emits a batch envelope for explicit and dry-run invocations", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeGithubIssueApi({
+        issueLabels: ["factory:draft"],
+        issueBody: "approved specification",
+        includeReadyBinding: false,
+      }),
+    });
+    try {
+      const dryRun = runInteractiveCli(
+        ["issue", "mark-ready", "42", "--dry-run", "--json"],
+        repo,
+        "",
+      );
+      const dryPayload = parseCliJson<{
+        type: string;
+        dryRun: boolean;
+        results: { number: number; outcome: string; specCheckFindings?: number }[];
+        summary: { marked: number; skipped: number; failed: number };
+      }>(dryRun);
+      expect(dryPayload.type).toBe("sfactory.issue-mark-ready");
+      expect(dryPayload.dryRun).toBe(true);
+      expect(dryPayload.results).toEqual([
+        expect.objectContaining({ number: 42, outcome: "marked" }),
+      ]);
+      expect(dryPayload.summary).toEqual({ marked: 1, skipped: 0, failed: 0 });
+      const mutations = restore
+        .invocations()
+        .map((entry) => entry.argv)
+        .filter(
+          (argv) => argv.includes("POST") || argv.includes("DELETE") || argv.includes("PATCH"),
+        );
+      expect(mutations).toEqual([]);
+
+      const applied = runInteractiveCli(["issue", "mark-ready", "42", "--json"], repo, "");
+      const payload = parseCliJson<{
+        type: string;
+        dryRun: boolean;
+        results: { number: number; outcome: string; specDigest?: string }[];
+      }>(applied);
+      expect(payload.type).toBe("sfactory.issue-mark-ready");
+      expect(payload.dryRun).toBe(false);
+      expect(payload.results[0]).toMatchObject({ number: 42, outcome: "marked" });
+      expect(payload.results[0]!.specDigest).toMatch(/^[0-9a-f]{64}$/);
+    } finally {
+      restore();
+    }
+  });
+
+  test("interactive mark-ready --all-drafts marks eligible drafts and skips lifecycle conflicts", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeSharedGitHubApi({
+        issues: [
+          {
+            number: 42,
+            title: "first draft",
+            body: "first body",
+            labels: ["factory:draft"],
+            events: [],
+            comments: [],
+            includeReadyBinding: false,
+          },
+          {
+            number: 43,
+            title: "conflicted draft",
+            body: "conflicted body",
+            labels: ["factory:draft", "factory:ready"],
+            events: [],
+            comments: [],
+            includeReadyBinding: false,
+          },
+          {
+            number: 44,
+            title: "second draft",
+            body: "second body",
+            labels: ["factory:draft"],
+            events: [],
+            comments: [],
+            includeReadyBinding: false,
+          },
+        ],
+      }),
+      issue: `const args = process.argv.slice(2);
+if (args[0] !== "list") { console.error("unexpected gh issue invocation: " + args.join(" ")); process.exit(1); }
+const issues = [
+  { number: 42, title: "first draft", state: "open", labels: [{ name: "factory:draft" }], updatedAt: "2026-01-02T00:00:00Z" },
+  { number: 43, title: "conflicted draft", state: "open", labels: [{ name: "factory:draft" }, { name: "factory:ready" }], updatedAt: "2026-01-03T00:00:00Z" },
+  { number: 44, title: "second draft", state: "open", labels: [{ name: "factory:draft" }], updatedAt: "2026-01-01T00:00:00Z" },
+];
+const labelIndex = args.indexOf("--label");
+const rows = labelIndex >= 0 ? issues.filter((issue) => issue.labels.some((label) => label.name === args[labelIndex + 1])) : issues;
+console.log(JSON.stringify(rows));`,
+    });
+    try {
+      const result = runInteractiveCli(["issue", "mark-ready", "--all-drafts"], repo, "");
+      expectCliSuccess(result);
+      expect(result.stdout).toContain("Issue #42 marked factory:ready");
+      expect(result.stdout).toContain("Issue #44 marked factory:ready");
+      expect(result.stdout).not.toContain("#43 marked");
+      expect(result.stdout).toContain("Readiness review complete: 2 marked, 1 skipped, 0 failed.");
+
+      const conflicted = parseCliJson<{ lifecycleLabels: string[] }>(
+        runCli(["issue", "inspect", "43", "--json"], repo),
+      );
+      expect(conflicted.lifecycleLabels).toEqual(["factory:draft", "factory:ready"]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("interactive bare mark-ready lists drafts and accepts 'all' or numbers in one prompt", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    const restore = installFakeGh(repo, {
+      api: fakeSharedGitHubApi({
+        issues: [
+          {
+            number: 42,
+            title: "first draft",
+            body: "first body",
+            labels: ["factory:draft"],
+            events: [],
+            comments: [],
+            includeReadyBinding: false,
+          },
+          {
+            number: 44,
+            title: "second draft",
+            body: "second body",
+            labels: ["factory:draft"],
+            events: [],
+            comments: [],
+            includeReadyBinding: false,
+          },
+        ],
+      }),
+      issue: `const args = process.argv.slice(2);
+if (args[0] !== "list") { console.error("unexpected gh issue invocation: " + args.join(" ")); process.exit(1); }
+const issues = [
+  { number: 42, title: "first draft", state: "open", labels: [{ name: "factory:draft" }], updatedAt: "2026-01-02T00:00:00Z" },
+  { number: 44, title: "second draft", state: "open", labels: [{ name: "factory:draft" }], updatedAt: "2026-01-01T00:00:00Z" },
+];
+const labelIndex = args.indexOf("--label");
+const rows = labelIndex >= 0 ? issues.filter((issue) => issue.labels.some((label) => label.name === args[labelIndex + 1])) : issues;
+console.log(JSON.stringify(rows));`,
+    });
+    try {
+      const picked = runInteractiveCli(["issue", "mark-ready"], repo, "44\n");
+      expectCliSuccess(picked);
+      expect(picked.stdout).toContain("Open factory:draft issues:");
+      expect(picked.stdout).toContain("Issue #44 marked factory:ready");
+      const first = parseCliJson<{ lifecycleState: string }>(
+        runCli(["issue", "inspect", "42", "--json"], repo),
+      );
+      expect(first.lifecycleState).toBe("factory:draft");
+
+      const all = runInteractiveCli(["issue", "mark-ready", "--select"], repo, "all\n");
+      expectCliSuccess(all);
+      expect(all.stdout).toContain("Issue #42 marked factory:ready");
+      const second = parseCliJson<{ lifecycleState: string }>(
+        runCli(["issue", "inspect", "42", "--json"], repo),
+      );
+      expect(second.lifecycleState).toBe("factory:ready");
     } finally {
       restore();
     }

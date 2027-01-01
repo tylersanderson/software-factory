@@ -189,6 +189,7 @@
           "items": {
             "enum": [
               "project-docs-object-form",
+              "workflow-options",
               "security-approved-models",
               "security-extended-hooks"
             ]
@@ -524,6 +525,86 @@
         }
       },
       "additionalProperties": false
+    },
+    "options": {
+      "type": "object",
+      "properties": {
+        "improvementProposals": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "maxCandidates": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10,
+              "default": 3
+            },
+            "workflows": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "factory-spec",
+                  "factory-run",
+                  "factory-triage",
+                  "factory-ci-repair",
+                  "factory-conflict-repair",
+                  "factory-review"
+                ]
+              },
+              "uniqueItems": true,
+              "default": [
+                "factory-spec",
+                "factory-run",
+                "factory-triage",
+                "factory-ci-repair",
+                "factory-conflict-repair",
+                "factory-review"
+              ],
+              "description": "Factory workflow skills that propose improvement candidates in their reports when the option is enabled."
+            },
+            "creationFlow": {
+              "enum": ["draft", "spec"],
+              "default": "draft",
+              "description": "'draft' creates user-confirmed issues as factory:draft via gh issue create plus the deterministic lifecycle transition; 'spec' hands confirmed candidates to the factory-spec workflow instead."
+            },
+            "dedupeOpenIssues": {
+              "type": "boolean",
+              "default": true,
+              "description": "Read-only dedupe of candidates against open issues, performed only when candidates exist."
+            },
+            "defaultLabels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "not": {
+                  "enum": [
+                    "factory:draft",
+                    "factory:ready",
+                    "factory:in-progress",
+                    "factory:in-review",
+                    "factory:needs-human",
+                    "factory:failed"
+                  ]
+                }
+              },
+              "uniqueItems": true,
+              "default": [],
+              "description": "Non-lifecycle labels applied to user-confirmed created issues. Factory lifecycle labels are rejected."
+            },
+            "policyPath": {
+              "$ref": "#/$defs/relativePath",
+              "description": "Optional project-relative improvement-proposals policy document; defaults to the packaged .factory/policies/improvement-proposals.md."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Opt-in non-blocking improvement proposal capture. Disabled by default; requires the workflow-options runtime compatibility feature when a vendored hook runtime must parse it."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Extensible workflow options. Every option uses an { enabled: boolean, ... } shape defaulting to disabled; unknown option keys fail closed and .factory/config.local.json cannot override options."
     },
     "maintenance": {
       "type": "object",

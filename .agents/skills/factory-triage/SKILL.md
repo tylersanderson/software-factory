@@ -79,3 +79,5 @@ Classify the result clearly:
 - **Close recommendation** — update is obsolete, irrelevant, or harmful, with evidence.
 
 Before reporting, run `sfactory pr apply-risk-label <pr-number>` when server-side recomputation classifies the PR as high risk, and rerun `sfactory pr merge-readiness <pr-number> --json` when relevant evidence changed. Include the isolated verification evidence, merge-readiness status/reasons, files changed beyond dependency metadata, risk assessment, approval exceptions required/satisfied, and remaining caveats. If a repair branch was pushed, report the PR URL. Never merge.
+
+When the project operating contract or SessionStart context reports `options.improvementProposals` enabled for this workflow, also follow the configured improvement-proposals policy (default `.factory/policies/improvement-proposals.md`): include a `Factory improvement candidates` section with up to the configured number of candidates (or `None`), and ask the user which candidates to create; create only user-confirmed issues per the policy. Omit the section when the option is disabled or this workflow is not configured.

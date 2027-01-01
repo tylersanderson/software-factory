@@ -43,6 +43,7 @@ import {
   commandConfigAsShellText,
   type IsolationProviderProbe,
 } from "../core/isolation.js";
+import { workflowOptionSummaryLines } from "../core/options.js";
 import { AUDIT_LOG_RELATIVE_PATH, inspectAuditStore } from "../core/audit.js";
 import {
   DEFAULT_PR_APPROVAL_TTL_MS,
@@ -918,6 +919,7 @@ export function runDoctor(
             : "verification environment is filtered",
         false,
       );
+      addLeveled("workflow options", "info", workflowOptionSummaryLines(config.options).join("; "));
       add(
         "setup shell usage",
         allSetupCommands.every((command) => command.shellCommand === undefined),

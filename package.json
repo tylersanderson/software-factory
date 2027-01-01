@@ -24,6 +24,7 @@
   "types": "dist/index.d.ts",
   "files": [
     "assets/hook-shim.mjs",
+    "assets/policies/improvement-proposals.md",
     "assets/schema/factory-config.schema.json",
     "assets/schema/factory-config.local.schema.json",
     "assets/schema/pr-merge-readiness.schema.json",

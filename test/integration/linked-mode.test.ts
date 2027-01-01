@@ -38,6 +38,9 @@ describe("linked install mode", () => {
     );
     expect(existsSync(path.join(repo, ".factory", "context.md"))).toBe(true);
     expect(existsSync(path.join(repo, ".factory", "config.schema.json"))).toBe(false);
+    expect(existsSync(path.join(repo, ".factory", "policies", "improvement-proposals.md"))).toBe(
+      true,
+    );
     for (const skillRoot of [
       ".agents/skills",
       ".claude/skills",

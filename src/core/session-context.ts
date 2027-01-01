@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { DEFAULT_CONFIG, type FactoryConfig } from "./config.js";
+import { improvementProposalsPolicyPath } from "./options.js";
 import { baseContextRules } from "./project-context.js";
 
 export interface SessionContextInput {
@@ -93,6 +94,12 @@ export function buildSessionContext(input: SessionContextInput): string {
   }
   if (!config.security.strictCommandPolicy) {
     notes.push("Security warning: strict command-policy guard heuristics are disabled.");
+  }
+  const improvementProposals = config.options.improvementProposals;
+  if (improvementProposals.enabled) {
+    notes.push(
+      `Workflow option options.improvementProposals is enabled: during its configured workflows, capture up to ${improvementProposals.maxCandidates} non-blocking improvement candidate(s), report them (or \`None\`) in the final report, ask the user which to create, and create only user-confirmed issues per ${improvementProposalsPolicyPath(improvementProposals)} (creationFlow: ${improvementProposals.creationFlow}).`,
+    );
   }
   notes.push(...(input.operatingNotes ?? []));
   notes.push(...(input.integrityWarnings ?? []));

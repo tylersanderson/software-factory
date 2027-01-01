@@ -40,6 +40,9 @@ describe("syncProject", () => {
     expect(existsSync(path.join(repo, ".factory/runtime/package.json"))).toBe(true);
     expect(existsSync(path.join(repo, ".agents/skills/factory-run/SKILL.md"))).toBe(true);
     expect(existsSync(path.join(repo, ".devin/hooks.v1.json"))).toBe(true);
+    expect(
+      readFileSync(path.join(repo, ".factory/policies/improvement-proposals.md"), "utf8"),
+    ).toBe(readFileSync(path.resolve("assets/policies/improvement-proposals.md"), "utf8"));
     expect(readFileSync(path.join(repo, "AGENTS.md"), "utf8")).toContain("BEGIN sfactory");
     expect(existsSync(path.join(repo, ".factory/manifest.json"))).toBe(true);
 

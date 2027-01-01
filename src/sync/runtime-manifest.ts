@@ -19,6 +19,7 @@ export const RUNTIME_DIST_FILES: readonly string[] = [
   "core/host-paths.js",
   "core/json-util.js",
   "core/lock.js",
+  "core/options.js",
   "core/output-safety.js",
   "core/package-meta.js",
   "core/platform-path.js",

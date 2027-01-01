@@ -89,7 +89,7 @@ Produce a concise issue body with the sections below. Keep the complete body und
 
 Avoid huge epics. If the work has independent slices, propose splitting it.
 
-`sfactory issue spec-check <issue-number>` lints this same contract — required sections, the 12,000-character body budget, the 7-criterion budget, and valid `factory-acceptance-criteria`/`factory-retrieval-hints` blocks — as read-only advisory findings. It never mutates the issue or readiness, and `issue mark-ready` shows the same warnings before its confirmation prompt without blocking approval.
+`sfactory issue spec-check <issue-number>` lints this same contract — required sections, the 12,000-character body budget, the 7-criterion budget, and valid `factory-acceptance-criteria`/`factory-retrieval-hints` blocks — as read-only advisory findings. It never mutates the issue or readiness, and `issue mark-ready` reports the same warnings as an advisory per-issue count (detailed findings with `--full`) without blocking approval.
 
 ### 5. Confirm and publish
 
@@ -101,3 +101,5 @@ Show the user the proposed body and ask for confirmation. Only after confirmatio
 - report the issue URL, readiness status, and suggest the `factory-run` workflow for the issue only after it is actually `factory:ready` and `sfactory issue inspect <issue-number>` reports `implementationAllowed` true with a matched digest binding.
 
 If the spec cannot be made testable or safe yet, keep it in `factory:draft` or ask the operator to use the factory lifecycle transition command for `factory:needs-human`; explain the blocker.
+
+When the project operating contract or SessionStart context reports `options.improvementProposals` enabled for this workflow, also follow the configured improvement-proposals policy (default `.factory/policies/improvement-proposals.md`): include a `Factory improvement candidates` section with up to the configured number of candidates (or `None`), and ask the user which candidates to create; create only user-confirmed issues per the policy. Omit the section when the option is disabled or this workflow is not configured.
