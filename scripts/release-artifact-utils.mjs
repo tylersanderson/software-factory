@@ -137,6 +137,7 @@ const expectedRootFiles = new Set([
 ]);
 export const EXPECTED_ASSET_FILES = new Set([
   "assets/hook-shim.mjs",
+  "assets/policies/improvement-proposals.md",
   "assets/schema/factory-config.local.schema.json",
   "assets/schema/factory-config.schema.json",
   "assets/schema/pr-merge-readiness.schema.json",

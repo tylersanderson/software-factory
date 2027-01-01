@@ -436,6 +436,16 @@ Default: `3`
 
 Maximum verification/repair cycles before factory work escalates to `factory:failed` (workflow failures) or `factory:needs-human` (human decisions).
 
+### `options.<name>` and `options.improvementProposals`
+
+Defaults: every option disabled (`options.improvementProposals.enabled: false`, `maxCandidates: 3`, `workflows`: all six factory skills, `creationFlow: "draft"`, `dedupeOpenIssues: true`, `defaultLabels: []`, `policyPath` unset)
+
+Top-level `options` is an extensible registry of opt-in workflow features. Each option uses an `{ enabled: boolean, ... }` shape and defaults to fully disabled, so omitting `options` changes nothing. Unknown option keys fail closed as configuration errors, and `.factory/config.local.json` cannot override `options`.
+
+`options.improvementProposals` opts the listed factory workflows into non-blocking improvement capture: agents note evidence-backed improvement candidates during the run, report up to `maxCandidates` (1–10) under a `Factory improvement candidates` report section (or `None`), and ask the user which confirmed candidates to create. Validation restricts `workflows` to known factory skill names, `creationFlow` to `"draft"` or `"spec"`, and rejects any `factory:*` lifecycle label in `defaultLabels`. `policyPath` optionally points at a project-relative policy document; the packaged default is `.factory/policies/improvement-proposals.md`, which enforces draft-only creation and prohibits agents from marking issues ready. See `docs/factory.md` and the policy file for the capture and curation rules.
+
+Because `options` is additive schema-version-1 input that older vendored hook runtimes reject, declare `runtimeCompatibility.requiredFeatures: ["workflow-options"]` when a project commits `options` and vendored worktree runtimes must classify the boundary.
+
 ## Local machine overrides
 
 `.factory/config.local.json` is an optional **gitignored** overlay for preferences that legitimately differ by machine. It is never written by init, is ignored by committed-file synchronization, and is explicitly included in generated `.factory/.gitignore`. Use `sfactory config show` or `sfactory config show --json` to inspect the effective configuration and override provenance.
@@ -451,7 +461,7 @@ Allowed keys:
 | `provider.fetch`                                                   | disable network fetches on an offline or metered workstation                                                       |
 | `isolation.provider`                                               | switch among `docker`, `podman`, and `custom` when the committed config already makes the selected provider viable |
 
-Forbidden keys include `agents`, `verifyCommand`, `verify`, `pathScopes`, `worktree`, `security`, `risk`, `review`, `maintenance`, `baseBranch`, `installMode`, and all other workflow/security policy. Local config cannot set `isolation.provider` to `none`, cannot enable isolation when committed config uses `provider: "none"`, cannot invent a container image or custom runner, and cannot weaken trusted-author, approval, lifecycle, or execution policy. Combined committed and local values are revalidated as one configuration, so invalid port ranges or overlapping port allocations still fail closed.
+Forbidden keys include `agents`, `verifyCommand`, `verify`, `pathScopes`, `worktree`, `security`, `risk`, `review`, `maintenance`, `options`, `baseBranch`, `installMode`, and all other workflow/security policy. Local config cannot set `isolation.provider` to `none`, cannot enable isolation when committed config uses `provider: "none"`, cannot invent a container image or custom runner, and cannot weaken trusted-author, approval, lifecycle, or execution policy. Combined committed and local values are revalidated as one configuration, so invalid port ranges or overlapping port allocations still fail closed.
 
 Example:
 

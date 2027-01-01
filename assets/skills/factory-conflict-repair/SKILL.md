@@ -145,3 +145,5 @@ Report concisely:
 - residual trust/evidence caveats and unresolved risks.
 
 Never merge the PR. The human operator decides when to merge and clean up.
+
+When the project operating contract or SessionStart context reports `options.improvementProposals` enabled for this workflow, also follow the configured improvement-proposals policy (default `.factory/policies/improvement-proposals.md`): include a `Factory improvement candidates` section with up to the configured number of candidates (or `None`), and ask the user which candidates to create; create only user-confirmed issues per the policy. Omit the section when the option is disabled or this workflow is not configured.
