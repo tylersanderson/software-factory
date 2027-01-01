@@ -667,6 +667,16 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
       options,
     );
   }
+  syncManagedGeneratedFile(
+    projectRoot,
+    ".factory/policies/improvement-proposals.md",
+    readAsset("policies", "improvement-proposals.md"),
+    oldFiles,
+    newFiles,
+    result,
+    options,
+  );
+
   if (runtimeNeeded && installMode === "vendored") {
     syncManagedGeneratedFile(
       projectRoot,

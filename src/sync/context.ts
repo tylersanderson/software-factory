@@ -1,5 +1,6 @@
 import { AGENT_ADAPTERS } from "../agents/adapters.js";
 import type { CommandConfig, FactoryConfig } from "../core/config.js";
+import { workflowOptionSummaryLines } from "../core/options.js";
 import { CLI_BIN_NAME, PACKAGE_NAME } from "../core/package-meta.js";
 import {
   baseContextRules,
@@ -22,6 +23,7 @@ export const PROJECT_CONTEXT_SECTION_IDS = [
   "high-risk-paths",
   "labels",
   "maintenance",
+  "workflow-options",
   "review",
 ] as const;
 
@@ -194,6 +196,10 @@ export function buildProjectContextSections(
       ? `- Maintenance notes: \`${config.maintenance.notesPath}\``
       : "- No maintenance notes configured.",
   ];
+  const workflowOptionLines = [
+    "- Workflow options live under `options` in `.factory/config.json`; every option is disabled unless explicitly enabled, and unknown option keys fail closed.",
+    ...workflowOptionSummaryLines(config.options).map((line) => `- ${line}`),
+  ];
   const reviewLines = [
     config.review.required
       ? `- Independent review is required. Invoke the configured \`${config.review.skill}\` skill for your agent host before opening a PR and record final evidence with \`${cliPrefix} pr record-review\`.`
@@ -226,6 +232,7 @@ export function buildProjectContextSections(
     }),
     labels: section("labels", "Labels", labelLines),
     maintenance: section("maintenance", "Maintenance", maintenanceLines),
+    "workflow-options": section("workflow-options", "Workflow options", workflowOptionLines),
     review: section("review", "Review", reviewLines),
   };
 }

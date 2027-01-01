@@ -125,3 +125,5 @@ Then include:
 - explicit statement when no findings exist on an axis.
 
 Do not silently fix findings during review unless the user asked you to implement the fixes. In the factory-run workflow, return to the implementation step, fix actionable findings, rerun affected gates, and review again if the fix was substantial.
+
+When the project operating contract or SessionStart context reports `options.improvementProposals` enabled for this workflow, also follow the configured improvement-proposals policy (default `.factory/policies/improvement-proposals.md`): include a `Factory improvement candidates` section with up to the configured number of candidates (or `None`), and ask the user which candidates to create; create only user-confirmed issues per the policy. Omit the section when the option is disabled or this workflow is not configured.
