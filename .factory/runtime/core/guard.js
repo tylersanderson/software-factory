@@ -709,15 +709,24 @@ function directWorktreeExecutableInvocation(tokens, cwd, resolvePath, dialect, i
     const comparableCwd = normalize(resolvedCwd);
     return comparable === comparableCwd || comparable.startsWith(comparableCwd + separator);
 }
-function sfactoryPrExecCommand(tokens) {
+function isSfactoryLauncherInvocation(tokens) {
     const launcher = commandName(tokens[0] ?? "");
     const packageRunners = new Set(["npx", "npm", "pnpm", "yarn", "bunx", "bun"]);
-    const looksLikeFactoryLauncher = launcher === "sfactory" ||
+    return (launcher === "sfactory" ||
         (packageRunners.has(launcher) &&
             tokens.slice(1).some((token) => /^(?:sfactory|factory)(?:@|$)/.test(token))) ||
         (launcher === "node" &&
-            tokens.slice(1).some((token) => /(?:^|[\\/])(?:cli|sfactory)(?:\.[cm]?js)?$/.test(token)));
-    if (!looksLikeFactoryLauncher)
+            tokens.slice(1).some((token) => /(?:^|[\\/])(?:cli|sfactory)(?:\.[cm]?js)?$/.test(token))));
+}
+function sfactoryIssueMarkReadyInvocation(tokens) {
+    if (!isSfactoryLauncherInvocation(tokens))
+        return false;
+    // Adjacent bare `issue`/`mark-ready` tokens are unambiguous once a factory
+    // launcher is established, regardless of how many launcher flags precede them.
+    return tokens.some((token, index) => token === "issue" && tokens[index + 1] === "mark-ready");
+}
+function sfactoryPrExecCommand(tokens) {
+    if (!isSfactoryLauncherInvocation(tokens))
         return { isPrExec: false };
     // Once a factory launcher is established, adjacent bare `pr`/`exec` tokens
     // are unambiguous regardless of how many launcher flags precede them; a
@@ -792,6 +801,12 @@ function evaluateTokenizedSegments(segments, options, dialect, depth = 0, initia
                 return {
                     allowed: false,
                     reason: "Commands that read, copy, archive, or transmit well-known credential files are blocked by project policy.",
+                };
+            }
+            if (sfactoryIssueMarkReadyInvocation(tokens)) {
+                return {
+                    allowed: false,
+                    reason: "Running 'sfactory issue mark-ready' applies human readiness approval and is blocked by project policy; a human operator must run it outside a guarded agent session.",
                 };
             }
             const prExec = sfactoryPrExecCommand(tokens);

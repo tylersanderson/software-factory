@@ -203,6 +203,9 @@ const cliOptions = {
   detail: { type: "string" },
   section: { type: "string" },
   edit: { type: "boolean" },
+  "all-drafts": { type: "boolean" },
+  select: { type: "boolean" },
+  full: { type: "boolean" },
   "run-id": { type: "string" },
   step: { type: "string" },
   "step-type": { type: "string" },
@@ -896,8 +899,17 @@ async function main(): Promise<void> {
       specCheckIssueCli(cwd, rest[0], bool(values, "json"));
       return;
     }
-    if (subcommand === "mark-ready" && rest[0]) {
-      await markIssueReadyCli(cwd, rest, { edit: bool(values, "edit") });
+    if (subcommand === "mark-ready") {
+      const limitValue = stringFlag(values, "limit");
+      await markIssueReadyCli(cwd, rest, {
+        edit: bool(values, "edit"),
+        json: bool(values, "json"),
+        dryRun: bool(values, "dry-run"),
+        allDrafts: bool(values, "all-drafts"),
+        select: bool(values, "select"),
+        full: bool(values, "full"),
+        ...(limitValue !== undefined ? { limit: parsePositiveInteger(limitValue, "--limit") } : {}),
+      });
       return;
     }
     if (subcommand === "transition" && rest[0]) {

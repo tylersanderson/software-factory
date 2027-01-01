@@ -51,7 +51,7 @@ describe("CLI argument validation", () => {
       ["issue", "inspect", "5", "--state", "factory:ready"],
       ["issue", "list", "--to", "factory:draft"],
       ["issue", "transition", "5", "--to", "factory:draft", "--state", "factory:ready"],
-      ["issue", "mark-ready", "5", "--json"],
+      ["issue", "mark-ready", "5", "--state", "factory:ready"],
       ["issue", "spec-check", "5", "--edit"],
     ]) {
       const result = runCli(args, repo);

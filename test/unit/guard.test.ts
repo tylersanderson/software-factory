@@ -787,6 +787,38 @@ describe("strict security heuristics", () => {
     expect(result.reason).toContain("analysis limit");
   });
 
+  test("blocks sfactory issue mark-ready through every supported launcher", () => {
+    for (const command of [
+      "sfactory issue mark-ready 42",
+      "npx sfactory issue mark-ready 42 43",
+      "npx --yes sfactory@1 issue mark-ready --all-drafts",
+      "npm exec -- sfactory issue mark-ready 42",
+      "pnpm exec sfactory issue mark-ready 42",
+      "pnpm dlx sfactory issue mark-ready 42",
+      "yarn sfactory issue mark-ready 42",
+      "bunx sfactory issue mark-ready 42",
+      "node dist/cli.js issue mark-ready 42",
+      "node ./dist/cli.js issue mark-ready --select",
+    ]) {
+      const result = evaluateExecCommand(command, strictOptions);
+      expect(result.allowed, command).toBe(false);
+      expect(result.reason, command).toContain("issue mark-ready");
+    }
+    // Human operators run mark-ready outside the guard: other issue
+    // subcommands and non-strict sessions stay untouched.
+    expect(evaluateExecCommand("sfactory issue inspect 42 --json", strictOptions).allowed).toBe(
+      true,
+    );
+    expect(
+      evaluateExecCommand("sfactory issue transition 42 --to factory:draft", strictOptions).allowed,
+    ).toBe(true);
+    const nonStrict = {
+      ...feature,
+      config: validateConfig({ security: { strictCommandPolicy: false } }),
+    };
+    expect(evaluateExecCommand("sfactory issue mark-ready 42", nonStrict).allowed).toBe(true);
+  });
+
   test("detects sfactory pr exec through alternate package runners and launcher flags", () => {
     for (const command of [
       'pnpm dlx sfactory pr exec 1 --command "gh pr merge 1"',
