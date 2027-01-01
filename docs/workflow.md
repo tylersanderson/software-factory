@@ -210,7 +210,7 @@ Merge conflicts are a separate repair mode. Use the `factory-conflict-repair` pr
 
 ## Declarative workflow runner
 
-Projects can opt into a declarative agent/guard/human pipeline by committing `.factory/workflow.json` (`schemaVersion: 1`; packaged schema `assets/schema/workflow.schema.json`). `sfactory workflow validate` checks the document — unique step ids, argv command arrays on `agent`/`guard` steps, transition targets resolving to declared steps, guard-only `emitsSentinel`, the `onFail` -> `human` routing ban, `requiresSentinel` targeting an `emitsSentinel` guard step, bounded `maxReruns` (0-3), and every `agent` step's `model` against `security.approvedModels`. `sfactory workflow run` executes the pipeline starting at `steps[0]`, following `onSuccess`/`onFail` transitions:
+Projects can opt into a declarative agent/guard/human pipeline by committing `.factory/workflow.json` (`schemaVersion: 1`; packaged schema `assets/schema/workflow.schema.json`). `sfactory workflow validate` checks the document — unique step ids, argv command arrays on `agent`/`guard` steps, transition targets resolving to declared steps, guard-only `emitsSentinel`, the `onFail` -> `human` routing ban, `requiresSentinel` targeting an `emitsSentinel` guard step, bounded `maxReruns` (0-3), and every `agent` step's `model` against `security.approvedModels`. `sfactory workflow run` executes the pipeline starting at `steps[0]`, following `onSuccess`/`onFail` transitions. `onFail` is fallback routing after reruns are exhausted; a `requiresSentinel` refusal always fails the run with exit 1 and never routes to `onFail`:
 
 ```jsonc
 {

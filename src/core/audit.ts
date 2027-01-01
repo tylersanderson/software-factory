@@ -15,7 +15,7 @@ import {
 import path from "node:path";
 import { FactoryError, factoryErrorCode } from "./errors.js";
 import { ensureNoSymlinkPath } from "./fs-safety.js";
-import { isRecord } from "./json-util.js";
+import { canonicalJson, isRecord } from "./json-util.js";
 import { withFactoryLock } from "./lock.js";
 
 export const AUDIT_SCHEMA_VERSION = 1;
@@ -108,17 +108,6 @@ function isPositiveInteger(value: unknown): value is number {
 
 function isNonNegativeNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
-}
-
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  if (isRecord(value)) {
-    return `{${Object.keys(value)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value);
 }
 
 function auditEntryHash(entry: Record<string, unknown>): string {

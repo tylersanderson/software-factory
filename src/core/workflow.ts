@@ -1,11 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { appendAuditEntry, type AuditOutcome } from "./audit.js";
 import { assertApprovedModel, type FactoryConfig } from "./config.js";
 import { FactoryError } from "./errors.js";
-import { isRecord } from "./json-util.js";
+import { canonicalJson, isRecord } from "./json-util.js";
 import { JSON_TYPE_PREFIX } from "./package-meta.js";
 import {
   verifyGuardSentinel,
@@ -227,7 +227,7 @@ export function validateHandoff(schema: Record<string, unknown>, document: unkno
   }
   if (
     schema.enum !== undefined &&
-    !(schema.enum as unknown[]).some((entry) => entry === document)
+    !(schema.enum as unknown[]).some((entry) => canonicalJson(entry) === canonicalJson(document))
   ) {
     return false;
   }
@@ -433,11 +433,14 @@ export function resolveWorkflowFile(projectRoot: string, file?: string): string 
   if (file === undefined) return path.join(projectRoot, WORKFLOW_DEFAULT_RELATIVE_PATH);
   const resolved = path.resolve(projectRoot, file);
   const root = path.resolve(projectRoot);
-  if (resolved !== root && !resolved.startsWith(`${root}${path.sep}`)) {
+  if (!resolved.startsWith(`${root}${path.sep}`)) {
     throw new FactoryError(
       "INVALID_INPUT",
       "workflow file must resolve inside the project checkout",
     );
+  }
+  if (existsSync(resolved) && statSync(resolved).isDirectory()) {
+    throw new FactoryError("INVALID_INPUT", `workflow file is a directory: ${resolved}`);
   }
   return resolved;
 }
@@ -475,15 +478,15 @@ function loadValidWorkflow(
   config: Pick<FactoryConfig, "security">,
   file?: string,
 ): { workflow: WorkflowDefinition; file: string } {
-  const result = validateWorkflowFile(projectRoot, config, file);
-  const { workflow } = validateWorkflowDocument(loadWorkflowDocument(result.file), config);
-  if (!result.valid || workflow === undefined) {
+  const resolved = resolveWorkflowFile(projectRoot, file);
+  const { workflow, problems } = validateWorkflowDocument(loadWorkflowDocument(resolved), config);
+  if (workflow === undefined) {
     throw new FactoryError(
       "INVALID_INPUT",
-      `workflow file is invalid:\n${result.problems.map((problem) => `- ${problem}`).join("\n")}`,
+      `workflow file is invalid:\n${problems.map((problem) => `- ${problem}`).join("\n")}`,
     );
   }
-  return { workflow, file: result.file };
+  return { workflow, file: resolved };
 }
 
 function sha256Hex(payload: string): string {
@@ -591,34 +594,74 @@ export function runWorkflow(
     ...(issueNumber !== undefined ? { issueNumber } : {}),
   });
 
+  const record = (input: {
+    step: WorkflowStep;
+    attempt: "first-pass" | "rerun";
+    outcome: AuditOutcome;
+    exitCode: number | null;
+    inputHash: string;
+    outputHash?: string;
+    detailCode?: string;
+    usage?: AgentUsage;
+  }): void => {
+    const { step, attempt, outcome, exitCode } = input;
+    executions.push({
+      step: step.id,
+      stepType: step.type,
+      attempt,
+      outcome,
+      exitCode,
+      ...(input.detailCode !== undefined ? { detailCode: input.detailCode } : {}),
+    });
+    appendAuditEntry(projectRoot, {
+      runId,
+      step: step.id,
+      stepType: step.type,
+      attempt,
+      outcome,
+      intentionalFailure: false,
+      exitCode,
+      ...(issueNumber !== undefined ? { issueNumber } : {}),
+      inputHash: input.inputHash,
+      ...(input.outputHash !== undefined ? { outputHash: input.outputHash } : {}),
+      ...(input.detailCode !== undefined ? { detailCode: input.detailCode } : {}),
+      ...(step.type === "agent"
+        ? input.usage === undefined
+          ? { usageUnavailable: true }
+          : {
+              model: input.usage.model ?? step.model,
+              ...(input.usage.inputTokens !== undefined
+                ? { inputTokens: input.usage.inputTokens }
+                : {}),
+              ...(input.usage.outputTokens !== undefined
+                ? { outputTokens: input.usage.outputTokens }
+                : {}),
+              ...(input.usage.costUsd !== undefined ? { costUsd: input.usage.costUsd } : {}),
+            }
+        : {}),
+    });
+  };
+
   let current: WorkflowStep | undefined = workflow.steps[0];
   while (current !== undefined) {
-    if (executions.length >= MAX_EXECUTIONS) {
-      throw new FactoryError(
-        "COMMAND_FAILED",
-        `workflow exceeded ${MAX_EXECUTIONS} step executions; refusing to continue a possible transition loop`,
-      );
-    }
     const step = current;
+    if (executions.length >= MAX_EXECUTIONS) {
+      record({
+        step,
+        attempt: "first-pass",
+        outcome: "fail_workflow",
+        exitCode: null,
+        inputHash: sha256Hex(JSON.stringify({ limit: MAX_EXECUTIONS })),
+        detailCode: "EXECUTION_LIMIT",
+      });
+      return finish("fail_workflow");
+    }
     if (step.type === "human") {
-      const execution: WorkflowStepExecution = {
-        step: step.id,
-        stepType: "human",
+      record({
+        step,
         attempt: "first-pass",
         outcome: "punch_to_human",
         exitCode: WORKFLOW_EXIT_PUNCH_TO_HUMAN,
-        detailCode: "PUNCH_TO_HUMAN",
-      };
-      executions.push(execution);
-      appendAuditEntry(projectRoot, {
-        runId,
-        step: step.id,
-        stepType: "human",
-        attempt: "first-pass",
-        outcome: "punch_to_human",
-        intentionalFailure: false,
-        exitCode: WORKFLOW_EXIT_PUNCH_TO_HUMAN,
-        ...(issueNumber !== undefined ? { issueNumber } : {}),
         inputHash: sha256Hex(JSON.stringify({ note: step.note ?? null })),
         detailCode: "PUNCH_TO_HUMAN",
       });
@@ -632,24 +675,11 @@ export function runWorkflow(
           ...(issueNumber !== undefined ? { issueNumber } : {}),
         });
       } catch {
-        const execution: WorkflowStepExecution = {
-          step: step.id,
-          stepType: step.type,
+        record({
+          step,
           attempt: "first-pass",
           outcome: "fail_workflow",
           exitCode: null,
-          detailCode: "SENTINEL_REFUSED",
-        };
-        executions.push(execution);
-        appendAuditEntry(projectRoot, {
-          runId,
-          step: step.id,
-          stepType: step.type,
-          attempt: "first-pass",
-          outcome: "fail_workflow",
-          intentionalFailure: false,
-          exitCode: null,
-          ...(issueNumber !== undefined ? { issueNumber } : {}),
           inputHash: sha256Hex(JSON.stringify({ requiresSentinel: step.requiresSentinel })),
           detailCode: "SENTINEL_REFUSED",
         });
@@ -666,8 +696,9 @@ export function runWorkflow(
         SFACTORY_WORKFLOW_RUN_ID: runId,
         SFACTORY_WORKFLOW_STEP_ID: step.id,
         ...(issueNumber !== undefined ? { SFACTORY_WORKFLOW_ISSUE: String(issueNumber) } : {}),
-        ...(step.permissions === "read-only" ? { SFACTORY_READ_ONLY: "1" } : {}),
       };
+      if (step.permissions === "read-only") env.SFACTORY_READ_ONLY = "1";
+      else delete env.SFACTORY_READ_ONLY;
       const spawned = spawnSync(step.command[0]!, step.command.slice(1), {
         cwd: projectRoot,
         env,
@@ -678,7 +709,7 @@ export function runWorkflow(
       const stdout = typeof spawned.stdout === "string" ? spawned.stdout : "";
       const stderr = typeof spawned.stderr === "string" ? spawned.stderr : "";
       const exitCode = typeof spawned.status === "number" ? spawned.status : null;
-      const outputHash = sha256Hex(`${stdout} ${stderr}`);
+      const outputHash = sha256Hex(`${stdout} ${stderr}`);
       lastOutputHash = outputHash;
       const document = parseStepDocument(stdout);
       const handoffOk =
@@ -693,43 +724,15 @@ export function runWorkflow(
             : !handoffOk
               ? "HANDOFF_INVALID"
               : undefined;
-      const outcome: AuditOutcome = passed ? "pass" : "fail_workflow";
-      const execution: WorkflowStepExecution = {
-        step: step.id,
-        stepType: step.type,
+      record({
+        step,
         attempt,
-        outcome,
+        outcome: passed ? "pass" : "fail_workflow",
         exitCode,
-        ...(detailCode !== undefined ? { detailCode } : {}),
-      };
-      executions.push(execution);
-      appendAuditEntry(projectRoot, {
-        runId,
-        step: step.id,
-        stepType: step.type,
-        attempt,
-        outcome,
-        intentionalFailure: false,
-        exitCode,
-        ...(issueNumber !== undefined ? { issueNumber } : {}),
         inputHash: sha256Hex(JSON.stringify({ argv: step.command })),
         outputHash,
         ...(detailCode !== undefined ? { detailCode } : {}),
-        ...(step.type === "agent"
-          ? (() => {
-              const usage = extractAgentUsage(document);
-              return usage === undefined
-                ? { usageUnavailable: true }
-                : {
-                    model: usage.model ?? step.model,
-                    ...(usage.inputTokens !== undefined ? { inputTokens: usage.inputTokens } : {}),
-                    ...(usage.outputTokens !== undefined
-                      ? { outputTokens: usage.outputTokens }
-                      : {}),
-                    ...(usage.costUsd !== undefined ? { costUsd: usage.costUsd } : {}),
-                  };
-            })()
-          : {}),
+        usage: step.type === "agent" ? extractAgentUsage(document) : undefined,
       });
       if (passed) {
         succeeded = true;
@@ -738,12 +741,24 @@ export function runWorkflow(
     }
     if (succeeded) {
       if (step.emitsSentinel === true) {
-        writeGuardSentinel(projectRoot, {
-          runId,
-          stepId: step.id,
-          ...(issueNumber !== undefined ? { issueNumber } : {}),
-          outputHash: lastOutputHash ?? sha256Hex(""),
-        });
+        try {
+          writeGuardSentinel(projectRoot, {
+            runId,
+            stepId: step.id,
+            ...(issueNumber !== undefined ? { issueNumber } : {}),
+            outputHash: lastOutputHash ?? sha256Hex(""),
+          });
+        } catch {
+          record({
+            step,
+            attempt: "first-pass",
+            outcome: "fail_workflow",
+            exitCode: null,
+            inputHash: sha256Hex(JSON.stringify({ emitsSentinel: step.id })),
+            detailCode: "SENTINEL_WRITE_REFUSED",
+          });
+          return finish("fail_workflow");
+        }
       }
       current = step.onSuccess !== undefined ? byId.get(step.onSuccess) : undefined;
       continue;

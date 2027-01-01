@@ -3,7 +3,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSyn
 import path from "node:path";
 import { FactoryError } from "./errors.js";
 import { ensureNoSymlinkPath } from "./fs-safety.js";
-import { isRecord } from "./json-util.js";
+import { canonicalJson, isRecord } from "./json-util.js";
 import { withFactoryLock } from "./lock.js";
 
 export const WORKFLOW_SENTINEL_SCHEMA_VERSION = 1;
@@ -45,17 +45,6 @@ export interface WorkflowSentinelInput {
   issueNumber?: number;
   /** SHA-256 hex digest of the guard step's captured output. */
   outputHash: string;
-}
-
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  if (isRecord(value)) {
-    return `{${Object.keys(value)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value);
 }
 
 function sentinelDigest(payload: Record<string, unknown>): string {
@@ -151,7 +140,10 @@ export function writeGuardSentinel(
     const sentinel = { ...payload, sentinelDigest: sentinelDigest(payload) } as WorkflowSentinel;
     const runDir = path.dirname(target);
     mkdirSync(runDir, { recursive: true, mode: 0o700 });
-    if (process.platform !== "win32") chmodSync(runDir, 0o700);
+    if (process.platform !== "win32") {
+      chmodSync(sentinelsDir(projectRoot), 0o700);
+      chmodSync(runDir, 0o700);
+    }
     writeFileSync(target, `${JSON.stringify(sentinel, null, 2)}\n`, { mode: 0o600, flag: "wx" });
     return sentinel;
   });
@@ -201,7 +193,7 @@ export function verifyGuardSentinel(
   const sentinel = parsed as unknown as WorkflowSentinel;
   if (sentinel.runId !== expected.runId) return fail("sentinel runId does not match");
   if (sentinel.stepId !== expected.stepId) return fail("sentinel stepId does not match");
-  if (expected.issueNumber !== undefined && sentinel.issueNumber !== expected.issueNumber) {
+  if (sentinel.issueNumber !== expected.issueNumber) {
     return fail("sentinel issueNumber does not match");
   }
   if (sentinel.sentinelDigest !== sentinelDigest(parsed)) {

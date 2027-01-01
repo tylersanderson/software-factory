@@ -73,6 +73,14 @@ describe("verifyGuardSentinel", () => {
     expect(verified.outputHash).toBe(OUTPUT_HASH);
   });
 
+  test("rejects an issue-bound sentinel for an unbound run", () => {
+    const root = makeTempDir();
+    writeGuardSentinel(root, input({ issueNumber: 5 }));
+    expect(() => verifyGuardSentinel(root, { runId: "run-1", stepId: "gate" })).toThrowError(
+      /issueNumber does not match/,
+    );
+  });
+
   test("rejects a missing sentinel", () => {
     const root = makeTempDir();
     expect(() => verifyGuardSentinel(root, { runId: "run-1", stepId: "gate" })).toThrowError(

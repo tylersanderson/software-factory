@@ -120,6 +120,14 @@
               "model": false
             }
           }
+        },
+        {
+          "if": { "properties": { "type": { "const": "agent" } } },
+          "then": {
+            "properties": {
+              "emitsSentinel": false
+            }
+          }
         }
       ]
     }

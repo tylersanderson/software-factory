@@ -40,13 +40,13 @@ export function workflowValidateCli(cwd: string, flags: WorkflowValidateFlags): 
   }
   if (result.valid) {
     process.stdout.write(
-      `Workflow valid: ${result.file} (${result.steps.length} step(s): ${result.steps.join(", ")})\n`,
+      `Workflow valid: ${safe(result.file)} (${result.steps.length} step(s): ${safe(result.steps.join(", "))})\n`,
     );
     return 0;
   }
-  process.stdout.write(`Workflow invalid: ${result.file}\n`);
+  process.stdout.write(`Workflow invalid: ${safe(result.file)}\n`);
   for (const problem of result.problems) {
-    process.stdout.write(`  - ${problem}\n`);
+    process.stdout.write(`  - ${safe(problem)}\n`);
   }
   return 1;
 }
@@ -88,7 +88,7 @@ export function workflowRunCli(cwd: string, flags: WorkflowRunFlags): number {
   }
   if (result.dryRun) {
     process.stdout.write(
-      `Workflow dry run: ${result.file} validated; no steps executed (run ${safe(result.runId)})\n`,
+      `Workflow dry run: ${safe(result.file)} validated; no steps executed (run ${safe(result.runId)})\n`,
     );
     return 0;
   }
