@@ -1,3 +1,4 @@
+import { auditCommand } from "./commands/audit.js";
 import { configCommand } from "./commands/config.js";
 import { contextCommand } from "./commands/context.js";
 import { doctorCommand } from "./commands/doctor.js";
@@ -45,6 +46,7 @@ export const COMMANDS: readonly CommandMetadata[] = [
   configCommand,
   contextCommand,
   skillCommand,
+  auditCommand,
 ];
 
 const COMMANDS_BY_NAME = new Map(COMMANDS.map((command) => [command.name, command]));

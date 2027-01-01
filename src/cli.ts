@@ -75,6 +75,12 @@ import {
   subcommandFlags,
 } from "./cli/command-metadata.js";
 import { installCliOutputErrorHandlers } from "./cli/output-errors.js";
+import {
+  auditRecordCli,
+  auditReportCli,
+  auditTraceCli,
+  auditVerifyCli,
+} from "./cli/audit-commands.js";
 
 installCliOutputErrorHandlers();
 
@@ -197,15 +203,38 @@ const cliOptions = {
   detail: { type: "string" },
   section: { type: "string" },
   edit: { type: "boolean" },
+  "run-id": { type: "string" },
+  step: { type: "string" },
+  "step-type": { type: "string" },
+  outcome: { type: "string" },
+  attempt: { type: "string" },
+  "intentional-failure": { type: "boolean" },
+  "exit-code": { type: "string" },
+  "input-hash": { type: "string" },
+  "output-hash": { type: "string" },
+  "detail-code": { type: "string" },
+  model: { type: "string" },
+  "input-tokens": { type: "string" },
+  "output-tokens": { type: "string" },
+  "cost-usd": { type: "string" },
+  "usage-unavailable": { type: "boolean" },
+  format: { type: "string" },
+  output: { type: "string" },
 } as const;
 
 type CliValues = Record<string, string | boolean | undefined>;
 
 function parseCliArgs(argv: string[]): { values: CliValues; positional: string[] } {
   try {
+    // `--pr` is a boolean marker for `worktree --pr` but carries a number on
+    // `audit record --pr <n>`; switch its type only for that invocation.
+    const options =
+      argv.includes("audit") && argv.includes("record")
+        ? { ...cliOptions, pr: { type: "string" as const } }
+        : cliOptions;
     const parsed = parseArgs({
       args: argv,
-      options: cliOptions,
+      options,
       allowPositionals: true,
       strict: true,
     });
@@ -1131,6 +1160,61 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (command === "audit") {
+    assertSubcommandFlags(values, "audit", subcommand, COMMAND_HELP.audit!);
+    if (subcommand === "verify") {
+      assertNoUnexpectedPositionals("audit", rest);
+      auditVerifyCli(cwd, bool(values, "json"));
+      return;
+    }
+    if (subcommand === "trace") {
+      assertNoUnexpectedPositionals("audit", rest.slice(1));
+      auditTraceCli(cwd, rest[0], bool(values, "json"));
+      return;
+    }
+    if (subcommand === "report") {
+      assertNoUnexpectedPositionals("audit", rest);
+      auditReportCli(cwd, {
+        ...(stringFlag(values, "format") !== undefined
+          ? { format: stringFlag(values, "format") }
+          : {}),
+        ...(stringFlag(values, "output") !== undefined
+          ? { output: stringFlag(values, "output") }
+          : {}),
+        json: bool(values, "json"),
+      });
+      return;
+    }
+    if (subcommand === "record") {
+      assertNoUnexpectedPositionals("audit", rest);
+      auditRecordCli(
+        cwd,
+        {
+          runId: stringFlag(values, "run-id"),
+          step: stringFlag(values, "step"),
+          stepType: stringFlag(values, "step-type"),
+          outcome: stringFlag(values, "outcome"),
+          attempt: stringFlag(values, "attempt"),
+          intentionalFailure: bool(values, "intentional-failure"),
+          exitCode: stringFlag(values, "exit-code"),
+          issue: stringFlag(values, "issue"),
+          pr: stringFlag(values, "pr"),
+          inputHash: stringFlag(values, "input-hash"),
+          outputHash: stringFlag(values, "output-hash"),
+          detailCode: stringFlag(values, "detail-code"),
+          model: stringFlag(values, "model"),
+          inputTokens: stringFlag(values, "input-tokens"),
+          outputTokens: stringFlag(values, "output-tokens"),
+          costUsd: stringFlag(values, "cost-usd"),
+          usageUnavailable: bool(values, "usage-unavailable"),
+        },
+        bool(values, "json"),
+      );
+      return;
+    }
+    throw new FactoryError("CLI_USAGE", `invalid audit command\n\n${COMMAND_HELP.audit}`);
+  }
+
   throw new FactoryError("CLI_USAGE", `unknown command: ${positional.join(" ")}\n\n${help()}`);
 }
 
@@ -1149,6 +1233,22 @@ const VALUE_OPTIONS = new Set([
   "detail",
   "section",
   "view",
+  "run-id",
+  "step",
+  "step-type",
+  "outcome",
+  "attempt",
+  "exit-code",
+  "issue",
+  "input-hash",
+  "output-hash",
+  "detail-code",
+  "model",
+  "input-tokens",
+  "output-tokens",
+  "cost-usd",
+  "format",
+  "output",
 ]);
 
 function positionalInvocationTokens(argv: string[]): string[] {

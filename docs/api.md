@@ -79,6 +79,14 @@ Exports:
 - `auditInputDigest(payload)` — SHA-256 hex digest helper for `inputHash`/`outputHash` fields;
 - `AuditEntry`, `AuditEntryInput`, `AuditStepType`, `AuditAttempt`, `AuditOutcome`, and `AuditVerificationResult` types, plus the `AUDIT_ENTRY_KIND`, `AUDIT_GENESIS_PREV_HASH`, `AUDIT_LOG_RELATIVE_PATH`, and `AUDIT_SCHEMA_VERSION` constants.
 
+Verified-read analysis exports (implemented in `src/core/audit-analysis.ts`, outside the vendored hook-runtime closure):
+
+- `readVerifiedAuditEntries(projectRoot)` — returns the parsed entries only after `verifyAuditChain` succeeds, so analysis never consumes tampered evidence;
+- `traceAuditRun(projectRoot, runId)` — orders a run's steps, reports the earliest `fail_workflow` entry as the origin failure distinct from downstream failures, and totals recorded agent usage while flagging unavailable usage (never estimating it);
+- `buildAuditReport(entries)` — builds the deterministic E2E reliability report: pending `punch_to_human` runs are excluded from the completed denominator, headline and clean (`passed / (passed + accidentalFailures)`) rates separate `intentionalFailure` runs, per-step `first-pass`/`rerun` metrics, chronological trend, and honest token/cost totals;
+- `formatAuditReportMarkdown(report)` — renders the report as Markdown with log-derived strings sanitized;
+- `AuditReport`, `AuditRunSummary`, `AuditRunTrace`, `AuditTracedStep`, `AuditRunOriginFailure`, `AuditStepMetrics`, `AuditAttemptMetrics`, and `AuditUsageTotals` types.
+
 Audit records are local tamper-evident workflow evidence only — never approval, authorization, or merge eligibility. Inputs and outputs are stored as digests; do not put raw issue bodies, diffs, command output, or secrets into audit fields. Agent-only usage fields are rejected on `guard`/`human` steps.
 
 ## Worktree lifecycle

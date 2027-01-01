@@ -47,6 +47,22 @@ export type {
   AuditStepType,
   AuditVerificationResult,
 } from "./core/audit.js";
+export {
+  buildAuditReport,
+  formatAuditReportMarkdown,
+  readVerifiedAuditEntries,
+  traceAuditRun,
+} from "./core/audit-analysis.js";
+export type {
+  AuditAttemptMetrics,
+  AuditReport,
+  AuditRunOriginFailure,
+  AuditRunSummary,
+  AuditRunTrace,
+  AuditStepMetrics,
+  AuditTracedStep,
+  AuditUsageTotals,
+} from "./core/audit-analysis.js";
 export { evaluateExecCommand } from "./core/guard.js";
 export type { GuardDecision, GuardOptions } from "./core/guard.js";
 export {
