@@ -89,6 +89,21 @@ Verified-read analysis exports (implemented in `src/core/audit-analysis.ts`, out
 
 Audit records are local tamper-evident workflow evidence only — never approval, authorization, or merge eligibility. Inputs and outputs are stored as digests; do not put raw issue bodies, diffs, command output, or secrets into audit fields. Agent-only usage fields are rejected on `guard`/`human` steps.
 
+## Declarative workflow runner and sentinels
+
+Exports:
+
+- `validateWorkflowDocument(input, config)` — deterministic validation of unknown input as a `schemaVersion: 1` workflow document, returning `{ workflow?, problems }` with every problem collected;
+- `validateWorkflowFile(projectRoot, config, file?)` — resolve and validate a workflow file (default `.factory/workflow.json`), refusing paths outside the checkout;
+- `runWorkflow(projectRoot, config, options?)` — execute a validated workflow (`RunWorkflowOptions` supports `file`, `issueNumber`, `runId`, `dryRun`), running `agent`/`guard` steps as argv arrays without shell interpolation, enforcing `requiresSentinel`/`handoffSchema`/`permissions: "read-only"`/bounded `maxReruns`, appending hash-chained audit entries with digest-only evidence, and returning `WorkflowRunResult` with outcome `pass`, `fail_workflow`, or `punch_to_human` and exit codes `0`/`1`/`2`;
+- `validateHandoff(schema, document)` — evaluate the minimal handoff schema subset (`type`, `required`, `properties`, `additionalProperties`, `items`, `enum`);
+- `writeGuardSentinel(projectRoot, input)` — write a digest-bound guard sentinel under `.factory/sentinels/<runId>/<stepId>.json` under the factory lock with owner-only permissions, symlink refusal, and single-emission overwrite refusal;
+- `verifyGuardSentinel(projectRoot, expected)` — fail-closed sentinel verification rejecting missing, empty, malformed, tampered, non-guard, mismatched run/step/issue, broad-permission, or symlinked records;
+- constants `WORKFLOW_SCHEMA_VERSION`, `WORKFLOW_DEFAULT_RELATIVE_PATH`, `WORKFLOW_VALIDATE_TYPE`, `WORKFLOW_RUN_TYPE`, `WORKFLOW_SENTINEL_SCHEMA_VERSION`, `WORKFLOW_SENTINEL_KIND`, and `WORKFLOW_SENTINELS_RELATIVE_DIR`;
+- types `WorkflowDefinition`, `WorkflowStep`, `WorkflowExecutableStep`, `WorkflowHumanStep`, `WorkflowStepType`, `WorkflowStepPermissions`, `WorkflowStepExecution`, `WorkflowRunOutcome`, `WorkflowRunResult`, `WorkflowValidationResult`, `WorkflowSentinel`, and `WorkflowSentinelInput`.
+
+`runWorkflow` executes configured step commands in the trusted checkout; like `runVerificationCommand`, it is a primitive for trusted workflow definitions, not a safe executor for untrusted input. Sentinel and audit records remain local tamper-evident workflow evidence, never approval or merge eligibility.
+
 ## Worktree lifecycle
 
 Exports include:

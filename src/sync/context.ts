@@ -103,6 +103,7 @@ export function buildProjectContextSections(
     issueOwnershipRule,
     reviewRecordsRule,
     auditLogRule,
+    sentinelsRule,
   ] = baseContextRules(config);
   const coreLines = [
     `- Base branch: \`${config.baseBranch}\``,
@@ -119,6 +120,7 @@ export function buildProjectContextSections(
     `- ${issueOwnershipRule}`,
     `- ${reviewRecordsRule}`,
     `- ${auditLogRule}`,
+    `- ${sentinelsRule}`,
     "- Strict issue-worktree creation/reuse requires matching implementation ownership; never bypass an ownership refusal with manual git worktree or branch operations.",
     "- Strict implementation requires a current ready specification digest binding; never create, edit, copy, or delete ready-binding comments or otherwise mutate them with `gh` or the GitHub API.",
     `- Never execute dependency installation, build, test, or verification commands directly inside a factory PR worktree; use \`${cliPrefix} pr verify\` or \`${cliPrefix} pr exec\` so configured isolation is used.`,

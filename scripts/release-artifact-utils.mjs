@@ -141,6 +141,7 @@ export const EXPECTED_ASSET_FILES = new Set([
   "assets/schema/factory-config.local.schema.json",
   "assets/schema/factory-config.schema.json",
   "assets/schema/pr-merge-readiness.schema.json",
+  "assets/schema/workflow.schema.json",
   "assets/skills/factory-review/SKILL.md",
   "assets/skills/factory-run/SKILL.md",
   "assets/skills/factory-spec/SKILL.md",

@@ -130,3 +130,34 @@ export {
 } from "./core/config.js";
 export { FACTORY_LIFECYCLE_LABELS } from "./core/config.js";
 export type { FactoryLifecycleLabel } from "./core/config.js";
+export {
+  runWorkflow,
+  validateHandoff,
+  validateWorkflowDocument,
+  validateWorkflowFile,
+  WORKFLOW_DEFAULT_RELATIVE_PATH,
+  WORKFLOW_RUN_TYPE,
+  WORKFLOW_SCHEMA_VERSION,
+  WORKFLOW_VALIDATE_TYPE,
+} from "./core/workflow.js";
+export type {
+  RunWorkflowOptions,
+  WorkflowDefinition,
+  WorkflowExecutableStep,
+  WorkflowHumanStep,
+  WorkflowRunOutcome,
+  WorkflowRunResult,
+  WorkflowStep,
+  WorkflowStepExecution,
+  WorkflowStepPermissions,
+  WorkflowStepType,
+  WorkflowValidationResult,
+} from "./core/workflow.js";
+export {
+  verifyGuardSentinel,
+  writeGuardSentinel,
+  WORKFLOW_SENTINEL_KIND,
+  WORKFLOW_SENTINEL_SCHEMA_VERSION,
+  WORKFLOW_SENTINELS_RELATIVE_DIR,
+} from "./core/workflow-sentinels.js";
+export type { WorkflowSentinel, WorkflowSentinelInput } from "./core/workflow-sentinels.js";

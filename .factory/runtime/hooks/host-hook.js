@@ -354,7 +354,7 @@ export async function runHostGuard(host, payload) {
     }
     return 0;
 }
-const PROTECTED_FACTORY_STORE = /(?:^|\/)\.factory\/(?:approvals|escalations|issue-ownership|reviews|audit)(?:\/|$)/;
+const PROTECTED_FACTORY_STORE = /(?:^|\/)\.factory\/(?:approvals|escalations|issue-ownership|reviews|audit|sentinels)(?:\/|$)/;
 const WRITE_TOOL_NAME = /^(?:write|edit|multi_?edit|notebook_?edit|apply_?patch|create|str_replace\w*)$/i;
 function isPlainObject(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);

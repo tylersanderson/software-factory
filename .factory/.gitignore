@@ -7,4 +7,5 @@ approvals/
 escalations/
 reviews/
 audit/
+sentinels/
 config.local.json

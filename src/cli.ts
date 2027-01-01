@@ -81,6 +81,7 @@ import {
   auditTraceCli,
   auditVerifyCli,
 } from "./cli/audit-commands.js";
+import { workflowRunCli, workflowValidateCli } from "./cli/workflow-commands.js";
 
 installCliOutputErrorHandlers();
 
@@ -223,6 +224,7 @@ const cliOptions = {
   "usage-unavailable": { type: "boolean" },
   format: { type: "string" },
   output: { type: "string" },
+  file: { type: "string" },
 } as const;
 
 type CliValues = Record<string, string | boolean | undefined>;
@@ -1227,6 +1229,33 @@ async function main(): Promise<void> {
     throw new FactoryError("CLI_USAGE", `invalid audit command\n\n${COMMAND_HELP.audit}`);
   }
 
+  if (command === "workflow") {
+    assertSubcommandFlags(values, "workflow", subcommand, COMMAND_HELP.workflow!);
+    assertNoUnexpectedPositionals("workflow", rest);
+    if (subcommand === "validate") {
+      process.exitCode = workflowValidateCli(cwd, {
+        ...(stringFlag(values, "file") !== undefined ? { file: stringFlag(values, "file") } : {}),
+        json: bool(values, "json"),
+      });
+      return;
+    }
+    if (subcommand === "run") {
+      process.exitCode = workflowRunCli(cwd, {
+        ...(stringFlag(values, "file") !== undefined ? { file: stringFlag(values, "file") } : {}),
+        ...(stringFlag(values, "issue") !== undefined
+          ? { issue: stringFlag(values, "issue") }
+          : {}),
+        ...(stringFlag(values, "run-id") !== undefined
+          ? { runId: stringFlag(values, "run-id") }
+          : {}),
+        dryRun: bool(values, "dry-run"),
+        json: bool(values, "json"),
+      });
+      return;
+    }
+    throw new FactoryError("CLI_USAGE", `invalid workflow command\n\n${COMMAND_HELP.workflow}`);
+  }
+
   throw new FactoryError("CLI_USAGE", `unknown command: ${positional.join(" ")}\n\n${help()}`);
 }
 
@@ -1261,6 +1290,7 @@ const VALUE_OPTIONS = new Set([
   "cost-usd",
   "format",
   "output",
+  "file",
 ]);
 
 function positionalInvocationTokens(argv: string[]): string[] {
