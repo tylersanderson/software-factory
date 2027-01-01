@@ -30,6 +30,9 @@ The currently defined feature is:
 
 - `project-docs-object-form` — the committed input uses object-form `projectDocs` entries that hook runtimes from before conditional project-document support reject.
 
+- `security-approved-models` — the committed input sets `security.approvedModels`, which older runtimes reject as an unknown key.
+- `security-extended-hooks` — the committed input sets `security.extendedHooks`, which older runtimes reject as an unknown key.
+
 When a future release admits additive input that supported older vendored hook runtimes cannot parse, that release must also define a feature identifier here and document its compatibility boundary. Unknown identifiers fail closed with `CONFIG_RUNTIME_COMPATIBILITY_UNSUPPORTED`, which tells operators to upgrade sfactory or correct the declaration. Hook runtime diagnostics use the committed declaration plus structural config evidence to emit stable `sfactory-config-compatibility=<kind>` classification markers instead of depending on one parser-message substring. Runtimes copied before this classification contract cannot use the marker; see [compatibility.md](compatibility.md#vendored-hook-runtime-input-compatibility) for the legacy limitation.
 
 ### `agents.targets`, `agents.hooks`, `agents.skills`, and `agents.instructions`
@@ -363,6 +366,18 @@ Untrusted-author and control-plane PR checkout exceptions are authorized only th
 `isolated` requires dependency installation, build, test, and verification commands in PR worktrees to run through the configured isolation provider. Use `sfactory pr verify` or `sfactory pr exec`; do not execute those commands directly inside a PR worktree. `host` is explicit unsafe compatibility mode: PR-controlled code receives host filesystem, network, credential, and account exposure according to the local environment. Doctor and generated context warn prominently.
 
 `strictCommandPolicy` hardens the shell guard against common nested-shell payloads, dangerous GraphQL mutation names, GitHub API mutation endpoints, lifecycle-label mutation, catastrophic recursive removal shapes, conservative credential-file access shapes, and recognized dynamic execution inside factory PR worktrees. It remains accident prevention, not sandboxing. Disabling it is an explicit risk acceptance.
+
+### `security.approvedModels`
+
+Default: `[]`
+
+Optional allowlist of compact model identifiers (1-128 characters of letters, digits, and `. _ : / @ + -`; unique). When non-empty, `sfactory audit record --step-type agent` requires `--model` and fails closed with `INVALID_INPUT` when the model is missing or not listed, before anything is appended. An empty list allows any valid model. This is recording-time policy, not a runtime model gate, and cannot be overridden in `.factory/config.local.json`. Declare `runtimeCompatibility.requiredFeatures: ["security-approved-models"]` when setting it.
+
+### `security.extendedHooks`
+
+Default: `false`
+
+Opt in to generating `PostToolUse` and `SubagentStop` hooks (`node .factory/runtime/hooks/host-hook.js <host> post-tool|subagent-stop`) for hosts whose adapter declares `supportsExtendedHooks` (`devin` and `claude`). Other hosts are skipped without touching their files. Disabling the option strips only factory-owned entries and preserves user hooks. Hooks fail closed (exit 2 with a blocking JSON decision) on malformed input or an unresolvable primary checkout. `post-tool` blocks writes to protected `.factory/` stores and write tools while `SFACTORY_READ_ONLY=1`; `subagent-stop` blocks when the audit chain fails verification. Declare `runtimeCompatibility.requiredFeatures: ["security-extended-hooks"]` when enabling it; local overrides are rejected.
 
 ### `isolation.provider` and `isolation.image`
 

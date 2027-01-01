@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { cleanupTempDirs, createGitRepo, git, writeFactoryConfig } from "../helpers/git-fixture.js";
 import { injectManagedFile } from "../helpers/managed-fixture.js";
 import { expectCliSuccess, runCli } from "../helpers/cli.js";
@@ -725,3 +726,145 @@ describe("guard denial audit recording", () => {
     expect(existsSync(path.join(repo, ".factory", "audit"))).toBe(false);
   });
 });
+
+describe("extended hooks (PostToolUse / SubagentStop)", () => {
+  const auditPath = (repo: string) => path.join(repo, ".factory", "audit", "audit.jsonl");
+  const auditEntries = (repo: string) =>
+    existsSync(auditPath(repo))
+      ? readFileSync(auditPath(repo), "utf8")
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => JSON.parse(line) as Record<string, unknown>)
+      : [];
+
+  test.each(["post-tool", "subagent-stop"] as const)(
+    "%s fails closed on malformed JSON and non-object payloads",
+    (kind) => {
+      const repo = createGitRepo();
+      writeFactoryConfig(repo);
+      for (const host of ["devin", "claude"]) {
+        const malformed = spawnSync(process.execPath, [hostHook, host, kind], {
+          input: "{",
+          encoding: "utf8",
+          cwd: repo,
+        });
+        expect(malformed.status, host).toBe(2);
+        expect(malformed.stdout).toContain('"decision":"block"');
+        const scalar = runHostHook(host, kind, null);
+        expect(scalar.status, host).toBe(2);
+      }
+    },
+  );
+
+  test.each(["post-tool", "subagent-stop"] as const)(
+    "%s fails closed when the primary checkout cannot be resolved",
+    (kind) => {
+      const nonRepo = makeNonRepoDir();
+      const result = runHostHook("devin", kind, { cwd: nonRepo });
+      expect(result.status).toBe(2);
+      expect(result.stdout).toContain("primary checkout");
+    },
+  );
+
+  test("unsupported hosts reject extended hook kinds", () => {
+    const result = runHostHook("codex", "post-tool", { cwd: process.cwd() });
+    expect(result.status).toBe(64);
+  });
+
+  test("post-tool blocks writes to protected .factory stores and audits hash-only entries", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const secret = "TOP-SECRET-FILE-CONTENT";
+    const denied = runHostHook("devin", "post-tool", {
+      cwd: repo,
+      tool_name: "write",
+      tool_input: {
+        file_path: path.join(repo, ".factory", "approvals", "x.json"),
+        content: secret,
+      },
+    });
+    expect(denied.status).toBe(2);
+    expect(denied.stdout).toContain('"decision":"block"');
+    const allowed = runHostHook("claude", "post-tool", {
+      cwd: repo,
+      tool_name: "Write",
+      tool_input: { file_path: path.join(repo, "src", "a.ts"), content: secret },
+    });
+    expect(allowed.status).toBe(0);
+    expect(allowed.stdout).toBe("");
+    const entries = auditEntries(repo);
+    expect(entries.map((entry) => entry.step)).toEqual(["guard.posttool", "guard.posttool"]);
+    expect(entries.map((entry) => entry.outcome)).toEqual(["fail_workflow", "pass"]);
+    expect(entries[0]?.detailCode).toBe("POSTTOOL_DENIED");
+    expect(readFileSync(auditPath(repo), "utf8")).not.toContain(secret);
+    expect(entries[0]?.inputHash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test("post-tool blocks write tools under SFACTORY_READ_ONLY=1 but not read tools", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const payload = (tool_name: string) => ({
+      cwd: repo,
+      tool_name,
+      tool_input: { file_path: path.join(repo, "a.ts") },
+    });
+    const env = { SFACTORY_READ_ONLY: "1" };
+    expect(runHostHook("devin", "post-tool", payload("edit"), env).status).toBe(2);
+    expect(runHostHook("devin", "post-tool", payload("read"), env).status).toBe(0);
+    expect(runHostHook("devin", "post-tool", payload("edit")).status).toBe(0);
+  });
+
+  test("subagent-stop records a hash-only audit entry and detects tampering", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    const ok = runHostHook("claude", "subagent-stop", {
+      cwd: repo,
+      session_id: "s1",
+      agent_id: "a1",
+    });
+    expect(ok.status).toBe(0);
+    expect(auditEntries(repo).map((entry) => entry.step)).toEqual(["guard.subagent-stop"]);
+    const raw = readFileSync(auditPath(repo), "utf8");
+    writeFileSync(auditPath(repo), `${raw.slice(0, 20)}x${raw.slice(21)}`);
+    const tampered = runHostHook("claude", "subagent-stop", { cwd: repo });
+    expect(tampered.status).toBe(2);
+    expect(tampered.stdout).toContain("AUDIT_CORRUPT");
+  });
+
+  test.each(["post-tool", "subagent-stop"] as const)(
+    "%s in a linked worktree delegates to a version-skewed primary runtime and fails closed when it errors",
+    (kind) => {
+      const repo = createGitRepo();
+      writeFactoryConfig(repo);
+      expectCliSuccess(runCli(["sync"], repo));
+      git(repo, ["add", "."]);
+      git(repo, ["commit", "-qm", "install factory runtime"]);
+      const linked = path.join(path.dirname(repo), "repo-linked-ext-wt");
+      git(repo, ["worktree", "add", "--detach", linked, "HEAD"]);
+      const primaryRuntime = path.join(repo, ".factory", "runtime");
+      writeFileSync(
+        path.join(primaryRuntime, "package.json"),
+        '{ "type": "module", "version": "0.0.0-primary" }\n',
+      );
+      const stub = `export async function runHostGuard() { return 0; }\nexport async function runHostSessionStart() { return 0; }\nexport async function runHostPostTool() { throw new Error("primary post boom"); }\n`;
+      writeFileSync(path.join(primaryRuntime, "hooks", "host-hook.js"), stub);
+      const result = runHostHook(
+        "devin",
+        kind,
+        { cwd: linked },
+        {},
+        path.join(linked, ".factory", "runtime", "hooks", "host-hook.js"),
+      );
+      expect(result.status).toBe(2);
+      expect(result.stdout).toContain('"decision":"block"');
+      expect(result.stderr).toContain(
+        kind === "post-tool" ? "primary post boom" : "does not support subagent-stop hooks",
+      );
+    },
+  );
+});
+
+function makeNonRepoDir(): string {
+  return mkdtempSync(path.join(tmpdir(), "factory-no-repo-"));
+}

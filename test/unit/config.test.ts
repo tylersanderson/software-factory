@@ -8,6 +8,7 @@ import {
   loadConfig,
   loadConfigWithProvenance,
   classifyConfigRuntimeCompatibility,
+  assertApprovedModel,
   validateConfig as validateConfigRaw,
   validateLocalConfigOverride,
 } from "../../src/core/config.js";
@@ -685,6 +686,8 @@ describe("local configuration overlay", () => {
   test("rejects policy keys, unknown keys, and disabling isolation locally", () => {
     for (const input of [
       { schemaVersion: 1, security: { prExecutionMode: "host" } },
+      { schemaVersion: 1, security: { approvedModels: ["x"] } },
+      { schemaVersion: 1, security: { extendedHooks: true } },
       { schemaVersion: 1, agents: { targets: ["devin"] } },
       { schemaVersion: 1, verifyCommand: "npm test" },
       { schemaVersion: 1, pathScopes: {} },
@@ -734,5 +737,54 @@ describe("local configuration overlay", () => {
     symlinkSync(outside, localPath);
 
     expect(() => loadConfigWithProvenance(dir)).toThrow(/symlink/);
+  });
+});
+
+describe("security.approvedModels and security.extendedHooks", () => {
+  test("default to an empty allowlist and disabled extended hooks", () => {
+    const config = validateConfig({});
+    expect(config.security.approvedModels).toEqual([]);
+    expect(config.security.extendedHooks).toBe(false);
+  });
+
+  test("accept compact unique model identifiers and reject malformed allowlists", () => {
+    expect(
+      validateConfig({ security: { approvedModels: ["claude-sonnet-4-5", "openai/gpt-5.1:high"] } })
+        .security.approvedModels,
+    ).toEqual(["claude-sonnet-4-5", "openai/gpt-5.1:high"]);
+    for (const approvedModels of [[""], ["a b"], ["a", "a"], ["x".repeat(129)], "gpt", [1]]) {
+      expect(
+        () => validateConfig({ security: { approvedModels } }),
+        JSON.stringify(approvedModels),
+      ).toThrow(/security\.approvedModels/);
+    }
+    expect(() => validateConfig({ security: { extendedHooks: "yes" } })).toThrow(
+      /security\.extendedHooks/,
+    );
+  });
+
+  test("register the runtime compatibility features", () => {
+    const config = validateConfig({
+      runtimeCompatibility: {
+        requiredFeatures: ["security-approved-models", "security-extended-hooks"],
+      },
+    });
+    expect(config.runtimeCompatibility.requiredFeatures).toHaveLength(2);
+  });
+
+  test("assertApprovedModel allows anything when empty and fails closed otherwise", () => {
+    const open = validateConfig({});
+    expect(() => assertApprovedModel(open, undefined)).not.toThrow();
+    expect(() => assertApprovedModel(open, "any-model")).not.toThrow();
+    const strict = validateConfig({ security: { approvedModels: ["gpt-5"] } });
+    expect(() => assertApprovedModel(strict, "gpt-5")).not.toThrow();
+    for (const model of [undefined, "other"]) {
+      try {
+        assertApprovedModel(strict, model);
+        expect.unreachable();
+      } catch (error) {
+        expect(factoryErrorCode(error)).toBe("INVALID_INPUT");
+      }
+    }
   });
 });

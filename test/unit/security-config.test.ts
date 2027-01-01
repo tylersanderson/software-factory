@@ -16,6 +16,8 @@ describe("security and isolation configuration", () => {
       readyApprovers: [],
       prExecutionMode: "isolated",
       strictCommandPolicy: true,
+      approvedModels: [],
+      extendedHooks: false,
     });
     expect(config.isolation.provider).toBe("none");
     expect(config.isolation.network).toBe("none");

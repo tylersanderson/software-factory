@@ -12,7 +12,11 @@ export const FACTORY_LIFECYCLE_LABELS = [
     "factory:needs-human",
     "factory:failed",
 ];
-export const FACTORY_RUNTIME_COMPATIBILITY_FEATURES = ["project-docs-object-form"];
+export const FACTORY_RUNTIME_COMPATIBILITY_FEATURES = [
+    "project-docs-object-form",
+    "security-approved-models",
+    "security-extended-hooks",
+];
 export const RUNTIME_CONFIG_COMPATIBILITY_MARKER_PREFIX = "sfactory-config-compatibility=";
 /**
  * Project-local `$schema` reference written into `.factory/config.json` for
@@ -89,6 +93,8 @@ export const DEFAULT_CONFIG = {
         readyApprovers: [],
         prExecutionMode: "isolated",
         strictCommandPolicy: true,
+        approvedModels: [],
+        extendedHooks: false,
     },
     isolation: {
         provider: "none",
@@ -295,8 +301,25 @@ function validateEnum(value, allowed, field, fallback) {
     }
     return value;
 }
+const APPROVED_MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$/;
 function validateSecurity(input) {
-    assertAllowedKeys(input, ["lifecycleMode", "readyApprovers", "prExecutionMode", "strictCommandPolicy"], "security");
+    assertAllowedKeys(input, [
+        "lifecycleMode",
+        "readyApprovers",
+        "prExecutionMode",
+        "strictCommandPolicy",
+        "approvedModels",
+        "extendedHooks",
+    ], "security");
+    const approvedModels = readStringArray(input.approvedModels, "security.approvedModels");
+    for (const [index, model] of approvedModels.entries()) {
+        if (!APPROVED_MODEL_PATTERN.test(model)) {
+            throw new FactoryError("CONFIG_INVALID", `security.approvedModels[${index}] must be a compact model identifier (1-128 characters: letters, digits, and . _ : / @ + -)`);
+        }
+    }
+    if (new Set(approvedModels).size !== approvedModels.length) {
+        throw new FactoryError("CONFIG_INVALID", "security.approvedModels must not contain duplicates");
+    }
     const readyApprovers = readStringArray(input.readyApprovers, "security.readyApprovers");
     validatePromptStrings(readyApprovers, "security.readyApprovers");
     const normalized = readyApprovers.map((login) => login.trim());
@@ -311,7 +334,19 @@ function validateSecurity(input) {
         readyApprovers: normalized,
         prExecutionMode: validateEnum(input.prExecutionMode, ["isolated", "host"], "security.prExecutionMode", DEFAULT_CONFIG.security.prExecutionMode),
         strictCommandPolicy: readBoolean(input.strictCommandPolicy, "security.strictCommandPolicy", DEFAULT_CONFIG.security.strictCommandPolicy),
+        approvedModels,
+        extendedHooks: readBoolean(input.extendedHooks, "security.extendedHooks", DEFAULT_CONFIG.security.extendedHooks),
     };
+}
+export function assertApprovedModel(config, model) {
+    const approved = config.security.approvedModels;
+    if (approved.length === 0)
+        return;
+    if (model === undefined || !approved.includes(model)) {
+        throw new FactoryError("INVALID_INPUT", model === undefined
+            ? "security.approvedModels is configured; a model is required and must be on the allowlist"
+            : `model is not in security.approvedModels: ${model}`);
+    }
 }
 function validateIsolation(input) {
     assertAllowedKeys(input, [

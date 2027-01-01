@@ -55,6 +55,22 @@ describe("adapter capability completeness", () => {
   });
 });
 
+describe("extended hook capability", () => {
+  test("supportsExtendedHooks is true only for devin and claude and matches codec support", () => {
+    for (const adapter of Object.values(AGENT_ADAPTERS)) {
+      expect(adapter.supportsExtendedHooks, adapter.target).toBe(
+        adapter.target === "devin" || adapter.target === "claude",
+      );
+      const codec = HOST_HOOK_CODECS[adapter.target as keyof typeof HOST_HOOK_CODECS];
+      if (codec) {
+        expect(typeof codec.encodeExtendedHookDeny === "function", adapter.target).toBe(
+          adapter.supportsExtendedHooks,
+        );
+      }
+    }
+  });
+});
+
 describe("hook host validation", () => {
   test("isHookHost rejects prototype-chain property names", async () => {
     const { isHookHost } = await import("../../src/agents/hook-codecs.js");

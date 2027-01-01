@@ -16,6 +16,9 @@ function claudeDeny(reason) {
         exitCode: 0,
     };
 }
+function extendedHookDeny(reason) {
+    return { json: { decision: "block", reason }, stderrText: reason, exitCode: 2 };
+}
 function genericProbe(cwd, command = "git status --short") {
     return { cwd, tool_input: { command, workdir: cwd } };
 }
@@ -30,6 +33,7 @@ function sessionContextJson(additionalContext) {
 export const HOST_HOOK_CODECS = {
     devin: {
         host: "devin",
+        encodeExtendedHookDeny: extendedHookDeny,
         projectEnvVar: "DEVIN_PROJECT_DIR",
         extractCommand: toolInputCommand,
         encodeGuardDeny: (reason) => ({ json: { decision: "block", reason }, exitCode: 2 }),
@@ -38,6 +42,7 @@ export const HOST_HOOK_CODECS = {
     },
     claude: {
         host: "claude",
+        encodeExtendedHookDeny: extendedHookDeny,
         projectEnvVar: "CLAUDE_PROJECT_DIR",
         extractCommand: toolInputCommand,
         encodeGuardDeny: claudeDeny,
@@ -132,6 +137,20 @@ export function verifyGuardDenyOutput(host, status, stdout, stderr) {
     return status === 0 && parsed?.decision === "deny"
         ? { ok: true, detail: "guard runtime blocked a protected command" }
         : fail('exit 0 with stdout decision="deny"');
+}
+/**
+ * Verifies the fail-closed wire contract for extended (PostToolUse /
+ * SubagentStop) hook denials: exit 2, a blocking JSON decision, and a stderr
+ * reason.
+ */
+export function verifyExtendedHookDenyOutput(status, stdout, stderr) {
+    const parsed = parseJsonOutput(stdout);
+    return status === 2 && parsed?.decision === "block" && stderr.trim().length > 0
+        ? { ok: true, detail: "blocked a fail-closed probe" }
+        : {
+            ok: false,
+            detail: `deny probe did not produce the expected block encoding (exit 2, stdout decision="block", stderr reason); status=${status ?? "none"}, stdout=${stdout.trim() || "empty"}, stderr=${stderr.trim() || "empty"}`,
+        };
 }
 export function isHookHost(value) {
     return typeof value === "string" && Object.hasOwn(HOST_HOOK_CODECS, value);

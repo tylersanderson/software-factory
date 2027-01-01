@@ -406,3 +406,50 @@ describe("non-Devin host hook preservation", () => {
     expect(existsSync(file)).toBe(true);
   });
 });
+
+describe("extended hook generation", () => {
+  const readJson = (repo: string, file: string) =>
+    JSON.parse(readFileSync(path.join(repo, file), "utf8")) as Record<string, unknown>;
+
+  function configure(repo: string, extendedHooks: boolean, targets: string[]): void {
+    writeFactoryConfig(repo, {
+      agents: { targets, hooks: true, skills: false },
+      security: { lifecycleMode: "advisory", prExecutionMode: "host", extendedHooks },
+    });
+  }
+
+  test("devin and claude get PostToolUse/SubagentStop only when enabled, preserving user hooks", () => {
+    const repo = createGitRepo();
+    configure(repo, false, ["devin", "claude", "codex", "cursor"]);
+    syncProject(repo, { packageScripts: false });
+    expect(readJson(repo, ".devin/hooks.v1.json")).not.toHaveProperty("PostToolUse");
+    expect(readJson(repo, ".claude/settings.json").hooks).not.toHaveProperty("SubagentStop");
+
+    const devinPath = path.join(repo, ".devin", "hooks.v1.json");
+    const devin = readJson(repo, ".devin/hooks.v1.json");
+    devin.PostToolUse = [{ hooks: [{ type: "command", command: "echo user-post" }] }];
+    writeFileSync(devinPath, `${JSON.stringify(devin, null, 2)}\n`);
+    const codexBefore = readFileSync(path.join(repo, ".codex", "hooks.json"), "utf8");
+    const cursorBefore = readFileSync(path.join(repo, ".cursor", "hooks.json"), "utf8");
+
+    configure(repo, true, ["devin", "claude", "codex", "cursor"]);
+    syncProject(repo, { packageScripts: false });
+    const enabled = readJson(repo, ".devin/hooks.v1.json");
+    expect(JSON.stringify(enabled.PostToolUse)).toContain("echo user-post");
+    expect(JSON.stringify(enabled.PostToolUse)).toContain("devin post-tool");
+    expect(JSON.stringify(enabled.SubagentStop)).toContain("devin subagent-stop");
+    const claudeHooks = readJson(repo, ".claude/settings.json").hooks as Record<string, unknown>;
+    expect(JSON.stringify(claudeHooks.PostToolUse)).toContain("post-tool");
+    expect(JSON.stringify(claudeHooks.SubagentStop)).toContain("subagent-stop");
+    expect(readFileSync(path.join(repo, ".codex", "hooks.json"), "utf8")).toBe(codexBefore);
+    expect(readFileSync(path.join(repo, ".cursor", "hooks.json"), "utf8")).toBe(cursorBefore);
+
+    configure(repo, false, ["devin", "claude", "codex", "cursor"]);
+    syncProject(repo, { packageScripts: false });
+    const stripped = readJson(repo, ".devin/hooks.v1.json");
+    expect(JSON.stringify(stripped.PostToolUse)).toContain("echo user-post");
+    expect(JSON.stringify(stripped.PostToolUse)).not.toContain("post-tool");
+    expect(stripped).not.toHaveProperty("SubagentStop");
+    expect(readJson(repo, ".claude/settings.json").hooks).not.toHaveProperty("PostToolUse");
+  });
+});

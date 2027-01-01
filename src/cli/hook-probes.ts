@@ -1,14 +1,20 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { AGENT_ADAPTERS } from "../agents/adapters.js";
-import { HOST_HOOK_CODECS, isHookHost, verifyGuardDenyOutput } from "../agents/hook-codecs.js";
+import {
+  HOST_HOOK_CODECS,
+  isHookHost,
+  verifyExtendedHookDenyOutput,
+  verifyGuardDenyOutput,
+  type ExtendedHookKind,
+} from "../agents/hook-codecs.js";
 import {
   loadConfig,
   RUNTIME_CONFIG_COMPATIBILITY_MARKER_PREFIX,
   type FactoryConfig,
 } from "../core/config.js";
 import { formatPrimaryCheckoutCommandGuidance, inferCliPrefix } from "../core/cli-invocation.js";
-import { getPrimaryCheckoutRoot, runCommand } from "../core/git.js";
+import { getPrimaryCheckoutRoot, runCommand, sanitizeGitEnvironment } from "../core/git.js";
 
 export function hookEntrypoint(cwd: string, installMode: "linked" | "vendored"): string {
   return installMode === "linked"
@@ -164,9 +170,55 @@ export function probeHostSession(
   }
 }
 
+export function probeExtendedHook(
+  cwd: string,
+  target: string,
+  kind: ExtendedHookKind,
+  installMode: "linked" | "vendored" = "vendored",
+): { ok: boolean; detail: string } {
+  const runtime = hookEntrypoint(cwd, installMode);
+  if (!existsSync(runtime)) {
+    return { ok: false, detail: missingRuntimeDetail(installMode, inferCliPrefix(cwd)) };
+  }
+  const env: NodeJS.ProcessEnv = {
+    ...sanitizeGitEnvironment(process.env),
+    SFACTORY_HOOK_PROBE: "1",
+  };
+  delete env.SFACTORY_READ_ONLY;
+  const allowPayload =
+    kind === "post-tool"
+      ? { cwd, tool_name: "Read", tool_input: { file_path: path.join(cwd, "README.md") } }
+      : { cwd };
+  const probe = runCommand(process.execPath, [runtime, target, kind], cwd, {
+    allowFailure: true,
+    input: JSON.stringify(allowPayload),
+    timeoutMs: 5_000,
+    env,
+  });
+  const probeOutput = (probe.stdout || probe.stderr).trim();
+  if (!probe.ok || probeOutput) {
+    return {
+      ok: false,
+      detail: `${kind} allow probe ${probe.ok ? `unexpectedly emitted output: ${probeOutput}` : `exited ${probe.status ?? "without a status"}: ${probeOutput || "no output"}`}`,
+    };
+  }
+  const deny = runCommand(process.execPath, [runtime, target, kind], cwd, {
+    allowFailure: true,
+    input: "{",
+    timeoutMs: 5_000,
+    env,
+  });
+  const denied = verifyExtendedHookDenyOutput(deny.status, deny.stdout, deny.stderr);
+  if (!denied.ok) return { ok: false, detail: `${kind} ${denied.detail}` };
+  return {
+    ok: true,
+    detail: `${kind} runtime allowed a benign payload and failed closed on malformed input`,
+  };
+}
+
 export interface ConfiguredHookProbe {
   target: string;
-  kind: "installed" | "guard" | "session";
+  kind: "installed" | "guard" | "session" | ExtendedHookKind;
   ok: boolean;
   detail: string;
   required: boolean;
@@ -204,6 +256,12 @@ export function probeConfiguredHooks(cwd: string, config: FactoryConfig): Config
         detail: session.detail,
         required: false,
       });
+    }
+    if (config.security.extendedHooks && adapter.supportsExtendedHooks) {
+      for (const kind of ["post-tool", "subagent-stop"] as const) {
+        const extended = probeExtendedHook(cwd, target, kind, installMode);
+        results.push({ target, kind, ok: extended.ok, detail: extended.detail, required: true });
+      }
     }
   }
   return results;

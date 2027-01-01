@@ -92,6 +92,8 @@ export interface SecurityConfig {
   readyApprovers: string[];
   prExecutionMode: "isolated" | "host";
   strictCommandPolicy: boolean;
+  approvedModels: string[];
+  extendedHooks: boolean;
 }
 
 export interface IsolationConfig {
@@ -129,7 +131,11 @@ export type ProjectDocumentConfig =
       cue: string;
     };
 
-export const FACTORY_RUNTIME_COMPATIBILITY_FEATURES = ["project-docs-object-form"] as const;
+export const FACTORY_RUNTIME_COMPATIBILITY_FEATURES = [
+  "project-docs-object-form",
+  "security-approved-models",
+  "security-extended-hooks",
+] as const;
 export type FactoryRuntimeCompatibilityFeature =
   (typeof FACTORY_RUNTIME_COMPATIBILITY_FEATURES)[number];
 
@@ -283,6 +289,8 @@ export const DEFAULT_CONFIG: FactoryConfig = {
     readyApprovers: [],
     prExecutionMode: "isolated",
     strictCommandPolicy: true,
+    approvedModels: [],
+    extendedHooks: false,
   },
   isolation: {
     provider: "none",
@@ -566,12 +574,33 @@ function validateEnum<T extends string>(
   return value as T;
 }
 
+const APPROVED_MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$/;
+
 function validateSecurity(input: Record<string, unknown>): SecurityConfig {
   assertAllowedKeys(
     input,
-    ["lifecycleMode", "readyApprovers", "prExecutionMode", "strictCommandPolicy"],
+    [
+      "lifecycleMode",
+      "readyApprovers",
+      "prExecutionMode",
+      "strictCommandPolicy",
+      "approvedModels",
+      "extendedHooks",
+    ],
     "security",
   );
+  const approvedModels = readStringArray(input.approvedModels, "security.approvedModels");
+  for (const [index, model] of approvedModels.entries()) {
+    if (!APPROVED_MODEL_PATTERN.test(model)) {
+      throw new FactoryError(
+        "CONFIG_INVALID",
+        `security.approvedModels[${index}] must be a compact model identifier (1-128 characters: letters, digits, and . _ : / @ + -)`,
+      );
+    }
+  }
+  if (new Set(approvedModels).size !== approvedModels.length) {
+    throw new FactoryError("CONFIG_INVALID", "security.approvedModels must not contain duplicates");
+  }
   const readyApprovers = readStringArray(input.readyApprovers, "security.readyApprovers");
   validatePromptStrings(readyApprovers, "security.readyApprovers");
   const normalized = readyApprovers.map((login) => login.trim());
@@ -610,7 +639,29 @@ function validateSecurity(input: Record<string, unknown>): SecurityConfig {
       "security.strictCommandPolicy",
       DEFAULT_CONFIG.security.strictCommandPolicy,
     ),
+    approvedModels,
+    extendedHooks: readBoolean(
+      input.extendedHooks,
+      "security.extendedHooks",
+      DEFAULT_CONFIG.security.extendedHooks,
+    ),
   };
+}
+
+export function assertApprovedModel(
+  config: Pick<FactoryConfig, "security">,
+  model: string | undefined,
+): void {
+  const approved = config.security.approvedModels;
+  if (approved.length === 0) return;
+  if (model === undefined || !approved.includes(model)) {
+    throw new FactoryError(
+      "INVALID_INPUT",
+      model === undefined
+        ? "security.approvedModels is configured; a model is required and must be on the allowlist"
+        : `model is not in security.approvedModels: ${model}`,
+    );
+  }
 }
 
 function validateIsolation(input: Record<string, unknown>): IsolationConfig {

@@ -4,7 +4,12 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { evaluateExecCommand } from "../core/guard.js";
-import { appendAuditEntry, describeAuditAppendFailure } from "../core/audit.js";
+import {
+  appendAuditEntry,
+  describeAuditAppendFailure,
+  verifyAuditChain,
+  type AuditOutcome,
+} from "../core/audit.js";
 import {
   classifyConfigRuntimeCompatibility,
   configPathFor,
@@ -20,6 +25,7 @@ import {
   getRepositoryRoot,
   isLinkedWorktree,
 } from "../core/git.js";
+import { factoryErrorCode } from "../core/errors.js";
 import { isDirectExecution } from "./entrypoint.js";
 import { writeFully } from "./stream-output.js";
 import { normalizeHostPathInput } from "../core/platform-path.js";
@@ -29,6 +35,7 @@ import { buildSessionStartContext } from "./session-start.js";
 import {
   HOST_HOOK_CODECS,
   isHookHost,
+  type ExtendedHookKind,
   type HookHost,
   type HookPayload,
 } from "../agents/hook-codecs.js";
@@ -203,8 +210,10 @@ function configLoadFailureGuidance(error: unknown, primaryRoot: string, workdir:
 }
 
 interface HostHookRuntimeModule {
-  runHostGuard(host: HookHost, payload: HookPayload): Promise<number>;
-  runHostSessionStart(host: HookHost, payload: HookPayload): Promise<number>;
+  runHostGuard: (host: HookHost, payload: HookPayload) => Promise<number>;
+  runHostSessionStart: (host: HookHost, payload: HookPayload) => Promise<number>;
+  runHostPostTool?: (host: HookHost, payload: HookPayload) => Promise<number>;
+  runHostSubagentStop?: (host: HookHost, payload: HookPayload) => Promise<number>;
 }
 
 function isHostHookRuntimeModule(value: unknown): value is HostHookRuntimeModule {
@@ -227,7 +236,7 @@ function trustedPrimarySyncGuidance(primaryRoot: string): string {
 
 async function invokePrimaryRuntime(
   host: HookHost,
-  kind: "guard" | "session-start",
+  kind: "guard" | "session-start" | ExtendedHookKind,
   payload: HookPayload,
   workdir: string,
   force = false,
@@ -272,11 +281,21 @@ async function invokePrimaryRuntime(
     };
   }
   try {
-    const code =
+    const handler =
       kind === "guard"
-        ? await runtime.runHostGuard(host, payload)
-        : await runtime.runHostSessionStart(host, payload);
-    return { state: "handled", code };
+        ? runtime.runHostGuard
+        : kind === "session-start"
+          ? runtime.runHostSessionStart
+          : kind === "post-tool"
+            ? runtime.runHostPostTool
+            : runtime.runHostSubagentStop;
+    if (typeof handler !== "function") {
+      return {
+        state: "failed",
+        reason: `trusted primary vendored hook runtime at ${primaryEntrypoint} does not support ${kind} hooks. Ask the human operator to ${trustedPrimarySyncGuidance(primaryRoot)}, then retry.`,
+      };
+    }
+    return { state: "handled", code: await handler(host, payload) };
   } catch (error) {
     return {
       state: "failed",
@@ -418,6 +437,157 @@ export async function runHostGuard(host: HookHost, payload: HookPayload): Promis
   return 0;
 }
 
+const PROTECTED_FACTORY_STORE =
+  /(?:^|\/)\.factory\/(?:approvals|escalations|issue-ownership|reviews|audit)(?:\/|$)/;
+const WRITE_TOOL_NAME =
+  /^(?:write|edit|multi_?edit|notebook_?edit|apply_?patch|create|str_replace\w*)$/i;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function sha256Hex(value: string): string {
+  return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+function toolTargetPath(payload: HookPayload): string | undefined {
+  const input = payload.tool_input;
+  for (const value of [input?.file_path, input?.path, input?.notebook_path]) {
+    if (typeof value === "string" && value) return value;
+  }
+  return undefined;
+}
+
+function emitExtendedDeny(host: HookHost, reason: string): Promise<number> {
+  const encode = HOST_HOOK_CODECS[host].encodeExtendedHookDeny;
+  if (!encode) {
+    return writeFully(process.stderr, `${reason}\n`).then(() => 2);
+  }
+  const encoded = encode(reason);
+  const writes: Promise<void>[] = [];
+  if (encoded.json !== undefined) writes.push(writeJson(encoded.json));
+  if (encoded.stderrText !== undefined) {
+    writes.push(writeFully(process.stderr, `${encoded.stderrText}\n`));
+  }
+  return Promise.all(writes).then(() => encoded.exitCode);
+}
+
+// Extended-hook audit evidence is hash-only: the digest covers tool/agent
+// identifiers and the target path, never file contents, commands, or secrets.
+// Returns a failure description so callers can fail closed.
+function appendExtendedAudit(
+  primaryRoot: string,
+  step: string,
+  outcome: AuditOutcome,
+  hashInput: string,
+  detailCode?: string,
+): string | undefined {
+  if (process.env.SFACTORY_HOOK_PROBE === "1") return undefined;
+  if (!existsSync(path.join(primaryRoot, ".factory"))) return undefined;
+  try {
+    appendAuditEntry(primaryRoot, {
+      runId: randomUUID(),
+      step,
+      stepType: "guard",
+      attempt: "first-pass",
+      outcome,
+      intentionalFailure: false,
+      exitCode: null,
+      inputHash: sha256Hex(hashInput),
+      ...(detailCode ? { detailCode } : {}),
+    });
+    return undefined;
+  } catch (error) {
+    return describeAuditAppendFailure(error);
+  }
+}
+
+async function resolveExtendedContext(
+  host: HookHost,
+  kind: ExtendedHookKind,
+  payload: HookPayload,
+): Promise<{ workdir: string; primaryRoot: string } | number> {
+  if (!isPlainObject(payload)) {
+    return emitExtendedDeny(host, `sfactory ${kind} hook unavailable: malformed hook JSON input`);
+  }
+  const workdir = invocationDirectory(host, payload);
+  try {
+    return { workdir, primaryRoot: getPrimaryCheckoutRoot(workdir) };
+  } catch (error) {
+    return emitExtendedDeny(
+      host,
+      `sfactory ${kind} hook unavailable: unable to resolve the trusted primary checkout: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+export async function runHostPostTool(host: HookHost, payload: HookPayload): Promise<number> {
+  const resolved = await resolveExtendedContext(host, "post-tool", payload);
+  if (typeof resolved === "number") return resolved;
+  const { workdir, primaryRoot } = resolved;
+  const toolName = typeof payload.tool_name === "string" ? payload.tool_name : "";
+  const target = toolTargetPath(payload);
+  const isWriteTool = WRITE_TOOL_NAME.test(toolName);
+  let denial: string | undefined;
+  if (isWriteTool && process.env.SFACTORY_READ_ONLY === "1") {
+    denial = `write tool ${toolName} is not permitted while SFACTORY_READ_ONLY=1`;
+  } else if (target !== undefined) {
+    const resolvedTarget = path
+      .resolve(workdir, normalizeHostPathInput(target))
+      .split(path.sep)
+      .join("/");
+    if (PROTECTED_FACTORY_STORE.test(resolvedTarget)) {
+      denial = "tool targeted a protected .factory/ store that only sfactory commands may write";
+    }
+  }
+  const auditFailure = appendExtendedAudit(
+    primaryRoot,
+    "guard.posttool",
+    denial ? "fail_workflow" : "pass",
+    `${toolName}\0${target ?? ""}`,
+    denial ? "POSTTOOL_DENIED" : undefined,
+  );
+  if (denial) {
+    return emitExtendedDeny(
+      host,
+      `sfactory post-tool hook blocked: ${denial}${auditFailure ? ` (warning: audit evidence was not recorded: ${auditFailure})` : ""}`,
+    );
+  }
+  if (auditFailure) {
+    return emitExtendedDeny(
+      host,
+      `sfactory post-tool hook unavailable: audit evidence was not recorded: ${auditFailure}`,
+    );
+  }
+  return 0;
+}
+
+export async function runHostSubagentStop(host: HookHost, payload: HookPayload): Promise<number> {
+  const resolved = await resolveExtendedContext(host, "subagent-stop", payload);
+  if (typeof resolved === "number") return resolved;
+  const { primaryRoot } = resolved;
+  try {
+    verifyAuditChain(primaryRoot);
+  } catch (error) {
+    const code = factoryErrorCode(error);
+    return emitExtendedDeny(
+      host,
+      `sfactory subagent-stop hook blocked: audit chain verification failed${code ? ` [${code}]` : ""}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  const identity = [payload.session_id, payload.agent_id]
+    .map((value) => (typeof value === "string" ? value : ""))
+    .join("\0");
+  const auditFailure = appendExtendedAudit(primaryRoot, "guard.subagent-stop", "pass", identity);
+  if (auditFailure) {
+    return emitExtendedDeny(
+      host,
+      `sfactory subagent-stop hook unavailable: audit evidence was not recorded: ${auditFailure}`,
+    );
+  }
+  return 0;
+}
+
 export async function runHostSessionStart(host: HookHost, payload: HookPayload): Promise<number> {
   const workdir = invocationDirectory(host, payload);
   const failure = primaryConfigLoadFailure(workdir);
@@ -453,15 +623,32 @@ export async function readHookStdin(): Promise<string> {
 
 export async function runHostHookCli(argv: string[]): Promise<number> {
   const [hostArg, kindArg] = argv;
-  if (!isHookHost(hostArg) || (kindArg !== "guard" && kindArg !== "session-start")) {
-    await writeFully(process.stderr, "usage: host-hook <host> <guard|session-start>\n");
+  if (
+    !isHookHost(hostArg) ||
+    (kindArg !== "guard" &&
+      kindArg !== "session-start" &&
+      kindArg !== "post-tool" &&
+      kindArg !== "subagent-stop")
+  ) {
+    await writeFully(
+      process.stderr,
+      "usage: host-hook <host> <guard|session-start|post-tool|subagent-stop>\n",
+    );
     return 64;
   }
   const host = hostArg;
   const kind = kindArg;
+  const extended = kind === "post-tool" || kind === "subagent-stop";
+  if (extended && !HOST_HOOK_CODECS[host].encodeExtendedHookDeny) {
+    await writeFully(process.stderr, `${host} does not support ${kind} hooks\n`);
+    return 64;
+  }
   const raw = await readStdin();
   const parsed = parseHookPayload(raw);
-  if (!parsed.ok) {
+  if (!parsed.ok || (extended && !isPlainObject(parsed.payload))) {
+    if (extended) {
+      return emitExtendedDeny(host, `sfactory ${kind} hook unavailable: malformed hook JSON input`);
+    }
     if (kind === "guard") return emitGuardUnavailable(host, "malformed hook JSON input");
     return 0;
   }
@@ -473,11 +660,16 @@ export async function runHostHookCli(argv: string[]): Promise<number> {
     invocationDirectory(host, parsed.payload),
   );
   if (delegated.state === "failed") {
+    if (extended) {
+      return emitExtendedDeny(host, `sfactory ${kind} hook unavailable: ${delegated.reason}`);
+    }
     if (kind === "guard") return emitGuardUnavailable(host, delegated.reason);
     return emitSessionWarning(host, `Factory hook runtime warning: ${delegated.reason}`);
   }
   if (delegated.state === "handled") return delegated.code;
 
+  if (kind === "post-tool") return runHostPostTool(host, parsed.payload);
+  if (kind === "subagent-stop") return runHostSubagentStop(host, parsed.payload);
   if (kind === "guard") {
     return runHostGuard(host, parsed.payload);
   }

@@ -149,6 +149,10 @@ Records contain digests and metadata only — gate inputs are stored as SHA-256 
 
 The audit log is **local tamper-evident workflow evidence**, not portable authorization: like approvals and review records, anyone with local write access can alter the store, and the chain detects tampering only when verified. Audit records are never approval, readiness approval, or merge eligibility. Agents are instructed never to create, edit, copy, or delete files under `.factory/audit/`; appends happen only through sfactory gates and the exec guard.
 
+## Extended hooks and approved models
+
+With `security.extendedHooks: true`, Devin and Claude Code additionally run `post-tool` (`PostToolUse`) and `subagent-stop` (`SubagentStop`) hooks through the same trusted-primary delegation as the guard. `post-tool` blocks tool calls that target `.factory/approvals`, `escalations`, `issue-ownership`, `reviews`, or `audit`, and write tools while `SFACTORY_READ_ONLY=1`, and appends a `guard.posttool` audit entry whose `inputHash` digests only the tool name and target path. `subagent-stop` verifies `.factory/audit/audit.jsonl` (blocking on `AUDIT_CORRUPT`) and appends a `guard.subagent-stop` entry hashed from session/agent identifiers. Both fail closed on malformed input or an unresolvable primary checkout, and block when audit evidence cannot be recorded. `PostToolUse` runs after the tool executed, so it reports and audits rather than preventing the write; like the guard this is accident prevention, not a sandbox. `security.approvedModels` restricts `audit record --step-type agent` to allowlisted models.
+
 ## PR worktree trust boundary
 
 PR worktrees are restricted by `worktree.prCheckout`:

@@ -70,6 +70,8 @@ export function showConfigCli(cwd: string, json: boolean): void {
     `PR setup: ${config.worktree.prSetup}`,
     `PR execution mode: ${config.security.prExecutionMode}`,
     `Strict command policy: ${config.security.strictCommandPolicy ? "enabled" : "disabled"}`,
+    `Approved models: ${config.security.approvedModels.join(", ") || "any"}`,
+    `Extended hooks: ${config.security.extendedHooks ? "enabled" : "disabled"}`,
     `Isolation provider: ${config.isolation.provider}`,
     `Isolation tmpfs size: ${config.isolation.tmpfsSize}`,
   ]);
