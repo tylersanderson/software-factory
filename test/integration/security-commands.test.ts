@@ -3106,6 +3106,26 @@ describe("deterministic gate audit recording", () => {
     );
   });
 
+  test("a corrupt audit store warns on stderr without changing exit status or JSON stdout", () => {
+    const repo = createGitRepo();
+    secureConfig(repo);
+    mkdirSync(path.join(repo, ".factory", "audit"), { recursive: true });
+    writeFileSync(path.join(repo, ".factory", "audit", "audit.jsonl"), "not json\n");
+    const restore = installFakeGh(repo, {
+      api: fakeGithubApi({ issueLabels: ["factory:needs-human"], issueEvents: [] }),
+    });
+    try {
+      const passed = runCli(["issue", "transition", "42", "--to", "factory:draft", "--json"], repo);
+      expect(passed.status).toBe(0);
+      expect(passed.stderr).toContain("warning: audit evidence for issue.transition");
+      expect(passed.stderr).toContain("AUDIT_CORRUPT");
+      expect(() => JSON.parse(passed.stdout)).not.toThrow();
+    } finally {
+      restore();
+    }
+    expect(() => verifyAuditChain(repo)).toThrow(/corrupt/);
+  });
+
   test("worktree verify records pass and failure outcomes without copying command output", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo, { verifyCommand: "exit 3" });

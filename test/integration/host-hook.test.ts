@@ -697,6 +697,22 @@ describe("guard denial audit recording", () => {
     expect(entry.entryHash).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  test("a broken audit store still yields the deny response and mentions the failure", () => {
+    const repo = createGitRepo();
+    writeFactoryConfig(repo);
+    mkdirSync(path.join(repo, ".factory", "audit"), { recursive: true });
+    writeFileSync(path.join(repo, ".factory", "audit", "audit.jsonl"), "not json\n");
+    const result = runHostHook("devin", "guard", {
+      cwd: repo,
+      tool_input: { command: "gh pr merge 190" },
+    });
+    expect(result.status).toBe(2);
+    expect(`${result.stdout}${result.stderr}`).toContain(
+      "audit evidence for this denial was not recorded",
+    );
+    expect(`${result.stdout}${result.stderr}`).toContain("AUDIT_CORRUPT");
+  });
+
   test("allowed commands perform no audit I/O", () => {
     const repo = createGitRepo();
     writeFactoryConfig(repo);

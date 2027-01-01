@@ -671,36 +671,40 @@ process.exit(1);`,
     expect(readFileSync(contextPath, "utf8")).toBe("operator-managed conflict\n");
   });
 
-  test("init --yes --json emits readiness metadata and init --json requires noninteractive mode", () => {
-    const repo = createGitRepo();
-    const payload = parseCliJson<{
-      schemaVersion: number;
-      type: string;
-      installMode: string;
-      readinessGaps: { name: string; level: string }[];
-    }>(
-      runCli(
-        [
-          "init",
-          "--yes",
-          "--no-install-git-hooks",
-          "--no-templates",
-          "--skip-package-scripts",
-          "--no-agent-hooks",
-          "--verify-command",
-          "npm run verify",
-          "--json",
-        ],
-        repo,
-      ),
-    );
-    expectVersionedType(payload, "sfactory.init");
-    expect(existsSync(path.join(repo, ".factory", "config.json"))).toBe(true);
-    expect(Array.isArray(payload.readinessGaps)).toBe(true);
+  test(
+    "init --yes --json emits readiness metadata and init --json requires noninteractive mode",
+    { timeout: PROCESS_HEAVY_WINDOWS_TIMEOUT_MS },
+    () => {
+      const repo = createGitRepo();
+      const payload = parseCliJson<{
+        schemaVersion: number;
+        type: string;
+        installMode: string;
+        readinessGaps: { name: string; level: string }[];
+      }>(
+        runCli(
+          [
+            "init",
+            "--yes",
+            "--no-install-git-hooks",
+            "--no-templates",
+            "--skip-package-scripts",
+            "--no-agent-hooks",
+            "--verify-command",
+            "npm run verify",
+            "--json",
+          ],
+          repo,
+        ),
+      );
+      expectVersionedType(payload, "sfactory.init");
+      expect(existsSync(path.join(repo, ".factory", "config.json"))).toBe(true);
+      expect(Array.isArray(payload.readinessGaps)).toBe(true);
 
-    const rejected = runCli(["init", "--json"], createGitRepo());
-    expectCliJsonFailure(rejected, "CLI_USAGE");
-  });
+      const rejected = runCli(["init", "--json"], createGitRepo());
+      expectCliJsonFailure(rejected, "CLI_USAGE");
+    },
+  );
 
   test("init --json reports preflight conflicts through the typed stdout payload", () => {
     const repo = createGitRepo();
