@@ -28,7 +28,7 @@ describe("CLI-surface documentation contracts", () => {
       "issue inspect <issue> [--json] [--view <compact|full>]",
       "issue list",
       "issue spec-check <issue> [--json]",
-      "issue mark-ready <issue> [<issue>...] [--edit]",
+      "issue mark-ready [<issue>...] [--edit] [--all-drafts] [--select] [--limit <n>] [--full] [--dry-run] [--json]",
       "issue transition <issue> --to <lifecycle-label> [--claim <fresh|resume|takeover>] [--json]",
       "pr inspect <pr> [--json]",
       "pr record-review --issue <issue> --head <sha> --merge-base <sha> --standards-findings <n> --spec-findings <n> [--critical-findings <n> --high-findings <n> --medium-findings <n> --low-findings <n>] [--kind <feature|integration>] [--first-parent <sha> --upstream <sha> --feature-head <sha> --feature-merge-base <sha>] [--json]",

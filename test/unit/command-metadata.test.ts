@@ -29,7 +29,7 @@ describe("command metadata registry", () => {
 
   it("routes machine-JSON mode from command metadata", () => {
     expect(isJsonMode("doctor", undefined, undefined)).toBe(true);
-    expect(isJsonMode("issue", "mark-ready", undefined)).toBe(false);
+    expect(isJsonMode("issue", "mark-ready", undefined)).toBe(true);
     expect(isJsonMode("pr", "approvals", "list")).toBe(true);
     expect(isJsonMode("pr", "approvals", "nope")).toBe(false);
     expect(isJsonMode("skill", "list", undefined)).toBe(true);
