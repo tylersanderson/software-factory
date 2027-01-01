@@ -152,6 +152,16 @@ export function buildProjectContextSections(
     `- Lifecycle enforcement: \`${config.security.lifecycleMode}\`; ready-approval provenance: ${config.security.readyApprovers.length > 0 ? `\`${config.security.readyApprovers.join(", ")}\`` : "optional/not configured"}.`,
     `- PR exceptions always require local interactive approval artifacts; PR execution mode: \`${config.security.prExecutionMode}\`.`,
     `- Isolation provider: \`${config.isolation.provider}\`; network: \`${config.isolation.network}\`.`,
+    ...(config.security.approvedModels.length > 0
+      ? [
+          `- Approved models: \`${config.security.approvedModels.join(", ")}\`; \`audit record --step-type agent\` requires \`--model\` from this list.`,
+        ]
+      : []),
+    ...(config.security.extendedHooks
+      ? [
+          "- Extended hooks enabled: PostToolUse and SubagentStop hooks are generated for supporting hosts.",
+        ]
+      : []),
     `- Human lifecycle approval command: \`${cliPrefix} issue mark-ready <issue-number>\` (records the title/body digest binding); lifecycle transitions: \`${cliPrefix} issue transition <issue-number> --to <label>\` (moving to factory:in-progress requires explicit \`--claim fresh|resume|takeover\`).`,
     `- PR inspection/escalation/review-evidence/approval/verification/readiness: \`${cliPrefix} pr inspect\`, \`${cliPrefix} pr request-approval\`, \`${cliPrefix} pr record-review\`, \`${cliPrefix} pr approve\`, \`${cliPrefix} pr verify\`, \`${cliPrefix} pr merge-readiness\`. Approval requires the ordering gate \`pr request-approval\` → \`pr approve\`.`,
   ];

@@ -2,7 +2,12 @@ import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node
 import { gh } from "../core/github-cli.js";
 import path from "node:path";
 import { AGENT_ADAPTERS } from "../agents/adapters.js";
-import { expectedHookMarker, probeHostGuard, probeHostSession } from "./hook-probes.js";
+import {
+  expectedHookMarker,
+  probeExtendedHook,
+  probeHostGuard,
+  probeHostSession,
+} from "./hook-probes.js";
 import { hasFactoryDependency, inferCliPrefix } from "../core/cli-invocation.js";
 import {
   isInstalledSchemaReference,
@@ -1240,6 +1245,25 @@ export function runDoctor(
         if (installed) {
           const probe = probeHostGuard(cwd, target, installMode);
           add(`agent hook probe: ${target}`, probe.ok, probe.detail, true);
+          if (projectConfig?.security.extendedHooks) {
+            if (adapter.supportsExtendedHooks) {
+              for (const kind of ["post-tool", "subagent-stop"] as const) {
+                const extendedProbe = probeExtendedHook(cwd, target, kind, installMode);
+                add(
+                  `agent hook ${kind} probe: ${target}`,
+                  extendedProbe.ok,
+                  extendedProbe.detail,
+                  true,
+                );
+              }
+            } else {
+              addLeveled(
+                `agent extended hooks: ${target}`,
+                "info",
+                "security.extendedHooks is enabled but this host has no verified PostToolUse/SubagentStop contract; extended hooks are skipped for it",
+              );
+            }
+          }
           if (adapter.supportsSessionContext) {
             const sessionProbe = probeHostSession(cwd, target, installMode);
             add(`agent hook session probe: ${target}`, sessionProbe.ok, sessionProbe.detail, false);

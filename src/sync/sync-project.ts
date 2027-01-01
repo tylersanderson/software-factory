@@ -699,6 +699,7 @@ function syncProjectInternal(projectRoot: string, options: InternalSyncOptions =
       {
         force: options.force === true,
         installMode,
+        extendedHooks: config.security.extendedHooks,
         recordedHookHashes: new Set(hookPath ? (manifest?.hooks?.[hookPath] ?? []) : []),
       },
     );

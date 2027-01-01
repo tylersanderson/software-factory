@@ -13,6 +13,7 @@ import {
   readVerifiedAuditEntries,
   traceAuditRun,
 } from "../core/audit-analysis.js";
+import { assertApprovedModel, loadConfig } from "../core/config.js";
 import { FactoryError } from "../core/errors.js";
 import { ensureNoSymlinkPath } from "../core/fs-safety.js";
 import { getPrimaryCheckoutRoot } from "../core/git.js";
@@ -298,6 +299,7 @@ export function auditRecordCli(cwd: string, flags: AuditRecordFlags, json: boole
     ...(flags.usageUnavailable === true ? { usageUnavailable: true } : {}),
   };
   const primaryRoot = getPrimaryCheckoutRoot(cwd);
+  if (stepType === "agent") assertApprovedModel(loadConfig(primaryRoot), input.model);
   const entry = appendAuditEntry(primaryRoot, input);
   if (json) {
     printJson({ type: `${JSON_TYPE_PREFIX}.audit-record`, entry });

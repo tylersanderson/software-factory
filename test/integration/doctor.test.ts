@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncProject } from "../../src/sync/sync-project.js";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -174,6 +174,29 @@ describe("doctor security checks", () => {
     const session = check(report, "agent hook session probe: claude");
     expect(session.ok).toBe(false);
     expect(session.detail).toContain("vendored runtime/config compatibility skew");
+  });
+
+  test("doctor probes extended hooks for supported hosts and reports unsupported hosts cleanly", () => {
+    const repo = createGitRepo();
+    const config = {
+      agents: { targets: ["devin", "claude", "codex"], hooks: true, skills: false },
+      security: { lifecycleMode: "advisory", prExecutionMode: "host", extendedHooks: true },
+    };
+    writeFactoryConfig(repo, config);
+    expect(syncProject(repo, { packageScripts: false }).conflicts).toEqual([]);
+    const report = runDoctor(repo);
+    for (const target of ["devin", "claude"]) {
+      for (const kind of ["post-tool", "subagent-stop"]) {
+        const probe = check(report, `agent hook ${kind} probe: ${target}`);
+        expect(probe.ok, probe.detail).toBe(true);
+      }
+    }
+    const unsupported = check(report, "agent extended hooks: codex");
+    expect(unsupported.level).toBe("info");
+    const auditFile = path.join(repo, ".factory", "audit", "audit.jsonl");
+    const audit = existsSync(auditFile) ? readFileSync(auditFile, "utf8") : "";
+    expect(audit).not.toContain("guard.posttool");
+    expect(audit).not.toContain("guard.subagent-stop");
   });
 
   test("doctor recognizes legacy pre-marker compatibility guidance without parser-message matching", () => {

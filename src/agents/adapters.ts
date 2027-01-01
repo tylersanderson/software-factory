@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { FactoryError } from "../core/errors.js";
 import path from "node:path";
 import type { AgentTarget, InstallMode } from "../core/config.js";
+import type { ExtendedHookKind } from "./hook-codecs.js";
 import { isRecord } from "../core/json-util.js";
 import { packageRoot } from "../core/package-meta.js";
 import { FACTORY_SKILLS, type FactorySkillName } from "../core/skills.js";
@@ -18,6 +19,7 @@ export interface AgentAdapter {
   skillRoots: string[];
   supportsHooks: boolean;
   supportsSessionContext: boolean;
+  supportsExtendedHooks: boolean;
   invocation(skill: string, args: string): string;
   notes: string[];
 }
@@ -50,7 +52,9 @@ const GIT_RESOLUTION_UNSET_FLAGS = [
   .map((name) => `-u ${name}`)
   .join(" ");
 
-function codexRuntimeCommand(kind: "guard" | "session-start", installMode: InstallMode): string {
+type RuntimeHookKind = "guard" | "session-start" | ExtendedHookKind;
+
+function codexRuntimeCommand(kind: RuntimeHookKind, installMode: InstallMode): string {
   return `node "$(env ${GIT_RESOLUTION_UNSET_FLAGS} git rev-parse --path-format=absolute --git-common-dir)/../${runtimeEntrypoint(installMode)}" codex ${kind}`;
 }
 
@@ -73,6 +77,7 @@ export const AGENT_ADAPTERS: Record<AgentTarget, AgentAdapter> = {
     skillRoots: [...HOST_SKILL_ROOTS.devin],
     supportsHooks: true,
     supportsSessionContext: true,
+    supportsExtendedHooks: true,
     invocation: (skill, args) => `/${skill} ${args}`.trim(),
     notes: [
       "Devin project hooks use project-root-relative runtime paths and therefore depend on the host executing hooks from the project root.",
@@ -86,6 +91,7 @@ export const AGENT_ADAPTERS: Record<AgentTarget, AgentAdapter> = {
     skillRoots: [...HOST_SKILL_ROOTS.claude],
     supportsHooks: true,
     supportsSessionContext: true,
+    supportsExtendedHooks: true,
     invocation: (skill, args) => `/${skill} ${args}`.trim(),
     notes: ["Claude Code support is beta; validate hooks in a live Claude Code installation."],
   },
@@ -97,6 +103,7 @@ export const AGENT_ADAPTERS: Record<AgentTarget, AgentAdapter> = {
     skillRoots: [...HOST_SKILL_ROOTS.codex],
     supportsHooks: true,
     supportsSessionContext: true,
+    supportsExtendedHooks: false,
     invocation: (skill, args) => `$${skill} ${args}`.trim(),
     notes: [
       "Codex support is beta and project hooks load only from trusted project layers.",
@@ -111,6 +118,7 @@ export const AGENT_ADAPTERS: Record<AgentTarget, AgentAdapter> = {
     skillRoots: [...HOST_SKILL_ROOTS.cursor],
     supportsHooks: true,
     supportsSessionContext: false,
+    supportsExtendedHooks: false,
     invocation: (skill, args) => `/${skill} ${args}`.trim(),
     notes: [
       "Cursor support is beta; shell commands are guarded through beforeShellExecution.",
@@ -126,6 +134,7 @@ export const AGENT_ADAPTERS: Record<AgentTarget, AgentAdapter> = {
     skillRoots: [...HOST_SKILL_ROOTS.windsurf],
     supportsHooks: true,
     supportsSessionContext: false,
+    supportsExtendedHooks: false,
     invocation: (skill, args) => `/${skill} ${args}`.trim(),
     notes: [
       "Windsurf support is beta; pre_run_command hooks block with exit code 2.",
@@ -141,6 +150,7 @@ export const AGENT_ADAPTERS: Record<AgentTarget, AgentAdapter> = {
     skillRoots: [...HOST_SKILL_ROOTS.gemini],
     supportsHooks: true,
     supportsSessionContext: true,
+    supportsExtendedHooks: false,
     invocation: (skill, args) => `/${skill} ${args}`.trim(),
     notes: [
       "Gemini CLI support is beta; project skills and hooks may require the workspace to be trusted and experimental skill support to be enabled.",
@@ -155,15 +165,21 @@ export const AGENT_ADAPTERS: Record<AgentTarget, AgentAdapter> = {
     skillRoots: [...HOST_SKILL_ROOTS.manual],
     supportsHooks: false,
     supportsSessionContext: false,
+    supportsExtendedHooks: false,
     invocation: (skill, args) =>
       `read .agents/skills/${skill}/SKILL.md and follow it with arguments: ${args}`.trim(),
     notes: ["Manual installation provides instructions and skills but no mechanical exec guard."],
   },
 };
 
+const EXTENDED_HOOK_EVENTS = [
+  ["PostToolUse", "post-tool"],
+  ["SubagentStop", "subagent-stop"],
+] as const satisfies readonly (readonly [string, ExtendedHookKind])[];
+
 function runtimeCommand(
   target: AgentTarget,
-  kind: "guard" | "session-start",
+  kind: RuntimeHookKind,
   installMode: InstallMode,
 ): string {
   if (target === "codex") return codexRuntimeCommand(kind, installMode);
@@ -323,6 +339,26 @@ function nestedGroup(matcher: string, command: string, extra: Record<string, unk
   };
 }
 
+function buildExtendedShapes(
+  target: "devin" | "claude",
+  installMode: InstallMode,
+): Record<ExtendedHookKind, unknown> {
+  const build = (kind: ExtendedHookKind): unknown =>
+    target === "claude"
+      ? {
+          hooks: [
+            {
+              type: "command",
+              command: "node",
+              args: [claudeRuntimePath(installMode), "claude", kind],
+              timeout: 5,
+            },
+          ],
+        }
+      : nestedGroup("", runtimeCommand(target, kind, installMode));
+  return { "post-tool": build("post-tool"), "subagent-stop": build("subagent-stop") };
+}
+
 function buildNestedShapes(
   target: "devin" | "claude" | "codex" | "gemini",
   installMode: InstallMode,
@@ -400,6 +436,7 @@ function renderNestedHookFile(
   force = false,
   installMode: InstallMode = "vendored",
   recordedHashes: ReadonlySet<string> = new Set(),
+  extendedHooks = false,
 ): { content: string; factoryHookHashes: string[] } | null {
   const adapter = AGENT_ADAPTERS[target];
   if (!adapter.hookPath) return null;
@@ -446,6 +483,32 @@ function renderNestedHookFile(
   if (includeFactory) {
     writtenGroups.push(guardFactory);
     if (adapter.supportsSessionContext) writtenGroups.push(sessionFactory);
+  }
+  if ((target === "devin" || target === "claude") && adapter.supportsExtendedHooks) {
+    const currentExtended = buildExtendedShapes(target, installMode);
+    const alternateExtended = buildExtendedShapes(
+      target,
+      installMode === "linked" ? "vendored" : "linked",
+    );
+    const extendedOwnership = [
+      ...Object.values(currentExtended),
+      ...Object.values(alternateExtended),
+    ];
+    const writeExtended = includeFactory && extendedHooks;
+    for (const [event, kind] of EXTENDED_HOOK_EVENTS) {
+      if (!writeExtended && container[event] === undefined) continue;
+      const entries = upsertNested(
+        container[event],
+        writeExtended ? [currentExtended[kind]] : [],
+        adapter.hookPath,
+        force,
+        extendedOwnership,
+        recordedHashes,
+      );
+      if (!writeExtended && entries.length === 0) delete container[event];
+      else container[event] = entries;
+      if (writeExtended) writtenGroups.push(currentExtended[kind]);
+    }
   }
   const factoryHookHashes = collectNestedHashes(writtenGroups);
   if (target === "devin") {
@@ -573,6 +636,7 @@ export function renderAgentHookFile(
     force?: boolean;
     installMode?: InstallMode;
     recordedHookHashes?: ReadonlySet<string>;
+    extendedHooks?: boolean;
   } = {},
 ): { relativePath: string; content: string; factoryHookHashes: string[] } | null {
   const adapter = AGENT_ADAPTERS[target];
@@ -606,6 +670,7 @@ export function renderAgentHookFile(
       force,
       installMode,
       recordedHashes,
+      options.extendedHooks === true,
     );
   return rendered === null ? null : { relativePath: adapter.hookPath, ...rendered };
 }

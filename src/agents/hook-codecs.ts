@@ -11,10 +11,16 @@ export type HookHost = "devin" | "claude" | "codex" | "cursor" | "windsurf" | "g
 export interface HookPayload {
   cwd?: unknown;
   command?: unknown;
+  tool_name?: unknown;
+  session_id?: unknown;
+  agent_id?: unknown;
   tool_input?: {
     command?: unknown;
     workdir?: unknown;
     cwd?: unknown;
+    file_path?: unknown;
+    path?: unknown;
+    notebook_path?: unknown;
   };
   tool_info?: {
     command_line?: unknown;
@@ -35,6 +41,11 @@ export interface HostHookCodec {
   extractCommand(payload: HookPayload): string | undefined;
   encodeGuardDeny(reason: string): GuardDenyEncoding;
   encodeSessionContext(additionalContext: string): unknown;
+  /**
+   * Present only for hosts with a verified PostToolUse/SubagentStop contract;
+   * must stay consistent with `AGENT_ADAPTERS[host].supportsExtendedHooks`.
+   */
+  encodeExtendedHookDeny?: (reason: string) => GuardDenyEncoding;
   probePayload(cwd: string, command?: string): Record<string, unknown>;
 }
 
@@ -59,6 +70,10 @@ function claudeDeny(reason: string): GuardDenyEncoding {
   };
 }
 
+function extendedHookDeny(reason: string): GuardDenyEncoding {
+  return { json: { decision: "block", reason }, stderrText: reason, exitCode: 2 };
+}
+
 function genericProbe(cwd: string, command = "git status --short"): Record<string, unknown> {
   return { cwd, tool_input: { command, workdir: cwd } };
 }
@@ -75,6 +90,7 @@ function sessionContextJson(additionalContext: string): unknown {
 export const HOST_HOOK_CODECS: Record<HookHost, HostHookCodec> = {
   devin: {
     host: "devin",
+    encodeExtendedHookDeny: extendedHookDeny,
     projectEnvVar: "DEVIN_PROJECT_DIR",
     extractCommand: toolInputCommand,
     encodeGuardDeny: (reason) => ({ json: { decision: "block", reason }, exitCode: 2 }),
@@ -83,6 +99,7 @@ export const HOST_HOOK_CODECS: Record<HookHost, HostHookCodec> = {
   },
   claude: {
     host: "claude",
+    encodeExtendedHookDeny: extendedHookDeny,
     projectEnvVar: "CLAUDE_PROJECT_DIR",
     extractCommand: toolInputCommand,
     encodeGuardDeny: claudeDeny,
@@ -184,6 +201,27 @@ export function verifyGuardDenyOutput(
   return status === 0 && parsed?.decision === "deny"
     ? { ok: true, detail: "guard runtime blocked a protected command" }
     : fail('exit 0 with stdout decision="deny"');
+}
+
+export type ExtendedHookKind = "post-tool" | "subagent-stop";
+
+/**
+ * Verifies the fail-closed wire contract for extended (PostToolUse /
+ * SubagentStop) hook denials: exit 2, a blocking JSON decision, and a stderr
+ * reason.
+ */
+export function verifyExtendedHookDenyOutput(
+  status: number | null,
+  stdout: string,
+  stderr: string,
+): { ok: boolean; detail: string } {
+  const parsed = parseJsonOutput(stdout);
+  return status === 2 && parsed?.decision === "block" && stderr.trim().length > 0
+    ? { ok: true, detail: "blocked a fail-closed probe" }
+    : {
+        ok: false,
+        detail: `deny probe did not produce the expected block encoding (exit 2, stdout decision="block", stderr reason); status=${status ?? "none"}, stdout=${stdout.trim() || "empty"}, stderr=${stderr.trim() || "empty"}`,
+      };
 }
 
 export function isHookHost(value: unknown): value is HookHost {

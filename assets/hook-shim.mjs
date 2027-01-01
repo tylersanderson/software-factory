@@ -110,9 +110,13 @@ async function loadHookModule() {
   }
 }
 
+const extendedKinds = new Set(["post-tool", "subagent-stop"]);
 const validHosts = new Set(["devin", "claude", "codex", "cursor", "windsurf", "gemini"]);
-if (!validHosts.has(host) || (kind !== "guard" && kind !== "session-start")) {
-  process.stderr.write("usage: hook.mjs <host> <guard|session-start>\n");
+if (
+  !validHosts.has(host) ||
+  (kind !== "guard" && kind !== "session-start" && !extendedKinds.has(kind))
+) {
+  process.stderr.write("usage: hook.mjs <host> <guard|session-start|post-tool|subagent-stop>\n");
   process.exitCode = 64;
 } else {
   // Track output written by the delegated implementation so a mid-invocation
@@ -145,7 +149,18 @@ if (!validHosts.has(host) || (kind !== "guard" && kind !== "session-start")) {
   }
   if (!runHostHookCli) {
     const detail = loadError instanceof Error ? loadError.message : String(loadError);
-    if (kind === "guard") {
+    if (extendedKinds.has(kind)) {
+      // Extended hooks fail closed like the guard: exit 2 is the blocking signal.
+      const reason =
+        "sfactory " +
+        kind +
+        " hook unavailable: failed to load sfactory/hook (" +
+        detail +
+        "). Run npm install.";
+      if (!outputWritten) writeJson({ decision: "block", reason });
+      process.stderr.write(reason + "\n");
+      process.exitCode = 2;
+    } else if (kind === "guard") {
       const reason =
         "sfactory guard unavailable: failed to load sfactory/hook (" +
         detail +

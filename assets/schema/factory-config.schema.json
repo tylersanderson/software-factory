@@ -187,7 +187,12 @@
         "requiredFeatures": {
           "type": "array",
           "items": {
-            "enum": ["project-docs-object-form", "workflow-options"]
+            "enum": [
+              "project-docs-object-form",
+              "workflow-options",
+              "security-approved-models",
+              "security-extended-hooks"
+            ]
           },
           "uniqueItems": true,
           "default": [],
@@ -656,6 +661,21 @@
           "type": "boolean",
           "default": true,
           "description": "Enable recursive-shell, mutation, PR execution, catastrophic-removal, and sensitive-path guard heuristics."
+        },
+        "approvedModels": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$"
+          },
+          "uniqueItems": true,
+          "default": [],
+          "description": "Optional allowlist of compact model identifiers. When non-empty, audit record --step-type agent requires --model and rejects models not listed. Empty (default) allows any valid model. Declare runtimeCompatibility.requiredFeatures security-approved-models when set."
+        },
+        "extendedHooks": {
+          "type": "boolean",
+          "default": false,
+          "description": "Opt in to generating PostToolUse and SubagentStop hooks for hosts that support them (devin, claude). Unsupported hosts are skipped. Declare runtimeCompatibility.requiredFeatures security-extended-hooks when enabled."
         }
       },
       "additionalProperties": false

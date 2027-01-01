@@ -47,6 +47,20 @@ function tamper(dir: string): void {
   writeFileSync(file, `${raw.slice(0, middle)}x${raw.slice(middle + 1)}`);
 }
 
+describe("audit record approved models", () => {
+  test("rejects missing and unlisted models before appending, and accepts allowlisted ones", () => {
+    const dir = createGitRepo();
+    writeFactoryConfig(dir, { security: { approvedModels: ["gpt-5"] } });
+    for (const extra of [[], ["--model", "other"]]) {
+      const result = runCli(recordArgs(extra), dir);
+      expectCliFailure(result, "INVALID_INPUT");
+      expect(result.stderr).toMatch(/approvedModels/);
+    }
+    expect(() => readFileSync(path.join(dir, AUDIT_LOG_RELATIVE_PATH), "utf8")).toThrow();
+    expectCliSuccess(runCli(recordArgs(["--model", "gpt-5"]), dir));
+  });
+});
+
 describe("audit verify", () => {
   test("exits 0 on a missing log in human and JSON modes", () => {
     const dir = repo();

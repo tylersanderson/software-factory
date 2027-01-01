@@ -56,6 +56,10 @@ Claude is different: its generated hook uses a structured executable plus argume
 
 On Windows, hook execution additionally requires a `node` executable on `PATH`; doctor checks this separately from the CLI's current Node runtime.
 
+### Extended hooks
+
+When `security.extendedHooks: true`, Devin and Claude Code also get `PostToolUse` and `SubagentStop` entries that invoke the same entrypoint with `post-tool` and `subagent-stop`. Other hosts (Codex, Cursor, Windsurf, Gemini) have no verified contract for these events and are skipped; doctor reports them as informational. Doctor probes each extended hook with a benign payload and a malformed payload expecting the fail-closed block encoding (exit 2, stdout `decision: "block"`), without writing audit entries.
+
 ## What doctor does and does not prove
 
 `sfactory doctor` verifies that expected hook files exist and directly executes the mode-appropriate entrypoint (`.factory/runtime/hooks/host-hook.js` in vendored mode, `.factory/hook.mjs` in linked mode) with a benign fabricated payload. It does **not** prove that Claude, Codex, Cursor, Windsurf, Gemini, or any other host application actually loaded its hook file. Beta host behavior depends on host version, workspace trust, and host-specific enablement.
