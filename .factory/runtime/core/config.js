@@ -2,6 +2,7 @@ import { existsSync, lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { isRecord } from "./json-util.js";
 import { FactoryError, factoryErrorCode } from "./errors.js";
+import { DEFAULT_OPTIONS, validateOptions } from "./options.js";
 import { normalizedCollisionKey, validatePortableDirectoryName, validatePortablePathSegments, } from "./portable-path.js";
 export const FACTORY_CONFIG_SCHEMA_VERSION = 1;
 export const FACTORY_LIFECYCLE_LABELS = [
@@ -12,7 +13,10 @@ export const FACTORY_LIFECYCLE_LABELS = [
     "factory:needs-human",
     "factory:failed",
 ];
-export const FACTORY_RUNTIME_COMPATIBILITY_FEATURES = ["project-docs-object-form"];
+export const FACTORY_RUNTIME_COMPATIBILITY_FEATURES = [
+    "project-docs-object-form",
+    "workflow-options",
+];
 export const RUNTIME_CONFIG_COMPATIBILITY_MARKER_PREFIX = "sfactory-config-compatibility=";
 /**
  * Project-local `$schema` reference written into `.factory/config.json` for
@@ -105,6 +109,7 @@ export const DEFAULT_CONFIG = {
             args: [],
         },
     },
+    options: DEFAULT_OPTIONS,
 };
 function readStringArray(value, field) {
     if (value === undefined)
@@ -135,7 +140,7 @@ function validatePromptStrings(values, field) {
         validatePromptString(value, `${field}[${index}]`);
     }
 }
-function validateRelativePath(value, field) {
+export function validateRelativePath(value, field) {
     const normalized = value.replaceAll("\\", "/");
     if (value.length === 0 ||
         value.includes("\0") ||
@@ -814,6 +819,7 @@ const ALLOWED_TOP_LEVEL = new Set([
     "maxRepairCycles",
     "security",
     "isolation",
+    "options",
 ]);
 function sectionObject(input, field) {
     const value = input[field];
@@ -917,6 +923,7 @@ export function validateConfig(input) {
         maxRepairCycles: validateMaxRepairCycles(input),
         security: validateSecurity(securityInput),
         isolation,
+        options: validateOptions(sectionObject(input, "options")),
     };
 }
 export function configPathFor(projectRoot) {

@@ -1,0 +1,5 @@
+---
+section: Added
+---
+
+extensible `options` workflow-option framework: `.factory/config.json` gains a top-level `options` object backed by a pure-core registry (`src/core/options.ts`) where each option uses an `{ enabled: boolean, ... }` shape defaulting to disabled, unknown option keys fail closed, and `.factory/config.local.json` cannot override `options`. The first option, `options.improvementProposals`, opts configured factory workflows into non-blocking improvement capture: agents report up to `maxCandidates` candidates (or `None`) and create only user-confirmed issues as `factory:draft` (or hand off to `factory-spec` under `creationFlow: "spec"`), per the packaged `.factory/policies/improvement-proposals.md` policy or a configured `policyPath`. The operating contract exposes a `workflow-options` section, `sfactory config`/`doctor` report option posture, SessionStart reminds only about enabled options, and `runtimeCompatibility.requiredFeatures` registers `workflow-options` for vendored hook-runtime boundary classification.

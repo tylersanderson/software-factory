@@ -101,3 +101,5 @@ Show the user the proposed body and ask for confirmation. Only after confirmatio
 - report the issue URL, readiness status, and suggest the `factory-run` workflow for the issue only after it is actually `factory:ready` and `sfactory issue inspect <issue-number>` reports `implementationAllowed` true with a matched digest binding.
 
 If the spec cannot be made testable or safe yet, keep it in `factory:draft` or ask the operator to use the factory lifecycle transition command for `factory:needs-human`; explain the blocker.
+
+When the project operating contract or SessionStart context reports `options.improvementProposals` enabled for this workflow, also follow the configured improvement-proposals policy (default `.factory/policies/improvement-proposals.md`): include a `Factory improvement candidates` section with up to the configured number of candidates (or `None`), and ask the user which candidates to create; create only user-confirmed issues per the policy. Omit the section when the option is disabled or this workflow is not configured.

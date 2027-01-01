@@ -1,6 +1,7 @@
 import { AGENT_ADAPTERS } from "../agents/adapters.js";
 import { inferCliPrefix } from "../core/cli-invocation.js";
 import { loadConfigWithProvenance } from "../core/config.js";
+import { workflowOptionSummaryLines } from "../core/options.js";
 import { getPrimaryCheckoutRoot } from "../core/git.js";
 import { JSON_TYPE_PREFIX } from "../core/package-meta.js";
 
@@ -80,5 +81,6 @@ export function showConfigCli(cwd: string, json: boolean): void {
     `Skill targets: ${skillTargets.join(", ") || "none"}`,
     `AGENTS.md instructions: ${config.agents.instructions ? "enabled" : "disabled"}`,
   ]);
+  printSection("Workflow options", workflowOptionSummaryLines(config.options));
   process.stdout.write(`\nEffective config JSON:\n${JSON.stringify(config, null, 2)}\n`);
 }

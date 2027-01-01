@@ -2,6 +2,7 @@ import { existsSync, lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { isRecord } from "./json-util.js";
 import { FactoryError, factoryErrorCode } from "./errors.js";
+import { DEFAULT_OPTIONS, validateOptions, type FactoryOptions } from "./options.js";
 import {
   normalizedCollisionKey,
   validatePortableDirectoryName,
@@ -129,7 +130,10 @@ export type ProjectDocumentConfig =
       cue: string;
     };
 
-export const FACTORY_RUNTIME_COMPATIBILITY_FEATURES = ["project-docs-object-form"] as const;
+export const FACTORY_RUNTIME_COMPATIBILITY_FEATURES = [
+  "project-docs-object-form",
+  "workflow-options",
+] as const;
 export type FactoryRuntimeCompatibilityFeature =
   (typeof FACTORY_RUNTIME_COMPATIBILITY_FEATURES)[number];
 
@@ -180,6 +184,7 @@ export interface FactoryConfig {
   maxRepairCycles: number;
   security: SecurityConfig;
   isolation: IsolationConfig;
+  options: FactoryOptions;
 }
 
 export interface LocalConfigOverride {
@@ -299,6 +304,7 @@ export const DEFAULT_CONFIG: FactoryConfig = {
       args: [],
     },
   },
+  options: DEFAULT_OPTIONS,
 };
 
 function readStringArray(value: unknown, field: string): string[] {
@@ -333,7 +339,7 @@ function validatePromptStrings(values: string[], field: string): void {
   }
 }
 
-function validateRelativePath(value: string, field: string): void {
+export function validateRelativePath(value: string, field: string): void {
   const normalized = value.replaceAll("\\", "/");
   if (
     value.length === 0 ||
@@ -1308,6 +1314,7 @@ const ALLOWED_TOP_LEVEL = new Set([
   "maxRepairCycles",
   "security",
   "isolation",
+  "options",
 ]);
 
 function sectionObject(input: Record<string, unknown>, field: string): Record<string, unknown> {
@@ -1443,6 +1450,7 @@ export function validateConfig(input: unknown): FactoryConfig {
     maxRepairCycles: validateMaxRepairCycles(input),
     security: validateSecurity(securityInput),
     isolation,
+    options: validateOptions(sectionObject(input, "options")),
   };
 }
 

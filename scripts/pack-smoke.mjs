@@ -95,6 +95,7 @@ try {
   }
   const installedRoot = path.join(consumer, "node_modules", ...packageJson.name.split("/"));
   for (const required of [
+    "assets/policies/improvement-proposals.md",
     "assets/skills/factory-run/SKILL.md",
     "assets/schema/factory-config.schema.json",
     "assets/schema/factory-config.local.schema.json",
