@@ -50,6 +50,10 @@ describe("CLI-surface documentation contracts", () => {
       "context [--json]",
       "skill <name>",
       "skill list [--json]",
+      "audit verify [--json]",
+      "audit trace <run-id> [--json]",
+      "audit report [--format <md|json>] [--output <path>] [--json]",
+      "audit record",
     ]) {
       expect(docs, `README missing ${command}`).toContain(command);
       expect(canonicalUsage(cli), `CLI missing ${command}`).toContain(canonicalUsage(command));
@@ -134,6 +138,10 @@ describe("CLI-surface documentation contracts", () => {
       "port pr",
       "sfactory context",
       "sfactory skill",
+      "audit verify",
+      "audit trace",
+      "audit report",
+      "audit record",
       "host-hook",
     ]) {
       expect(reference, `docs/cli.md missing ${command}`).toContain(command);

@@ -58,6 +58,7 @@ export function cliHelp(): string {
     ["help", "port"],
     ["help", "context"],
     ["help", "skill"],
+    ["help", "audit"],
   ]) {
     const result = runCli(args, process.cwd());
     expectCliSuccess(result);
