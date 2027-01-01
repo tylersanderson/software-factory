@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, writeSync, closeSync, } from "node:fs";
+import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, statSync, writeSync, closeSync, } from "node:fs";
 import path from "node:path";
-import { FactoryError } from "./errors.js";
+import { FactoryError, factoryErrorCode } from "./errors.js";
 import { ensureNoSymlinkPath } from "./fs-safety.js";
 import { isRecord } from "./json-util.js";
 import { withFactoryLock } from "./lock.js";
@@ -258,6 +258,67 @@ export function appendAuditEntry(projectRoot, input) {
             chmodSync(file, 0o600);
         return entry;
     });
+}
+/**
+ * Bounded, single-line, operator-facing description of an audit append failure.
+ * Never includes gate payloads; only the error code and a truncated message.
+ */
+export function describeAuditAppendFailure(error) {
+    const code = factoryErrorCode(error);
+    const raw = error instanceof Error ? error.message : String(error);
+    // eslint-disable-next-line no-control-regex
+    const message = raw.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").trim();
+    const bounded = message.length > 200 ? `${message.slice(0, 200)}...` : message;
+    return `${code ? `${code}: ` : ""}${bounded}`;
+}
+/**
+ * Read-only diagnostics for the audit store: containment, permissions,
+ * readability, and chain integrity. Returns an empty list when the store is
+ * absent or healthy. Used by `doctor`; `verifyAuditChain` remains fail-closed.
+ */
+export function inspectAuditStore(projectRoot) {
+    const problems = [];
+    const dir = auditDirectory(projectRoot);
+    const file = auditLogPath(projectRoot);
+    try {
+        assertAuditContainment(projectRoot);
+    }
+    catch (error) {
+        problems.push(describeAuditAppendFailure(error));
+        return problems;
+    }
+    if (!existsSync(dir))
+        return problems;
+    if (process.platform !== "win32") {
+        try {
+            const dirMode = statSync(dir).mode & 0o777;
+            if (dirMode & 0o077) {
+                problems.push(`audit directory permissions ${dirMode.toString(8)} are broader than owner-only`);
+            }
+            if (existsSync(file)) {
+                const fileMode = statSync(file).mode & 0o777;
+                if (fileMode & 0o077) {
+                    problems.push(`audit log permissions ${fileMode.toString(8)} are broader than owner-only`);
+                }
+            }
+        }
+        catch (error) {
+            problems.push(`cannot inspect audit store permissions (${describeAuditAppendFailure(error)})`);
+        }
+        try {
+            accessSync(dir, constants.W_OK);
+        }
+        catch {
+            problems.push("audit directory is not writable; audit evidence cannot be appended");
+        }
+    }
+    try {
+        verifyAuditChain(projectRoot);
+    }
+    catch (error) {
+        problems.push(describeAuditAppendFailure(error));
+    }
+    return problems;
 }
 /**
  * Verifies the integrity of `.factory/audit/audit.jsonl`. A missing or empty

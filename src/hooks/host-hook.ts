@@ -4,7 +4,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { evaluateExecCommand } from "../core/guard.js";
-import { appendAuditEntry } from "../core/audit.js";
+import { appendAuditEntry, describeAuditAppendFailure } from "../core/audit.js";
 import {
   classifyConfigRuntimeCompatibility,
   configPathFor,
@@ -289,9 +289,9 @@ async function invokePrimaryRuntime(
 // of the command only; the raw shell text is never written to the audit log.
 // Recording is best-effort — the deny response must still reach the host even
 // when the append fails. Allowed commands run no audit I/O at all.
-function recordGuardDenialAudit(primaryRoot: string, command: string): void {
+function recordGuardDenialAudit(primaryRoot: string, command: string): string {
   try {
-    if (!existsSync(path.join(primaryRoot, ".factory"))) return;
+    if (!existsSync(path.join(primaryRoot, ".factory"))) return "";
     appendAuditEntry(primaryRoot, {
       runId: randomUUID(),
       step: "guard.pretool",
@@ -303,8 +303,11 @@ function recordGuardDenialAudit(primaryRoot: string, command: string): void {
       inputHash: createHash("sha256").update(command, "utf8").digest("hex"),
       detailCode: "GUARD_DENIED",
     });
-  } catch {
-    // Deny emission must not depend on audit evidence being writable.
+    return "";
+  } catch (error) {
+    // Deny emission must not depend on audit evidence being writable; the
+    // failure is appended to the deny reason so operators can see it.
+    return ` (warning: audit evidence for this denial was not recorded: ${describeAuditAppendFailure(error)})`;
   }
 }
 
@@ -403,8 +406,11 @@ export async function runHostGuard(host: HookHost, payload: HookPayload): Promis
         : {}),
     });
     if (!result.allowed) {
-      recordGuardDenialAudit(primaryRoot, command);
-      return await emitGuardDeny(host, result.reason ?? "sfactory guard denied this command");
+      const auditWarning = recordGuardDenialAudit(primaryRoot, command);
+      return await emitGuardDeny(
+        host,
+        `${result.reason ?? "sfactory guard denied this command"}${auditWarning}`,
+      );
     }
   } catch (error) {
     return emitGuardUnavailable(host, error instanceof Error ? error.message : String(error));

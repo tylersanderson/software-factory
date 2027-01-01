@@ -38,6 +38,7 @@ import {
   commandConfigAsShellText,
   type IsolationProviderProbe,
 } from "../core/isolation.js";
+import { AUDIT_LOG_RELATIVE_PATH, inspectAuditStore } from "../core/audit.js";
 import {
   DEFAULT_PR_APPROVAL_TTL_MS,
   parsePrApprovalArtifact,
@@ -1063,6 +1064,17 @@ export function runDoctor(
           : escalationHygiene.dirPresent
             ? "escalation records are valid owner-only files; renew them with pr request-approval before each pr approve"
             : "no escalation records present",
+        false,
+      );
+      const auditProblems = inspectAuditStore(cwd);
+      add(
+        "audit store",
+        auditProblems.length === 0,
+        auditProblems.length > 0
+          ? `${auditProblems.join("; ")}; audit evidence may be missing or unverifiable (gates are not blocked)`
+          : existsSync(path.join(cwd, AUDIT_LOG_RELATIVE_PATH))
+            ? "audit log chain verifies and the store is owner-only"
+            : "no audit log present",
         false,
       );
       add(

@@ -10,6 +10,7 @@ import { FactoryError, factoryErrorCode } from "../core/errors.js";
 import {
   appendAuditEntry,
   auditInputDigest,
+  describeAuditAppendFailure,
   type AuditOutcome,
   type AuditStepType,
 } from "../core/audit.js";
@@ -100,8 +101,8 @@ function auditGateOutcome(error: unknown): AuditOutcome {
 }
 
 // Audit appends are best-effort here: a gate that already completed its
-// mutation must not be re-failed by evidence writing, and append failures
-// surface through verifyAuditChain instead of silently extending the log.
+// mutation must not be re-failed by evidence writing. Failures surface as a
+// bounded stderr warning and through doctor/verifyAuditChain.
 function tryAppendAuditGate(
   primaryRoot: string,
   step: AuditGateStep,
@@ -124,8 +125,11 @@ function tryAppendAuditGate(
       ...(step.inputHash !== undefined ? { inputHash: step.inputHash } : {}),
       ...(detailCode !== undefined ? { detailCode } : {}),
     });
-  } catch {
-    // See comment above; audit evidence is fail-closed at verification time.
+  } catch (error) {
+    // stderr only: stdout (including --json payloads) and exit status are unchanged.
+    process.stderr.write(
+      `warning: audit evidence for ${step.step} was not recorded (${describeAuditAppendFailure(error)}); run 'doctor' to inspect the audit store\n`,
+    );
   }
 }
 

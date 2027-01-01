@@ -3,6 +3,7 @@ import {
   mkdirSync,
   readFileSync,
   symlinkSync,
+  chmodSync,
   writeFileSync,
   lstatSync,
 } from "node:fs";
@@ -10,6 +11,8 @@ import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import {
   appendAuditEntry,
+  describeAuditAppendFailure,
+  inspectAuditStore,
   AUDIT_GENESIS_PREV_HASH,
   AUDIT_LOG_RELATIVE_PATH,
   verifyAuditChain,
@@ -233,5 +236,40 @@ describe("verifyAuditChain", () => {
     writeFileSync(file, `${readFileSync(file, "utf8")}{"seq":2}\n`);
     expectAuditCorrupt(() => appendAuditEntry(root, baseInput({ runId: "b" })));
     expect(readEntries(root).length).toBe(2);
+  });
+});
+
+describe("inspectAuditStore", () => {
+  test("reports nothing for an absent or healthy store", () => {
+    const root = makeTempDir();
+    mkdirSync(path.join(root, ".factory"), { recursive: true });
+    expect(inspectAuditStore(root)).toEqual([]);
+    appendAuditEntry(root, baseInput());
+    expect(inspectAuditStore(root)).toEqual([]);
+  });
+
+  test("reports corrupt chains, broad permissions, and symlinked containment", () => {
+    const root = makeTempDir();
+    mkdirSync(path.join(root, ".factory"), { recursive: true });
+    appendAuditEntry(root, baseInput());
+    const file = path.join(root, AUDIT_LOG_RELATIVE_PATH);
+    writeFileSync(file, `${readFileSync(file, "utf8")}junk\n`);
+    expect(inspectAuditStore(root).join(" ")).toContain("AUDIT_CORRUPT");
+    if (process.platform !== "win32") {
+      chmodSync(file, 0o644);
+      expect(inspectAuditStore(root).join(" ")).toContain("permissions 644");
+    }
+    const linked = makeTempDir();
+    mkdirSync(path.join(linked, ".factory"), { recursive: true });
+    symlinkSync(root, path.join(linked, ".factory", "audit"));
+    expect(inspectAuditStore(linked).join(" ")).toContain("symlink");
+  });
+});
+
+describe("describeAuditAppendFailure", () => {
+  test("is single-line and bounded", () => {
+    const text = describeAuditAppendFailure(new Error(`a\nb${"x".repeat(500)}`));
+    expect(text).not.toContain("\n");
+    expect(text.length).toBeLessThan(220);
   });
 });
