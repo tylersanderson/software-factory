@@ -102,6 +102,14 @@ export const EXTENDED_PROCESS_TIMEOUT_AUDIT: IntegrationTimeoutAuditEntry[] = [
     rationale:
       "nine dependent public CLI worktree lifecycle invocations mutate one worktree sequence",
   },
+  {
+    file: "test/integration/cli-contract.test.ts",
+    title:
+      "public CLI configuration and maintenance automation > init --yes --json emits readiness metadata and init --json requires noninteractive mode",
+    windowsMaxSeconds: 20.0,
+    rationale:
+      "init and the rejected noninteractive init run dependent CLI invocations that exceeded the standard budget on hosted Windows",
+  },
 ];
 
 export const REDUCED_SUBPROCESS_TIMEOUT_AUDIT: IntegrationTimeoutAuditEntry[] = [
@@ -131,14 +139,6 @@ export const REDUCED_SUBPROCESS_TIMEOUT_AUDIT: IntegrationTimeoutAuditEntry[] = 
       "init behavior > interactive advanced init prompts for ready approvers and records them explicitly",
     windowsMaxSeconds: 11.7,
     rationale: "hook generation/probing is unrelated to advanced prompt coverage and is disabled",
-  },
-  {
-    file: "test/integration/cli-contract.test.ts",
-    title:
-      "public CLI configuration and maintenance automation > init --yes --json emits readiness metadata and init --json requires noninteractive mode",
-    windowsMaxSeconds: 11.3,
-    rationale:
-      "hook generation/probing is unrelated to JSON initialization metadata and is disabled",
   },
   {
     file: "test/integration/doctor-matrix.test.ts",
