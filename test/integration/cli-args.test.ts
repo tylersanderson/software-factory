@@ -453,20 +453,24 @@ describe("init behavior", () => {
     );
   }
 
-  test("does not fall back to npm test when no verify script exists", () => {
-    const repo = createGitRepo();
-    writeFileSync(
-      path.join(repo, "package.json"),
-      JSON.stringify({ name: "consumer", scripts: { test: "node --test" } }),
-    );
-    const result = runCli(["init", ...noninteractiveFlags, "--no-agent-hooks"], repo);
-    expect(result.status).toBe(0);
-    expect(readConfig(repo).verifyCommand).toBe("");
-    expect(result.stdout).toContain("Readiness gaps");
-    expect(result.stdout).toContain("verify command");
-    expect(result.stdout).toContain("set verifyCommand in .factory/config.json");
-    expect(result.stdout).toContain("remote origin is not configured; label state unknown");
-  });
+  test(
+    "does not fall back to npm test when no verify script exists",
+    { timeout: PROCESS_HEAVY_WINDOWS_TIMEOUT_MS },
+    () => {
+      const repo = createGitRepo();
+      writeFileSync(
+        path.join(repo, "package.json"),
+        JSON.stringify({ name: "consumer", scripts: { test: "node --test" } }),
+      );
+      const result = runCli(["init", ...noninteractiveFlags, "--no-agent-hooks"], repo);
+      expect(result.status).toBe(0);
+      expect(readConfig(repo).verifyCommand).toBe("");
+      expect(result.stdout).toContain("Readiness gaps");
+      expect(result.stdout).toContain("verify command");
+      expect(result.stdout).toContain("set verifyCommand in .factory/config.json");
+      expect(result.stdout).toContain("remote origin is not configured; label state unknown");
+    },
+  );
 
   test("--yes includes detected copy and setup defaults only with explicit opt-in flags", () => {
     const repo = createGitRepo();

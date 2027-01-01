@@ -110,6 +110,13 @@ export const EXTENDED_PROCESS_TIMEOUT_AUDIT: IntegrationTimeoutAuditEntry[] = [
     rationale:
       "init and the rejected noninteractive init run dependent CLI invocations that exceeded the standard budget on hosted Windows",
   },
+  {
+    file: "test/integration/cli-args.test.ts",
+    title: "init behavior > does not fall back to npm test when no verify script exists",
+    windowsMaxSeconds: 20.0,
+    rationale:
+      "the single init invocation's built-in doctor pass is intrinsic to the asserted readiness-gap output and crossed the standard budget on hosted Windows",
+  },
 ];
 
 export const REDUCED_SUBPROCESS_TIMEOUT_AUDIT: IntegrationTimeoutAuditEntry[] = [
