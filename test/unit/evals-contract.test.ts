@@ -208,7 +208,7 @@ describe("evals workspace contract", () => {
       atif: unknown,
       opts: { output?: string; pricing?: boolean } = {},
     ): string => {
-      const bin = join(dir, "fake-devin");
+      const bin = join(dir, "fake-devin.mjs");
       const pricing = {
         families: [
           {
@@ -405,7 +405,8 @@ describe("evals workspace contract", () => {
       // The pinned family slug from .factory/workflow.json is passed to devin,
       // and the session runs in the repository root.
       expect(print!.argv[print!.argv.indexOf("--model") + 1]).toBe("swe-2.1");
-      expect(print!.cwd).toBe(root);
+      // Windows drive-letter casing can differ between cwd resolution paths.
+      expect(print!.cwd.toLowerCase()).toBe(root.toLowerCase());
     });
 
     test("rejects models outside security.approvedModels", () => {

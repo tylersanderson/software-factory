@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const AUDIT_REL = ".factory/audit/audit.jsonl";
@@ -30,7 +30,11 @@ function loadCore() {
   if (!existsSync(auditPath) || !existsSync(analysisPath)) {
     throw new Error("dist/ is missing; run `npm run build` first");
   }
-  return Promise.all([import(auditPath), import(analysisPath)]);
+  // Windows ESM loader requires file:// URLs for absolute paths.
+  return Promise.all([
+    import(pathToFileURL(auditPath).href),
+    import(pathToFileURL(analysisPath).href),
+  ]);
 }
 
 function fail(message, code = 2) {

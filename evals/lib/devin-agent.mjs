@@ -33,6 +33,15 @@ export function approvedModels() {
   return readJson(join(repoRoot, ".factory", "config.json")).security.approvedModels;
 }
 
+// Resolves how to spawn the configured binary. A Node script shim (.js/.mjs,
+// e.g. offline test fakes or custom Node wrappers) is executed through the
+// current Node executable so it also works on platforms without shebang
+// execution support.
+export function spawnCommand(bin, args) {
+  if (/\.m?js$/i.test(bin)) return { command: process.execPath, args: [bin, ...args] };
+  return { command: bin, args };
+}
+
 const num = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
 
 // Parses cost summaries of the form
@@ -54,7 +63,8 @@ export function parseCostSummary(text) {
 // Any failure (binary missing, non-zero exit, unparseable output) yields an
 // empty map so cost computation is skipped honestly rather than fabricated.
 export function loadPricing(bin) {
-  const res = spawnSync(bin, ["models", "list", "--format", "json"], {
+  const pricingCmd = spawnCommand(bin, ["models", "list", "--format", "json"]);
+  const res = spawnSync(pricingCmd.command, pricingCmd.args, {
     encoding: "utf8",
     shell: false,
   });
@@ -196,23 +206,25 @@ export function invokeDevin({ bin, model, prompt, cwd, permissionMode }) {
   const exportPath = join(dir, "export.json");
   try {
     writeFileSync(promptPath, prompt);
-    const res = spawnSync(
-      bin,
-      [
-        "-p",
-        "--model",
-        model,
-        "--prompt-file",
-        promptPath,
-        "--export",
-        exportPath,
-        "--permission-mode",
-        permissionMode,
-        "--respect-workspace-trust",
-        "false",
-      ],
-      { encoding: "utf8", shell: false, cwd, maxBuffer: 64 * 1024 * 1024 },
-    );
+    const cmd = spawnCommand(bin, [
+      "-p",
+      "--model",
+      model,
+      "--prompt-file",
+      promptPath,
+      "--export",
+      exportPath,
+      "--permission-mode",
+      permissionMode,
+      "--respect-workspace-trust",
+      "false",
+    ]);
+    const res = spawnSync(cmd.command, cmd.args, {
+      encoding: "utf8",
+      shell: false,
+      cwd,
+      maxBuffer: 64 * 1024 * 1024,
+    });
     if (res.error !== undefined) return { error: `spawn failed: ${res.error.message}` };
     if (res.status !== 0) {
       return { error: `devin exited ${res.status}: ${(res.stderr ?? "").slice(0, 500)}` };
