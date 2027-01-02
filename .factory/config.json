@@ -15,12 +15,11 @@
   "security": {
     "readyApprovers": ["tylersanderson"],
     "approvedModels": [
-      "claude-sonnet-4-6",
-      "claude-opus-4-6",
-      "gpt-5.4",
-      "gemini-2.5-pro",
-      "swe-1.5",
-      "swe-2.1"
+      "claude-sonnet-5.5",
+      "swe-2.1",
+      "gpt-6.2-sol",
+      "gemini-4-neon",
+      "claude-haiku-5.5"
     ],
     "extendedHooks": true
   },
