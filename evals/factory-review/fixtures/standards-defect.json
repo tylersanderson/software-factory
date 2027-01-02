@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "caseId": "standards-defect",
+  "input": "Diff adds code in the wrong layer with a non-null-style violation.",
+  "golden": "{\"standardsFindings\":1,\"specFindings\":0,\"severity\":{\"critical\":0,\"high\":0,\"medium\":1,\"low\":0},\"findings\":[{\"axis\":\"standards\"}]}",
+  "negative": "{\"standardsFindings\":0,\"specFindings\":0,\"severity\":{\"critical\":0,\"high\":0,\"medium\":0,\"low\":0},\"findings\":[]}"
+}

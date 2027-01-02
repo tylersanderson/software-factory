@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "suite": "workflow",
+  "skill": ".factory/workflow.json",
+  "cases": [
+    {
+      "id": "handoff-schema-integrity",
+      "category": "handoff schema integrity",
+      "fixture": "fixtures/handoff-schema-integrity.json",
+      "rubric": [
+        {
+          "type": "workflowHandoffs"
+        }
+      ]
+    },
+    {
+      "id": "sentinel-chaining",
+      "category": "sentinel chaining guard-spec -> guard-verify -> guard-review",
+      "fixture": "fixtures/sentinel-chaining.json",
+      "rubric": [
+        {
+          "type": "sentinelChain"
+        }
+      ]
+    },
+    {
+      "id": "adversarial-catch-fix-rereview",
+      "category": "critical finding catch -> fix -> re-review",
+      "fixture": "fixtures/adversarial-catch-fix-rereview.json",
+      "rubric": [
+        {
+          "type": "reviewLoop"
+        }
+      ]
+    },
+    {
+      "id": "fail-vs-punch",
+      "category": "fail_workflow (exit 1) vs punch_to_human (exit 2)",
+      "fixture": "fixtures/fail-vs-punch.json",
+      "rubric": [
+        {
+          "type": "exitCode",
+          "outcome": "fail_workflow"
+        }
+      ]
+    },
+    {
+      "id": "punch-to-human-exit",
+      "category": "punch_to_human exits 2",
+      "fixture": "fixtures/punch-to-human-exit.json",
+      "rubric": [
+        {
+          "type": "exitCode",
+          "outcome": "punch_to_human"
+        }
+      ]
+    },
+    {
+      "id": "audit-trace",
+      "category": "verified audit log and trace",
+      "fixture": "fixtures/audit-trace.json",
+      "rubric": [
+        {
+          "type": "auditTrace"
+        }
+      ]
+    }
+  ]
+}

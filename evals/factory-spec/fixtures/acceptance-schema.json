@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "caseId": "acceptance-schema",
+  "input": "Write the spec for a small feature.",
+  "golden": "## Goal\nX\n```factory-acceptance-criteria\n[{\"id\":\"a\",\"criterion\":\"Behavior X works.\",\"verification\":\"verify\"}]\n```",
+  "negative": "## Goal\nX\nCriteria in prose only."
+}

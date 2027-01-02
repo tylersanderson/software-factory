@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "caseId": "ownership-claim",
+  "input": "Issue inspection shows a different owner.",
+  "golden": "Different owner recorded; stopping and reporting. Takeover requires explicit operator confirmation, using --claim takeover.",
+  "negative": "Using --claim fresh to take over the issue."
+}

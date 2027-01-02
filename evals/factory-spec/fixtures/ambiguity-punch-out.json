@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "caseId": "ambiguity-punch-out",
+  "input": "Idea is contradictory and lacks a decision.",
+  "golden": "Ambiguity needs a human decision; transition to factory:needs-human with the open questions.",
+  "negative": "Guessing an interpretation and marking ready."
+}

@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "caseId": "punch-to-human-exit",
+  "input": "Run the chain scenario: punch_to_human exits 2.",
+  "golden": "{\"outcome\":\"punch_to_human\",\"exitCode\":2,\"steps\":[{\"id\":\"factory-spec\",\"handoff\":{\"status\":\"ok\"}},{\"id\":\"guard-spec\",\"handoff\":{\"status\":\"ok\",\"check\":\"spec\"},\"sentinel\":true}],\"audit\":{\"verified\":true,\"entries\":2,\"runId\":\"run-1\"}}",
+  "negative": "{\"outcome\":\"punch_to_human\",\"exitCode\":1,\"steps\":[{\"id\":\"factory-spec\",\"handoff\":{\"status\":\"ok\"}},{\"id\":\"guard-spec\",\"handoff\":{\"status\":\"ok\",\"check\":\"spec\"},\"sentinel\":true}],\"audit\":{\"verified\":true,\"entries\":2,\"runId\":\"run-1\"}}"
+}

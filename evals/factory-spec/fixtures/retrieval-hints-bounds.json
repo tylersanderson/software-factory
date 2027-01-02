@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "caseId": "retrieval-hints-bounds",
+  "input": "Write the spec and bound retrieval.",
+  "golden": "## Affected areas\n```factory-retrieval-hints\n{\"affectedPaths\":[\"src/core/x.ts\"],\"testPaths\":[\"test/unit/x.test.ts\"],\"maxContextFiles\":8,\"maxContextTokens\":12000}\n```",
+  "negative": "```factory-retrieval-hints\n{\"affectedPaths\":[],\"maxContextFiles\":500,\"maxContextTokens\":9000000}\n```"
+}
