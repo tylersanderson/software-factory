@@ -18,11 +18,14 @@ hash-chained audit entry per executed step attempt (hashes only, never
 raw output or secrets). Exit codes: 0 pass, 1 fail_workflow, 2
 punch_to_human when a human step is reached. --dry-run validates and
 reports the plan without executing steps or writing sentinels/audit
-records. Sentinels, audit records, and workflow runs are local
-tamper-evident workflow evidence, never approval or merge eligibility.`,
+records. --intentional-failure marks every audit entry in the run as an
+intentional red-team/validation failure so audit report separates it
+from accidental failures. Sentinels, audit records, and workflow runs
+are local tamper-evident workflow evidence, never approval or merge
+eligibility.`,
   subcommands: {
     validate: { flags: ["file", "json"] },
-    run: { flags: ["file", "issue", "run-id", "dry-run", "json"] },
+    run: { flags: ["file", "issue", "run-id", "dry-run", "intentional-failure", "json"] },
   },
   json: ["validate", "run"],
 };

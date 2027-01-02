@@ -92,6 +92,7 @@ export interface WorkflowRunResult {
   exitCode: number;
   executions: WorkflowStepExecution[];
   issueNumber?: number;
+  intentionalFailure: boolean;
 }
 
 function stepPatternMessage(value: unknown): string | undefined {
@@ -543,6 +544,7 @@ export interface RunWorkflowOptions {
   issueNumber?: number;
   runId?: string;
   dryRun?: boolean;
+  intentionalFailure?: boolean;
 }
 
 /**
@@ -565,6 +567,9 @@ export function runWorkflow(
       "--run-id must be 1-200 characters: letters, digits, . _ -",
     );
   }
+  // Intentional-failure runs (red-team/guard validation) tag every entry so
+  // audit report separates them from accidental failures.
+  const intentionalFailure = options.intentionalFailure === true;
   if (options.dryRun === true) {
     return {
       runId,
@@ -574,6 +579,7 @@ export function runWorkflow(
       exitCode: WORKFLOW_EXIT_PASS,
       executions: [],
       ...(options.issueNumber !== undefined ? { issueNumber: options.issueNumber } : {}),
+      intentionalFailure,
     };
   }
   const issueNumber = options.issueNumber;
@@ -583,6 +589,7 @@ export function runWorkflow(
     runId,
     file,
     dryRun: false,
+    intentionalFailure,
     outcome,
     exitCode:
       outcome === "pass"
@@ -619,7 +626,7 @@ export function runWorkflow(
       stepType: step.type,
       attempt,
       outcome,
-      intentionalFailure: false,
+      intentionalFailure,
       exitCode,
       ...(issueNumber !== undefined ? { issueNumber } : {}),
       inputHash: input.inputHash,

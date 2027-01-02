@@ -62,6 +62,8 @@ argv array in `SFACTORY_WORKFLOW_GUARD_SPEC_COMMAND`,
 `SFACTORY_WORKFLOW_GUARD_VERIFY_COMMAND`, or
 `SFACTORY_WORKFLOW_GUARD_REVIEW_COMMAND` (and
 `SFACTORY_WORKFLOW_AGENT_COMMAND` for `run-agent-step.mjs`).
+`SFACTORY_WORKFLOW_GUARD_REVIEW_PR_DISCOVERY_COMMAND` additionally replaces
+only the open-PR discovery step inside `guard-review.mjs`.
 
 - `guard-spec.mjs` — re-inspects the issue (default
   `issue inspect <issue> --json`) and passes only when
@@ -70,7 +72,8 @@ argv array in `SFACTORY_WORKFLOW_GUARD_SPEC_COMMAND`,
 - `guard-verify.mjs` — runs `worktree verify <issue>` (the canonical
   verification gate) and passes only on exit 0.
 - [`guard-review.mjs`](../scripts/workflow/guard-review.mjs) — inspects the
-  PR (default `pr inspect <pr> --json`, PR from `SFACTORY_WORKFLOW_PR`) and
+  PR (default `pr inspect <pr> --json`, PR from `SFACTORY_WORKFLOW_PR` or
+  issue-linked discovery) and
   passes only when review evidence `review.status` is `fresh` **and** the
   `severitySummary` is well-formed with `blockingFindings` (critical + high)
   equal to zero. Stale or missing evidence, missing or malformed severity
@@ -164,13 +167,18 @@ are repo-local and excluded from the npm tarball.
 - **Sentinels bind identity, not semantics.** A sentinel proves the guard
   ran and passed in this run; it does not prove the guard's inner command
   inspected the right thing.
-- **`guard-review` needs an operator-supplied PR number.** The runner
-  exports `SFACTORY_WORKFLOW_RUN_ID`, `SFACTORY_WORKFLOW_STEP_ID`, and
-  `SFACTORY_WORKFLOW_ISSUE` but has no PR-number channel, so the default
-  `pr inspect` command requires `SFACTORY_WORKFLOW_PR` in the environment
-  (set by the operator after the PR exists, or a
-  `SFACTORY_WORKFLOW_GUARD_REVIEW_COMMAND` injection). Without it the step
-  fails honestly and the run never reaches `human-merge-gate`.
+- **`guard-review` PR discovery is linkage-based and fail-closed.** The
+  runner exports `SFACTORY_WORKFLOW_RUN_ID`, `SFACTORY_WORKFLOW_STEP_ID`,
+  and `SFACTORY_WORKFLOW_ISSUE` but has no PR-number channel. The default
+  inspection uses `SFACTORY_WORKFLOW_PR` when set (a malformed value fails
+  closed); otherwise it discovers the open PR linked to
+  `SFACTORY_WORKFLOW_ISSUE` via `gh pr list` (branch name `issue-<n>` or
+  closing keyword `Closes #<n>`, matching sfactory linkage conventions).
+  Discovery fails closed on command or JSON errors, when no open PR
+  matches, and when multiple open PRs match — the guard never guesses, and
+  an ambiguous linkage still requires the operator to supply
+  `SFACTORY_WORKFLOW_PR` or a `SFACTORY_WORKFLOW_GUARD_REVIEW_COMMAND`
+  injection explicitly.
 - **No automatic recovery path.** A failed step can rerun (`maxReruns`) or
   route to a non-human `onFail` step, but `onFail` can never reach a human
   step; a failed run cannot be converted into a human decision

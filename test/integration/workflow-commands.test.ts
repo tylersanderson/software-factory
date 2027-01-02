@@ -256,6 +256,61 @@ describe("workflow run", () => {
     expectCliFailure(runWorkflow(dir), "INVALID_INPUT");
   });
 
+  test("--intentional-failure tags the run result and every audit entry", () => {
+    const dir = repo();
+    writeWorkflow(dir, [{ id: "gate", type: "guard", command: [NODE, "-e", "process.exit(0)"] }]);
+    const result = runWorkflow(dir, ["--run-id", "run-red", "--intentional-failure", "--json"]);
+    expectCliSuccess(result);
+    const payload = JSON.parse(result.stdout) as { intentionalFailure?: boolean };
+    expect(payload.intentionalFailure).toBe(true);
+    const entries = readVerifiedAuditEntries(dir);
+    expect(entries.length).toBeGreaterThan(0);
+    for (const entry of entries) {
+      expect(entry.intentionalFailure).toBe(true);
+    }
+  });
+
+  test("runs without --intentional-failure report intentionalFailure false", () => {
+    const dir = repo();
+    writeWorkflow(dir, [{ id: "gate", type: "guard", command: [NODE, "-e", "process.exit(0)"] }]);
+    const result = runWorkflow(dir, ["--run-id", "run-plain", "--json"]);
+    expectCliSuccess(result);
+    const payload = JSON.parse(result.stdout) as { intentionalFailure?: boolean };
+    expect(payload.intentionalFailure).toBe(false);
+    const entries = readVerifiedAuditEntries(dir);
+    for (const entry of entries) {
+      expect(entry.intentionalFailure).not.toBe(true);
+    }
+  });
+
+  test("audit report separates intentional failures from accidental failures", () => {
+    const dir = repo();
+    writeWorkflow(dir, [{ id: "gate", type: "guard", command: [NODE, "-e", "process.exit(0)"] }]);
+    expectCliSuccess(runWorkflow(dir, ["--run-id", "run-green"]));
+    writeWorkflow(dir, [{ id: "gate", type: "guard", command: [NODE, "-e", "process.exit(7)"] }]);
+    const red = runWorkflow(dir, ["--run-id", "run-red", "--intentional-failure"]);
+    expect(red.status).toBe(1);
+
+    const report = parseCliJson<{
+      report: {
+        runs: {
+          total: number;
+          passed: number;
+          intentionalFailures: number;
+          accidentalFailures: number;
+        };
+        rates: { headline: number | null; clean: number | null };
+      };
+    }>(runCli(["audit", "report", "--json"], dir)).report;
+    expect(report.runs.total).toBe(2);
+    expect(report.runs.passed).toBe(1);
+    expect(report.runs.intentionalFailures).toBe(1);
+    expect(report.runs.accidentalFailures).toBe(0);
+    // Headline counts the intentional failure; the clean rate excludes it.
+    expect(report.rates.headline).toBe(0.5);
+    expect(report.rates.clean).toBe(1);
+  });
+
   test("audit trace renders a recorded workflow run", () => {
     const dir = repo();
     writeWorkflow(dir, [{ id: "gate", type: "guard", command: [NODE, "-e", "process.exit(0)"] }]);

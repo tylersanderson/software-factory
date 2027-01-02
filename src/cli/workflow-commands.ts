@@ -56,6 +56,7 @@ export interface WorkflowRunFlags {
   issue?: string;
   runId?: string;
   dryRun: boolean;
+  intentionalFailure: boolean;
   json: boolean;
 }
 
@@ -72,6 +73,7 @@ export function workflowRunCli(cwd: string, flags: WorkflowRunFlags): number {
     ...(issueNumber !== undefined ? { issueNumber } : {}),
     ...(flags.runId !== undefined ? { runId: flags.runId } : {}),
     dryRun: flags.dryRun,
+    intentionalFailure: flags.intentionalFailure,
   });
   if (flags.json) {
     printJson({
@@ -79,6 +81,7 @@ export function workflowRunCli(cwd: string, flags: WorkflowRunFlags): number {
       runId: result.runId,
       file: result.file,
       dryRun: result.dryRun,
+      intentionalFailure: result.intentionalFailure,
       outcome: result.outcome,
       exitCode: result.exitCode,
       ...(result.issueNumber !== undefined ? { issueNumber: result.issueNumber } : {}),

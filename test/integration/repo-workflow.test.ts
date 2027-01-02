@@ -3,8 +3,16 @@ import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { readVerifiedAuditEntries } from "../../src/core/audit-analysis.js";
 import { sentinelPathFor } from "../../src/core/workflow-sentinels.js";
+import { spawnSync } from "node:child_process";
 import { expectCliSuccess, parseCliJson, runCli, type CliResult } from "../helpers/cli.js";
-import { cleanupTempDirs, createGitRepo, writeFactoryConfig } from "../helpers/git-fixture.js";
+import { fakeGitHubApi } from "../helpers/fake-github-api.js";
+import {
+  cleanupTempDirs,
+  createGitRepo,
+  git,
+  installFakeGh,
+  writeFactoryConfig,
+} from "../helpers/git-fixture.js";
 
 afterEach(() => cleanupTempDirs());
 
@@ -22,6 +30,7 @@ const INJECTED_ENV = [
   "SFACTORY_WORKFLOW_GUARD_SPEC_COMMAND",
   "SFACTORY_WORKFLOW_GUARD_VERIFY_COMMAND",
   "SFACTORY_WORKFLOW_GUARD_REVIEW_COMMAND",
+  "SFACTORY_WORKFLOW_GUARD_REVIEW_PR_DISCOVERY_COMMAND",
   "SFACTORY_WORKFLOW_PR",
 ] as const;
 
@@ -186,5 +195,201 @@ describe("repo .factory/workflow.json", () => {
     const entries = readVerifiedAuditEntries(dir);
     expect(entries[0]?.step).toBe("factory-run");
     expect(entries[0]?.detailCode).toBe("SENTINEL_REFUSED");
+  });
+});
+
+describe("guard-review PR discovery", () => {
+  const GUARD_REVIEW_SCRIPT = path.join(REPO_ROOT, "scripts", "workflow", "guard-review.mjs");
+
+  function runGuardReviewScript(
+    dir: string,
+    env: Record<string, string>,
+  ): { status: number | null; stdout: string; stderr: string } {
+    const clean = { ...process.env };
+    for (const key of INJECTED_ENV) delete clean[key];
+    delete clean.SFACTORY_WORKFLOW_ISSUE;
+    Object.assign(clean, env);
+    const result = spawnSync(NODE, [GUARD_REVIEW_SCRIPT], {
+      cwd: dir,
+      encoding: "utf8",
+      env: clean,
+    });
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+  }
+
+  function discoveryEmitting(document: unknown): Record<string, string> {
+    return {
+      SFACTORY_WORKFLOW_ISSUE: "42",
+      SFACTORY_WORKFLOW_GUARD_REVIEW_PR_DISCOVERY_COMMAND: argv([
+        NODE,
+        "-e",
+        `process.stdout.write(${JSON.stringify(JSON.stringify(document))})`,
+      ]),
+    };
+  }
+
+  test("fails closed on a malformed SFACTORY_WORKFLOW_PR even when discovery would match", () => {
+    const dir = repo();
+    const result = runGuardReviewScript(dir, {
+      ...discoveryEmitting([{ number: 55, headRefName: "issue-42-fix", body: "" }]),
+      SFACTORY_WORKFLOW_PR: "abc",
+    });
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).toContain("must be a positive integer");
+  });
+
+  test("fails closed when no open PR is linked to the issue", () => {
+    const dir = repo();
+    const result = runGuardReviewScript(dir, discoveryEmitting([]));
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).toContain("no open PR found linked to issue #42");
+  });
+
+  test("fails closed when multiple open PRs are linked to the issue", () => {
+    const dir = repo();
+    const result = runGuardReviewScript(
+      dir,
+      discoveryEmitting([
+        { number: 55, headRefName: "contrib/branch", body: "Closes #42" },
+        { number: 77, headRefName: "agent/issue-42-alternative", body: "" },
+      ]),
+    );
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).toContain("multiple open PRs");
+    expect(result.stdout).toContain("#55");
+    expect(result.stdout).toContain("#77");
+  });
+
+  test("fails closed when discovery output is not valid JSON", () => {
+    const dir = repo();
+    const result = runGuardReviewScript(dir, {
+      SFACTORY_WORKFLOW_ISSUE: "42",
+      SFACTORY_WORKFLOW_GUARD_REVIEW_PR_DISCOVERY_COMMAND: argv([
+        NODE,
+        "-e",
+        'process.stdout.write("not json")',
+      ]),
+    });
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).toContain("not valid JSON");
+  });
+
+  test("fails closed when discovery output is not a JSON array", () => {
+    const dir = repo();
+    const result = runGuardReviewScript(dir, discoveryEmitting({ number: 55 }));
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).toContain("not a JSON array");
+  });
+
+  test("fails closed when the discovery command exits non-zero", () => {
+    const dir = repo();
+    const result = runGuardReviewScript(dir, {
+      SFACTORY_WORKFLOW_ISSUE: "42",
+      SFACTORY_WORKFLOW_GUARD_REVIEW_PR_DISCOVERY_COMMAND: argv([NODE, "-e", "process.exit(3)"]),
+    });
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).toContain("exited 3");
+  });
+
+  test("fails closed when neither SFACTORY_WORKFLOW_PR nor SFACTORY_WORKFLOW_ISSUE is available", () => {
+    const dir = repo();
+    const result = runGuardReviewScript(dir, {});
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).toContain("SFACTORY_WORKFLOW_ISSUE is unavailable");
+  });
+
+  function discoveredPrPassesFullInspection(candidates: Record<string, unknown>[]): void {
+    const dir = createGitRepo();
+    writeFactoryConfig(dir, { security: { approvedModels: APPROVED_MODELS } });
+    // The guard's default inspection runs `node dist/cli.js pr inspect` from the
+    // run root, so the fixture needs the compiled CLI locally.
+    cpSync(path.join(REPO_ROOT, "dist"), path.join(dir, "dist"), { recursive: true });
+    const restore = installFakeGh(dir, {
+      api: fakeGitHubApi({
+        pulls: [
+          {
+            number: 55,
+            title: "fixture pull request",
+            state: "open",
+            merged: false,
+            body: "Closes #42",
+            headRef: "contrib/branch",
+            author: "external-user",
+            files: [{ filename: "package.json" }],
+            changedFiles: 1,
+          },
+        ],
+        issues: [
+          {
+            number: 42,
+            title: "fixture issue",
+            labels: [],
+            events: [],
+            comments: [],
+            includeReadyBinding: false,
+          },
+          {
+            number: 55,
+            title: "fixture pull request",
+            labels: [],
+            events: [],
+            comments: [],
+            includeReadyBinding: false,
+          },
+        ],
+      }),
+    });
+    try {
+      // installFakeGh commits its endpoints, so the head-bound review evidence
+      // must be recorded afterwards against the moved HEAD.
+      const head = git(dir, ["rev-parse", "HEAD"]).trim();
+      const recorded = runCli(
+        [
+          "pr",
+          "record-review",
+          "--issue",
+          "42",
+          "--head",
+          head,
+          "--merge-base",
+          head,
+          "--standards-findings",
+          "0",
+          "--spec-findings",
+          "0",
+          "--critical-findings",
+          "0",
+          "--high-findings",
+          "0",
+          "--medium-findings",
+          "0",
+          "--low-findings",
+          "0",
+        ],
+        dir,
+      );
+      expectCliSuccess(recorded);
+      const result = runGuardReviewScript(dir, discoveryEmitting(candidates));
+      expect(result.status, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`).toBe(0);
+      expect(result.stdout).toContain('"pr":55');
+    } finally {
+      restore();
+    }
+  }
+
+  test("discovers the single open PR by issue-<n> branch name and passes a fresh clean review", () => {
+    discoveredPrPassesFullInspection([
+      { number: 55, headRefName: "agent/issue-42-fix-null-deref", body: "" },
+      // Distractors for other issues must not match.
+      { number: 78, headRefName: "agent/issue-43-other", body: "" },
+      { number: 79, headRefName: "contrib/docs", body: "Closes #420" },
+    ]);
+  });
+
+  test("discovers the single open PR by closing keyword and passes a fresh clean review", () => {
+    discoveredPrPassesFullInspection([
+      { number: 55, headRefName: "contrib/branch", body: "implements the fix\n\nCloses #42" },
+      { number: 80, headRefName: "agent/issue-7-unrelated", body: "" },
+    ]);
   });
 });
