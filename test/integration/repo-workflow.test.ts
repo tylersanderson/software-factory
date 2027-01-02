@@ -16,6 +16,7 @@ const APPROVED_MODELS = [
   "gpt-5.4",
   "gemini-2.5-pro",
   "swe-1.5",
+  "swe-2.1",
 ];
 
 const INJECTED_ENV = [

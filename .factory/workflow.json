@@ -30,7 +30,7 @@
       "id": "factory-run",
       "type": "agent",
       "command": ["node", "scripts/workflow/run-agent-step.mjs"],
-      "model": "swe-1.5",
+      "model": "swe-2.1",
       "requiresSentinel": "guard-spec",
       "handoffSchema": {
         "type": "object",
