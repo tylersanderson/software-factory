@@ -18,6 +18,13 @@ function parseJson(text) {
   try {
     return JSON.parse(text);
   } catch {
+    // Fall through: live models often wrap JSON in a fenced code block.
+  }
+  const fence = /```(?:json)?\s*\r?\n([\s\S]*?)```/.exec(text);
+  if (fence === null) return undefined;
+  try {
+    return JSON.parse(fence[1]);
+  } catch {
     return undefined;
   }
 }

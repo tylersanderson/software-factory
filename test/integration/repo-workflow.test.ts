@@ -10,14 +10,12 @@ afterEach(() => cleanupTempDirs());
 
 const NODE = process.execPath;
 const REPO_ROOT = process.cwd();
-const APPROVED_MODELS = [
-  "claude-sonnet-4-6",
-  "claude-opus-4-6",
-  "gpt-5.4",
-  "gemini-2.5-pro",
-  "swe-1.5",
-  "swe-2.1",
-];
+// Loaded from the committed repo config so tests track approved model policy changes.
+const APPROVED_MODELS: string[] = (
+  JSON.parse(readFileSync(path.join(REPO_ROOT, ".factory", "config.json"), "utf8")) as {
+    security: { approvedModels: string[] };
+  }
+).security.approvedModels;
 
 const INJECTED_ENV = [
   "SFACTORY_WORKFLOW_AGENT_COMMAND",

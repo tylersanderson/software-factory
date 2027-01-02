@@ -6,7 +6,7 @@
       "id": "factory-spec",
       "type": "agent",
       "command": ["node", "scripts/workflow/run-agent-step.mjs"],
-      "model": "claude-sonnet-4-6",
+      "model": "claude-sonnet-5.5",
       "handoffSchema": {
         "type": "object",
         "required": ["status"],
@@ -55,7 +55,7 @@
       "id": "factory-review",
       "type": "agent",
       "command": ["node", "scripts/workflow/run-agent-step.mjs"],
-      "model": "gemini-2.5-pro",
+      "model": "gemini-4-neon",
       "permissions": "read-only",
       "requiresSentinel": "guard-verify",
       "handoffSchema": {
