@@ -89,7 +89,9 @@ const PASS_ENV = {
   // Inner command stubs shaped like the real inspections each guard parses.
   SFACTORY_WORKFLOW_GUARD_SPEC_COMMAND: jsonOut("{implementationAllowed:true}"),
   SFACTORY_WORKFLOW_GUARD_VERIFY_COMMAND: argv([NODE, "-e", "process.exit(0)"]),
-  SFACTORY_WORKFLOW_GUARD_REVIEW_COMMAND: jsonOut('{review:{status:"fresh"}}'),
+  SFACTORY_WORKFLOW_GUARD_REVIEW_COMMAND: jsonOut(
+    '{review:{status:"fresh",severitySummary:{severityCounts:{critical:0,high:0,medium:0,low:0},blockingFindings:0}}}',
+  ),
 };
 
 describe("repo .factory/workflow.json", () => {

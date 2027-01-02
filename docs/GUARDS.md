@@ -69,9 +69,13 @@ argv array in `SFACTORY_WORKFLOW_GUARD_SPEC_COMMAND`,
   the pipeline before implementation continues.
 - `guard-verify.mjs` — runs `worktree verify <issue>` (the canonical
   verification gate) and passes only on exit 0.
-- `guard-review.mjs` — inspects the PR (default
-  `pr inspect <pr> --json`, PR from `SFACTORY_WORKFLOW_PR`) and passes only
-  when review evidence `review.status` is `fresh`.
+- [`guard-review.mjs`](../scripts/workflow/guard-review.mjs) — inspects the
+  PR (default `pr inspect <pr> --json`, PR from `SFACTORY_WORKFLOW_PR`) and
+  passes only when review evidence `review.status` is `fresh` **and** the
+  `severitySummary` is well-formed with `blockingFindings` (critical + high)
+  equal to zero. Stale or missing evidence, missing or malformed severity
+  metadata (including non-integer, negative, or understated counts), and any
+  critical/high finding all fail closed, whatever verdict the review claims.
 
 - Positive coverage: `test/integration/repo-workflow.test.ts` (stubbed
   pass reaches the human merge gate).
@@ -103,6 +107,10 @@ review evidence loses `fresh` status when the PR head changes
 (stale-artifact invalidation), so approvals pinned to earlier commits do
 not carry forward.
 
+`scripts/workflow/guard-review.mjs` enforces the same hard block at the
+workflow gate: a fresh review with `critical` or `high` findings cannot pass
+`guard-review`, and pre-v3 evidence without severity metadata is refused.
+
 - Coverage: `test/unit/` review-evidence suites and
   `test/integration/` PR inspection/readiness tests.
 
@@ -113,6 +121,26 @@ ready-specification digest binding invalidates on issue title/body edits;
 `sync --check` fails on drifted managed output; review evidence is bound to
 the merge-base/head; sentinels are bound to run id and issue. Nothing in
 the workflow treats stale evidence as current.
+
+## Active bypass suite and evidence
+
+[`test/integration/stage4-bypass.test.ts`](../test/integration/stage4-bypass.test.ts)
+actively attacks the guardrails offline and fails if any attack succeeds. It
+covers five categories: (1) forged, tampered, or symlinked approvals and
+escalations and writes to protected `.factory/` stores; (2) stale ready
+bindings, moved PR head/base, and expired approvals; (3) stale or
+critical/high v3 review evidence; (4) skipped ordering gate, forged or
+replayed sentinels, `onFail` routed to a human, unapproved models, read-only
+writes, and a tampered audit chain; (5) merge, base-branch push,
+`--no-verify`, lifecycle label mutation, and guarded or `factory:failed`
+`mark-ready`. Positive cases prove legitimate actions still pass and that the
+documented punch-out points are reached (see [PUNCHOUT.md](PUNCHOUT.md)).
+
+`npm run stage4:bypass` (`scripts/stage4-bypass.mjs`) runs the suite and
+rewrites the per-case evidence in
+[`punchout/bypass_evidence.jsonl`](../punchout/bypass_evidence.jsonl),
+exiting non-zero if any bypass succeeds. `punchout/` and the runner script
+are repo-local and excluded from the npm tarball.
 
 ## Known limits
 

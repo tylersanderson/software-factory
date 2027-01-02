@@ -89,3 +89,16 @@ audit log (`detailCode` such as `STEP_NONZERO_EXIT`, `HANDOFF_INVALID`,
 `PUNCH_TO_HUMAN`). Note that validation/usage errors thrown before a run
 starts (for example an invalid workflow file or an unapproved model) exit 1
 as CLI errors, before any audit entry is written.
+
+## Bypass evidence
+
+The punch-out points above are exercised by the active bypass suite in
+[`test/integration/stage4-bypass.test.ts`](../test/integration/stage4-bypass.test.ts):
+`human-merge-gate` exit 2, the `pr request-approval` → `pr approve` ordering,
+and interactive `factory:draft` → `factory:ready` are reached by positive
+cases, while forged approvals, `onFail` routed to a human, non-interactive
+approval, and guarded or `factory:failed` `mark-ready` are refused.
+`guard-review` additionally hard-blocks fresh reviews with critical/high
+findings ([`guard-review.mjs`](../scripts/workflow/guard-review.mjs), see
+[GUARDS.md](GUARDS.md)). `npm run stage4:bypass` regenerates the per-case
+evidence in [`punchout/bypass_evidence.jsonl`](../punchout/bypass_evidence.jsonl).

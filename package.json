@@ -56,6 +56,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest --testTimeout=20000",
     "test:ci": "vitest run --testTimeout=20000",
+    "stage4:bypass": "node scripts/stage4-bypass.mjs",
     "test:pack": "npm run build && node scripts/pack-smoke.mjs",
     "verify": "npm run format:check && npm run lint && npm run typecheck && npm run build && npm run sync:check && npm run test:ci && npm run test:pack && npm run release:preflight",
     "test:coverage": "npm run clean && tsc -p tsconfig.coverage.json && vitest run --testTimeout=20000 --coverage",
