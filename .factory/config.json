@@ -1,13 +1,28 @@
 {
   "$schema": "./config.schema.json",
   "schemaVersion": 1,
-  "runtimeCompatibility": { "requiredFeatures": ["project-docs-object-form"] },
+  "runtimeCompatibility": {
+    "requiredFeatures": [
+      "project-docs-object-form",
+      "security-approved-models",
+      "security-extended-hooks"
+    ]
+  },
   "verifyCommand": "npm run verify",
   "verificationGuidance": [
     "Committed managed output must stay synchronized: `npm run verify` runs `node dist/cli.js sync --check` after the build and fails on drift. After changing managed inputs (`.factory/config.json`, `assets/`, sync logic), regenerate with `npm run factory:sync` and commit the results; never hand-edit generated output."
   ],
   "security": {
-    "readyApprovers": ["tylersanderson"]
+    "readyApprovers": ["tylersanderson"],
+    "approvedModels": [
+      "claude-sonnet-4-6",
+      "claude-opus-4-6",
+      "gpt-5.4",
+      "gemini-2.5-pro",
+      "swe-1.5",
+      "swe-2.1"
+    ],
+    "extendedHooks": true
   },
   "maintenance": {
     "notesPath": "docs/factory.md"

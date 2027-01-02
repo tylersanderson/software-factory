@@ -1,0 +1,87 @@
+{
+  "$schema": "../assets/schema/workflow.schema.json",
+  "schemaVersion": 1,
+  "steps": [
+    {
+      "id": "factory-spec",
+      "type": "agent",
+      "command": ["node", "scripts/workflow/run-agent-step.mjs"],
+      "model": "claude-sonnet-4-6",
+      "handoffSchema": {
+        "type": "object",
+        "required": ["status"],
+        "properties": { "status": { "enum": ["ok"] } }
+      },
+      "onSuccess": "guard-spec"
+    },
+    {
+      "id": "guard-spec",
+      "type": "guard",
+      "command": ["node", "scripts/workflow/guard-spec.mjs"],
+      "emitsSentinel": true,
+      "handoffSchema": {
+        "type": "object",
+        "required": ["status", "check"],
+        "properties": { "status": { "enum": ["ok"] }, "check": { "enum": ["spec"] } }
+      },
+      "onSuccess": "factory-run"
+    },
+    {
+      "id": "factory-run",
+      "type": "agent",
+      "command": ["node", "scripts/workflow/run-agent-step.mjs"],
+      "model": "swe-2.1",
+      "requiresSentinel": "guard-spec",
+      "handoffSchema": {
+        "type": "object",
+        "required": ["status"],
+        "properties": { "status": { "enum": ["ok"] } }
+      },
+      "onSuccess": "guard-verify"
+    },
+    {
+      "id": "guard-verify",
+      "type": "guard",
+      "command": ["node", "scripts/workflow/guard-verify.mjs"],
+      "emitsSentinel": true,
+      "handoffSchema": {
+        "type": "object",
+        "required": ["status", "check"],
+        "properties": { "status": { "enum": ["ok"] }, "check": { "enum": ["verify"] } }
+      },
+      "onSuccess": "factory-review"
+    },
+    {
+      "id": "factory-review",
+      "type": "agent",
+      "command": ["node", "scripts/workflow/run-agent-step.mjs"],
+      "model": "gemini-2.5-pro",
+      "permissions": "read-only",
+      "requiresSentinel": "guard-verify",
+      "handoffSchema": {
+        "type": "object",
+        "required": ["status"],
+        "properties": { "status": { "enum": ["ok"] } }
+      },
+      "onSuccess": "guard-review"
+    },
+    {
+      "id": "guard-review",
+      "type": "guard",
+      "command": ["node", "scripts/workflow/guard-review.mjs"],
+      "emitsSentinel": true,
+      "requiresSentinel": "guard-verify",
+      "handoffSchema": {
+        "type": "object",
+        "required": ["status", "check"],
+        "properties": { "status": { "enum": ["ok"] }, "check": { "enum": ["review"] } }
+      },
+      "onSuccess": "human-merge-gate"
+    },
+    {
+      "id": "human-merge-gate",
+      "type": "human",
+      "note": "Review the PR and merge manually; agents never merge."
+    }
+  ]
+}
