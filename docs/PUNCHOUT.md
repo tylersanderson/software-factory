@@ -44,9 +44,9 @@ The terminal step of `.factory/workflow.json` is a `human` step
 never merge PRs, never run `gh pr merge`, and never commit to the base
 branch. The `factory:in-review` lifecycle state likewise ends only in a
 human merge (or a human-driven return to `factory:draft`). Reaching the
-gate also presumes `guard-review` passed, which requires the operator to
-supply the PR number via `SFACTORY_WORKFLOW_PR` — the runner has no PR
-channel — or an equivalent guard command override (see
+gate also presumes `guard-review` passed, which requires either the
+operator-supplied PR number via `SFACTORY_WORKFLOW_PR` or a single
+unambiguous open PR linked to the workflow issue (see
 [GUARDS.md](GUARDS.md) known limits).
 
 ## Why `fail_workflow` cannot route to a human

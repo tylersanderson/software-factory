@@ -1249,6 +1249,7 @@ async function main(): Promise<void> {
           ? { runId: stringFlag(values, "run-id") }
           : {}),
         dryRun: bool(values, "dry-run"),
+        intentionalFailure: bool(values, "intentional-failure"),
         json: bool(values, "json"),
       });
       return;
