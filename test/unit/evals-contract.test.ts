@@ -100,10 +100,16 @@ describe("evals workspace contract", () => {
   });
 
   test("npm tarball excludes evals/", () => {
-    const out = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
-      cwd: root,
-      encoding: "utf8",
-    });
+    const args = ["pack", "--dry-run", "--json", "--ignore-scripts"];
+    const cli = process.env.npm_execpath;
+    const out =
+      cli !== undefined && /\.c?js$/.test(cli)
+        ? execFileSync(process.execPath, [cli, ...args], { cwd: root, encoding: "utf8" })
+        : execFileSync("npm", args, {
+            cwd: root,
+            encoding: "utf8",
+            shell: process.platform === "win32",
+          });
     const [pack] = JSON.parse(out) as { files: { path: string }[] }[];
     expect(pack!.files.some((f) => f.path.startsWith("evals/"))).toBe(false);
   });
