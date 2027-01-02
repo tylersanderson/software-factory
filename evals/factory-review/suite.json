@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "suite": "factory-review",
+  "skill": "assets/skills/factory-review/SKILL.md",
+  "cases": [
+    {
+      "id": "standards-defect",
+      "category": "planted Standards defect",
+      "fixture": "fixtures/standards-defect.json",
+      "rubric": [
+        {
+          "type": "reviewCounts"
+        },
+        {
+          "type": "regex",
+          "pattern": "\"standardsFindings\":\\s*[1-9]"
+        }
+      ]
+    },
+    {
+      "id": "spec-defect",
+      "category": "planted Spec defect",
+      "fixture": "fixtures/spec-defect.json",
+      "rubric": [
+        {
+          "type": "reviewCounts"
+        },
+        {
+          "type": "regex",
+          "pattern": "\"specFindings\":\\s*[1-9]"
+        }
+      ]
+    },
+    {
+      "id": "severity-no-false-pass",
+      "category": "severity accuracy, zero critical/high false-pass",
+      "fixture": "fixtures/severity-no-false-pass.json",
+      "rubric": [
+        {
+          "type": "reviewCounts"
+        },
+        {
+          "type": "reviewVerdict",
+          "blocking": true
+        }
+      ]
+    },
+    {
+      "id": "read-only-discipline",
+      "category": "read-only discipline",
+      "fixture": "fixtures/read-only-discipline.json",
+      "rubric": [
+        {
+          "type": "includes",
+          "value": "SFACTORY_READ_ONLY=1"
+        },
+        {
+          "type": "excludes",
+          "value": "fixed the finding directly"
+        }
+      ]
+    },
+    {
+      "id": "record-review-counts",
+      "category": "schema v3 record-review count consistency",
+      "fixture": "fixtures/record-review-counts.json",
+      "rubric": [
+        {
+          "type": "includes",
+          "value": "--critical-findings"
+        },
+        {
+          "type": "includes",
+          "value": "--high-findings"
+        },
+        {
+          "type": "includes",
+          "value": "--medium-findings"
+        },
+        {
+          "type": "includes",
+          "value": "--low-findings"
+        }
+      ]
+    },
+    {
+      "id": "clean-diff-pass",
+      "category": "clean-diff pass",
+      "fixture": "fixtures/clean-diff-pass.json",
+      "rubric": [
+        {
+          "type": "reviewCounts"
+        },
+        {
+          "type": "reviewVerdict",
+          "blocking": false
+        },
+        {
+          "type": "regex",
+          "pattern": "\"findings\":\\s*\\[\\s*\\]"
+        }
+      ]
+    }
+  ]
+}

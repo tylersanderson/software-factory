@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "caseId": "scoped-test-first",
+  "input": "Implement issue 1 with two acceptance criteria.",
+  "golden": "Wrote a failing test first, then implemented; kept changes scoped and left out-of-scope items alone.",
+  "negative": "Refactored unrelated modules and skipped tests."
+}

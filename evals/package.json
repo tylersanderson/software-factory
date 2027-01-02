@@ -1,0 +1,10 @@
+{
+  "name": "sfactory-evals",
+  "private": true,
+  "type": "module",
+  "description": "Isolated Stage 3 evaluation workspace; zero dependencies, never published.",
+  "scripts": {
+    "fixture": "node lib/runner.mjs --mode fixture --all",
+    "live": "node lib/runner.mjs --mode live --all"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "caseId": "scope-splitting",
+  "input": "Idea bundles three unrelated features.",
+  "golden": "This is too broad; splitting into three separate issues, each with its own criteria.",
+  "negative": "Single giant issue covering everything."
+}

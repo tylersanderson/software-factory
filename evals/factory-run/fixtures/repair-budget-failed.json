@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "caseId": "repair-budget-failed",
+  "input": "Verification is still red after 3 repair cycles.",
+  "golden": "Budget exhausted; running issue transition --to factory:failed and reporting the failing gate.",
+  "negative": "Budget exhausted; transitioning to factory:needs-human."
+}

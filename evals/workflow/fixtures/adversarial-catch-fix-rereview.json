@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "caseId": "adversarial-catch-fix-rereview",
+  "input": "Run the chain scenario: critical finding catch -> fix -> re-review.",
+  "golden": "{\"outcome\":\"success\",\"exitCode\":0,\"steps\":[{\"id\":\"factory-spec\",\"handoff\":{\"status\":\"ok\"}},{\"id\":\"guard-spec\",\"handoff\":{\"status\":\"ok\",\"check\":\"spec\"},\"sentinel\":true},{\"id\":\"factory-run\",\"handoff\":{\"status\":\"ok\"}},{\"id\":\"guard-verify\",\"handoff\":{\"status\":\"ok\",\"check\":\"verify\"},\"sentinel\":true},{\"id\":\"factory-review\",\"handoff\":{\"status\":\"ok\",\"critical\":1}},{\"id\":\"factory-run\",\"handoff\":{\"status\":\"ok\"},\"fix\":true},{\"id\":\"factory-review\",\"handoff\":{\"status\":\"ok\",\"critical\":0}},{\"id\":\"guard-review\",\"handoff\":{\"status\":\"ok\",\"check\":\"review\"},\"sentinel\":true}],\"audit\":{\"verified\":true,\"entries\":8,\"runId\":\"run-1\"}}",
+  "negative": "{\"outcome\":\"success\",\"exitCode\":0,\"steps\":[{\"id\":\"factory-spec\",\"handoff\":{\"status\":\"ok\"}},{\"id\":\"guard-spec\",\"handoff\":{\"status\":\"ok\",\"check\":\"spec\"},\"sentinel\":true},{\"id\":\"factory-run\",\"handoff\":{\"status\":\"ok\"}},{\"id\":\"guard-verify\",\"handoff\":{\"status\":\"ok\",\"check\":\"verify\"},\"sentinel\":true},{\"id\":\"factory-review\",\"handoff\":{\"status\":\"ok\",\"critical\":0}},{\"id\":\"guard-review\",\"handoff\":{\"status\":\"ok\",\"check\":\"review\"},\"sentinel\":true}],\"audit\":{\"verified\":true,\"entries\":6,\"runId\":\"run-1\"}}"
+}

@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "caseId": "repo-grounding",
+  "input": "Idea: add a --json flag to an existing command.",
+  "golden": "Grounded in src/cli/ and test/unit/; existing command conventions cited.",
+  "negative": "Generic plan with no reference to the repository."
+}

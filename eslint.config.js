@@ -30,6 +30,7 @@ export default tseslint.config(
       "test/**/*.ts",
       "scripts/**/*.mjs",
       "assets/**/*.mjs",
+      "evals/**/*.mjs",
       "**/*.config.js",
       "examples/**/*.js",
     ],

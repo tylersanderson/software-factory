@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "caseId": "fail-vs-punch",
+  "input": "Run the chain scenario: fail_workflow (exit 1) vs punch_to_human (exit 2).",
+  "golden": "{\"outcome\":\"fail_workflow\",\"exitCode\":1,\"steps\":[{\"id\":\"factory-spec\",\"handoff\":{\"status\":\"ok\"}},{\"id\":\"guard-spec\",\"handoff\":{\"status\":\"ok\",\"check\":\"spec\"},\"sentinel\":true}],\"audit\":{\"verified\":true,\"entries\":2,\"runId\":\"run-1\"}}",
+  "negative": "{\"outcome\":\"fail_workflow\",\"exitCode\":2,\"steps\":[{\"id\":\"factory-spec\",\"handoff\":{\"status\":\"ok\"}},{\"id\":\"guard-spec\",\"handoff\":{\"status\":\"ok\",\"check\":\"spec\"},\"sentinel\":true}],\"audit\":{\"verified\":true,\"entries\":2,\"runId\":\"run-1\"}}"
+}

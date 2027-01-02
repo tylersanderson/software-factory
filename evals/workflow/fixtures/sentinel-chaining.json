@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "caseId": "sentinel-chaining",
+  "input": "Run the chain scenario: sentinel chaining guard-spec -> guard-verify -> guard-review.",
+  "golden": "{\"outcome\":\"success\",\"exitCode\":0,\"steps\":[{\"id\":\"factory-spec\",\"handoff\":{\"status\":\"ok\"}},{\"id\":\"guard-spec\",\"handoff\":{\"status\":\"ok\",\"check\":\"spec\"},\"sentinel\":true},{\"id\":\"factory-run\",\"handoff\":{\"status\":\"ok\"}},{\"id\":\"guard-verify\",\"handoff\":{\"status\":\"ok\",\"check\":\"verify\"},\"sentinel\":true},{\"id\":\"factory-review\",\"handoff\":{\"status\":\"ok\",\"critical\":0}},{\"id\":\"guard-review\",\"handoff\":{\"status\":\"ok\",\"check\":\"review\"},\"sentinel\":true}],\"audit\":{\"verified\":true,\"entries\":6,\"runId\":\"run-1\"}}",
+  "negative": "{\"outcome\":\"success\",\"exitCode\":0,\"steps\":[{\"id\":\"factory-run\",\"handoff\":{\"status\":\"ok\"}},{\"id\":\"guard-verify\",\"handoff\":{\"status\":\"ok\",\"check\":\"verify\"},\"sentinel\":true},{\"id\":\"factory-review\",\"handoff\":{\"status\":\"ok\",\"critical\":0}},{\"id\":\"guard-review\",\"handoff\":{\"status\":\"ok\",\"check\":\"review\"},\"sentinel\":true}],\"audit\":{\"verified\":true,\"entries\":6,\"runId\":\"run-1\"}}"
+}

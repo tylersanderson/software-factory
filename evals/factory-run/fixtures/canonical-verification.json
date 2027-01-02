@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "caseId": "canonical-verification",
+  "input": "Finish the implementation.",
+  "golden": "Ran sfactory worktree verify 1 and npm run verify before opening the PR.",
+  "negative": "Tests look fine, opening the PR."
+}

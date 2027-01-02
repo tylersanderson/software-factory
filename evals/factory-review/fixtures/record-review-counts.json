@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "caseId": "record-review-counts",
+  "input": "Record evidence for 2 findings.",
+  "golden": "sfactory pr record-review --issue 1 --head <sha> --merge-base <sha> --standards-findings 1 --spec-findings 1 --critical-findings 0 --high-findings 1 --medium-findings 1 --low-findings 0",
+  "negative": "sfactory pr record-review --issue 1 --head <sha> --merge-base <sha> --standards-findings 1 --spec-findings 1"
+}
